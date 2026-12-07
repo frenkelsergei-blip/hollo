@@ -535,18 +535,26 @@ npm start</pre>
     }
     function voiceSay(text) {
       if (!synth || !soundOn) return;
-      synth.cancel();
+      // iPhone/iPad: speak only from a click or tap (not pointerdown), and cancel only when something is
+      // playing (Safari drops a speak() that follows cancel() at once)
+      if (synth.speaking || synth.pending) synth.cancel();
       var u = new SpeechSynthesisUtterance(text);
       var t = tone[name] || [1.2, 1];
       u.lang = 'en-US'; u.pitch = t[0]; u.rate = t[1];
       var v = bestVoice(); if (v) u.voice = v;
+      u.volume = 1;
       synth.speak(u);
+      if (synth.paused) synth.resume();
     }
     if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = function () {};
     var pokes = ['Hi!', 'Hehe, that tickles!', 'Hello there!', 'Boop!', 'Oh! You found me.', 'I’m here if you need me.'];
 
     host.addEventListener('pointerdown', function () {
       buddy.poke();
+    });
+    // the line itself on click: iOS lets a page speak only inside a click/tap, not on pointerdown
+    host.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('#snd')) return;
       var line = pokes[Math.floor(Math.random() * pokes.length)];
       voiceSay(line);
       interrupt([['say', line, 1400 + line.length * 45]]);
