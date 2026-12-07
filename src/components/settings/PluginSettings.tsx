@@ -19,7 +19,7 @@ import { FeaturePicker } from './FeaturePicker';
 
 const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and houseplant tips to Discover', 'Let me search Hacker News from chat'];
 
-type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit'; json: string; replace?: boolean; describe?: boolean } | null;
+export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string } | null;
 
 function statusChip(p: PluginStatus) {
   if (p.active) return <Chip tone="sage" dot>On</Chip>;
@@ -109,8 +109,8 @@ function PluginRow({
 }
 
 /** The review before Install: what it adds and reaches, and the file itself (editable). */
-function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNullable<Editor>; onClose: () => void; onInstalled: (msg: string) => void }) {
-  const [description, setDescription] = useState('');
+export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNullable<Editor>; onClose: () => void; onInstalled: (msg: string) => void }) {
+  const [description, setDescription] = useState(editor.description || '');
   const [busy, setBusy] = useState(false);
   const [json, setJson] = useState(editor.json);
   const [error, setError] = useState('');
@@ -137,7 +137,7 @@ function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNullable<Ed
     if (res?.ok) onInstalled(editor.replace ? `Saved “${review?.title}”.` : `Installed “${review?.title}”. It is off: turn it on under Installed.`);
     else setError(res?.error || 'Could not install it.');
   };
-  const heading = editor.from === 'ai' ? 'Add plugin' : editor.from === 'file' ? 'Install from file' : editor.from === 'catalog' ? 'Install a ready-made plugin' : 'Edit plugin';
+  const heading = editor.from === 'ai' ? 'Add plugin' : editor.from === 'file' ? 'Install from file' : editor.from === 'catalog' ? 'Install a ready-made plugin' : editor.from === 'built' ? 'Review the plugin the agent built' : 'Edit plugin';
   return (
     <Panel title={heading} aside={<Button size="sm" variant="ghost" onClick={onClose} disabled={busy}>Close</Button>}>
       <div className="flex flex-col gap-3">

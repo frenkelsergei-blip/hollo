@@ -16,6 +16,7 @@ import { homeAssistantConnector } from './builtin/homeAssistant';
 import { googleWorkspaceConnector } from './builtin/googleWorkspace';
 import { projectsConnector } from './builtin/projects';
 import { whatsappSelfConnector } from './builtin/whatsappSelf';
+import { watchesConnector } from './builtin/watches';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -24,6 +25,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   webSearchConnector,
   weatherConnector,
   macSystemConnector,
+  watchesConnector,
   // Official universal plugins (opt-in)
   projectsConnector,
   musicConnector,
@@ -44,6 +46,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   web_search: 'core',
   weather: 'core',
   mac_system: 'core',
+  watches: 'core',
   projects: 'official',
   music: 'official',
   feeds: 'official',

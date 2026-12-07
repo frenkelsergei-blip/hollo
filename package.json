@@ -17,7 +17,8 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs",
-    "test:coding": "npm run build:electron && node --test scripts/test-coding-agents.cjs scripts/test-coding-jobs.cjs scripts/test-telegram-chat.cjs scripts/test-deep-research.cjs scripts/test-whatsapp-self.cjs",
+    "test:help": "npm run build:electron && node --test scripts/test-help-center.cjs",
+    "test:coding": "npm run build:electron && node --test scripts/test-coding-agents.cjs scripts/test-coding-jobs.cjs scripts/test-telegram-chat.cjs scripts/test-deep-research.cjs scripts/test-whatsapp-self.cjs scripts/test-watches.cjs",
     "app:mac": "npm run build && (pkill -TERM -f \"Electron.app/Contents/MacOS/Electron $PWD\" || true) && sleep 1.5 && open -n node_modules/electron/dist/Electron.app --args \"$PWD\"",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
@@ -84,6 +85,8 @@
       "dist-electron/**",
       "resources/**",
       "scripts/whisper-server.py",
+      "docs/USER_GUIDE.md",
+      "docs/PLUGINS.md",
       "package.json"
     ],
     "asarUnpack": [

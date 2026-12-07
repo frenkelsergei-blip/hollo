@@ -317,6 +317,8 @@ export interface StartJobInput {
   conversationId?: string;
   /** Work in the project folder itself instead of a worktree (not recommended) */
   inPlace?: boolean;
+  /** A folder outside the projects folder (Help's plugin workshop); used instead of `project` */
+  ref?: ProjectRef;
 }
 
 async function prepareWorkdir(ref: ProjectRef, task: string): Promise<{ workdir: string; branch?: string; baseCommit?: string; notGit: boolean }> {
@@ -484,7 +486,7 @@ async function finish(jobId: string, r: { summary?: string; error?: string; stop
 /** Start a job: a worktree on a new branch, then the agent. Returns at once; progress follows. */
 export async function startJob(input: StartJobInput): Promise<{ ok: boolean; summary: string; job?: CodingJob }> {
   const state = getStore().getState();
-  const ref = findProject(input.project, state);
+  const ref = input.ref || findProject(input.project, state);
   if (!ref) return { ok: false, summary: `I couldn't find a project called "${input.project}" in your projects folder.` };
   const tool = input.tool && (input.tool === 'local' || CODING_TOOLS.includes(input.tool)) ? input.tool : defaultTool(state);
   if (!tool) return { ok: false, summary: 'No coding agent is installed on this computer (Claude Code, Codex or Antigravity).' };

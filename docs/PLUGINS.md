@@ -149,6 +149,17 @@ Settings → Plugins → **Add plugin**:
    itself, which you can edit. The review updates as you type.
 4. Nothing is installed until you press **Install**, and the plugin starts off.
 
+### Built by a coding agent
+
+Help → **Build a plugin** → *Build it with a coding agent* starts a coding job (Claude Code,
+Codex, Antigravity or a local model) in the plugin workshop, a git repository at
+`~/.hollo/plugin-workshop` with the instructions in `WORKSHOP.md`. The agent writes either
+`plugins/<id>/plugin.json` or, when the plugin needs code, a dependency-free MCP server in
+`servers/<id>/` with an `mcp.json` (`name`, `description`, `entry`, `env`). Hollo shows the result:
+a plugin file opens the same review as above; a server is copied to `~/.hollo/mcp-servers/<id>` and
+added under Connections → MCP servers, run by the Node.js inside Hollo (so nothing else needs
+installing, on macOS or Windows). Keys it needs are filled in there.
+
 ## 3. MCP servers
 
 [Model Context Protocol](https://modelcontextprotocol.io) servers give Hollo tools from a large

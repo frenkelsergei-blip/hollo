@@ -9,7 +9,7 @@
 /** Using Hollo: reading, chatting, voice, your own notes and lists, look and feel. */
 export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
-  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins',
+  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'helpInfo', 'helpAsk',
   // Look and names
   'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
@@ -44,7 +44,7 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'reloadPlugins', 'openPluginsFolder', 'draftPlugin', 'installPlugin', 'pluginFile', 'uninstallPlugin',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'reloadPlugins', 'openPluginsFolder', 'draftPlugin', 'installPlugin', 'pluginFile', 'uninstallPlugin', 'buildPlugin', 'pluginBuildResults', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
   'ensureMic', 'openMicSettings', 'toggleWidget', 'hideWidget', 'setWidgetPinned', 'openMainWindow',
 ]);

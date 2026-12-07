@@ -814,6 +814,60 @@ export interface DailyBrief {
   spokenAt?: number;
 }
 
+/** One check of a watch: what Hollo found and whether the condition was met */
+export interface WatchCheck {
+  at: number;
+  met: boolean;
+  /** The figure or fact being followed, short ("$284, Wizz Air, 14 Feb") */
+  value?: string;
+  summary?: string;
+  sources?: Array<{ title: string; url: string }>;
+  error?: string;
+  /** This check sent you an alert */
+  alerted?: boolean;
+}
+
+/**
+ * A watch: a long-running background task you set in chat ("tell me when flights to Rome drop under
+ * $300"). Hollo checks it on its own schedule with web search (or deep research), keeps what it
+ * found, and alerts you (notification + Telegram) when the condition is met.
+ */
+export interface Watch {
+  id: string;
+  /** Short name for lists ("Flights to Rome under $300") */
+  title: string;
+  /** What you asked, in your words */
+  goal: string;
+  /** When to alert, in plain words ("a round trip under $300") */
+  condition: string;
+  /** What to search for on each check */
+  query: string;
+  /** Minutes between checks */
+  everyMinutes: number;
+  /** Deep research (Claude Code) instead of a quick web search, when available */
+  deep?: boolean;
+  /** Stop after the first alert (default) or keep watching for new changes */
+  untilHit: boolean;
+  status: 'active' | 'paused' | 'done';
+  /** Why it ended: hit, expired, stopped by you */
+  doneReason?: 'hit' | 'expired' | 'stopped';
+  lang: 'he' | 'en';
+  createdAt: number;
+  /** Stops by itself after this time (default 30 days), so a forgotten watch doesn't run forever */
+  expiresAt?: number;
+  lastCheckedAt?: number;
+  lastValue?: string;
+  lastSummary?: string;
+  lastError?: string;
+  /** The value of the last alert, so the same finding never alerts twice */
+  alertedValue?: string;
+  alertedAt?: number;
+  /** Where it was asked (the Telegram chat gets its alerts there too) */
+  conversationId?: string;
+  /** Newest first, the last 20 */
+  checks: WatchCheck[];
+}
+
 export interface TrackedPackage {
   number: string;
   /** What's inside / where it's from, if you said ("AliExpress headphones") */
@@ -855,6 +909,8 @@ export interface HolloAppState {
   privacy: PrivacySettings;
   inbox: PrivateInbox;
   packages: TrackedPackage[];
+  /** Background watches you set in chat ("tell me when…") */
+  watches?: Watch[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
   schemaVersion?: number;

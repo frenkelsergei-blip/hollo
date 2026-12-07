@@ -83,7 +83,15 @@ The chat is always on screen, with your companion beside the input. Everything e
 - **Today**: your dashboard.
 - **Discover**: news, videos, posts and podcasts on your topics.
 - **Routines**: scheduled automations.
-- **More**: Needs you, Projects, History, Memory, Connections, Settings and any screen a plugin adds.
+- **More**: Needs you, Projects, History, Memory, Connections, Help, Settings and any screen a plugin adds.
+
+**Help** (More → Help) lists everything Hollo can do with what each feature still needs, every
+plugin and connection with its status and how to connect it, and the ready-made plugins you can
+install. Its **Ask Hollo how** box answers questions from this guide and the plugin guide, knows
+what you have set up, and offers buttons to open the right screen or install a plugin. **Build a
+plugin** turns a sentence into a plugin: the AI on your computer writes a plugin file, or a coding
+agent (Claude Code, Codex) builds one in `~/.hollo/plugin-workshop`, on its own branch, as a plugin
+file or a small MCP server. Either way you review it before anything is installed.
 
 Press **Everything** (or swipe up on the phone) to open the panel. The companion notices what you
 open and sometimes has something to say about it. Settings → Navigation chooses which screens show
@@ -181,6 +189,13 @@ account. Each routine has a schedule (presets such as "every day at 08:00", or a
 sources it may read (calendar, weather, web search, followed media and more) and a preferred model.
 Results arrive as a notice in the app and are kept with the routine's last runs. The morning brief
 can also be spoken when you first sit down.
+
+**Watches** are background missions that stay quiet until something happens. Say "tell me when
+flights to Rome drop under $300", "let me know when the new iPhone comes out" or "keep an eye on
+…": Hollo turns it into a check (what to search, how often, when it counts as met), runs it on its
+own schedule and alerts you once, in the app and on Telegram if it's connected. A routine reports
+every time it runs; a watch only speaks up when the condition is met. See and manage them in
+More → Watches, or ask "what are you watching?".
 
 ## 8. Plugins
 

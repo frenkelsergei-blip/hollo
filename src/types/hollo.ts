@@ -35,6 +35,10 @@ export type TaskCategory =
 
 export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delegating';
 
+export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
+import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
+import type { WorkshopResults } from '../../electron/engine/pluginWorkshop';
+
 export type NavView =
   | 'home'
   /** "Needs you": the private inbox as its own screen */
@@ -49,10 +53,16 @@ export type NavView =
   | 'router'
   | 'connections'
   | 'automations'
+  /** Background watches ("tell me when…") */
+  | 'watches'
   | 'knowledge'
   | 'system'
   /** Settings → Messages (WhatsApp & Telegram) */
   | 'messages_settings'
+  /** Help: what Hollo can do, every plugin and how to connect it, and the helper */
+  | 'help'
+  /** A Settings section opened from Help ("settings:plugins") */
+  | `settings:${string}`
   /** A screen an extension adds (see src/extensions.ts) */
   | `ext:${string}`;
 
@@ -836,6 +846,60 @@ export interface DailyBrief {
   spokenAt?: number;
 }
 
+/** One check of a watch: what Hollo found and whether the condition was met */
+export interface WatchCheck {
+  at: number;
+  met: boolean;
+  /** The figure or fact being followed, short ("$284, Wizz Air, 14 Feb") */
+  value?: string;
+  summary?: string;
+  sources?: Array<{ title: string; url: string }>;
+  error?: string;
+  /** This check sent you an alert */
+  alerted?: boolean;
+}
+
+/**
+ * A watch: a long-running background task you set in chat ("tell me when flights to Rome drop under
+ * $300"). Hollo checks it on its own schedule with web search (or deep research), keeps what it
+ * found, and alerts you (notification + Telegram) when the condition is met.
+ */
+export interface Watch {
+  id: string;
+  /** Short name for lists ("Flights to Rome under $300") */
+  title: string;
+  /** What you asked, in your words */
+  goal: string;
+  /** When to alert, in plain words ("a round trip under $300") */
+  condition: string;
+  /** What to search for on each check */
+  query: string;
+  /** Minutes between checks */
+  everyMinutes: number;
+  /** Deep research (Claude Code) instead of a quick web search, when available */
+  deep?: boolean;
+  /** Stop after the first alert (default) or keep watching for new changes */
+  untilHit: boolean;
+  status: 'active' | 'paused' | 'done';
+  /** Why it ended: hit, expired, stopped by you */
+  doneReason?: 'hit' | 'expired' | 'stopped';
+  lang: 'he' | 'en';
+  createdAt: number;
+  /** Stops by itself after this time (default 30 days), so a forgotten watch doesn't run forever */
+  expiresAt?: number;
+  lastCheckedAt?: number;
+  lastValue?: string;
+  lastSummary?: string;
+  lastError?: string;
+  /** The value of the last alert, so the same finding never alerts twice */
+  alertedValue?: string;
+  alertedAt?: number;
+  /** Where it was asked (the Telegram chat gets its alerts there too) */
+  conversationId?: string;
+  /** Newest first, the last 20 */
+  checks: WatchCheck[];
+}
+
 export interface TrackedPackage {
   number: string;
   /** What's inside / where it's from, if you said ("AliExpress headphones") */
@@ -877,6 +941,8 @@ export interface HolloAppState {
   privacy: PrivacySettings;
   inbox: PrivateInbox;
   packages: TrackedPackage[];
+  /** Background watches you set in chat ("tell me when…") */
+  watches?: Watch[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
   schemaVersion?: number;
@@ -914,6 +980,14 @@ export interface HolloBridge {
   installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
   uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /** Help: this computer's platform and the coding agents installed */
+  helpInfo: () => Promise<{ platform: string; codingAgents: string[]; workshop: string }>;
+  /** Help: the helper answers from the guides and what is set up */
+  helpAsk: (question: string, history?: HelpTurn[], connectors?: Array<{ id: string; name: string; enabled: boolean; status: string }>) => Promise<{ ok: boolean; text?: string; actions?: HelpAction[]; sections?: Array<{ heading: string; doc: string; text: string }>; error?: string }>;
+  /** Help: a coding agent builds a plugin in the plugin workshop */
+  buildPlugin: (description: string, tool?: 'claude' | 'codex' | 'antigravity' | 'local') => Promise<{ ok: boolean; summary: string; jobId?: string }>;
+  pluginBuildResults: (jobId: string) => Promise<WorkshopResults>;
+  installBuiltServer: (jobId: string, serverId: string) => Promise<{ ok: boolean; error?: string; needsKeys?: string[] }>;
   setAccent: (accent: ThemeAccentConfig) => Promise<HolloAppState>;
   setUserName: (name: string) => Promise<HolloAppState>;
   /** Trimmed, 1–24 chars; empty falls back to "Hollo". */

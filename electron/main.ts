@@ -2,7 +2,8 @@
 import './appPaths';
 import fs from 'fs';
 import { pathToFileURL } from 'url';
-import { isMac, isWindows } from './platform';
+import { APP_HOME, isMac, isWindows } from './platform';
+import { execFileSync } from 'child_process';
 import os from 'os';
 import { pluginStatuses } from './engine/plugins';
 import { allPlugins, loadUserPlugins, LOCAL_PLUGINS_DIR, reloadUserPlugins } from './connectors/localPlugins';
@@ -61,9 +62,11 @@ import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engin
 import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
 import { isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
 import { scanPromptPrivacy } from './engine/privacyGuard';
-import { startLmStudioServer } from './engine/providers';
+import { buildExecEnv, startLmStudioServer } from './engine/providers';
 import { CodingTool, matchProject, parseCodingIntent, TOOL_LABEL } from './engine/codingAgents';
-import { defaultTool, listLocalProjects, markInterruptedJobs, setCodingJobsListener } from './engine/codingJobs';
+import { availableTools, defaultTool, listLocalProjects, markInterruptedJobs, setCodingJobsListener, startJob } from './engine/codingJobs';
+import { GuideSection, HELP_FEATURES, helpSystem, helpUser, HelpTurn, parseHelpAnswer, pickSections, splitGuide, statusBlock } from './engine/helpCenter';
+import { copyServer, ensureWorkshop, readWorkshopResults, workshopTask } from './engine/pluginWorkshop';
 import { syncTelegramChat } from './engine/telegramChat';
 import { syncWhatsappSelf } from './engine/whatsappSelf';
 import { deepResearch, deepResearchAvailable, wantsDeepResearch } from './engine/deepResearch';
@@ -90,6 +93,9 @@ import { beginEnglishPractice, englishPracticeTurn, finishEnglishPractice, saveE
 import { localWhisperStatus, restartLocalWhisper, startLocalWhisper, stopLocalWhisper } from './voice/localWhisper';
 import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBroadcaster, setPrivateChatMode, updateMessagePreferences, answerChatTracking, answerTeamTracking } from './engine/skills';
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
+import { everyText, listText, parseWatchIntent } from './engine/watches';
+import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
+import { notifyOwner } from './engine/telegramChat';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
 import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
@@ -608,6 +614,86 @@ function registerIpcHandlers(): void {
     reloadUserPlugins();
     broadcastState();
     return { ok: true };
+  });
+
+  const WORKSHOP_DIR = path.join(APP_HOME, 'plugin-workshop');
+  // The guides ship with the app (package.json "files"); in development they are read from docs/
+  const readGuide = (name: string): string => {
+    try {
+      return fs.readFileSync(path.join(app.getAppPath(), 'docs', name), 'utf-8');
+    } catch {
+      return '';
+    }
+  };
+  let guideCache: GuideSection[] | null = null;
+  const guideSections = (): GuideSection[] =>
+    (guideCache ??= [...splitGuide(readGuide('USER_GUIDE.md'), 'user guide'), ...splitGuide(readGuide('PLUGINS.md'), 'plugin guide')]);
+  // ---------- Help: the guides, the helper, and plugins built by a coding agent ----------
+  handleIpc('orion:helpInfo', () => ({
+    platform: process.platform,
+    codingAgents: Object.entries(availableTools()).filter(([t, ok]) => ok && t !== 'local').map(([t]) => t),
+    workshop: WORKSHOP_DIR.replace(os.homedir(), '~'),
+  }));
+  handleIpc('orion:helpAsk', async (_e, question: string, history: HelpTurn[] = [], connectors: Array<{ id: string; name: string; enabled: boolean; status: string }> = []) => {
+    const q = String(question || '').trim();
+    if (!q) return { ok: false, error: 'Ask a question first.' };
+    const state = getStore().getState();
+    const plugins = pluginStatuses(state, allPlugins());
+    const installed = new Set(plugins.map((p) => p.id));
+    const catalog = PLUGIN_CATALOG.map((e) => e.manifest as { id: string; name: string; description: string }).filter((m) => !installed.has(m.id));
+    const status = statusBlock({
+      platform: process.platform,
+      plugins: plugins.map((p) => ({ id: p.id, name: p.name, source: p.source, state: p.active ? 'On' : p.enabled ? `On, waiting for ${p.waitingShort || 'its source'}` : 'Off' })),
+      catalog,
+      connectors: (Array.isArray(connectors) ? connectors : []).slice(0, 40).map((c) => ({ id: String(c.id), name: String(c.name), enabled: Boolean(c.enabled), status: String(c.status) })),
+      codingAgents: Object.entries(availableTools(state)).filter(([t, ok]) => ok && t !== 'local').map(([t]) => t),
+    });
+    const turns = (Array.isArray(history) ? history : []).filter((t) => t && (t.role === 'user' || t.role === 'assistant')).map((t) => ({ role: t.role, text: String(t.text || '') }));
+    // A follow-up ("and on Windows?") finds its section through the question before it
+    const lookup = [q, ...turns.filter((t) => t.role === 'user').slice(-1).map((t) => t.text)].join(' ');
+    const sections = pickSections(lookup, guideSections());
+    const answer = await quickComplete(state, helpSystem(assistantNameOf(state)), helpUser(q, sections, status, HELP_FEATURES, turns), 90_000, 'local', (t) => t.trim().length > 10, { localTries: 1, internalContext: true });
+    const found = sections.map((s) => ({ heading: s.heading, doc: s.doc, text: s.text.slice(0, 4000) }));
+    if (!answer) return { ok: false, error: 'No AI model answered, so here is what the guide says. Check that LM Studio (or another model) is running to ask follow-up questions.', sections: found };
+    const parsed = parseHelpAnswer(answer, catalog.map((c) => c.id));
+    return { ok: true, text: parsed.text, actions: parsed.actions, sections: found };
+  });
+  // Build a plugin with a coding agent: a job in the plugin workshop, reviewed before anything is installed
+  handleIpc('orion:buildPlugin', async (_e, description: string, tool?: CodingTool) => {
+    const text = String(description || '').trim();
+    if (text.length < 8) return { ok: false, summary: 'Describe what the plugin should do in a sentence or two.' };
+    try {
+      ensureWorkshop(WORKSHOP_DIR, readGuide('PLUGINS.md'), (args, cwd) => {
+        execFileSync('git', args, { cwd, env: buildExecEnv(), stdio: 'ignore', timeout: 20000, windowsHide: true });
+      });
+    } catch (err) {
+      return { ok: false, summary: `Couldn’t prepare the plugin workshop. Is git installed? (${err instanceof Error ? err.message : String(err)})` };
+    }
+    const taken = allPlugins().map((p) => p.id);
+    const r = await startJob({ project: 'plugin-workshop', ref: { folder: 'plugin-workshop', title: 'Plugin workshop', path: WORKSHOP_DIR }, task: workshopTask(text, taken), tool });
+    return { ok: r.ok, summary: r.summary, jobId: r.job?.id };
+  });
+  const workshopJob = (jobId: string) => (getStore().getState().codingJobs || []).find((j) => j.id === jobId && j.projectPath === WORKSHOP_DIR);
+  handleIpc('orion:pluginBuildResults', (_e, jobId: string) => {
+    const job = workshopJob(String(jobId));
+    if (!job || !fs.existsSync(job.workdir)) return { plugins: [], servers: [], problems: ['The job’s folder is gone.'] };
+    const r = readWorkshopResults(job.workdir);
+    return { ...r, servers: r.servers.map((s) => ({ ...s, dir: s.dir.replace(os.homedir(), '~') })) };
+  });
+  // An MCP server a job wrote: copied into ~/.hollo/mcp-servers and run on the Node.js inside Hollo
+  handleIpc('orion:installBuiltServer', (_e, jobId: string, serverId: string) => {
+    const job = workshopJob(String(jobId));
+    const server = job && fs.existsSync(job.workdir) ? readWorkshopResults(job.workdir).servers.find((s) => s.id === serverId) : undefined;
+    if (!server) return { ok: false, error: 'That server isn’t in the job’s folder any more.' };
+    const dir = copyServer(server, path.join(APP_HOME, 'mcp-servers'));
+    const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' };
+    for (const k of server.env) env[k] = '';
+    getStore().updateState((d) => {
+      d.mcpServers = d.mcpServers.filter((m) => !(m.args || []).includes(path.join(dir, server.entry)));
+      d.mcpServers.push({ id: `mcp-${Date.now()}`, name: server.name, transport: 'stdio', command: process.execPath, args: [path.join(dir, server.entry)], env, enabled: true, status: 'disconnected', tools: [] });
+    });
+    broadcastState();
+    return { ok: true, needsKeys: server.env };
   });
 
   handleIpc('orion:openPluginsFolder', () => {
@@ -1315,6 +1401,38 @@ function registerIpcHandlers(): void {
       const privateQuestion = isPrivateQuery(store.getState(), userMsg.content);
       const isPrivate = privateQuestion || scanPromptPrivacy(userMsg.content, false).forceLocal ||
         Boolean(store.getState().conversations.find((c) => c.id === conv.id)?.private);
+
+      // "Tell me when flights to Rome drop under $300": a watch that keeps checking in the background
+      const watchIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.watches !== false &&
+        !isParcelQuestion(userMsg.content) ? parseWatchIntent(userMsg.content, state.assistantName) : null;
+      if (watchIntent) {
+        const he = detectSpeechLang(userMsg.content) === 'he';
+        let content: string;
+        let pendingActions: PendingAction[] | undefined;
+        if (watchIntent.action === 'list') {
+          content = listText(store.getState().watches || [], he);
+        } else if (e?.remote) {
+          // From the phone, a new background task waits for your OK, like every other change
+          const act = { connector: 'watches', action: 'create_watch', params: { request: watchIntent.request, conversationId: conv.id } };
+          pendingActions = [{ id: `act-watch-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
+          content = he ? 'לפתוח מעקב רקע על זה? אבדוק מדי פעם ואודיע לך כשזה קורה.' : 'Start a background watch for this? I’ll keep checking and tell you when it happens.';
+        } else {
+          const w = await createWatch(watchIntent.request, { conversationId: conv.id });
+          const tg = store.getState().connectorConfigs.telegram?.ownerChatId;
+          content = he
+            ? `פתחתי מעקב: **${w.title}**\nמתי אודיע: ${w.condition}\nבדיקה ${everyText(w.everyMinutes, true)}${w.deep ? ', עם מחקר לעומק' : ''}. הבדיקה הראשונה רצה עכשיו.\n${tg ? 'ההתראה תגיע כאן ובטלגרם.' : 'ההתראה תגיע כהודעה במחשב (אפשר לחבר טלגרם כדי לקבל אותה גם בטלפון).'} אפשר לנהל את זה במסך **מעקבים**.`
+            : `Watching: **${w.title}**\nI’ll tell you when: ${w.condition}\nChecking ${everyText(w.everyMinutes, false)}${w.deep ? ' with deep research' : ''}. The first check runs now.\n${tg ? 'Alerts come here and on Telegram.' : 'Alerts come as a notification on this computer (connect Telegram to get them on your phone too).'} Manage it in **Watches**.`;
+        }
+        const reply: ChatMessage = { id: `msg-watch-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
       // "Build X in project Y (with Codex)": a coding job, after your OK on a card
       const codingOn = !isPrivate && store.getState().connectorEnabled.projects !== false && store.getState().plugins?.projects !== false;
       // The answer to "which project?" right after a coding request
@@ -2248,6 +2366,20 @@ app.whenReady().then(() => {
   // Private inbox: reply reminders and what matters in the groups you follow (local only)
   startPrivateInbox({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
   startPackageTracker({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
+  // Watches ("tell me when…"): checked in the background, alert here and in your Telegram chat
+  startWatches({
+    onChange: broadcastState,
+    onAlert: (watch, text) => {
+      void notifyOwner(text).catch((err) => console.warn('[Hollo watches] telegram:', err));
+      broadcast('orion:notice', { title: watch.title, body: text, kind: 'watch' });
+      const p = getStore().getState().privacy;
+      if (p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
+      if (!Notification.isSupported()) return;
+      const n = new Notification({ title: `${assistantNameOf(getStore().getState())} · ${watch.title}`, body: text.replace(/^🔔 .+\n/, '').slice(0, 220) });
+      n.on('click', () => openMainWindow('watches'));
+      n.show();
+    },
+  });
   // "For you today" suggestions stay fresh in the background
   startRecommendationRefresher((set) => broadcast('orion:recommendations', set));
   if (process.platform === 'darwin') {
@@ -2274,6 +2406,7 @@ app.on('before-quit', () => {
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();
+  stopWatches();
   stopRemoteServer();
   stopLocalWhisper();
   mcpBridge.disposeAll();

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Brain, ChevronDown, FolderGit2, Hash, Inbox, MessageSquare, Plug, Puzzle, Search, Settings, X } from 'lucide-react';
+import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LifeBuoy, MessageSquare, Plug, Puzzle, Search, Settings, X } from 'lucide-react';
 import type { Conversation, NavView } from '../../types/hollo';
 
 /** The tabs always on top of the panel, and the screens each one shows. */
@@ -7,6 +7,7 @@ export const PANEL_TABS: Array<{ label: string; view: NavView; also?: NavView[] 
   { label: 'Today', view: 'dashboard' },
   { label: 'Discover', view: 'discover' },
   { label: 'Routines', view: 'automations' },
+  { label: 'Watches', view: 'watches' },
 ];
 
 /** Screens in the More menu. Plugin screens (manifest `nav`) are added after these. */
@@ -16,6 +17,7 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
   { label: 'History', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
+  { label: 'Help', view: 'help', icon: LifeBuoy },
   { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
 ];
 
@@ -50,7 +52,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   const tabs = panelTabs(hidden, extraScreens);
   const more = [...extraScreens.filter((x) => !x.tab).map((x) => ({ label: x.label, view: x.view, icon: x.icon || Puzzle, also: undefined })), ...MORE]
     .filter((m) => !hidden.includes(m.view));
-  const inMore = more.find((m) => m.view === view || m.also?.includes(view));
+  const inMore = more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')));
 
   const [drag, setDrag] = useState(0);
   const [full, setFull] = useState(false);

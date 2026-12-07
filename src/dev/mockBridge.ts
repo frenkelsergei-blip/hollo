@@ -8,6 +8,9 @@ import type { AutomationRule, AutomationSettings } from '../types/hollo';
 import mock from './mockData.json';
 import type { ChatMessage, Conversation, EnglishPracticeSession, EnglishTracker, ModelRoutingMode, RoutingPolicy } from '../types/hollo';
 import { modelModeReply, parseModelModeCommand } from '../../electron/engine/modelMode';
+import { parseHelpAnswer, pickSections, splitGuide } from '../../electron/engine/helpCenter';
+import userGuide from '../../docs/USER_GUIDE.md?raw';
+import pluginsGuide from '../../docs/PLUGINS.md?raw';
 
 type Listener = (state: unknown) => void;
 
@@ -72,6 +75,16 @@ export function installMockBridge(): void {
   state.packages = state.packages || [
     { number: 'LP00712345678901', label: 'AliExpress · earbuds', addedAt: Date.now() - 5 * 24 * hr, checkedAt: Date.now(), status: 'Arrived at destination country', lastEventAt: Date.now() - 7 * hr, delivered: false, events: [] },
     { number: 'RS123456789NL', addedAt: Date.now() - 9 * 24 * hr, checkedAt: Date.now(), status: 'Delivered', lastEventAt: Date.now() - 30 * hr, delivered: true, events: [] },
+  ];
+  state.watches = state.watches || [
+    { id: 'w1', title: 'Flights Tel Aviv → Rome in February under $300', goal: 'Tell me when a round trip to Rome in February drops under $300', condition: 'A round trip TLV–FCO in February under $300', query: 'Tel Aviv Rome February round trip price', everyMinutes: 360, untilHit: true, status: 'active', lang: 'en', createdAt: Date.now() - 3 * 24 * hr, lastCheckedAt: Date.now() - 2 * hr, lastValue: '$341 · Wizz Air · 12–16 Feb', lastSummary: 'Cheapest round trip found is $341; still above $300.',
+      checks: [
+        { at: Date.now() - 2 * hr, met: false, value: '$341 · Wizz Air · 12–16 Feb', summary: 'Cheapest round trip found is $341; still above $300.', sources: [{ title: 'Google Flights', url: 'https://www.google.com/travel/flights' }] },
+        { at: Date.now() - 8 * hr, met: false, value: '$356 · ITA', summary: 'Lowest fare $356.' },
+      ] },
+    { id: 'w2', title: 'Coldplay tickets in Tel Aviv', goal: 'Let me know when Coldplay tickets for Tel Aviv go on sale', condition: 'Tickets for a Coldplay show in Tel Aviv are on sale', query: 'Coldplay Tel Aviv tickets on sale', everyMinutes: 720, untilHit: true, status: 'paused', lang: 'en', createdAt: Date.now() - 6 * 24 * hr, lastCheckedAt: Date.now() - 30 * hr, lastSummary: 'No Israel date announced yet.', checks: [] },
+    { id: 'w3', title: 'Sony WH-1000XM6 under $300', goal: 'Tell me when the Sony XM6 is under $300', condition: 'Price under $300 at a major store', query: 'Sony WH-1000XM6 price', everyMinutes: 1440, untilHit: true, status: 'done', doneReason: 'hit', lang: 'en', createdAt: Date.now() - 12 * 24 * hr, lastCheckedAt: Date.now() - 26 * hr, lastValue: '$289 at Amazon', lastSummary: 'Amazon lists it at $289 (holiday deal).', alertedAt: Date.now() - 26 * hr, alertedValue: '$289 at Amazon',
+      checks: [{ at: Date.now() - 26 * hr, met: true, alerted: true, value: '$289 at Amazon', summary: 'Amazon lists it at $289 (holiday deal).' }] },
   ];
   const listeners = new Set<Listener>();
   const emit = () => listeners.forEach((l) => l(state));
@@ -174,6 +187,37 @@ export function installMockBridge(): void {
     getState: async () => state,
     getProviderHealth: async () => mock.health,
     listConnectors: async () => mock.connectors,
+    // Help: the helper finds the real guide sections; the answer itself is a sample
+    helpInfo: async () => ({ platform: 'darwin', codingAgents: ['claude', 'codex'], workshop: '~/.hollo/plugin-workshop' }),
+    helpAsk: async (question: string) => {
+      await new Promise((r) => setTimeout(r, 900));
+      const sections = pickSections(question, [...splitGuide(userGuide, 'user guide'), ...splitGuide(pluginsGuide, 'plugin guide')]).map((x) => ({ ...x, text: x.text.slice(0, 4000) }));
+      const he = /[\u0590-\u05FF]/.test(question);
+      const answer = he
+        ? 'אפשר לחבר את טלגרם בשלוש דקות:\n1. פתחו את **@BotFather** בטלגרם ושלחו `/newbot`.\n2. העתיקו את הטוקן ל-**Connections → Telegram Bot** ולחצו Test.\n3. שלחו לבוט את הקוד `/pair` שמופיע שם.\n\nטלגרם עדיין **כבוי** אצלך.\n[[open:connections]]\n[[try:What can you do on Telegram?]]'
+        : 'Hollo has three ready-made plugins you haven’t installed yet, and you can make your own:\n1. **Install a ready-made one**: Help → Plugins & connections → Install. It starts off; turn it on after the review.\n2. **Describe a new one**: Build a plugin → Write it. The AI on this computer writes it.\n3. **Need code?** Build it with Claude Code, which is installed here.\n[[install:wikipedia]]\n[[build]]\n[[open:settings:plugins]]';
+      const parsed = parseHelpAnswer(answer, ['wikipedia', 'hacker-news']);
+      return { ok: true, ...parsed, sections };
+    },
+    buildPlugin: async (description: string, tool = 'claude') => {
+      const now = Date.now();
+      const job = { id: `job-${now}`, tool, project: 'Plugin workshop', projectPath: '~/.hollo/plugin-workshop', workdir: '~/.hollo/worktrees/plugin-workshop', branch: 'orion/premier-league-1207-1930', task: description, status: 'running', startedAt: now, updatedAt: now, turns: 1,
+        steps: [{ at: now, kind: 'info', text: 'Working on branch orion/premier-league-1207-1930' }, { at: now, kind: 'tool', text: 'Reading WORKSHOP.md' }] };
+      state.codingJobs = [job, ...(state.codingJobs || [])];
+      changed();
+      setTimeout(() => {
+        Object.assign(job, { status: 'done', endedAt: Date.now(), summary: 'Made a **plugin manifest** in `plugins/premier-league/plugin.json`: three Discover topics (results, table, transfers) and two actions on TheSportsDB’s free API. No key needed.', changes: '2 files changed, 48 insertions(+)\nplugins/premier-league/plugin.json\nplugins/premier-league/README.md' });
+        job.steps.push({ at: Date.now(), kind: 'tool', text: 'Wrote plugins/premier-league/plugin.json' }, { at: Date.now(), kind: 'tool', text: 'Ran curl on the API to check it answers' });
+        state.codingJobs = [...state.codingJobs];
+        changed();
+      }, 1500);
+      return { ok: true, summary: 'Started Claude Code on Plugin workshop.', jobId: job.id };
+    },
+    pluginBuildResults: async () => ({
+      plugins: [{ id: 'premier-league', json: JSON.stringify({ apiVersion: 1, id: 'premier-league', name: 'Premier League', description: 'Premier League results, table and transfers in Discover, and fixtures from chat.', version: '1.0.0', discoverTopics: ['Premier League', { label: 'Transfers', query: 'Premier League transfer news', terms: ['transfer', 'signs', 'deal'] }], http: { baseUrl: 'https://www.thesportsdb.com/api/v1/json/3', actions: [{ name: 'next_fixtures', description: 'The next Premier League fixtures', method: 'GET', path: '/eventsnextleague.php?id=4328' }] } }, null, 2) }],
+      servers: [], problems: [],
+    }),
+    installBuiltServer: async () => ({ ok: true, needsKeys: [] }),
     getTelemetry: async () => ({
       hostname: 'Mac mini', platform: 'darwin', arch: 'arm64', cpuPercent: 14, ramPercent: 48, ramUsedGb: 11.5,
       ramTotalGb: 24, diskPercent: 36, uptimeHours: 31.2, ollamaRunning: true, ollamaModels: ['qwen2.5-coder:14b'], tailscaleConnected: false,

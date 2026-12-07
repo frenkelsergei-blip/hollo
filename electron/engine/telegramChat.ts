@@ -309,3 +309,29 @@ onJobFinished((job) => {
   if (!running || !owner || job.conversationId !== TELEGRAM_CONVERSATION_ID) return;
   void send(owner, jobReport(job)).catch(() => undefined);
 });
+
+/**
+ * Send a note to your paired Telegram chat (watch alerts…). Uses the private line when it is on;
+ * otherwise the Telegram plugin's bot and default chat, if you set them. False when neither is set up.
+ */
+export async function notifyOwner(text: string): Promise<boolean> {
+  const c = config();
+  const owner = Number(c.ownerChatId) || 0;
+  if (running && owner) {
+    await send(owner, text);
+    return true;
+  }
+  const botToken = typeof c.botToken === 'string' ? c.botToken.trim() : '';
+  const chatId = String(c.ownerChatId || c.defaultChatId || '').trim();
+  if (!getStore().getState().connectorEnabled?.telegram || !botToken || !chatId) return false;
+  for (const part of chunkText(text)) {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: part, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`Telegram HTTP ${res.status}`);
+  }
+  return true;
+}

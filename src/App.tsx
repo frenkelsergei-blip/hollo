@@ -23,8 +23,10 @@ import { useDiscover, type DiscoverItem } from './components/discover/useDiscove
 import { WidgetView } from './components/WidgetView';
 import { DashboardView } from './components/HomeDashboard';
 import { ConnectionsHub } from './components/views/ConnectionsHub';
-import { SettingsView } from './components/views/SettingsView';
+import { SettingsView, type SettingsTab } from './components/views/SettingsView';
+import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
+import { WatchesView } from './components/views/WatchesView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
@@ -784,6 +786,11 @@ export const App: React.FC = () => {
           {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
+          {activeView === 'watches' && <WatchesView state={state} />}
+          {activeView === 'help' && (
+            <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
+              onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
+          )}
           {(activeView === 'brain' || activeView === 'knowledge') && (
             <BrainHub
               state={state}
@@ -792,14 +799,14 @@ export const App: React.FC = () => {
               onOpenProfile={() => setActiveView('profile')}
             />
           )}
-          {(activeView === 'system' || activeView === 'router' || activeView === 'profile' || activeView === 'brain_settings' || activeView === 'messages_settings') && (
+          {(activeView === 'system' || activeView === 'router' || activeView === 'profile' || activeView === 'brain_settings' || activeView === 'messages_settings' || activeView.startsWith('settings:')) && (
             <SettingsView
               state={state}
               telemetry={telemetry}
               providerHealth={providerHealth}
               onTestVoice={(t) => void voice.speak(t)}
               onRefreshHealth={() => refreshHealth(true)}
-              initialTab={activeView === 'router' ? 'routing' : activeView === 'profile' ? 'general' : activeView === 'brain_settings' ? 'brain' : activeView === 'messages_settings' ? 'private' : undefined}
+              initialTab={activeView === 'router' ? 'routing' : activeView === 'profile' ? 'general' : activeView === 'brain_settings' ? 'brain' : activeView === 'messages_settings' ? 'private' : activeView.startsWith('settings:') ? (activeView.slice(9) as SettingsTab) : undefined}
               onNavigate={navigate}
             />
           )}
