@@ -1,0 +1,485 @@
+/**
+ * First-run setup:
+ * a single centred card with step bars, an eyebrow, a serif headline and one decision per step.
+ * Every step writes a real setting through the bridge, pre-filled from the current state so an
+ * existing user can simply click through. The last step marks setup as done.
+ */
+import { FeaturePicker } from '../settings/FeaturePicker';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BellRing,
+  Cloud,
+  Cpu,
+  Mic,
+  Moon,
+  Scale,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Volume2,
+  MessageCircle,
+  Check,
+} from 'lucide-react';
+import type {
+  CompanionLook,
+  OrbStatus,
+  HolloAppState,
+  RoutingPolicy,
+  SpeechLang,
+  VoiceSettings,
+} from '../../types/hollo';
+import { Character } from '../Character';
+import { HolloLogo } from '../HolloMark';
+import { CompanionPicker } from '../settings/CompanionPicker';
+import { DEFAULT_COMPANION } from '../avatar/companion/looks';
+import { normalizeAppearance } from '../../utils/themeColors';
+import { AssistantNameContext, assistantNameOf } from '../../utils/assistantName';
+
+const IC = { size: 18, strokeWidth: 1.6 } as const;
+
+/** A few names that are pleasant to say in English and in Hebrew. */
+const NAME_SUGGESTIONS = ['Hollo', 'Nova', 'Atlas', 'Juno', 'Lumi'];
+
+const HE_VOICES = [
+  { id: 'he-IL-AvriNeural', label: 'Avri · male, calm' },
+  { id: 'he-IL-HilaNeural', label: 'Hila · female, warm' },
+];
+const EN_VOICES = [
+  { id: 'en-GB-RyanNeural', label: 'Ryan · British male' },
+  { id: 'en-GB-ThomasNeural', label: 'Thomas · British male, deeper' },
+  { id: 'en-GB-SoniaNeural', label: 'Sonia · British female' },
+  { id: 'en-GB-LibbyNeural', label: 'Libby · British female, bright' },
+  { id: 'en-US-AndrewNeural', label: 'Andrew · American male, warm' },
+  { id: 'en-US-BrianNeural', label: 'Brian · American male, casual' },
+  { id: 'en-US-AvaNeural', label: 'Ava · American female' },
+  { id: 'en-US-EmmaNeural', label: 'Emma · American female, cheerful' },
+];
+const LANGS: Array<{ id: VoiceSettings['sttLang']; label: string }> = [
+  { id: 'auto', label: 'Auto (English + Hebrew)' },
+  { id: 'en-US', label: 'English' },
+  { id: 'he-IL', label: 'עברית · Hebrew' },
+];
+
+const POLICIES: Array<{ id: RoutingPolicy | 'cloud_only'; title: string; detail: string; icon: React.ReactNode; tone: string }> = [
+  { id: 'balanced', title: 'Balanced', detail: 'Local for quick or private things, cloud models for deep work.', icon: <Scale {...IC} />, tone: 'rose' },
+  { id: 'local_first', title: 'Local first', detail: 'Try the models on this computer first; the cloud only as a fallback.', icon: <Cpu {...IC} />, tone: 'sand' },
+  { id: 'privacy_strict', title: 'Local only', detail: 'Use text models running on this computer.', icon: <ShieldCheck {...IC} />, tone: 'sage' },
+  { id: 'cloud_only', title: 'Cloud only', detail: 'Use configured cloud text models.', icon: <Cloud {...IC} />, tone: 'lilac' },
+  { id: 'frontier_max', title: 'Best quality', detail: 'Prefer the strongest cloud models for the most accurate answers.', icon: <Cloud {...IC} />, tone: 'lilac' },
+];
+
+type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'features' | 'models' | 'voice';
+const STEPS: StepKey[] = ['welcome', 'you', 'name', 'character', 'apps', 'features', 'models', 'voice'];
+
+const Toggle: React.FC<{ on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }> = ({ on, label, onChange, disabled }) => (
+  <button type="button" className="ob-switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+    <span />
+  </button>
+);
+
+const Row: React.FC<{ icon: React.ReactNode; tone: string; title: string; detail: React.ReactNode; children: React.ReactNode }> = ({ icon, tone, title, detail, children }) => (
+  <div className="ob-row">
+    <span className={`ob-glyph ob-glyph--${tone}`}>{icon}</span>
+    <div className="ob-row__copy">
+      <strong>{title}</strong>
+      <span>{detail}</span>
+    </div>
+    <div className="ob-row__end">{children}</div>
+  </div>
+);
+
+function prefersDark(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+}
+
+export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void }> = ({ state, onDone }) => {
+  const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
+  const [step, setStep] = useState(0);
+  const key = STEPS[step];
+  const last = step === STEPS.length - 1;
+
+  // ---- Drafts for typed fields (saved when you move on) ----
+  const [userName, setUserName] = useState(state.userName || '');
+  const [city, setCity] = useState(state.profile?.city || '');
+  const [assistantName, setAssistantName] = useState(assistantNameOf(state));
+  const self = assistantName.trim() || 'Hollo';
+
+  // ---- Companion look (applied live) ----
+  const appearance = useMemo(() => normalizeAppearance(state.appearance), [state.appearance]);
+  const [look, setLook] = useState<CompanionLook>(() => appearance.companion ?? DEFAULT_COMPANION);
+  const pickLook = (next: CompanionLook) => {
+    setLook(next);
+    void bridge?.updateAppearance({ companion: next });
+  };
+
+  // ---- Voice preview ----
+  const [status, setStatus] = useState<OrbStatus>('idle');
+  const [voiceNote, setVoiceNote] = useState('');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => audioRef.current?.pause(), []);
+
+  const voice = state.voice;
+  const sttLang = voice.sttLang || 'auto';
+  const sample = (lang: SpeechLang) => {
+    const nameEn = state.persona?.addressAsEn?.trim() || userName.trim() || state.userName;
+    const nameHe = state.persona?.addressAsHe?.trim() || nameEn;
+    return lang === 'he'
+      ? `היי ${nameHe}, אני ${self}. אני כאן כדי לעזור לך להפיק את המיטב מהיום.`
+      : `Hi ${nameEn}, I’m ${self}. I’m here to help you make the most of today.`;
+  };
+  const playSample = async (lang: SpeechLang = sttLang === 'he-IL' ? 'he' : 'en') => {
+    if (!bridge?.ttsSynthesize) return;
+    audioRef.current?.pause();
+    setVoiceNote('');
+    setStatus('thinking');
+    try {
+      const res = await bridge.ttsSynthesize(sample(lang), { lang });
+      if (!res.ok || !res.audio) throw new Error(res.error || 'no audio');
+      const url = URL.createObjectURL(new Blob([new Uint8Array(res.audio)], { type: res.mime || 'audio/mpeg' }));
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        setStatus('idle');
+        URL.revokeObjectURL(url);
+      };
+      setStatus('speaking');
+      await audio.play();
+    } catch {
+      setStatus('idle');
+      setVoiceNote('The voice preview isn’t available right now — you can try it later in Settings → Voice.');
+    }
+  };
+  const statusLabel =
+    status === 'speaking' ? `${self} is speaking` : status === 'thinking' ? `${self} is getting ready` : 'Ready to listen';
+
+  // ---- Save + navigate ----
+  const commit = () => {
+    if (!bridge) return;
+    const n = userName.trim();
+    if (n && n !== state.userName) void bridge.setUserName(n);
+    if (city.trim() !== (state.profile?.city || '')) void bridge.updateProfile({ city: city.trim() });
+    if (self !== assistantNameOf(state)) void bridge.setAssistantName(self);
+  };
+  const go = (to: number) => {
+    commit();
+    audioRef.current?.pause();
+    setStatus('idle');
+    setStep(Math.max(0, Math.min(STEPS.length - 1, to)));
+  };
+  const finish = async () => {
+    commit();
+    audioRef.current?.pause();
+    try {
+      await bridge?.completeSetup();
+    } finally {
+      onDone();
+    }
+  };
+
+  // Move focus to the new headline so the step change is announced.
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    titleRef.current?.focus({ preventScroll: true });
+    titleRef.current?.closest('.ob-shell')?.scrollTo({ top: 0 });
+  }, [step]);
+
+  // ---- Theme (day / night) ----
+  const mode = state.appearance?.mode;
+  const dark = mode === 'dark' || ((mode === 'auto' || mode === 'system') && prefersDark());
+  const toggleTheme = () => void bridge?.updateAppearance({ mode: dark ? 'light' : 'dark' });
+
+  // ---- Apps ----
+  const privacy = state.privacy;
+  const tg = state.inbox?.telegram;
+  const tgSignedIn = Boolean(tg?.account) || tg?.status === 'ok';
+
+  // ---- Models ----
+  const policies = POLICIES.some((p) => p.id === state.routingPolicy)
+    ? POLICIES
+    : [...POLICIES, { id: state.routingPolicy, title: 'Cost saver', detail: 'The cheapest model that can do the job, with a cloud safety net.', icon: <Sparkles {...IC} />, tone: 'sand' }];
+  const enabledModels = state.models.filter((m) => m.enabled);
+  const localCount = enabledModels.filter((m) => m.tier === 'local').length;
+  const cloudCount = enabledModels.length - localCount;
+
+  const stage = (compact = false, talk = true) => (
+    <div className={`ob-stage${compact ? ' ob-stage--compact' : ''}`}>
+      <Character
+        status={status}
+        companion={look}
+        className="ob-stage__buddy"
+        onClick={talk ? () => void playSample() : undefined}
+      />
+      {talk && (
+        <span className="ob-status" data-tone={status} aria-live="polite">
+          <i />
+          {statusLabel}
+        </span>
+      )}
+    </div>
+  );
+
+  const COPY: Record<StepKey, [string, string, string]> = {
+    welcome: ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
+    you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you and where you live — I use it for greetings, weather and anything “near me”.'],
+    name: ['Name your assistant', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me.'],
+    character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
+    apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
+    features: ['Choose your features', 'Pick what you’ll use.', `Turn on what fits you. What needs an app from the last step can be switched on once that app is on. Change it any time in Settings → Plugins.`],
+    models: ['Choose how I think', 'Private, or powerful?', 'Models on this computer keep everything private; cloud models help with the hard questions.'],
+    voice: ['Find your voice', `Say hello to ${self}.`, 'Choose a language and a voice, then try a short preview.'],
+  };
+  const [eyebrow, title, detail] = COPY[key];
+
+  let content: React.ReactNode = null;
+  if (key === 'welcome') content = stage();
+  if (key === 'you')
+    content = (
+      <div className="ob-form">
+        <label className="ob-field">
+          <span>Your name</span>
+          <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="What should I call you?" dir="auto" autoComplete="given-name" autoFocus />
+        </label>
+        <label className="ob-field">
+          <span>Your city</span>
+          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Tel Aviv" dir="auto" autoComplete="address-level2" />
+        </label>
+        <div className="ob-field ob-field--wide">
+          <span>When we speak Hebrew, talk to me in</span>
+          <div className="ob-seg" role="radiogroup" aria-label="Hebrew address form">
+            {(
+              [
+                ['masculine', 'Masculine · זכר'],
+                ['feminine', 'Feminine · נקבה'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={state.persona.hebrewAddressForm === id}
+                onClick={() => void bridge?.updatePersona({ hebrewAddressForm: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  if (key === 'name')
+    content = (
+      <>
+        <div className="ob-stage ob-stage--compact">
+          <Character status="idle" companion={look} className="ob-stage__buddy" />
+          <span className="ob-bubble" dir="auto">
+            Hi, I’m <b>{self}</b>.
+          </span>
+        </div>
+        <div className="ob-naming">
+          {/* The name set like the board's wordmarks: serif, with the accent full stop */}
+          <div className="studio-name-mark ob-name-mark" dir="auto" aria-hidden>
+            {self}
+            <span>.</span>
+          </div>
+          <label className="ob-field ob-field--center">
+            <span className="ob-sr">Assistant name</span>
+            <input
+              className="ob-name-input"
+              value={assistantName}
+              maxLength={24}
+              onChange={(e) => setAssistantName(e.target.value)}
+              placeholder="Hollo"
+              dir="auto"
+              aria-label="Assistant name"
+              autoFocus
+            />
+          </label>
+          <div className="ob-suggest" role="group" aria-label="Name suggestions">
+            {NAME_SUGGESTIONS.map((n) => (
+              <button key={n} type="button" aria-pressed={self === n} onClick={() => setAssistantName(n)}>
+                {n}
+                {n === 'Hollo' && <small>default</small>}
+              </button>
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  if (key === 'character')
+    content = (
+      <>
+        {stage(true, false)}
+        <div className="ob-picker">
+          <CompanionPicker look={look} onChange={pickLook} />
+        </div>
+      </>
+    );
+  if (key === 'apps')
+    content = (
+      <div className="ob-list">
+        {(!state.hostPlatform || state.hostPlatform === 'darwin') && (
+          <Row icon={<MessageCircle {...IC} />} tone="sage" title="WhatsApp" detail="Chats and groups you pick · read on this computer">
+            <Toggle on={privacy.whatsappEnabled} label="Read WhatsApp on this computer" onChange={(v) => void bridge?.updatePrivacy({ whatsappEnabled: v })} />
+          </Row>
+        )}
+        <Row
+          icon={<Send {...IC} />}
+          tone="lilac"
+          title="Telegram"
+          detail={tgSignedIn || !privacy.telegramEnabled ? 'Saved channels and groups · read on this computer' : 'Sign in afterwards in Settings → Private messages'}
+        >
+          <Toggle on={privacy.telegramEnabled} label="Read Telegram" onChange={(v) => void bridge?.updatePrivacy({ telegramEnabled: v })} />
+        </Row>
+        <Row icon={<BellRing {...IC} />} tone="sand" title="Notifications" detail="Who’s waiting for you, never the message itself">
+          <Toggle on={privacy.notify} label="Notify me on this computer" onChange={(v) => void bridge?.updatePrivacy({ notify: v })} />
+        </Row>
+      </div>
+    );
+  if (key === 'features') content = <FeaturePicker state={state} />;
+  if (key === 'models')
+    content = (
+      <>
+        <div className="ob-list" role="radiogroup" aria-label={`How ${self} picks a model`}>
+          {policies.map((p) => {
+            const mode = p.id === 'privacy_strict' ? 'local_only' : p.id === 'cloud_only' ? 'cloud_only' : 'auto';
+            const on = state.modelRoutingMode === mode && (mode !== 'auto' || state.routingPolicy === p.id);
+            return (
+              <button key={p.id} type="button" role="radio" aria-checked={on} className="ob-row ob-row--choice" onClick={async () => {
+                if (p.id !== 'privacy_strict' && p.id !== 'cloud_only') await bridge?.updateRoutingPolicy(p.id);
+                await bridge?.setModelRoutingMode(mode);
+              }}>
+                <span className={`ob-glyph ob-glyph--${p.tone}`}>{p.icon}</span>
+                <span className="ob-row__copy">
+                  <strong>{p.title}</strong>
+                  <span>{p.detail}</span>
+                </span>
+                <span className="ob-radio" aria-hidden>
+                  {on && <Check size={13} strokeWidth={2.4} />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="ob-note">
+          {localCount} on this computer · {cloudCount} in the cloud. Choose models and keys in Settings → Models.
+        </p>
+      </>
+    );
+  if (key === 'voice')
+    content = (
+      <div className="ob-voice">
+        <span className="ob-glyph ob-glyph--rose ob-glyph--lg">
+          <Mic size={22} strokeWidth={1.6} />
+        </span>
+        <div className="ob-voice__controls">
+          <select className="ob-select" aria-label="Spoken language" value={sttLang} onChange={(e) => void bridge?.updateVoice({ sttLang: e.target.value as VoiceSettings['sttLang'] })}>
+            {LANGS.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+          {sttLang !== 'he-IL' && (
+            <select className="ob-select" aria-label="English voice" value={voice.voiceEn} onChange={(e) => void bridge?.updateVoice({ voiceEn: e.target.value })}>
+              {!EN_VOICES.some((v) => v.id === voice.voiceEn) && voice.voiceEn && <option value={voice.voiceEn}>{voice.voiceEn}</option>}
+              {EN_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {sttLang !== 'en-US' && (
+            <select className="ob-select" aria-label="Hebrew voice" value={voice.voiceHe} onChange={(e) => void bridge?.updateVoice({ voiceHe: e.target.value })}>
+              {!HE_VOICES.some((v) => v.id === voice.voiceHe) && voice.voiceHe && <option value={voice.voiceHe}>{voice.voiceHe}</option>}
+              {HE_VOICES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="ob-voice__controls">
+          <button type="button" className="ob-btn" onClick={() => void playSample()}>
+            <Volume2 size={17} strokeWidth={1.6} />
+            Play sample
+          </button>
+          {sttLang === 'auto' && (
+            <button type="button" className="ob-btn" onClick={() => void playSample('he')} lang="he" dir="rtl">
+              <Volume2 size={17} strokeWidth={1.6} />
+              דוגמה בעברית
+            </button>
+          )}
+        </div>
+        <label className="ob-inline-switch">
+          <Toggle on={voice.autoSpeakReplies} label="Speak replies aloud" onChange={(v) => void bridge?.updateVoice({ autoSpeakReplies: v })} />
+          Speak replies aloud
+        </label>
+        <span className="ob-status" data-tone={status} aria-live="polite">
+          <i />
+          {statusLabel}
+        </span>
+        {voiceNote && <p className="ob-note ob-note--tight">{voiceNote}</p>}
+      </div>
+    );
+
+  const isMac = typeof navigator !== 'undefined' && !(window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__ && /Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform || navigator.userAgent);
+
+  return (
+    <AssistantNameContext.Provider value={self}>
+      <main className="ob-shell" id="main-content">
+        <header className={`ob-top orion-drag${isMac ? ' ob-top--mac' : ''}`}>
+          <span className="ob-logo">
+            <HolloLogo />
+          </span>
+          <div className="ob-top__actions orion-no-drag">
+            <button type="button" className="ob-btn ob-btn--quiet" onClick={() => void finish()}>
+              Skip for now
+            </button>
+            <button type="button" className="ob-icon-btn" aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Switch to day' : 'Switch to night'} onClick={toggleTheme}>
+              {dark ? <Sun size={19} strokeWidth={1.6} /> : <Moon size={19} strokeWidth={1.6} />}
+            </button>
+          </div>
+        </header>
+
+        <form
+          className={`ob-card ob-card--${key}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (last) void finish();
+            else go(step + 1);
+          }}
+        >
+          <div className="ob-steps" role="progressbar" aria-label={`Step ${step + 1} of ${STEPS.length}`} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
+            {STEPS.map((s, i) => (
+              <i key={s} className={i <= step ? 'is-reached' : undefined} />
+            ))}
+          </div>
+          <p className="ob-eyebrow">{eyebrow}</p>
+          <h1 ref={titleRef} tabIndex={-1} dir="auto">
+            {title}
+          </h1>
+          <p className="ob-subhead">{detail}</p>
+          {content}
+          <div className="ob-actions">
+            {step > 0 && (
+              <button type="button" className="ob-btn" onClick={() => go(step - 1)}>
+                Back
+              </button>
+            )}
+            <button type="submit" className="ob-btn ob-btn--primary">
+              {last ? 'Open Hollo' : 'Continue'}
+            </button>
+          </div>
+        </form>
+      </main>
+    </AssistantNameContext.Provider>
+  );
+};

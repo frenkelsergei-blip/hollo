@@ -1,0 +1,130 @@
+{
+  "name": "hollo",
+  "productName": "Hollo",
+  "version": "1.0.0",
+  "description": "Hollo: a local-first personal AI companion for macOS and Windows, with voice, memory, multi-model routing and plugins.",
+  "license": "MIT",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
+    "dev:vite": "npm run vad:assets && vite",
+    "dev:electron": "npm run build:electron && wait-on tcp:5173 && electron . --dev-url=http://localhost:5173",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "npm run vad:assets && vite build",
+    "vad:assets": "node scripts/copy-vad-assets.mjs",
+    "build": "npm run build:electron && npm run build:renderer",
+    "build:site": "vite build --config site/vite.config.ts",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs",
+    "test:coding": "npm run build:electron && node --test scripts/test-coding-agents.cjs scripts/test-coding-jobs.cjs scripts/test-telegram-chat.cjs scripts/test-deep-research.cjs scripts/test-whatsapp-self.cjs",
+    "app:mac": "npm run build && (pkill -TERM -f \"Electron.app/Contents/MacOS/Electron $PWD\" || true) && sleep 1.5 && open -n node_modules/electron/dist/Electron.app --args \"$PWD\"",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win"
+  },
+  "dependencies": {
+    "@fontsource-variable/assistant": "^5.3.0",
+    "@fontsource-variable/dm-sans": "^5.3.0",
+    "@fontsource-variable/exo-2": "^5.3.0",
+    "@fontsource-variable/frank-ruhl-libre": "^5.3.0",
+    "@fontsource-variable/fraunces": "^5.3.0",
+    "@fontsource-variable/heebo": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/orbitron": "^5.3.0",
+    "@fontsource-variable/outfit": "^5.3.0",
+    "@fontsource-variable/playpen-sans": "^5.3.0",
+    "@fontsource-variable/rubik": "^5.3.0",
+    "@fontsource-variable/sora": "^5.3.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@fontsource-variable/syne": "^5.3.0",
+    "@fontsource-variable/unbounded": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0",
+    "@fontsource/secular-one": "^5.3.0",
+    "@fontsource/suez-one": "^5.3.0",
+    "@ricky0123/vad-web": "^0.0.31",
+    "3d-force-graph": "^1.80.3",
+    "lucide-react": "^0.511.0",
+    "msedge-tts": "^2.1.1",
+    "nodemailer": "^7.0.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-grid-layout": "^2.3.0",
+    "telegram": "^2.26.22",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.6",
+    "@types/node": "^22.15.17",
+    "@types/nodemailer": "^6.4.17",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "electron": "^35.3.0",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.1.6",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "app.hollo.desktop",
+    "productName": "Hollo",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "resources/**",
+      "scripts/whisper-server.py",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "scripts/whisper-server.py"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "resources/icon.png",
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Hollo listens when you talk to it.",
+        "NSAppleEventsUsageDescription": "Hollo can read Calendar, Reminders, Notes, Contacts and Mail when you ask."
+      }
+    },
+    "win": {
+      "icon": "resources/icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "icon": "resources/icon.png",
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility"
+    },
+    "npmRebuild": false
+  },
+  "homepage": "https://frenkelsergei-blip.github.io/hollo/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/frenkelsergei-blip/hollo.git"
+  },
+  "bugs": {
+    "url": "https://github.com/frenkelsergei-blip/hollo/issues"
+  }
+}

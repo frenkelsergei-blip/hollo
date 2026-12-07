@@ -1,0 +1,1351 @@
+// @ts-nocheck — plain JS, typed through ./index.ts
+/**
+ * Hollo's companion: a soft 3D creature built in code (Three.js), so every part can be animated and customized.
+ * The body is a lathe of a chosen silhouette; the face slides across the body surface (like turning its head);
+ * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
+ */
+import * as THREE from 'three';
+
+// ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
+export const SHAPES = {
+  egg: { H: 1.7, R: 0.8, f: (s, c) => c * (1 - 0.1 * s), face: 0.63 },
+  round: { H: 1.56, R: 0.86, f: (s, c) => Math.pow(c, 0.88) * (1 - 0.05 * s), face: 0.57, arm: 0.42 },
+  pear: { H: 1.82, R: 0.84, f: (s, c) => c * (0.72 + 0.32 / (1 + Math.exp(3.4 * (s - 0.05)))), face: 0.71, arm: 0.49 },
+  bean: { H: 1.9, R: 0.68, f: (s, c) => Math.pow(c, 0.62) * (1 - 0.07 * s) * (1 - 0.035 * Math.exp(-(((s - 0.12) / 0.3) ** 2))), face: 0.68 },
+  // head on a body, with a soft neck — where a scarf naturally sits
+  peanut: { H: 1.9, R: 0.78, f: (s, c) => c * (0.93 - 0.03 * s) * (1 - 0.13 * Math.exp(-(((s - 0.12) / 0.22) ** 2))), face: 0.74, arm: 0.47, armZ: 0.12 },
+  // a soft drop with a little point on top
+  drop: { H: 1.8, R: 0.84, f: (s, c) => c * Math.pow((1 - s) / 2, 0.3) * 1.2, face: 0.52, arm: 0.36 },
+};
+
+/**
+ * A soft light rim round the silhouette (the concept's velvety edge glow that makes the figures read
+ * as round, not flat). Shared uniforms, so the stage can warm it at night.
+ */
+export const RIM = { color: { value: new THREE.Color('#ffcf98') }, strength: { value: 0.55 }, power: { value: 2.0 } };
+export function withRim<M extends THREE.Material>(m: M, scale = 1, floor = 0): M {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = RIM.color;
+    shader.uniforms.uRim = RIM.strength;
+    shader.uniforms.uRimPow = RIM.power;
+    shader.uniforms.uRimScale = { value: scale };
+    shader.uniforms.uRimFloor = { value: floor };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform vec3 uRimColor; uniform float uRim; uniform float uRimPow; uniform float uRimScale; uniform float uRimFloor;\nvoid main() {')
+      .replace('#include <opaque_fragment>', `
+        float rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), uRimPow);
+        // brightest on the upper sides, gone at the base where the body meets its shadow
+        rimF *= mix(uRimFloor, 1.0, smoothstep(-0.55, 0.25, normal.y));
+        outgoingLight += uRimColor * rimF * uRim * uRimScale;
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `rim${scale}_${floor}`;
+  m.userData.rim = true;
+  return m;
+}
+
+export const IRIS = { ink: '#2c1a22', brown: '#8a5a3c', blue: '#3f7fc4', green: '#4f9a6a', amber: '#d69032' };
+
+const UP = new THREE.Vector3(0, 0, 1);
+const Y = new THREE.Vector3(0, 1, 0);
+
+// ---------- textures ----------
+function canvas(size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return [c, c.getContext('2d')];
+}
+function fuzzTexture() {
+  const [c, x] = canvas(256);
+  x.fillStyle = '#808080';
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2400; i++) {
+    const px = hash(i * 3) * 256;
+    const py = hash(i * 3 + 1) * 256;
+    const r = 1.6 + hash(i * 3 + 2) * 3.2;
+    const v = Math.floor(110 + hash(i * 7 + 5) * 135);
+    x.fillStyle = `rgba(${v},${v},${v},0.45)`;
+    x.beginPath();
+    x.arc(px, py, r, 0, Math.PI * 2);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(5, 4);
+  return t;
+}
+function clayTexture() {
+  // soft lumps and thumb-marks: low-res noise scaled up smoothly
+  const [s, sx] = canvas(48);
+  const img = sx.createImageData(48, 48);
+  for (let i = 0; i < 48 * 48; i++) {
+    const v = 110 + Math.random() * 120;
+    img.data.set([v, v, v, 255], i * 4);
+  }
+  sx.putImageData(img, 0, 0);
+  const [c, x] = canvas(512);
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(s, 0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 2);
+  return t;
+}
+/** Lens texture, unlit so both lenses always read the same: tinted (shades) or a faint clear glass, each with one soft glint. */
+const lensCache = {};
+function lensTexture(dark) {
+  const key = dark ? 'dark' : 'clear';
+  if (lensCache[key]) return lensCache[key];
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  if (dark) {
+    const grad = g.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, '#463a58');
+    grad.addColorStop(0.6, '#1c1724');
+    grad.addColorStop(1, '#2a2235');
+    g.fillStyle = grad;
+  } else g.fillStyle = 'rgba(235,245,255,0.10)';
+  g.fillRect(0, 0, 128, 128);
+  g.save();
+  g.translate(64, 64);
+  g.rotate(-0.7);
+  g.fillStyle = dark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.32)';
+  g.beginPath();
+  g.ellipse(0, -30, 40, 7, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  lensCache[key] = t;
+  return t;
+}
+
+function knitTexture() {
+  const [c, x] = canvas(256);
+  x.fillStyle = '#808080';
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 16; i++) {
+    const g = x.createLinearGradient(i * 16, 0, i * 16 + 16, 0);
+    g.addColorStop(0, '#5a5a5a');
+    g.addColorStop(0.5, '#d8d8d8');
+    g.addColorStop(1, '#5a5a5a');
+    x.fillStyle = g;
+    x.fillRect(i * 16, 0, 16, 256);
+  }
+  for (let j = 0; j < 32; j++) {
+    x.fillStyle = 'rgba(0,0,0,0.18)';
+    x.fillRect(0, j * 8, 256, 1.5);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function radialTexture(inner, outer) {
+  const [c, x] = canvas(128);
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, inner);
+  g.addColorStop(1, outer);
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+/** A round white glint with a soft edge, like the concept's eye highlight. */
+let glintTex = null;
+function glintTexture() {
+  if (glintTex) return glintTex;
+  const [c, x] = canvas(64);
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.97)');
+  g.addColorStop(0.72, 'rgba(255,250,245,0.45)');
+  g.addColorStop(1, 'rgba(255,250,245,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  glintTex = new THREE.CanvasTexture(c);
+  glintTex.colorSpace = THREE.SRGBColorSpace;
+  return glintTex;
+}
+const irisCache = new Map();
+function irisTexture(hex) {
+  if (irisCache.has(hex)) return irisCache.get(hex);
+  const [c, x] = canvas(256);
+  const C = 128;
+  const col = new THREE.Color(hex);
+  const glow = '#' + col.clone().lerp(new THREE.Color('#ffffff'), 0.04).getHexString();
+  // dark eye with the iris colour rising softly from below — simple, clean, no rings
+  const g = x.createRadialGradient(C, C * 1.75, C * 0.2, C, C * 1.75, C * 1.3); // a soft lift along the bottom, not a spot
+  g.addColorStop(0, glow);
+  g.addColorStop(0.45, hex);
+  g.addColorStop(1, 'rgba(26,17,16,0)');
+  x.fillStyle = '#1a1110';
+  x.beginPath();
+  x.arc(C, C, C, 0, Math.PI * 2);
+  x.fill();
+  x.save();
+  x.clip();
+  x.globalAlpha = 0.4; // only a whisper of the iris colour: the concept's eye reads as one deep, even dark
+  x.fillStyle = g;
+  x.fillRect(0, 0, 256, 256);
+  x.restore();
+  // fade the rim into the eyeball
+  x.globalCompositeOperation = 'destination-in';
+  const m = x.createRadialGradient(C, C, C * 0.86, C, C, C);
+  m.addColorStop(0, 'rgba(0,0,0,1)');
+  m.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = m;
+  x.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  irisCache.set(hex, t);
+  return t;
+}
+/** A spherical cap facing +z with flat (planar) UVs — the iris, curved to sit on the eyeball. */
+function capGeometry(r, theta) {
+  const g = new THREE.SphereGeometry(r, 48, 24, 0, Math.PI * 2, 0, theta);
+  g.rotateX(Math.PI / 2);
+  const pos = g.attributes.position;
+  const uv = g.attributes.uv;
+  const m = r * Math.sin(theta);
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, 0.5 + pos.getX(i) / (2 * m), 0.5 + pos.getY(i) / (2 * m));
+  return g;
+}
+
+const MATERIALS = {
+  // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
+  plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
+  clay: { roughness: 0.42, sheen: 0, sheenRoughness: 0.8, clearcoat: 0.24, clearcoatRoughness: 0.35, bump: 'clay', bumpScale: 0.32 },
+  vinyl: { roughness: 0.36, sheen: 0.18, sheenRoughness: 0.6, clearcoat: 0.35, clearcoatRoughness: 0.28, bump: null, bumpScale: 0 },
+};
+
+/** A fan-triangulated patch projected onto the body (mouth, tongue, cheeks). Fixed vertex count, updated in place. */
+function makePatch(n, material) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3));
+  const uv = new Float32Array((n + 1) * 2);
+  uv[0] = uv[1] = 0.5;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    uv[(i + 1) * 2] = 0.5 + Math.cos(a) * 0.5;
+    uv[(i + 1) * 2 + 1] = 0.5 + Math.sin(a) * 0.5;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const idx = [];
+  for (let i = 0; i < n; i++) idx.push(0, i + 1, ((i + 1) % n) + 1);
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, material);
+  m.frustumCulled = false;
+  return { mesh: m, n, local: new Float32Array((n + 1) * 2) };
+}
+
+/** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
+function sweep(fn, nu, nv, closedU = false, color = null) {
+  const pos = [];
+  const uv = [];
+  const col = [];
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= nu; i++) {
+    for (let j = 0; j <= nv; j++) {
+      fn(i / nu, j / nv, p);
+      pos.push(p.x, p.y, p.z);
+      uv.push(i / nu, j / nv);
+      if (color) {
+        const c = color(i / nu, j / nv);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+  }
+  const idx = [];
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const a = i * (nv + 1) + j, b = (i + 1) * (nv + 1) + j;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A scarf/hat colour that suits the body: picked from a small curated palette by body hue. */
+function companionAccent(base) {
+  const hsl = {};
+  base.getHSL(hsl);
+  const h = hsl.h;
+  if (hsl.s < 0.2) return new THREE.Color('#b8483a'); // oat / neutral → brick red
+  if (h < 0.2 || h > 0.93) return new THREE.Color('#34507d'); // warm → navy
+  if (h < 0.45) return new THREE.Color('#c25a44'); // green → terracotta
+  if (h < 0.7) return new THREE.Color('#e39a3b'); // blue → mustard
+  return new THREE.Color('#e7b04a'); // purple / pink → honey
+}
+
+const hash = (i) => {
+  const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' };
+
+export class Companion {
+  constructor() {
+    this.root = new THREE.Group();
+    this.pivot = new THREE.Group(); // squash, lean
+    this.root.add(this.pivot);
+    this.opts = { ...DEFAULTS };
+    this.p = {
+      lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0,
+      earPerk: 0, earDroop: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
+      gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, chin: 0,
+      mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
+    };
+    this.tex = { fuzz: fuzzTexture(), clay: clayTexture(), knit: knitTexture() };
+
+    this.bodyMat = withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true }));
+    this.body = new THREE.Mesh(new THREE.BufferGeometry(), this.bodyMat);
+    this.body.castShadow = true;
+    this.body.receiveShadow = true;
+    this.pivot.add(this.body);
+
+    this.limbMat = withRim(new THREE.MeshPhysicalMaterial(), 1);
+    this.earMat = withRim(new THREE.MeshPhysicalMaterial(), 0.85);
+    this.accentMat = withRim(new THREE.MeshPhysicalMaterial(), 0.8);
+    this.darkMat = new THREE.MeshPhysicalMaterial({ color: '#2c1f2e', roughness: 0.55 });
+
+    // ---- eyes: soft dark eyeball, iris colour glowing from below, one highlight; closed & happy curves ----
+    this.irisMat = new THREE.MeshBasicMaterial({ map: irisTexture(IRIS.ink), transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    // the concept's eyes: a deep glossy oval, almost black with a warm plum cast, one soft white glint
+    const ballMat = new THREE.MeshPhysicalMaterial({ color: '#1c1016', roughness: 1, specularIntensity: 0, envMapIntensity: 0 });
+    const hlMat = new THREE.MeshBasicMaterial({ map: glintTexture(), transparent: true, depthWrite: false });
+    this.eyes = [-1, 1].map((side) => {
+      const g = new THREE.Group();
+      const shape = new THREE.Group(); // non-uniform scale: an oval eye
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 40, 24), ballMat);
+      const irisPivot = new THREE.Group();
+      const iris = new THREE.Mesh(capGeometry(0.1215, 0.92), this.irisMat);
+      irisPivot.add(iris);
+      shape.add(ball, irisPivot);
+      const hl1 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), hlMat); // one round, soft white glint
+      const hl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), hlMat); // kept for older looks; hidden
+      const closed = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.017, 10, 32, Math.PI), this.darkMat);
+      closed.rotation.z = Math.PI; // ‿ a calm closed eye
+      const happy = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.02, 10, 32, Math.PI), this.darkMat); // ∩
+      g.add(shape, hl1, hl2, closed, happy);
+      this.pivot.add(g);
+      return { g, shape, irisPivot, hl1, hl2, closed, happy, side };
+    });
+
+    this.brows = [-1, 1].map((side) => {
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.09, 6, 12), this.darkMat);
+      this.pivot.add(m);
+      return { m, side };
+    });
+
+    this.mouth = makePatch(48, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.tongue = makePatch(28, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -4 }));
+    const cheekMat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(255,118,140,0.8)', 'rgba(255,118,140,0)'), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    this.cheeks = [-1, 1].map(() => makePatch(24, cheekMat));
+    for (const p of [this.mouth, this.tongue, ...this.cheeks]) this.pivot.add(p.mesh);
+
+    this.dots = [0, 1, 2].map((i) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.05 + i * 0.018, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.4, sheen: 1 }));
+      this.root.add(m);
+      return m;
+    });
+
+    this.limbs = new THREE.Group();
+    this.earGroup = new THREE.Group();
+    this.acc = new THREE.Group(); // body-fixed accessories
+    this.faceAcc = new THREE.Group(); // glasses: follow the face
+    this.pivot.add(this.limbs, this.earGroup, this.acc, this.faceAcc);
+    this.feetGroup = new THREE.Group();
+    this.root.add(this.feetGroup);
+    this.configure(this.opts);
+  }
+
+  // ---------- surface ----------
+  radiusAt(y) {
+    const { H, R, f } = this.shape;
+    const s = THREE.MathUtils.clamp((2 * y) / H - 1, -0.9999, 0.9999);
+    return R * f(s, Math.sqrt(1 - s * s));
+  }
+  surface(y, phi, off = 0, out = new THREE.Vector3()) {
+    const n = this.normalAt(y, phi);
+    const r = this.radiusAt(y);
+    return out.set(r * Math.sin(phi), y, r * Math.cos(phi)).addScaledVector(n, off);
+  }
+  normalAt(y, phi, out = new THREE.Vector3()) {
+    const dr = (this.radiusAt(y + 0.004) - this.radiusAt(y - 0.004)) / 0.008;
+    return out.set(Math.sin(phi), -dr, Math.cos(phi)).normalize();
+  }
+  /** Orient an object so its local x = along the surface sideways, y = up the surface, z = out of it. */
+  orientOn(obj, y, phi, roll = 0) {
+    const n = this.normalAt(y, phi);
+    const side = new THREE.Vector3(Math.cos(phi), 0, -Math.sin(phi));
+    const up = new THREE.Vector3().crossVectors(n, side).normalize();
+    obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, n));
+    if (roll) obj.rotateZ(roll);
+  }
+  placeOnFace(obj, y, phi, off, roll = 0) {
+    this.surface(y, phi, off, obj.position);
+    obj.quaternion.setFromUnitVectors(UP, this.normalAt(y, phi));
+    if (roll) obj.rotateZ(roll);
+  }
+
+  buildBody() {
+    const { H, R, f } = this.shape;
+    const pts = [];
+    for (let i = 0; i <= 80; i++) {
+      const th = -Math.PI / 2 + (i / 80) * Math.PI;
+      const s = Math.sin(th);
+      pts.push(new THREE.Vector2(Math.max(0.0001, R * f(s, Math.cos(th))), (H / 2) * (1 + s)));
+    }
+    const g = new THREE.LatheGeometry(pts, 112);
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+    this.body.geometry.dispose();
+    this.body.geometry = g;
+  }
+
+  configure(next) {
+    const shapeChanged = !this.shape || (next.shape && next.shape !== this.opts.shape);
+    Object.assign(this.opts, next);
+    this.shape = SHAPES[this.opts.shape] || SHAPES.egg;
+    if (shapeChanged) this.buildBody();
+    const { H } = this.shape;
+    this.faceY = this.shape.face * H;
+
+    const base = new THREE.Color(this.opts.color);
+    this.base = base;
+    const belly = base.clone().lerp(new THREE.Color('#fff5e6'), 0.64);
+    const accent = base.clone().offsetHSL(0.015, 0.1, 0).multiplyScalar(0.56);
+    const maskCol = base.clone().offsetHSL(0.01, 0.06, 0).multiplyScalar(0.42);
+    const shade = base.clone().offsetHSL(0.015, 0.04, 0).multiplyScalar(0.68);
+    const deep = base.clone().offsetHSL(-0.012, 0.14, -0.1);
+    this.accent = accent;
+    const mk = this.opts.markings;
+
+    // ---- body colors: gentle top light, soft shaded base, belly and markings ----
+    const pos = this.body.geometry.attributes.position;
+    const col = this.body.geometry.attributes.color;
+    const c = new THREE.Color();
+    // curated + hashed spots distributed on front-sides, forehead, and body (avoiding the center of the face)
+    const spots = [
+      { y: H * 0.88, phi: 0.34, r: 0.11 },
+      { y: H * 0.84, phi: -0.45, r: 0.095 },
+      { y: H * 0.42, phi: 0.56, r: 0.13 },
+      { y: H * 0.28, phi: -0.52, r: 0.12 },
+      { y: H * 0.22, phi: 0.22, r: 0.1 },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        y: H * (0.24 + hash(i) * 0.62),
+        phi: (hash(i + 40) * 2 - 1) * Math.PI * 0.9,
+        r: 0.09 + hash(i + 80) * 0.08,
+      })),
+    ];
+    // where the arms meet the body: a soft occlusion shadow so they read as attached (concept)
+    const armY = (this.shape.arm || 0.45) * H;
+    const armR = Math.max(this.radiusAt(armY), this.radiusAt(Math.max(0.1 * H, armY - 0.18)) * 0.94);
+    const armZ = this.shape.armZ || 0.06;
+    const jointShade = base.clone().offsetHSL(-0.01, 0.12, -0.2);
+    const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const phi = Math.atan2(x, z);
+      const rr = this.radiusAt(y);
+      c.copy(base).offsetHSL(0, 0.06, -0.045); // a touch richer than the swatch: the lights lift it back
+      if (mk === 'spots') {
+        for (const s of spots) {
+          // keep spots off the immediate eye/mouth area so the face stays clear
+          if (Math.abs(phi) < 0.42 && Math.abs(y - this.faceY + 0.06) < 0.24) continue;
+          let dphi = Math.abs(phi - s.phi);
+          if (dphi > Math.PI) dphi = 2 * Math.PI - dphi;
+          const d = Math.hypot(y - s.y, dphi * rr);
+          if (d < s.r) c.lerp(accent, 1 - THREE.MathUtils.smoothstep(d, s.r * 0.68, s.r));
+        }
+      } else if (mk === 'stripes') {
+        const sideWrap = THREE.MathUtils.smoothstep(Math.abs(phi), 0.38, 0.82);
+        const v = Math.sin((y / H) * 25 + Math.sin(phi * 2.4) * 0.75);
+        c.lerp(accent, sideWrap * THREE.MathUtils.smoothstep(v, 0.28, 0.56));
+        // forehead tabby stripes
+        const fh = THREE.MathUtils.smoothstep(y, this.faceY + 0.2, this.faceY + 0.32) * (1 - THREE.MathUtils.smoothstep(y, H * 0.9, H * 0.98));
+        const fhMask = 1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.22, 0.44);
+        const fhBands = THREE.MathUtils.smoothstep(Math.cos(phi * 18), 0.3, 0.65);
+        c.lerp(accent, fh * fhMask * fhBands);
+      } else if (mk === 'belly') {
+        // a big, softly blended cream belly (the concept's look), fading out at the sides
+        const d = Math.hypot((y - 0.28 * H) / (0.3 * H), phi / 1.0);
+        c.lerp(belly, z > 0 ? 1 - THREE.MathUtils.smoothstep(d, 0.5, 1.05) : 0);
+      } else if (mk === 'mask') {
+        // distinct eye-band mask + soft cream lower muzzle/belly
+        const bd = Math.hypot((y - 0.28 * H) / (0.2 * H), phi / 0.72);
+        c.lerp(belly, z > 0 ? 1 - THREE.MathUtils.smoothstep(bd, 0.7, 1.0) : 0);
+        const md = Math.hypot((y - (this.faceY + 0.02)) / 0.19, phi / 0.88);
+        c.lerp(maskCol, z > 0 ? 1 - THREE.MathUtils.smoothstep(md, 0.68, 0.96) : 0);
+      }
+      // painted volume, like the concept's figures: the sides and back turn a deeper, richer tone
+      // (never grey), the top catches the warm light
+      const edge = THREE.MathUtils.smoothstep(Math.abs(phi), 0.6, 2.1);
+      c.lerp(deep, 0.4 * edge);
+      c.lerp(new THREE.Color('#fff1e4'), 0.05 * Math.pow(y / H, 2)); // top catches the warm light
+      c.lerp(shade, 1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H)); // contact shade
+      if (hatY) {
+        // the hat's soft shadow on the brow, darkest just under the brim
+        const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
+        c.lerp(jointShade, 0.6 * under * (z > 0 ? 1 : 0.5));
+      }
+      for (const side of [-1, 1]) {
+        const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
+        c.lerp(jointShade, 0.62 * (1 - THREE.MathUtils.smoothstep(d, 0.03, 0.26)));
+      }
+      col.setXYZ(i, c.r, c.g, c.b);
+    }
+    col.needsUpdate = true;
+
+    const mat = MATERIALS[this.opts.material] || MATERIALS.plush;
+    const bump = mat.bump ? this.tex[mat.bump] : null;
+    for (const m of [this.bodyMat, this.limbMat, this.accentMat, this.earMat]) {
+      Object.assign(m, { roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat, clearcoatRoughness: mat.clearcoatRoughness, bumpMap: bump, bumpScale: mat.bumpScale });
+      // a warm, saturated velvet glow at the rims (a white sheen washes the colour out)
+      m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), 0.5);
+      m.needsUpdate = true;
+    }
+    this.limbMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // same tone as the body; only the joints are shaded // the hands sit a shade deeper than the body
+    this.earMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // ears match the fur, so they read as one figure
+    this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
+    this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
+    this.irisMat.needsUpdate = true;
+
+    this.buildLimbs();
+    this.buildEars();
+    this.buildAccessories();
+    this.shadeAll();
+  }
+
+  /** Every soft part of the figure (hat, antennae, scarf...) gets the same edge light and casts a soft shadow, so it reads as one lit object. */
+  shadeAll() {
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    for (const grp of [this.acc, this.earGroup, this.limbs, this.feetGroup]) {
+      grp.traverse((n) => {
+        if (!n.isMesh) return;
+        n.castShadow = true;
+        n.receiveShadow = true;
+        const mats = Array.isArray(n.material) ? n.material : [n.material];
+        for (const m of mats) {
+          if (!(m.isMeshStandardMaterial) || m.userData.rim || m.metalness > 0.5 || !m.color || lum(m.color) < 0.04) continue;
+          withRim(m, 0.8);
+          m.needsUpdate = true;
+        }
+      });
+    }
+  }
+
+  buildLimbs() {
+    this.limbs.clear();
+    this.feetGroup.clear();
+    const { H, R } = this.shape;
+    const sy = (this.shape.arm || 0.45) * H;
+    // mitten arm: narrow at the shoulder, round at the hand, a little flat
+    const armGeo = new THREE.CapsuleGeometry(0.08, 0.2, 12, 24);
+    const ap = armGeo.attributes.position;
+    for (let i = 0; i < ap.count; i++) {
+      const t = (ap.getY(i) + 0.18) / 0.36; // 0 = hand, 1 = shoulder
+      const k = 1.06 - 0.32 * t * t;
+      ap.setX(i, ap.getX(i) * k);
+      ap.setZ(i, ap.getZ(i) * k * 0.8);
+    }
+    armGeo.computeVertexNormals();
+    // darker toward the shoulder, where the arm tucks into the body
+    const armCol = new Float32Array(ap.count * 3);
+    for (let i = 0; i < ap.count; i++) {
+      const t = THREE.MathUtils.clamp((ap.getY(i) + 0.18) / 0.36, 0, 1);
+      const f = 1 - 0.32 * THREE.MathUtils.smoothstep(t, 0.6, 1) - 0.1 * THREE.MathUtils.smoothstep(-ap.getZ(i), 0, 0.08);
+      armCol.set([f, f * 0.95, f * 0.92], i * 3);
+    }
+    armGeo.setAttribute('color', new THREE.BufferAttribute(armCol, 3));
+    const armMat = withRim(this.limbMat.clone(), 1.5, 0.75); // the same lit edge as the body, so the arms belong to it
+    armMat.vertexColors = true;
+    this.arms = [-1, 1].map((side) => {
+      const pv = new THREE.Group();
+      // ensure the arm clears any wider lower curve (e.g. peanut/pear) so it's always visible in idle
+      const shoulderR = Math.max(this.radiusAt(sy), this.radiusAt(Math.max(0.1 * H, sy - 0.18)) * 0.94);
+      pv.position.set(side * (shoulderR - 0.05), sy, this.shape.armZ || 0.06);
+      const m = new THREE.Mesh(armGeo, armMat);
+      m.position.set(side * 0.065, -0.14, 0.03);
+      m.rotation.set(-0.14, 0, side * 0.38); // hugs the body a little, as in the concept
+      m.castShadow = true;
+      pv.add(m);
+      this.limbs.add(pv);
+      return { pv, side };
+    });
+    // feet: plump, rounded beans that peek out in front of the body (concept), a touch lighter than the fur
+    const footGeo = new THREE.SphereGeometry(0.15, 40, 24);
+    const fp = footGeo.attributes.position;
+    for (let i = 0; i < fp.count; i++) {
+      const y = fp.getY(i);
+      // a softly flattened sole so they sit on the floor
+      if (y < -0.06) fp.setY(i, -0.06 - (y + 0.06) * 0.35);
+    }
+    footGeo.computeVertexNormals();
+    // shaded at the back, where the body hangs over them, and round the sole (concept)
+    const footCol = new Float32Array(fp.count * 3);
+    for (let i = 0; i < fp.count; i++) {
+      const back = THREE.MathUtils.smoothstep(-fp.getZ(i), -0.02, 0.14);
+      const sole = THREE.MathUtils.smoothstep(-fp.getY(i), 0.02, 0.08);
+      const f = 1 - 0.26 * back - 0.16 * sole;
+      footCol.set([f, f * 0.94, f * 0.9], i * 3);
+    }
+    footGeo.setAttribute('color', new THREE.BufferAttribute(footCol, 3));
+    const footMat = withRim(this.opts.markings === 'spots' || this.opts.markings === 'stripes' ? this.accentMat.clone() : this.limbMat.clone(), 1.2, 0.5);
+    footMat.vertexColors = true;
+    if (this.opts.markings !== 'spots' && this.opts.markings !== 'stripes') footMat.color = this.base.clone().offsetHSL(0, 0.06, -0.045);
+    for (const side of [-1, 1]) {
+      const m = new THREE.Mesh(footGeo, footMat);
+      m.scale.set(1.24, 0.68, 1.34);
+      m.position.set(side * 0.36 * R, 0.063, 0.5 * R);
+      m.rotation.y = side * 0.22;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.feetGroup.add(m);
+    }
+  }
+
+  buildEars() {
+    this.earGroup.clear();
+    const { H } = this.shape;
+    // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
+    const innerMat = new THREE.MeshPhysicalMaterial({ color: this.base.clone().lerp(new THREE.Color('#ff9f8c'), 0.3), roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
+    innerMat.userData.flatTint = '#f8cfc2'; // the flat line-art style keeps a pink inner ear
+    const type = this.opts.ears;
+    this.ears = [];
+    if (type === 'none') return;
+    for (const side of [-1, 1]) {
+      const pv = new THREE.Group();
+      let baseZ = 0;
+      if (type === 'bear') {
+        const y = 0.87 * H;
+        pv.position.set(side * this.radiusAt(y) * 0.86, y, 0.02);
+        const outer = new THREE.Mesh(new THREE.SphereGeometry(0.19, 28, 18), this.earMat);
+        outer.scale.set(1, 1, 0.55);
+        outer.position.y = 0.1;
+        const inn = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 14), innerMat);
+        inn.scale.set(1, 1, 0.4);
+        inn.position.set(0, 0.1, 0.07);
+        outer.castShadow = true;
+        pv.add(outer, inn);
+        baseZ = -side * 0.28;
+      } else if (type === 'cat') {
+        const y = 0.86 * H;
+        pv.position.set(side * this.radiusAt(y) * 0.65, y, 0.09);
+        const catEarGeo = (w, h) => {
+          const s = new THREE.Shape();
+          s.moveTo(-w, -0.02);
+          s.quadraticCurveTo(-w * 0.95, h * 0.45, -w * 0.18, h * 0.92);
+          s.quadraticCurveTo(0, h * 1.04, w * 0.18, h * 0.92);
+          s.quadraticCurveTo(w * 0.95, h * 0.45, w, -0.02);
+          s.closePath();
+          const g = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.032, bevelSegments: 8, curveSegments: 20 });
+          g.translate(0, 0, -0.025);
+          return g;
+        };
+        const outer = new THREE.Mesh(catEarGeo(0.145, 0.29), this.earMat);
+        outer.position.y = 0.04;
+        const inn = new THREE.Mesh(catEarGeo(0.085, 0.19), innerMat);
+        inn.scale.set(1, 1, 0.55);
+        inn.position.set(0, 0.05, 0.042);
+        outer.castShadow = true;
+        pv.add(outer, inn);
+        pv.rotation.x = 0.14;
+        baseZ = -side * 0.3;
+      } else if (type === 'lop') {
+        const y = 0.84 * H;
+        pv.position.set(side * (this.radiusAt(y) + 0.02), y, 0.04);
+        const outer = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.42, 10, 18), this.earMat);
+        outer.scale.set(1, 1, 0.5);
+        outer.position.set(side * 0.06, -0.26, 0);
+        const inn = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.32, 8, 14), innerMat);
+        inn.scale.set(1, 1, 0.35);
+        inn.position.set(side * 0.06, -0.26, 0.045);
+        outer.castShadow = true;
+        pv.add(outer, inn);
+        baseZ = side * 0.32;
+      } else if (type === 'antenna') {
+        const y = 0.95 * H;
+        pv.position.set(side * this.radiusAt(y) * 0.55, y, 0);
+        // body-coloured stalks; longer under a hat so they still stand out above it (as in the concept)
+        const len = this.opts.head && this.opts.head !== 'none' ? 0.6 : 0.36;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, len, 16), this.earMat);
+        stalk.position.y = len / 2;
+        stalk.castShadow = true;
+        const bob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 18), this.accentMat);
+        bob.position.y = len + 0.03;
+        bob.castShadow = true;
+        pv.add(stalk, bob);
+        baseZ = -side * 0.3;
+      } else {
+        // bunny: soft paddle ears, narrow at the root and fullest above the middle, with a softly
+        // blended inner ear (concept), splayed a little outwards
+        const y = 0.91 * H;
+        pv.position.set(side * this.radiusAt(y) * 0.62, y - 0.03, 0);
+        const leaf = (r, len, depth) => {
+          const g = new THREE.CapsuleGeometry(r, len, 12, 24);
+          const gp = g.attributes.position;
+          const half = len / 2 + r;
+          for (let i = 0; i < gp.count; i++) {
+            const t = (gp.getY(i) + half) / (2 * half); // 0 at the root, 1 at the tip
+            const w = 0.72 + 0.38 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.85);
+            gp.setXYZ(i, gp.getX(i) * w, gp.getY(i), gp.getZ(i) * depth);
+          }
+          g.computeVertexNormals();
+          return g;
+        };
+        const outer = new THREE.Mesh(leaf(0.145, 0.44, 0.52), this.earMat);
+        outer.position.y = 0.34;
+        const inn = new THREE.Mesh(leaf(0.095, 0.32, 0.22), innerMat);
+        inn.position.set(0, 0.35, 0.062);
+        outer.castShadow = true;
+        pv.add(outer, inn);
+        pv.rotation.x = -0.08;
+        baseZ = -side * 0.33;
+      }
+      pv.userData.baseZ = baseZ;
+      pv.rotation.z = baseZ;
+      this.earGroup.add(pv);
+      this.ears.push({ pv, side, type });
+    }
+  }
+
+  // ---------- accessories, fitted to this body ----------
+  lathe(y0, off, segs = 28) {
+    const { H } = this.shape;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const y = y0 + ((H - y0) * i) / segs;
+      const n = this.normalAt(Math.min(y, H * 0.9995), 0);
+      pts.push(new THREE.Vector2(Math.max(0.0001, this.radiusAt(y) + n.z * off), y + n.y * off));
+    }
+    pts.push(new THREE.Vector2(0.0001, H + off));
+    return new THREE.LatheGeometry(pts, 96);
+  }
+  bow(color) {
+    const g = new THREE.Group();
+    const c = new THREE.Color(color);
+    const m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.45, sheen: 0.7, sheenRoughness: 0.4, sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.4), clearcoat: 0.1 });
+    const wing = new THREE.Shape();
+    wing.moveTo(0.02, -0.028);
+    wing.quadraticCurveTo(0.09, -0.04, 0.15, -0.072);
+    wing.quadraticCurveTo(0.185, -0.085, 0.188, -0.04);
+    wing.lineTo(0.188, 0.04);
+    wing.quadraticCurveTo(0.185, 0.085, 0.15, 0.072);
+    wing.quadraticCurveTo(0.09, 0.04, 0.02, 0.028);
+    wing.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wing, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.026, bevelSize: 0.018, bevelSegments: 8, curveSegments: 24 });
+    wingGeo.translate(0, 0, -0.01);
+    for (const s of [-1, 1]) {
+      const w = new THREE.Mesh(wingGeo, m);
+      w.scale.x = s;
+      w.rotation.y = s * 0.2; // wrap toward the body
+      w.castShadow = true;
+      g.add(w);
+    }
+    const k = new THREE.Shape();
+    const kw = 0.034, kh = 0.04, kr = 0.016;
+    k.moveTo(-kw + kr, -kh);
+    k.lineTo(kw - kr, -kh);
+    k.quadraticCurveTo(kw, -kh, kw, -kh + kr);
+    k.lineTo(kw, kh - kr);
+    k.quadraticCurveTo(kw, kh, kw - kr, kh);
+    k.lineTo(-kw + kr, kh);
+    k.quadraticCurveTo(-kw, kh, -kw, kh - kr);
+    k.lineTo(-kw, -kh + kr);
+    k.quadraticCurveTo(-kw, -kh, -kw + kr, -kh);
+    const knotGeo = new THREE.ExtrudeGeometry(k, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.014, bevelSegments: 6, curveSegments: 12 });
+    const knot = new THREE.Mesh(knotGeo, m);
+    knot.position.z = 0.002;
+    g.add(knot);
+    return g;
+  }
+  buildAccessories() {
+    this.acc.clear();
+    this.faceAcc.clear();
+    this.glasses = null;
+    const { H } = this.shape;
+    const { head, face, neck } = this.opts;
+    const browTop = this.faceY + 0.27;
+
+    if (head === 'beanie') {
+      const y0 = Math.max(browTop, 0.74 * H);
+      const color = companionAccent(this.base);
+      const knit = this.tex.knit.clone();
+      knit.repeat.set(14, 3);
+      knit.needsUpdate = true;
+      const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.95, sheen: 1, sheenRoughness: 0.5, sheenColor: color.clone().lerp(new THREE.Color('#fff'), 0.5), bumpMap: knit, bumpScale: 2.2 });
+      const cap = new THREE.Mesh(this.lathe(y0, 0.04), m);
+      cap.castShadow = true;
+      const brimY = y0 + 0.04;
+      const brimKnit = this.tex.knit.clone();
+      brimKnit.repeat.set(30, 1);
+      brimKnit.needsUpdate = true;
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(this.radiusAt(brimY) + 0.045, 0.075, 18, 96), new THREE.MeshPhysicalMaterial({ color: color.clone().offsetHSL(0, 0, -0.06), roughness: 0.95, sheen: 1, bumpMap: brimKnit, bumpScale: 2.5 }));
+      brim.rotation.x = Math.PI / 2;
+      brim.position.y = brimY;
+      brim.scale.z = 0.9;
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.15, 28, 20), new THREE.MeshPhysicalMaterial({ color: '#fbf6ee', roughness: 1, sheen: 1, sheenRoughness: 0.3, bumpMap: this.tex.fuzz, bumpScale: 3 }));
+      pom.position.y = H + 0.16;
+      pom.castShadow = true;
+      this.acc.add(cap, brim, pom);
+    } else if (head === 'cap') {
+      // A soft felt bucket hat, as in the concept art: a puffy crown that hugs the head, a hat band,
+      // and a soft brim all the way round that slopes gently down. Symmetric, so it always sits
+      // straight and centred on the head.
+      const y0 = Math.max(this.faceY + 0.3, 0.62 * H);
+      const color = new THREE.Color('#6c62cf');
+      const felt = new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 0.9, sheenRoughness: 0.4, sheenColor: color.clone().lerp(new THREE.Color('#ffffff'), 0.4), bumpMap: this.tex.fuzz, bumpScale: 0.45 });
+      const brimMat = felt.clone();
+      brimMat.color = color.clone().offsetHSL(0, 0.02, -0.03);
+
+      // crown: the head's outline, puffed a little and lifted on top so it looks soft and full
+      const crownGeo = this.lathe(y0, 0.05, 36);
+      const cp = crownGeo.attributes.position;
+      for (let i = 0; i < cp.count; i++) {
+        const y = cp.getY(i);
+        const k = THREE.MathUtils.clamp((y - y0) / (H + 0.1 - y0), 0, 1);
+        const puff = 1 + 0.09 * Math.sin(k * Math.PI * 0.8);
+        cp.setXYZ(i, cp.getX(i) * puff, y + 0.06 * Math.pow(k, 1.4), cp.getZ(i) * puff);
+      }
+      crownGeo.computeVertexNormals();
+      const crown = new THREE.Mesh(crownGeo, felt);
+      crown.castShadow = true;
+      crown.receiveShadow = true;
+      const rEdge = this.radiusAt(y0) + 0.05;
+
+      // hat band: a slightly darker ribbon round the base of the crown
+      const band = new THREE.Mesh(new THREE.TorusGeometry(rEdge + 0.004, 0.03, 14, 96), new THREE.MeshPhysicalMaterial({ color: color.clone().offsetHSL(0, -0.05, -0.14), roughness: 0.8, sheen: 0.5 }));
+      band.rotation.x = Math.PI / 2;
+      band.scale.set(1, 1, 1.25);
+      band.position.y = y0 + 0.045;
+
+      // brim: a soft ring with a rounded edge, sloping down all round
+      // the brim's hole is wider than the head below it, so the head never shows through
+      const rIn = Math.max(rEdge - 0.03, this.radiusAt(Math.max(0.05, y0 - 0.12)) + 0.025), rOut = rIn + 0.17, drop = 0.11, t = 0.026;
+      const prof: THREE.Vector2[] = [];
+      const N = 14;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N; // top surface, from the crown out to the edge
+        prof.push(new THREE.Vector2(rIn + (rOut - rIn) * u, y0 + t - drop * Math.pow(u, 1.6)));
+      }
+      for (let i = 1; i < 10; i++) {
+        const a = Math.PI / 2 - (i / 10) * Math.PI; // round lip
+        prof.push(new THREE.Vector2(rOut + t * 0.9 * Math.cos(a), y0 - drop + t * Math.sin(a)));
+      }
+      for (let i = N; i >= 0; i--) {
+        const u = i / N; // underside, back in to the crown
+        prof.push(new THREE.Vector2(rIn + (rOut - rIn) * u, y0 - t - drop * Math.pow(u, 1.6)));
+      }
+      const brim = new THREE.Mesh(new THREE.LatheGeometry(prof.reverse(), 120), brimMat); // wound so the top faces up
+      brim.castShadow = true;
+      brim.receiveShadow = true;
+
+      const capGroup = new THREE.Group();
+      capGroup.add(crown, band, brim);
+      capGroup.rotation.set(-0.05, 0, 0); // sits level, tipped back a hair
+      this.acc.add(capGroup);
+    } else if (head === 'bow') {
+      const b = this.bow('#ff7d9c');
+      const y = 0.86 * H;
+      const phi = 0.62;
+      this.surface(y, phi, 0.05, b.position);
+      this.orientOn(b, y, phi, -0.35);
+      this.acc.add(b);
+    } else if (head === 'crown') {
+      const gold = new THREE.MeshPhysicalMaterial({ color: '#f0b844', roughness: 0.28, metalness: 0.35, clearcoat: 0.55 });
+      const gemMat = new THREE.MeshPhysicalMaterial({ color: '#d94c68', roughness: 0.15, clearcoat: 0.9 });
+      const crown = new THREE.Group();
+      const rc = Math.min(0.24, Math.max(0.15, this.radiusAt(H * 0.92) * 0.65));
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(rc * 1.04, rc * 0.94, 0.09, 32, 1, false), gold);
+      base.castShadow = true;
+      crown.add(base);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(rc * 0.96, 0.022, 12, 36), gold);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = -0.04;
+      crown.add(rim);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const px = Math.sin(a) * rc * 0.88;
+        const pz = Math.cos(a) * rc * 0.88;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.14, 16), gold);
+        spire.position.set(px, 0.1, pz);
+        spire.rotation.z = -Math.sin(a) * 0.12;
+        spire.rotation.x = Math.cos(a) * 0.12;
+        spire.castShadow = true;
+        const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 10), gold);
+        pearl.position.set(px * 1.06, 0.175, pz * 1.06);
+        crown.add(spire, pearl);
+      }
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), gemMat);
+      gem.scale.set(1, 1.15, 0.65);
+      gem.position.set(0, 0.005, rc * 1.02);
+      crown.add(gem);
+      crown.position.set(0.04, H + 0.02, 0.02);
+      crown.rotation.set(0.08, 0, -0.14);
+      this.acc.add(crown);
+    } else if (head === 'headphones') {
+      const mat = new THREE.MeshPhysicalMaterial({ color: '#2f3650', roughness: 0.32, clearcoat: 0.7 });
+      const pad = new THREE.MeshPhysicalMaterial({ color: '#f4efe6', roughness: 0.85, sheen: 1, bumpMap: this.tex.fuzz, bumpScale: 1 });
+      const yc = this.faceY - 0.02;
+      const tilt = Math.PI / 2 + 0.28; // band sits a little behind the ears
+      const pts = [];
+      for (let k = 0; k <= 40; k++) {
+        const u = -1 + (2 * k) / 40;
+        const y = Math.min(H * 0.999, yc + (H - yc) * Math.sin((1 - Math.abs(u)) * (Math.PI / 2)));
+        pts.push(this.surface(y, u < 0 ? -tilt : tilt, 0.07));
+      }
+      const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.04, 12), mat);
+      band.castShadow = true;
+      this.acc.add(band);
+      for (const s of [-1, 1]) {
+        const phi = s * tilt;
+        const n = this.normalAt(yc, phi);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.13, 40), mat);
+        this.surface(yc, phi, 0.1, cup.position);
+        cup.quaternion.setFromUnitVectors(Y, n);
+        const cushion = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.055, 14, 32), pad);
+        this.surface(yc, phi, 0.035, cushion.position);
+        cushion.quaternion.setFromUnitVectors(UP, n);
+        cup.castShadow = true;
+        this.acc.add(cup, cushion);
+      }
+    }
+
+    if (neck === 'scarf') {
+      // knitted wrap with soft folds, sitting a little lower in front; striped tails with fringe
+      const main = companionAccent(this.base);
+      const stripe = main.clone().lerp(new THREE.Color('#fff8ee'), 0.75);
+      const y0 = this.faceY - 0.4;
+      const knit = this.tex.knit.clone();
+      knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
+      knit.repeat.set(30, 2);
+      knit.needsUpdate = true;
+      const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.95, sheen: 1, sheenRoughness: 0.45, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.5), bumpMap: knit, bumpScale: 2.4 });
+      const TAU = Math.PI * 2;
+      // two wraps: a full one, and a lower one that crosses over it in front — reads as fabric, not a ring
+      const wrap = (yc0, dip, tilt, hh0, t0, phase) => sweep((u, v, out) => {
+        const phi = u * TAU;
+        const fold = 1 + 0.22 * Math.sin(phi * 5 + phase) + 0.08 * Math.sin(phi * 9 + phase * 2);
+        const hh = hh0 * (1 + 0.12 * Math.sin(phi * 4 + phase));
+        const t = t0 * fold;
+        const yc = yc0 - dip * Math.cos(phi) - tilt * Math.sin(phi);
+        const a = -v * TAU;
+        const dy = hh * Math.sin(a) * (0.85 + 0.15 * Math.abs(Math.cos(a)));
+        const dn = t * (0.55 + 0.6 * Math.cos(a));
+        this.surface(yc + dy, phi, Math.max(-0.01, dn), out);
+      }, 180, 20, true, () => main);
+      for (const g of [wrap(y0 + 0.02, 0.02, 0, 0.08, 0.05, 0), wrap(y0 - 0.055, 0.035, 0.04, 0.07, 0.07, 1.7)]) {
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = true;
+        this.acc.add(m);
+      }
+      // knot, then two tails hanging over the chest, off to one side
+      const kphi = 0.5;
+      const ky = y0 - 0.07;
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 28, 20), mat);
+      knot.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(knot.geometry.attributes.position.count).fill(0).flatMap(() => [main.r, main.g, main.b]), 3));
+      this.surface(ky, kphi, 0.1, knot.position);
+      this.orientOn(knot, ky, kphi, 0.3);
+      knot.scale.set(1.1, 0.95, 0.7);
+      knot.castShadow = true;
+      this.acc.add(knot);
+      const tails = [
+        { phi: kphi - 0.06, drift: -0.1, len: 0.42, w: 0.075 },
+        { phi: kphi + 0.08, drift: 0.12, len: 0.34, w: 0.07 },
+      ];
+      for (const tl of tails) {
+        const g = sweep((u, v, out) => {
+          const y = ky - 0.04 - u * tl.len;
+          const r = this.radiusAt(y);
+          const a = v * TAU;
+          const phi = tl.phi + tl.drift * u * u + (tl.w * Math.cos(a) * (1 + 0.15 * u)) / r;
+          const off = 0.075 + 0.02 * u + 0.022 * Math.sin(a) + 0.01 * Math.sin(u * 9);
+          this.surface(y, phi, off, out);
+        }, 30, 16, false, (u) => (Math.floor(u * 6) % 2 === 1 && u < 0.92 ? stripe : main));
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = true;
+        this.acc.add(m);
+        // fringe
+        for (let k = 0; k < 4; k++) {
+          const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.05, 4, 8), new THREE.MeshStandardMaterial({ color: main, roughness: 1 }));
+          const fy = ky - 0.04 - tl.len - 0.035;
+          const fphi = tl.phi + tl.drift + ((k - 1.5) * tl.w * 0.55) / this.radiusAt(fy);
+          this.surface(fy, fphi, 0.1, f.position);
+          this.orientOn(f, fy, fphi);
+          this.acc.add(f);
+        }
+      }
+    } else if (neck === 'bowtie') {
+      const b = this.bow('#2f3650');
+      const y = this.faceY - 0.43;
+      this.surface(y, 0, 0.05, b.position);
+      this.orientOn(b, y, 0);
+      b.scale.setScalar(0.85);
+      this.acc.add(b);
+    } else if (neck === 'bandana') {
+      const main = companionAccent(this.base);
+      const trim = main.clone().lerp(new THREE.Color('#fff5e6'), 0.72);
+      const y0 = this.faceY - 0.39;
+      const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85, sheen: 0.8, sheenRoughness: 0.45, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.4), bumpMap: this.tex.fuzz, bumpScale: 0.45 });
+      const TAU = Math.PI * 2;
+      // soft folded neck wrap (dips gently in front like a rolled kerchief)
+      const collar = sweep((u, v, out) => {
+        const phi = u * TAU;
+        const yc = y0 - 0.04 * Math.cos(phi);
+        const fold = 1 + 0.16 * Math.sin(phi * 5);
+        const a = -v * TAU;
+        const dy = 0.055 * Math.sin(a);
+        const dn = (0.042 + 0.02 * Math.max(0, Math.cos(phi))) * fold * (0.55 + 0.55 * Math.cos(a));
+        this.surface(yc + dy, phi, Math.max(-0.005, dn), out);
+      }, 120, 18, true, () => main);
+      const cm = new THREE.Mesh(collar, mat);
+      cm.castShadow = true;
+      this.acc.add(cm);
+
+      // sculpted 3D triangular bib (extruded & curved smoothly along the chest)
+      const bibShape = new THREE.Shape();
+      bibShape.moveTo(-0.34, 0.02);
+      bibShape.quadraticCurveTo(0, 0.06, 0.34, 0.02);
+      bibShape.quadraticCurveTo(0.24, -0.18, 0.04, -0.34);
+      bibShape.quadraticCurveTo(0, -0.37, -0.04, -0.34);
+      bibShape.quadraticCurveTo(-0.24, -0.18, -0.34, 0.02);
+      const bibGeo = new THREE.ExtrudeGeometry(bibShape, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 5, curveSegments: 20 });
+      const bp = bibGeo.attributes.position;
+      const bcol = new Float32Array(bp.count * 3);
+      const tmp = new THREE.Vector3();
+      for (let i = 0; i < bp.count; i++) {
+        const lx = bp.getX(i), ly = bp.getY(i), lz = bp.getZ(i);
+        const y = y0 - 0.02 + ly;
+        const r = this.radiusAt(y);
+        const phi = lx / Math.max(0.25, r);
+        this.surface(y, phi, 0.055 + lz, tmp);
+        bp.setXYZ(i, tmp.x, tmp.y, tmp.z);
+        // subtle cream border near the bottom V-edges
+        const edge = Math.abs(lx) > 0.25 || ly < -0.26;
+        const col = edge && ly < -0.06 ? trim : main;
+        bcol[i * 3] = col.r;
+        bcol[i * 3 + 1] = col.g;
+        bcol[i * 3 + 2] = col.b;
+      }
+      bibGeo.setAttribute('color', new THREE.BufferAttribute(bcol, 3));
+      bibGeo.computeVertexNormals();
+      const bm = new THREE.Mesh(bibGeo, mat);
+      bm.castShadow = true;
+      this.acc.add(bm);
+
+      // cute side knot
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 14), new THREE.MeshPhysicalMaterial({ color: main, roughness: 0.82, sheen: 0.8 }));
+      this.surface(y0 + 0.01, 0.62, 0.065, knot.position);
+      knot.scale.set(1.15, 0.9, 0.75);
+      this.acc.add(knot);
+    } else if (neck === 'cape') {
+      const main = companionAccent(this.base);
+      const collarCol = main.clone().offsetHSL(0, 0.04, -0.18);
+      const gold = new THREE.MeshPhysicalMaterial({ color: '#f0b844', roughness: 0.28, metalness: 0.35, clearcoat: 0.55 });
+      const yTop = this.faceY - 0.37;
+      const yBot = Math.max(0.12 * H, yTop - 0.92);
+      const rTop = this.radiusAt(yTop);
+      const TAU = Math.PI * 2;
+
+      // structured shoulder mantle / collar wrapping visibly around the sides
+      const mantleGeo = sweep((u, v, out) => {
+        const phi = Math.PI + (u - 0.5) * 2 * 1.95; // wraps well past the sides so it frames the front!
+        const a = -v * TAU;
+        const dy = 0.065 * Math.sin(a);
+        const dn = 0.055 * (0.65 + 0.5 * Math.cos(a));
+        this.surface(yTop + dy, phi, Math.max(-0.005, dn), out);
+      }, 96, 16, false, () => collarCol);
+      const mantleMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.78, sheen: 0.85 });
+      const mantle = new THREE.Mesh(mantleGeo, mantleMat);
+      mantle.castShadow = true;
+      this.acc.add(mantle);
+
+      // flowing cape body flaring outward so its silhouette is clearly visible from the front
+      const capeGeo = sweep((u, v, out) => {
+        const y = THREE.MathUtils.lerp(yTop, yBot, u);
+        const span = 1.75 + u * 0.3;
+        const phi = Math.PI + (v - 0.5) * 2 * span;
+        const bodyR = this.radiusAt(y);
+        const r = Math.max(bodyR + 0.07, rTop + 0.07 + u * 0.28) + 0.03 * Math.cos((v - 0.5) * Math.PI * 6) * u;
+        out.set(r * Math.sin(phi), y, r * Math.cos(phi));
+      }, 30, 44, false, (u) => (u > 0.9 ? collarCol : main));
+      const capeMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.76, sheen: 0.9, sheenRoughness: 0.35, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.45), side: THREE.DoubleSide });
+      const capeMesh = new THREE.Mesh(capeGeo, capeMat);
+      capeMesh.castShadow = true;
+      this.acc.add(capeMesh);
+
+      // front collar cord + gold clasps
+      const cordPts = [];
+      for (let i = 0; i <= 20; i++) {
+        const phi = -1.2 + (2.4 * i) / 20;
+        cordPts.push(this.surface(yTop - 0.025 * Math.cos(phi * 1.2), phi, 0.04));
+      }
+      this.acc.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cordPts), 28, 0.017, 8), gold));
+      for (const s of [-1, 1]) {
+        const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), gold);
+        this.surface(yTop, s * 0.45, 0.052, clasp.position);
+        clasp.scale.z = 0.65;
+        this.acc.add(clasp);
+      }
+    }
+
+    if (face === 'glasses' || face === 'shades') {
+      const shades = face === 'shades';
+      const frame = new THREE.MeshPhysicalMaterial({ color: shades ? '#1e1a24' : '#6e4329', roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+      const lens = new THREE.MeshBasicMaterial({ map: lensTexture(shades), transparent: !shades, depthWrite: shades, side: THREE.DoubleSide });
+      const gy = this.faceY + 0.005;
+      const re = this.radiusAt(gy);
+      const eyePhi = 0.25 / re;
+      const wrap = eyePhi * 0.75;
+      const RL = 0.172;
+      const hinges = [];
+      for (const side of [-1, 1]) {
+        const c = this.surface(gy, side * eyePhi, shades ? 0.105 : 0.095);
+        const n = this.normalAt(gy, side * wrap);
+        const sideV = new THREE.Vector3(Math.cos(side * wrap), 0, -Math.sin(side * wrap));
+        const upV = new THREE.Vector3().crossVectors(n, sideV).normalize();
+        const g = new THREE.Group();
+        g.position.copy(c);
+        g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sideV, upV, n));
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(RL, 0.027, 18, 64), frame);
+        rim.castShadow = true;
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(RL - 0.004, 48), lens);
+        glass.position.z = -0.002;
+        g.add(rim, glass);
+        this.faceAcc.add(g);
+        hinges.push({
+          side,
+          inner: c.clone().addScaledVector(sideV, -side * RL),
+          outer: c.clone().addScaledVector(sideV, side * RL),
+        });
+      }
+      const tube = (pts, r) => {
+        const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, r, 10), frame);
+        m.castShadow = true;
+        this.faceAcc.add(m);
+        const ends = [pts[0], pts[pts.length - 1]].map((p) => {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), frame);
+          cap.position.copy(p);
+          this.faceAcc.add(cap);
+          return cap;
+        });
+        return ends;
+      };
+      const [L, Rh] = hinges;
+      const mid = this.surface(gy + 0.035, 0, 0.06);
+      mid.z = Math.max(mid.z, (L.inner.z + Rh.inner.z) / 2 - 0.01);
+      tube([L.inner, mid, Rh.inner], 0.022);
+      for (const h of hinges) {
+        const phiH = Math.abs(Math.atan2(h.outer.x, h.outer.z));
+        const back = [
+          h.outer,
+          this.surface(gy + 0.012, h.side * (phiH + 0.2), 0.035),
+          this.surface(gy + 0.02, h.side * (phiH + 0.55), 0.018),
+          this.surface(gy + 0.028, h.side * (Math.PI / 2 + 0.3), 0.012),
+        ];
+        tube(back, 0.019);
+        const hinge = new THREE.Mesh(new THREE.SphereGeometry(0.031, 16, 12), frame);
+        hinge.position.copy(h.outer);
+        this.faceAcc.add(hinge);
+      }
+      this.glasses = { shades };
+    } else if (face === 'monocle') {
+      const gold = new THREE.MeshPhysicalMaterial({ color: '#dba644', roughness: 0.25, metalness: 0.45, clearcoat: 0.6 });
+      const lens = new THREE.MeshBasicMaterial({ map: lensTexture(false), transparent: true, side: THREE.DoubleSide });
+      const gy = this.faceY + 0.005;
+      const re = this.radiusAt(gy);
+      const eyePhi = 0.25 / re;
+      const wrap = eyePhi * 0.75;
+      const RL = 0.165;
+      const c = this.surface(gy, eyePhi, 0.095);
+      const n = this.normalAt(gy, wrap);
+      const sideV = new THREE.Vector3(Math.cos(wrap), 0, -Math.sin(wrap));
+      const upV = new THREE.Vector3().crossVectors(n, sideV).normalize();
+      const g = new THREE.Group();
+      g.position.copy(c);
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sideV, upV, n));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(RL, 0.025, 18, 64), gold);
+      rim.castShadow = true;
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(RL - 0.004, 48), lens);
+      glass.position.z = -0.002;
+      g.add(rim, glass);
+      this.faceAcc.add(g);
+      // outer lug + delicate draping chain
+      const outer = c.clone().addScaledVector(sideV, RL);
+      const lug = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 10), gold);
+      lug.position.copy(outer);
+      this.faceAcc.add(lug);
+      const phiH = Math.abs(Math.atan2(outer.x, outer.z));
+      const chainPts = [
+        outer,
+        this.surface(gy - 0.12, phiH + 0.14, 0.045),
+        this.surface(gy - 0.28, phiH + 0.22, 0.032),
+        this.surface(gy - 0.42, phiH + 0.16, 0.022),
+      ];
+      this.faceAcc.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chainPts), 36, 0.011, 8), gold));
+      this.glasses = { shades: false };
+    } else if (face === 'visor') {
+      const frame = new THREE.MeshPhysicalMaterial({ color: '#272c3f', roughness: 0.26, metalness: 0.35, clearcoat: 0.8 });
+      const shieldMat = new THREE.MeshPhysicalMaterial({
+        color: '#46c6e8',
+        emissive: '#103b52',
+        emissiveIntensity: 0.35,
+        roughness: 0.12,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+      });
+      const gy = this.faceY + 0.005;
+      const span = 0.88;
+      const visorGeo = sweep((u, v, out) => {
+        const y = gy + (v - 0.5) * 0.3;
+        const phi = (u - 0.5) * 2 * span;
+        this.surface(y, phi, 0.115, out);
+      }, 40, 8, false);
+      const shield = new THREE.Mesh(visorGeo, shieldMat);
+      shield.castShadow = true;
+      this.faceAcc.add(shield);
+      // sleek top & bottom trim bars
+      for (const dy of [-0.15, 0.15]) {
+        const pts = [];
+        for (let i = 0; i <= 24; i++) {
+          const phi = ((i / 24) - 0.5) * 2 * (span + 0.02);
+          pts.push(this.surface(gy + dy, phi, 0.12));
+        }
+        this.faceAcc.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, 0.018, 10), frame));
+      }
+      // side temple arms
+      for (const s of [-1, 1]) {
+        const pts = [
+          this.surface(gy + 0.01, s * span, 0.12),
+          this.surface(gy + 0.018, s * (span + 0.35), 0.036),
+          this.surface(gy + 0.025, s * (Math.PI / 2 + 0.25), 0.014),
+        ];
+        this.faceAcc.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.02, 10), frame));
+      }
+      this.glasses = { shades: true };
+    }
+  }
+
+  /** Place a patch: local (x, y) around (yc, faceYaw) projected onto the body. */
+  writePatch(patch, yc, phi0, off) {
+    const pos = patch.mesh.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i <= patch.n; i++) {
+      const y = yc + patch.local[i * 2 + 1];
+      const phi = phi0 + patch.local[i * 2] / this.radiusAt(y);
+      const r = this.radiusAt(y) + off;
+      v.set(r * Math.sin(phi), y, r * Math.cos(phi));
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    pos.needsUpdate = true;
+    patch.mesh.geometry.computeVertexNormals();
+  }
+
+  /** Apply current params to the rig (called every frame after the animator updated this.p). */
+  pose(t) {
+    const p = this.p;
+    const { H } = this.shape;
+    const breathe = 1 + 0.014 * Math.sin(t * 2.1);
+    const sq = p.squash * breathe;
+    this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    this.pivot.rotation.set(p.lean, 0, p.tilt);
+    this.root.rotation.y = p.yaw;
+    this.root.position.y = p.hop;
+
+    const fy = p.faceYaw;
+    const fp = p.facePitch;
+    const ey = this.faceY + fp;
+    const eyePhi = 0.25 / this.radiusAt(ey);
+    const open = THREE.MathUtils.clamp(p.eyeOpen * (1 - p.happy), 0, 1.2);
+    const closed = open < 0.3 && p.happy < 0.35;
+    for (const e of this.eyes) {
+      this.placeOnFace(e.g, ey, fy + e.side * eyePhi, 0.014);
+      const s = p.eyeScale;
+      e.shape.visible = !closed && p.happy < 0.35;
+      e.shape.scale.set(s, s * 1.28 * Math.max(0.15, open), s * 0.5);
+      e.irisPivot.rotation.set(-p.gazeY * 0.32, p.gazeX * 0.38, 0);
+      e.hl1.visible = e.shape.visible && open > 0.5 && !this.glasses?.shades;
+      e.hl1.position.set(-0.022 * s + p.gazeX * 0.012, 0.05 * s * Math.min(1, open) + p.gazeY * 0.012, 0.1 * s);
+      e.hl2.visible = false;
+      e.hl2.position.set(0.034 * s + p.gazeX * 0.012, -0.036 * s * Math.min(1, open) + p.gazeY * 0.012, 0.096 * s);
+      e.closed.visible = closed;
+      e.closed.position.set(0, -0.005, 0.03);
+      e.happy.visible = p.happy > 0.35;
+      e.happy.scale.setScalar(THREE.MathUtils.clamp((p.happy - 0.35) * 2, 0.01, 1));
+      e.happy.position.set(0, -0.03, 0.03);
+    }
+    for (const b of this.brows) {
+      const by = ey + 0.19 + (this.glasses ? 0.06 : 0) + p.browRaise * 0.055 + (b.side > 0 ? p.browTilt * 0.03 : -p.browTilt * 0.03);
+      this.placeOnFace(b.m, by, fy + b.side * (eyePhi + 0.01), 0.006, Math.PI / 2 + b.side * (0.12 - p.browRaise * 0.12) + p.browTilt * 0.25);
+    }
+    // glasses were built at the face centre; the body is round, so turning them with the face keeps them fitted
+    this.faceAcc.rotation.y = fy;
+    this.faceAcc.position.y = fp;
+
+    // Mouth shape → patch
+    const w = 0.12 * p.mouthWidth * (1 - 0.4 * p.mouthRound);
+    const h = Math.max(0.009, 0.115 * p.mouthOpen + 0.05 * p.mouthRound * p.mouthOpen);
+    const m = this.mouth;
+    m.local[0] = p.mouthShift;
+    m.local[1] = -h * 0.2;
+    for (let i = 0; i < m.n; i++) {
+      const a = (i / m.n) * Math.PI * 2;
+      const x = w * Math.cos(a);
+      const sy = Math.sin(a);
+      let y = sy > 0 ? h * 0.55 * sy : h * sy;
+      y += p.smile * 0.05 * ((x / w) ** 2 - 0.35) * (1 - p.mouthRound);
+      m.local[(i + 1) * 2] = x + p.mouthShift;
+      m.local[(i + 1) * 2 + 1] = y - h * 0.2;
+    }
+    const my = ey - 0.24;
+    this.writePatch(m, my, fy, 0.004);
+    const tg = this.tongue;
+    const tv = THREE.MathUtils.clamp((p.mouthOpen - 0.15) * 2.5, 0, 1);
+    tg.local[0] = p.mouthShift;
+    tg.local[1] = -h * 0.75;
+    for (let i = 0; i < tg.n; i++) {
+      const a = (i / tg.n) * Math.PI * 2;
+      const x = Math.cos(a) * w * 0.55 * tv;
+      tg.local[(i + 1) * 2] = x + p.mouthShift;
+      tg.local[(i + 1) * 2 + 1] = -h * 0.75 + Math.sin(a) * h * 0.32 * tv + p.smile * 0.05 * ((x / w) ** 2 - 0.35);
+    }
+    this.writePatch(tg, my, fy, 0.006);
+    this.cheeks.forEach((ch, k) => {
+      const side = k ? 1 : -1;
+      for (let i = 0; i < ch.n; i++) {
+        const a = (i / ch.n) * Math.PI * 2;
+        ch.local[(i + 1) * 2] = Math.cos(a) * 0.1;
+        ch.local[(i + 1) * 2 + 1] = Math.sin(a) * 0.07;
+      }
+      ch.mesh.material.opacity = 0.55 + p.happy * 0.4;
+      this.writePatch(ch, ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0.003);
+    });
+
+    for (const e of this.ears) {
+      const droop = e.side > 0 ? p.earDroop : 0;
+      const lop = e.type === 'lop' ? -1 : 1;
+      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5;
+      e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
+    }
+    // Arms: the right hand comes up to the chin when thinking
+    this.arms[0].pv.rotation.z = -p.armL;
+    this.arms[1].pv.rotation.z = p.armR + p.chin * 1.1;
+    this.arms[1].pv.rotation.y = p.chin * 1.25;
+    this.arms[1].pv.rotation.x = -p.chin * 0.5;
+    this.dots.forEach((d, i) => {
+      const s = p.think * (0.75 + 0.25 * Math.sin(t * 4 - i * 0.9));
+      d.scale.setScalar(Math.max(0.001, s));
+      d.position.set(0.82 + i * 0.2, H + 0.02 + i * 0.22 + Math.sin(t * 2 + i) * 0.03, 0.25);
+    });
+  }
+}

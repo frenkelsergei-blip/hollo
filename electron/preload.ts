@@ -1,0 +1,230 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import {
+  AutomationSettings,
+  CustomConnectorDefinition,
+  McpServerConfig,
+  MemoryItem,
+  ModelRoutingMode,
+  Mission,
+  HolloAppState,
+  HolloTheme,
+  HomeLayout,
+  UserProfile,
+  AppearanceSettings,
+  BrainSettings,
+  PrivacySettings,
+  PrivateChatMode,
+  MessagePreferences,
+  PersonaSettings,
+  ProviderCredentials,
+  RemoteAccessSettings,
+  SignatureKind,
+  SpeechLang,
+  TtsProviderId,
+  ProviderId,
+  ReasoningEffort,
+  RoutingPolicy,
+  RoutingRule,
+  ThemeAccentConfig,
+  VoiceSettings,
+} from './types';
+
+const holloApi = {
+  getState: (): Promise<HolloAppState> => ipcRenderer.invoke('orion:getState'),
+  remoteStatus: () => ipcRenderer.invoke('orion:remoteStatus'),
+  updateRemote: (patch: Partial<RemoteAccessSettings>) => ipcRenderer.invoke('orion:updateRemote', patch),
+  rotateRemotePin: () => ipcRenderer.invoke('orion:rotateRemotePin'),
+  remoteEnableHttps: () => ipcRenderer.invoke('orion:remoteEnableHttps'),
+  setPluginEnabled: (id: string, enabled: boolean): Promise<HolloAppState> => ipcRenderer.invoke('orion:setPluginEnabled', id, enabled),
+  listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
+  reloadPlugins: (): Promise<boolean> => ipcRenderer.invoke('orion:reloadPlugins'),
+  openPluginsFolder: (): Promise<string> => ipcRenderer.invoke('orion:openPluginsFolder'),
+  draftPlugin: (description: string): Promise<{ ok: boolean; json?: string; error?: string }> => ipcRenderer.invoke('orion:draftPlugin', description),
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean }): Promise<{ ok: boolean; id?: string; error?: string }> => ipcRenderer.invoke('orion:installPlugin', json, opts),
+  pluginFile: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginFile', id),
+  uninstallPlugin: (id: string, deleteData?: boolean): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('orion:uninstallPlugin', id, deleteData),
+  setAccent: (accent: ThemeAccentConfig): Promise<HolloAppState> => ipcRenderer.invoke('orion:setAccent', accent),
+  setUserName: (name: string): Promise<HolloAppState> => ipcRenderer.invoke('orion:setUserName', name),
+  setAssistantName: (name: string): Promise<HolloAppState> => ipcRenderer.invoke('orion:setAssistantName', name),
+  completeSetup: (): Promise<HolloAppState> => ipcRenderer.invoke('orion:completeSetup'),
+  updateVoice: (patch: Partial<VoiceSettings>) => ipcRenderer.invoke('orion:updateVoice', patch),
+  updateCredentials: (patch: Partial<ProviderCredentials>) => ipcRenderer.invoke('orion:updateCredentials', patch),
+  updatePersona: (patch: Partial<PersonaSettings>) => ipcRenderer.invoke('orion:updatePersona', patch),
+  widgetData: (type: string, config?: Record<string, unknown>, force?: boolean) =>
+    ipcRenderer.invoke('orion:widgetData', type, config, force),
+  updateHome: (home: HomeLayout) => ipcRenderer.invoke('orion:updateHome', home),
+  updateDiscover: (action: import('./types').DiscoverAction) => ipcRenderer.invoke('orion:updateDiscover', action),
+  updateProfile: (patch: Partial<UserProfile>) => ipcRenderer.invoke('orion:updateProfile', patch),
+  macInfo: () => ipcRenderer.invoke('orion:macInfo'),
+  updateAppearance: (patch: Partial<AppearanceSettings>) => ipcRenderer.invoke('orion:updateAppearance', patch),
+  updateBrain: (patch: Partial<BrainSettings>) => ipcRenderer.invoke('orion:updateBrain', patch),
+  morningBrief: (opts?: { onlyIfDue?: boolean; force?: boolean }) => ipcRenderer.invoke('orion:morningBrief', opts),
+  markBriefSpoken: () => ipcRenderer.invoke('orion:markBriefSpoken'),
+  updatePrivacy: (patch: Partial<PrivacySettings>) => ipcRenderer.invoke('orion:updatePrivacy', patch),
+  setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => ipcRenderer.invoke('orion:setPrivateChatMode', chatId, mode),
+  updateMessagePreferences: (patch: Partial<MessagePreferences>) => ipcRenderer.invoke('orion:updateMessagePreferences', patch),
+  inboxScan: () => ipcRenderer.invoke('orion:inboxScan'),
+  telegramSendCode: (apiId: string, apiHash: string, phone: string) => ipcRenderer.invoke('orion:telegramSendCode', apiId, apiHash, phone),
+  telegramSignIn: (code: string, password?: string) => ipcRenderer.invoke('orion:telegramSignIn', code, password),
+  telegramSignOut: () => ipcRenderer.invoke('orion:telegramSignOut'),
+  packagesRefresh: () => ipcRenderer.invoke('orion:packagesRefresh'),
+  packageAdd: (numbers: string[], label?: string) => ipcRenderer.invoke('orion:packageAdd', numbers, label),
+  packageRemove: (number: string) => ipcRenderer.invoke('orion:packageRemove', number),
+  openFullDiskAccess: () => ipcRenderer.invoke('orion:openFullDiskAccess'),
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'open') => ipcRenderer.invoke('orion:inboxAction', id, action),
+  personaPreview: (question: string, personaPatch?: Partial<PersonaSettings>, voiceMode?: boolean) =>
+    ipcRenderer.invoke('orion:personaPreview', question, personaPatch, voiceMode),
+  openFolder: (which: 'data' | 'brain' | 'projects') => ipcRenderer.invoke('orion:openFolder', which),
+  clearTtsCache: () => ipcRenderer.invoke('orion:clearTtsCache'),
+  brainSaveFacts: (facts: Array<{ title: string; content: string; category?: string }>, source?: string, pinned?: boolean) =>
+    ipcRenderer.invoke('orion:brainSaveFacts', facts, source, pinned),
+  brainScanProjects: () => ipcRenderer.invoke('orion:brainScanProjects'),
+  brainImport: (kind: 'text' | 'chatgpt', text?: string) => ipcRenderer.invoke('orion:brainImport', kind, text),
+  brainSync: () => ipcRenderer.invoke('orion:brainSync'),
+  brainPage: (title: string) => ipcRenderer.invoke('orion:brainPage', title),
+  brainGraph: () => ipcRenderer.invoke('orion:brainGraph'),
+  brainPortrait: () => ipcRenderer.invoke('orion:brainPortrait'),
+  brainTend: () => ipcRenderer.invoke('orion:brainTend'),
+  updateMemory: (memId: string, patch: Partial<MemoryItem>) => ipcRenderer.invoke('orion:updateMemory', memId, patch),
+  onBrainProgress: (cb: (ev: { done: number; total: number; name: string }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { done: number; total: number; name: string }) => cb(ev);
+    ipcRenderer.on('orion:brainProgress', handler);
+    return () => ipcRenderer.removeListener('orion:brainProgress', handler);
+  },
+  onBrainLearned: (cb: (ev: { count: number }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { count: number }) => cb(ev);
+    ipcRenderer.on('orion:brainLearned', handler);
+    return () => ipcRenderer.removeListener('orion:brainLearned', handler);
+  },
+  ttsSynthesize: (text: string, opts?: { lang?: SpeechLang }) => ipcRenderer.invoke('orion:tts:synthesize', text, opts),
+  ttsSignature: (kind: SignatureKind, lang: SpeechLang) => ipcRenderer.invoke('orion:tts:signature', kind, lang),
+  ttsTest: (provider: Exclude<TtsProviderId, 'auto'>) => ipcRenderer.invoke('orion:tts:test', provider),
+  azureConnect: () => ipcRenderer.invoke('orion:azureConnect'),
+  unfollowSource: (platform: 'youtube' | 'x', target: string) => ipcRenderer.invoke('orion:unfollowSource', platform, target),
+  sttTranscribe: (wav: Uint8Array, language?: 'en-US') => ipcRenderer.invoke('orion:stt:transcribe', wav, language),
+  cancelMessage: (requestId: string) => ipcRenderer.invoke('orion:cancelMessage', requestId),
+  sttStatus: () => ipcRenderer.invoke('orion:stt:status'),
+  sttRestart: () => ipcRenderer.invoke('orion:stt:restart'),
+  ensureMic: () => ipcRenderer.invoke('orion:ensureMic'),
+  openMicSettings: () => ipcRenderer.invoke('orion:openMicSettings'),
+  updateRoutingPolicy: (policy: RoutingPolicy) => ipcRenderer.invoke('orion:updateRoutingPolicy', policy),
+  setModelRoutingMode: (mode: ModelRoutingMode) => ipcRenderer.invoke('orion:setModelRoutingMode', mode),
+  updateRoutingRule: (rule: RoutingRule) => ipcRenderer.invoke('orion:updateRoutingRule', rule),
+  toggleModel: (modelId: string, enabled: boolean) => ipcRenderer.invoke('orion:toggleModel', modelId, enabled),
+  getProviderHealth: (forceRefresh = false) => ipcRenderer.invoke('orion:getProviderHealth', forceRefresh),
+  startLmStudio: () => ipcRenderer.invoke('orion:startLmStudio'),
+  simulateRoute: (
+    prompt: string,
+    overrideModelId?: string,
+    overrideProvider?: ProviderId,
+    overrideModelName?: string,
+    reasoningEffort?: ReasoningEffort
+  ) =>
+    ipcRenderer.invoke(
+      'orion:simulateRoute',
+      prompt,
+      overrideModelId,
+      overrideProvider,
+      overrideModelName,
+      reasoningEffort
+    ),
+
+  beginEnglishPractice: (conversationId: string, topic?: string) => ipcRenderer.invoke('orion:beginEnglishPractice', conversationId, topic),
+  englishPracticeTurn: (sessionId: string, text: string, spoken: boolean, requestId: string) =>
+    ipcRenderer.invoke('orion:englishPracticeTurn', sessionId, text, spoken, requestId),
+  finishEnglishPractice: (sessionId: string) => ipcRenderer.invoke('orion:finishEnglishPractice', sessionId),
+  saveEnglishNotes: (notes: string) => ipcRenderer.invoke('orion:saveEnglishNotes', notes),
+
+  createConversation: (title?: string) => ipcRenderer.invoke('orion:createConversation', title),
+  renameConversation: (id: string, title: string) => ipcRenderer.invoke('orion:renameConversation', id, title),
+  selectConversation: (convId: string) => ipcRenderer.invoke('orion:selectConversation', convId),
+  deleteConversation: (convId: string) => ipcRenderer.invoke('orion:deleteConversation', convId),
+  sendMessage: (payload: {
+    prompt: string;
+    conversationId?: string;
+    overrideModelId?: string;
+    overrideProvider?: ProviderId;
+    overrideModelName?: string;
+    reasoningEffort?: ReasoningEffort;
+    forceDelegate?: boolean;
+    voiceMode?: boolean;
+    requestId?: string;
+    liveCall?: boolean;
+  }) => ipcRenderer.invoke('orion:sendMessage', payload),
+
+  resolveAction: (conversationId: string, messageId: string, actionId: string, approve: boolean) =>
+    ipcRenderer.invoke('orion:resolveAction', conversationId, messageId, actionId, approve),
+  /** Calls a handler that an extension registered (electron/extensions.ts) */
+  /** The operating system (process.platform), for window chrome and platform words */
+  platform: process.platform,
+  invokeExtension: (name: string, ...args: unknown[]) => ipcRenderer.invoke(`orion:ext:${name}`, ...args),
+
+  listConnectors: () => ipcRenderer.invoke('orion:listConnectors'),
+  updateConnector: (connectorId: string, enabled: boolean, config: Record<string, unknown>) =>
+    ipcRenderer.invoke('orion:updateConnector', connectorId, enabled, config),
+  executeConnector: (connectorId: string, action: string, params?: Record<string, unknown>) =>
+    ipcRenderer.invoke('orion:executeConnector', connectorId, action, params),
+  addCustomConnector: (def: CustomConnectorDefinition) => ipcRenderer.invoke('orion:addCustomConnector', def),
+  deleteCustomConnector: (connectorId: string) => ipcRenderer.invoke('orion:deleteCustomConnector', connectorId),
+
+  addMcpServer: (server: Omit<McpServerConfig, 'id'>) => ipcRenderer.invoke('orion:addMcpServer', server),
+  removeMcpServer: (serverId: string) => ipcRenderer.invoke('orion:removeMcpServer', serverId),
+  discoverMcpTools: (serverId: string) => ipcRenderer.invoke('orion:discoverMcpTools', serverId),
+  callMcpTool: (serverId: string, toolName: string, args: Record<string, unknown>) =>
+    ipcRenderer.invoke('orion:callMcpTool', serverId, toolName, args),
+
+  addMemory: (item: Omit<MemoryItem, 'id' | 'createdAt'>) => ipcRenderer.invoke('orion:addMemory', item),
+  togglePinMemory: (memId: string) => ipcRenderer.invoke('orion:togglePinMemory', memId),
+  deleteMemory: (memId: string) => ipcRenderer.invoke('orion:deleteMemory', memId),
+
+  updateAutomation: (id: string, settings: AutomationSettings) => ipcRenderer.invoke('orion:updateAutomation', id, settings),
+  addAutomation: (rule: AutomationSettings) => ipcRenderer.invoke('orion:addAutomation', rule),
+  toggleAutomation: (ruleId: string) => ipcRenderer.invoke('orion:toggleAutomation', ruleId),
+  deleteAutomation: (ruleId: string) => ipcRenderer.invoke('orion:deleteAutomation', ruleId),
+  runAutomation: (ruleId: string) => ipcRenderer.invoke('orion:runAutomation', ruleId),
+
+  getTelemetry: () => ipcRenderer.invoke('orion:getTelemetry'),
+  toggleWidget: () => ipcRenderer.invoke('orion:toggleWidget'),
+  hideWidget: () => ipcRenderer.invoke('orion:hideWidget'),
+  setWidgetPinned: (pinned: boolean): Promise<boolean> => ipcRenderer.invoke('orion:setWidgetPinned', pinned),
+  isWidgetPinned: (): Promise<boolean> => ipcRenderer.invoke('orion:isWidgetPinned'),
+  openMainWindow: (view?: string) => ipcRenderer.invoke('orion:openMainWindow', view),
+
+  onStateChanged: (cb: (state: HolloAppState) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, state: HolloAppState) => cb(state);
+    ipcRenderer.on('orion:stateChanged', handler);
+    return () => ipcRenderer.removeListener('orion:stateChanged', handler);
+  },
+  onMissionUpdate: (cb: (mission: Mission) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, mission: Mission) => cb(mission);
+    ipcRenderer.on('orion:missionUpdate', handler);
+    return () => ipcRenderer.removeListener('orion:missionUpdate', handler);
+  },
+  onStream: (cb: (ev: { streamId: string; conversationId: string; text: string; phase: 'answer' | 'final'; done: boolean }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { streamId: string; conversationId: string; text: string; phase: 'answer' | 'final'; done: boolean }) => cb(ev);
+    ipcRenderer.on('orion:stream', handler);
+    return () => ipcRenderer.removeListener('orion:stream', handler);
+  },
+  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; idleSeconds?: number }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { ruleId: string; name: string; output: string; isBrief?: boolean; idleSeconds?: number }) => cb(ev);
+    ipcRenderer.on('orion:automationResult', handler);
+    return () => ipcRenderer.removeListener('orion:automationResult', handler);
+  },
+  onNotice: (cb: (ev: { title: string; body: string; kind: string }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { title: string; body: string; kind: string }) => cb(ev);
+    ipcRenderer.on('orion:notice', handler);
+    return () => ipcRenderer.removeListener('orion:notice', handler);
+  },
+  onRecommendations: (cb: (set: unknown) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, set: unknown) => cb(set);
+    ipcRenderer.on('orion:recommendations', handler);
+    return () => ipcRenderer.removeListener('orion:recommendations', handler);
+  },
+  onNavigate: (cb: (view: string) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, view: string) => cb(view);
+    ipcRenderer.on('orion:navigate', handler);
+    return () => ipcRenderer.removeListener('orion:navigate', handler);
+  },
+};
+
+contextBridge.exposeInMainWorld('hollo', holloApi);

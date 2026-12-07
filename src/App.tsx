@@ -1,0 +1,866 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { setBriefPlayer, todaysBrief } from './utils/brief';
+import { useHolloStore } from './hooks/useHolloStore';
+import { detectLang, primeVoiceAudio, useVoice } from './hooks/useVoice';
+import { parseChatTrackingIntent } from '../electron/engine/chatTrackingIntent';
+import { parseYouTubeTrackingIntent } from '../electron/engine/youtubeTrackingIntent';
+import { parseXTrackingIntent } from '../electron/engine/xTrackingIntent';
+import { parseModelModeCommand } from '../electron/engine/modelMode';
+import { englishPracticeIntent, useConversationCall } from './hooks/useConversationCall';
+import { mainButtonAction, turnStateOf } from '../electron/engine/turnTaking';
+import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings } from './types/hollo';
+import { OnboardingView } from './components/views/OnboardingView';
+import { NeedsView } from './components/views/NeedsView';
+import { ProjectsView } from './components/views/ProjectsView';
+import { pendingInbox } from './components/PrivateInboxCard';
+import { BUILTIN_PLUGINS, pluginHiddenViews } from '../electron/engine/plugins';
+import { extensionPlugins, extensionScreen, extensionScreens } from './extensions';
+
+const ALL_PLUGINS = [...BUILTIN_PLUGINS, ...extensionPlugins()];
+const EXTRA_SCREENS = extensionScreens().map((x) => ({ view: x.view, label: x.label, tab: x.tab, icon: x.icon }));
+import { DiscoverCarousel, DiscoverView } from './components/discover/Discover';
+import { useDiscover, type DiscoverItem } from './components/discover/useDiscover';
+import { WidgetView } from './components/WidgetView';
+import { DashboardView } from './components/HomeDashboard';
+import { ConnectionsHub } from './components/views/ConnectionsHub';
+import { SettingsView } from './components/views/SettingsView';
+import { AutomationsView } from './components/views/AutomationsView';
+import { BrainHub } from './components/views/BrainHub';
+import { KnowledgeView } from './components/views/KnowledgeView';
+import { VoiceCallDialog } from './components/VoiceCallDialog';
+import { EnglishTracker } from './components/views/EnglishTracker';
+import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
+import { CompanionChat } from './components/companion/CompanionChat';
+import { CompanionPanel, ConversationPicker, panelTabs } from './components/companion/CompanionPanel';
+import { paletteStyle } from './components/companion/palettes';
+
+const DEFAULT_VOICE: VoiceSettings = {
+  ttsEnabled: true,
+  autoSpeakReplies: true,
+  sttContinuous: false,
+  voiceName: '',
+  rate: 1.04,
+  pitch: 1.0,
+  ttsProvider: 'auto',
+  voiceHe: 'he-IL-AvriNeural',
+  voiceEn: 'en-GB-RyanNeural',
+  elevenVoiceId: 'onwK4e9ZLuTAKqWW03F9',
+  elevenModelId: 'eleven_v3',
+  signatureWithEleven: true,
+  sttLang: 'auto',
+  vadEngine: 'silero',
+  bargeIn: false,
+};
+
+type SendOptions = {
+  overrideModelId?: string;
+  overrideProvider?: ProviderId;
+  overrideModelName?: string;
+  reasoningEffort?: ReasoningEffort;
+  forceDelegate?: boolean;
+  fromHome?: boolean;
+  /** Input came from the mic / widget: reply in spoken style and acknowledge while thinking. */
+  voiceMode?: boolean;
+  conversationId?: string;
+  oneShot?: boolean;
+  callAudio?: () => boolean;
+};
+
+function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** First talk of the morning (from wake time until 13:00) and today's brief not heard yet. */
+function morningBriefDue(state: HolloAppState | null): boolean {
+  if (!state) return false;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(state.profile?.wakeTime || '');
+  const wake = m ? Number(m[1]) * 60 + Number(m[2]) : 6 * 60;
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const b = state.dailyBrief;
+  return cur >= wake && cur < 13 * 60 && !(b && b.date === localDay() && b.spokenAt);
+}
+
+function timeOfDayGreeting(): SignatureKind {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'greeting_morning';
+  if (h >= 12 && h < 17) return 'greeting_afternoon';
+  if (h >= 17 && h < 23) return 'greeting_evening';
+  return 'greeting_night';
+}
+
+/** Voice: speak each answer once it is complete, never the half-written stream (owner, 6 Dec 2026). */
+const SPEAK_FINAL_ONLY = true;
+
+export const App: React.FC = () => {
+  const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const isWidgetMode = searchParams.get('mode') === 'widget';
+
+  useEffect(() => {
+    document.body.classList.remove('mode-main', 'mode-widget');
+    document.body.classList.add(isWidgetMode ? 'mode-widget' : 'mode-main');
+  }, [isWidgetMode]);
+
+  const { state, telemetry, providerHealth, connectors, loading, refreshHealth, refreshConnectors } =
+    useHolloStore();
+
+  const [activeView, setActiveView] = useState<NavView>('home');
+  const feedConfig = state?.connectorConfigs.feeds;
+  const discoverKey = JSON.stringify([
+    state?.profile.interests, state?.plugins, state?.profile.teams, state?.profile.newsEdition, state?.connectorEnabled.feeds,
+    feedConfig?.youtubeChannels, feedConfig?.useSignedInYouTube, feedConfig?.useSignedInX, feedConfig?.xFeedUrl,
+    feedConfig?.rssFeeds, feedConfig?.preferredPodcastShows, feedConfig?.applePodcastsSyncedAt,
+  ]);
+  const discovery = useDiscover(Boolean(state?.setupCompletedAt) && !isWidgetMode, discoverKey, state?.profile.discover);
+  const [featuredIndex, setFeaturedIndex] = useState(0);
+  const [readingUrl, setReadingUrl] = useState<string>();
+  const lastView = React.useRef(activeView);
+
+  useEffect(() => {
+    if (lastView.current === activeView) return;
+    lastView.current = activeView;
+    if (activeView === 'home' || activeView === 'dashboard') setFeaturedIndex((index) => index + 1);
+  }, [activeView]);
+
+  const [openThreadOnEntry, setOpenThreadOnEntry] = useState(false);
+  const navigate = useCallback((view: NavView) => {
+    setOpenThreadOnEntry(false);
+    setActiveView(view);
+  }, []);
+  // Screens of plugins that are off or waiting for their source (Settings → Plugins)
+  const pluginHidden = state ? pluginHiddenViews(state, ALL_PLUGINS) : [];
+  const pluginHiddenKey = pluginHidden.join(',');
+  useEffect(() => {
+    if (pluginHidden.includes(activeView)) setActiveView('home');
+  }, [activeView, pluginHiddenKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hiddenNavigation = useMemo(
+    () => [...(state?.appearance.hiddenNavigation || []), ...(pluginHidden as NavView[])],
+    [state?.appearance.hiddenNavigation, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // The conversation is always on screen and everything else opens in a panel beside it,
+  // so "show the thread" has nothing to do.
+  const showThread = useCallback(() => undefined, []);
+  // Phone layout (Hollo opened from the phone, or a very narrow window)
+  // 'auto' = show setup only on first run; 'force' = opened again from the menu; 'done' = finished this session
+  const [setupMode, setSetupMode] = useState<'auto' | 'force' | 'done'>('auto');
+  const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 760px)');
+    const on = () => setIsPhone(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const [isThinking, setIsThinking] = useState(false);
+  const [isDelegating, setIsDelegating] = useState(false);
+  const startingHomeCall = React.useRef(false);
+  /** A short note under the orb (e.g. "voice replies were muted — turned back on") */
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = window.hollo?.onNavigate((view) => {
+      navigate(view as NavView);
+    });
+    return () => unsub?.();
+  }, [navigate]);
+
+  const voiceSettings = state?.voice || DEFAULT_VOICE;
+
+  const sendPromptRef = React.useRef<((text: string, opts?: SendOptions) => Promise<void>) | null>(null);
+  /** The current exchange started by voice: when Hollo finishes saying the answer, it's your turn again */
+  const voiceTurnRef = React.useRef(false);
+  // Hollo greets you like a person: by time of day the first time you talk (and again when the part
+  // of the day changes), "Yes, <name>?" when you come back after a while, just the tone mid-conversation
+  const lastGreetRef = React.useRef<{ kind: SignatureKind; at: number } | null>(null);
+  const lastTalkAtRef = React.useRef(0);
+  const stateRef = React.useRef(state);
+  stateRef.current = state;
+  /** The language you last spoke to Hollo in (greetings answer in it) */
+  const lastUserLang = useCallback(() => {
+    const st = stateRef.current;
+    const conv = st?.conversations.find((c) => c.id === st.activeConversationId) || st?.conversations[0];
+    const lastUser = [...(conv?.messages || [])].reverse().find((m) => m.role === 'user');
+    return lastUser ? detectLang(lastUser.content) : 'en';
+  }, []);
+
+  const assistantName = assistantNameOf(state);
+  // First state from the computer: fade the boot splash out, and remember light/dark + the assistant's
+  // name so the next launch's splash already matches
+  const stateReady = Boolean(state);
+  const appearanceMode = state?.appearance?.mode;
+  useEffect(() => {
+    if (!stateReady) return;
+    const raf = requestAnimationFrame(() => {
+      try {
+        const mode = document.documentElement.dataset.mode;
+        if (mode === 'dark' || mode === 'light') localStorage.setItem('orion.bootMode', mode);
+        // The setting itself, so the next splash resolves 'auto' / 'system' the way the app will
+        if (appearanceMode) localStorage.setItem('orion.bootPref', appearanceMode);
+        localStorage.setItem('orion.bootName', assistantName);
+      } catch {
+        /* storage is a nicety */
+      }
+      window.__orionBootDone?.();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [stateReady, appearanceMode, assistantName]);
+  const voice = useVoice(
+    voiceSettings,
+    (transcript) => {
+      void sendPromptRef.current?.(transcript, { voiceMode: true, fromHome: !isWidgetMode && activeView === 'home' }).catch((error) => {
+        setVoiceNotice(error instanceof Error ? error.message : 'Could not send this voice message.');
+      });
+    },
+    assistantName
+  );
+
+  const persona = state?.persona;
+
+  // Live streamed reply (shown in the UI while the model is still writing)
+  const [streaming, setStreaming] = useState<{ conversationId: string; streamId: string; text: string } | null>(null);
+  const [pendingConversationId, setPendingConversationId] = useState<string>();
+  const [homeSendError, setHomeSendError] = useState<{ id: string; message: string }>();
+  const activeRequestRef = React.useRef<{
+    voiceMode: boolean;
+    willSpeak: boolean;
+    conversationId?: string;
+    streamId?: string;
+    callAudio?: () => boolean;
+    phase: 'answer' | 'final' | null;
+    /** The streamed text so far (as last received) */
+    lastText: string;
+    speaking: boolean;
+    /** You tapped to interrupt: don't start talking again for this request */
+    muted: boolean;
+    clearAck: () => void;
+    startedAt: number;
+    cancel?: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const unsub = window.hollo?.onStream?.((ev) => {
+      setStreaming((current) => {
+        if (ev.done || !ev.text) return current?.streamId === ev.streamId ? null : current;
+        return { conversationId: ev.conversationId, streamId: ev.streamId, text: ev.text };
+      });
+      const req = activeRequestRef.current;
+      if (!req || !req.voiceMode || !req.willSpeak || (req.callAudio && !req.callAudio()) || ev.done
+        || (req.conversationId && req.conversationId !== ev.conversationId) || (req.streamId && req.streamId !== ev.streamId)
+        || ev.streamId.startsWith('practice-')) return;
+      req.streamId = ev.streamId;
+      if (ev.text) req.clearAck();
+      const prevText = req.lastText;
+      const phaseChanged = req.phase !== null && req.phase !== ev.phase;
+      // Same reply growing — or just hiding a half-written [[action tag — vs. text that replaced it
+      // (a retry after a web search, a fallback model): those arrive as an empty reset, then new text
+      const replaced = !phaseChanged && prevText !== '' && !ev.text.startsWith(prevText) && !(ev.text && prevText.startsWith(ev.text));
+      req.phase = ev.phase;
+      req.lastText = ev.text;
+      // Spoken answers wait for the finished text. Speaking the stream meant Hollo said half an answer,
+      // went off to search, then started again ("thinking" in the middle of a sentence, parts said
+      // twice). The whole answer is spoken once it is complete (see the reply below).
+      if (SPEAK_FINAL_ONLY) return;
+      if (req.speaking && !voice.hasSpeechStream()) {
+        // Hollo was interrupted (orb tap) — stay quiet for the rest of this answer
+        req.speaking = false;
+        req.muted = true;
+      }
+      if (req.muted) return;
+      if (req.speaking && (phaseChanged || replaced)) {
+        // The answer after tools ran: let "Let me check…" finish, then speak the new text from its
+        // start. A discarded draft is silenced. (Before, the new text was read from the old text's
+        // offset, so the real answer was cut or never spoken while the orb looked like talking.)
+        req.speaking = voice.restartSpeechStream(prevText, phaseChanged);
+      }
+      if (!ev.text) return;
+      if (!req.speaking) req.speaking = voice.beginSpeechStream(Boolean(req.callAudio));
+      if (req.speaking) voice.pushSpeechStream(ev.text);
+    });
+    return () => unsub?.();
+  }, [voice]);
+
+  const sendRegularPrompt = useCallback(
+    async (text: string, opts?: SendOptions) => {
+      if (!window.hollo || !text.trim()) return;
+      if (activeRequestRef.current || startingHomeCall.current) throw new Error('Wait for the current turn to finish.');
+      voice.stopSpeaking();
+      voiceTurnRef.current = false;
+      voice.clearSttError();
+      setHomeSendError(undefined);
+      if (opts?.forceDelegate) {
+        setIsDelegating(true);
+      } else {
+        setIsThinking(true);
+      }
+      const willSpeak = Boolean(opts?.callAudio) || (voiceSettings.ttsEnabled && voiceSettings.autoSpeakReplies);
+      // If the answer takes a moment, acknowledge out loud ("One moment.") like a real assistant
+      let ackTimer: number | null = null;
+      if (willSpeak && opts?.voiceMode && !opts.callAudio && persona?.thinkingAcks !== false) {
+        ackTimer = window.setTimeout(() => {
+          void voice.playSignature('ack', detectLang(text));
+        }, 900);
+      }
+      const clearAck = () => {
+        if (ackTimer) window.clearTimeout(ackTimer);
+        ackTimer = null;
+      };
+      const request = {
+        voiceMode: Boolean(opts?.voiceMode),
+        willSpeak,
+        conversationId: opts?.conversationId ?? (opts?.fromHome ? undefined : stateRef.current?.activeConversationId),
+        callAudio: opts?.callAudio,
+        streamId: `reply-${crypto.randomUUID?.() ?? Date.now()}`,
+        phase: null,
+        lastText: '',
+        speaking: false,
+        muted: false,
+        clearAck,
+        startedAt: Date.now(),
+        cancel: undefined as undefined | (() => void),
+      };
+      activeRequestRef.current = request;
+      // A spoken question never waits forever: no word of an answer in 90 s → stop and say so.
+      // (It was 30 s: a question that needs a web search often takes longer, so it was cancelled and
+      // had to be asked again and again.)
+      const watchdog = opts?.voiceMode ? window.setTimeout(() => {
+        if (activeRequestRef.current !== request || request.lastText) return;
+        console.warn('[Hollo voice] no answer after 30 s, cancelled');
+        cancelReplyRef.current();
+        setVoiceNotice('No answer came in 90 seconds, so I stopped. Tap to try again.');
+        window.setTimeout(() => setVoiceNotice(null), 8000);
+      }, 90_000) : null;
+      try {
+        if (opts?.fromHome) {
+          const fresh = await window.hollo.createConversation();
+          request.conversationId = fresh.id;
+          showThread();
+        }
+        setPendingConversationId(request.conversationId);
+        // A cancelled answer (tap to cancel) lets go at once instead of waiting for the model
+        const cancelled = new Promise<null>((resolve) => { request.cancel = () => resolve(null); });
+        const reply = await Promise.race([cancelled, window.hollo.sendMessage({
+          prompt: text.trim(),
+          conversationId: request.conversationId,
+          overrideModelId: opts?.overrideModelId,
+          overrideProvider: opts?.overrideProvider,
+          overrideModelName: opts?.overrideModelName,
+          reasoningEffort: opts?.reasoningEffort,
+          forceDelegate: opts?.forceDelegate,
+          voiceMode: opts?.voiceMode,
+          requestId: request.streamId,
+          liveCall: Boolean(opts?.callAudio),
+        })]);
+        clearAck();
+        // Reopen the mic afterwards only when Hollo asked you something — never "just in case",
+        // which kept recording whatever was being said in the room
+        voiceTurnRef.current = Boolean(opts?.voiceMode && !opts.oneShot && !opts.callAudio && reply?.content && /[?？]\s*["')\]]*\s*$/.test(reply.content.trim()));
+        if (request.speaking && !voice.hasSpeechStream()) request.muted = true; // interrupted by a tap
+        if (reply?.content && willSpeak && !request.muted && (!opts?.callAudio || opts.callAudio())) {
+          if (request.speaking) {
+            // Already speaking the streamed reply: queue whatever is left
+            voice.pushSpeechStream(reply.content, true);
+          } else {
+            // Typed questions can get long written answers: speak the gist, leave details on screen
+            void voice.speak(reply.content, { maxChars: opts?.voiceMode ? 900 : 420, force: Boolean(opts?.callAudio) });
+          }
+        }
+      } catch (err) {
+        if (opts?.fromHome && request.conversationId) {
+          setHomeSendError({ id: request.conversationId, message: err instanceof Error ? err.message : 'Could not finish the request.' });
+        }
+        clearAck();
+        if (request.speaking) voice.stopSpeaking();
+        request.speaking = false;
+        if (willSpeak && !opts?.callAudio) void voice.playSignature('error', detectLang(text));
+        throw err;
+      } finally {
+        if (watchdog) window.clearTimeout(watchdog);
+        // Never leave a half-spoken stream open (no final text came): finish it so the orb stops
+        if (request.speaking && !request.muted && (!opts?.callAudio || opts.callAudio())) voice.pushSpeechStream(request.lastText, true);
+        setStreaming((current) => current?.streamId === request.streamId ? null : current);
+        // An interrupted request was already released: a newer one may be running now
+        if (activeRequestRef.current === request || activeRequestRef.current === null) {
+          activeRequestRef.current = null;
+          setPendingConversationId(undefined);
+          setIsThinking(false);
+          setIsDelegating(false);
+        }
+        lastTalkAtRef.current = Date.now();
+      }
+    },
+    [voice, voiceSettings.ttsEnabled, voiceSettings.autoSpeakReplies, persona?.thinkingAcks, showThread]
+  );
+
+  // Cancel the answer being written (and its voice): the "Thinking → tap to cancel" action
+  const cancelReplyRef = React.useRef<() => void>(() => undefined);
+  cancelReplyRef.current = () => {
+    const req = activeRequestRef.current;
+    if (!req) return;
+    req.muted = true;
+    req.clearAck();
+    if (req.streamId) void window.hollo?.cancelMessage?.(req.streamId);
+    req.cancel?.();
+    activeRequestRef.current = null;
+    voice.stopSpeaking();
+    setIsThinking(false);
+    setIsDelegating(false);
+    setPendingConversationId(undefined);
+  };
+
+  const practiceDraft = state?.englishTracker?.sessions.find(
+    (session) => session.conversationId === state.activeConversationId && !session.endedAt
+  );
+  const conversationCall = useConversationCall({
+    voice,
+    bargeIn: Boolean(state?.voice.bargeIn),
+    conversationId: state?.activeConversationId,
+    draft: practiceDraft,
+    assistant: assistantName,
+    inConversations: activeView === 'conversations',
+    navigate: showThread,
+    generalBusy: () => Boolean(activeRequestRef.current),
+    cancelGeneral: () => {
+      const req = activeRequestRef.current;
+      if (!req) return;
+      req.muted = true;
+      req.clearAck();
+      if (req.streamId) void window.hollo?.cancelMessage?.(req.streamId);
+      activeRequestRef.current = null;
+      setIsThinking(false);
+    },
+    sendGeneral: (text, conversationId, callAudio) => sendRegularPrompt(text, { conversationId, voiceMode: true, callAudio }),
+  });
+
+  const continuing = (opts?: SendOptions): SendOptions | undefined => {
+    if (!opts?.fromHome) return opts;
+    const id = stateRef.current?.activeConversationId;
+    return id && id !== 'conv-briefings' ? { ...opts, fromHome: false, conversationId: opts.conversationId ?? id } : opts;
+  };
+
+  const handleSendPrompt = async (text: string, givenOpts?: SendOptions) => {
+    // One continuous conversation. Talking, typing or "ask about this" carries on
+    // the open chat instead of starting a new one each time (only + starts a fresh one).
+    const opts = continuing(givenOpts);
+    const intent = englishPracticeIntent(text, assistantName);
+    if (!isWidgetMode && intent?.action === 'start') {
+      const fresh = opts?.fromHome ? await window.hollo?.createConversation() : undefined;
+      await conversationCall.startPractice(intent.topic, fresh?.id ?? opts?.conversationId);
+      return;
+    }
+    if (!isWidgetMode && intent?.action === 'open') {
+      conversationCall.openTracker();
+      return;
+    }
+    if (!isWidgetMode && (intent?.action === 'finish' || intent?.action === 'update')) {
+      if (practiceDraft) await conversationCall.finishPractice(practiceDraft.id);
+      else if (intent.action === 'update') conversationCall.openTracker();
+      else return sendRegularPrompt(text, opts);
+      return;
+    }
+    if (!isWidgetMode && !opts?.fromHome && activeView === 'conversations' && practiceDraft &&
+      (!opts?.conversationId || opts.conversationId === practiceDraft.conversationId) && !opts?.forceDelegate &&
+      !parseChatTrackingIntent(text, assistantName) && !parseXTrackingIntent(text, assistantName) && !parseYouTubeTrackingIntent(text, assistantName) && !parseModelModeCommand(text, assistantName)) {
+      await conversationCall.sendPractice(practiceDraft.id, text, Boolean(opts?.voiceMode));
+      return;
+    }
+    if (conversationCall.call) conversationCall.endCall();
+    await sendRegularPrompt(text, opts);
+  };
+
+  const openConversation = async (id: string) => {
+    try {
+      await window.hollo?.selectConversation(id);
+      showThread();
+    } catch (error) {
+      setVoiceNotice(error instanceof Error ? error.message : 'Could not open this conversation.');
+    }
+  };
+
+  // "Ask Hollo about this"  from anywhere (e.g. a node in the Brain): go home and ask
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const prompt = String((e as CustomEvent).detail || '').trim();
+      if (!prompt) return;
+      void handleSendPrompt(prompt, { fromHome: true }).catch((error) => {
+        setVoiceNotice(error instanceof Error ? error.message : 'Could not start a new conversation.');
+      });
+    };
+    window.addEventListener('orion:ask', onAsk);
+    return () => window.removeEventListener('orion:ask', onAsk);
+  }, [handleSendPrompt]);
+
+  // One tap, one meaning — decided from live state, never a stale render:
+  //   Hollo speaking → stop it and listen (your turn) · listening → done, send it ·
+  //   still working on an answer → leave it be · idle → start listening (a tone says "talk now")
+  const thinkingRef = React.useRef(false);
+  thinkingRef.current = isThinking || isDelegating;
+  const tapSeqRef = React.useRef(0);
+  const handleOrbTap = useCallback(() => {
+    primeVoiceAudio(); // must happen inside the tap on iPhone, before anything async
+    voiceTurnRef.current = false;
+    const tap = ++tapSeqRef.current;
+    // One state, one obvious action (shared with the main window): Speaking → stop talking ·
+    // Listening → send now · Thinking → cancel the answer · Idle → listen
+    const turn = turnStateOf({
+      listening: voice.isListeningNow(),
+      speaking: voice.isSpeakingNow(),
+      thinking: thinkingRef.current,
+      transcribing: voice.isTranscribingNow(),
+    });
+    const action = mainButtonAction(turn);
+    if (action === 'stop') {
+      // Stopping Hollo means "be quiet", not "listen to me": the mic stays closed
+      voice.stopSpeaking();
+      cancelReplyRef.current();
+      return;
+    }
+    if (action === 'send') {
+      voice.toggleListening();
+      return;
+    }
+    if (action === 'cancel') {
+      voice.stopListening();
+      cancelReplyRef.current();
+      return;
+    }
+    const now = Date.now();
+    const greeting = timeOfDayGreeting();
+    const last = lastGreetRef.current;
+    let phrase: SignatureKind | null = null;
+    if (!last || last.kind !== greeting || now - last.at > 4 * 3600_000) phrase = greeting;
+    else if (now - lastTalkAtRef.current > 2 * 60_000) phrase = 'wake';
+    lastTalkAtRef.current = now;
+    // Tapping the orb to talk means you want a spoken conversation: a forgotten mute (sidebar
+    // "Voice On", the speaker button, or the phone) would otherwise make Hollo silently mute
+    if (stateRef.current && !stateRef.current.voice.ttsEnabled) {
+      void window.hollo?.updateVoice({ ttsEnabled: true });
+      setVoiceNotice(`Voice replies were muted, so ${assistantNameOf(stateRef.current)} turned them back on. Tap the speaker button to mute again.`);
+      window.setTimeout(() => setVoiceNotice(null), 8000);
+      void voice.startListening();
+      return;
+    }
+    // First talk of the morning: Hollo opens with your brief, then listens
+    if (morningBriefDue(stateRef.current) && window.hollo?.morningBrief) {
+      void (async () => {
+        let text = stateRef.current?.dailyBrief?.date === localDay() ? stateRef.current.dailyBrief.text : '';
+        if (!text) {
+          // Still being written: say good morning while it finishes
+          void voice.playSignature(greeting, lastUserLang(), { fetchTimeoutMs: 2000 });
+          const res = await window.hollo!.morningBrief!().catch(() => null);
+          text = res?.brief?.text || '';
+          while (voice.isSpeakingNow()) await new Promise((r) => window.setTimeout(r, 200));
+        }
+        if (tap !== tapSeqRef.current || voice.isListeningNow() || thinkingRef.current) return;
+        if (!text) {
+          void voice.startListening();
+          return;
+        }
+        lastGreetRef.current = { kind: greeting, at: Date.now() };
+        void window.hollo?.markBriefSpoken?.();
+        await voice.speak(text, { maxChars: 1500 });
+        // Wait for the brief to finish (a tap meanwhile takes over), then listen for the answer
+        const started = Date.now();
+        await new Promise((r) => window.setTimeout(r, 600));
+        while (voice.isSpeakingNow() && Date.now() - started < 120_000) await new Promise((r) => window.setTimeout(r, 250));
+        if (tap !== tapSeqRef.current || voice.isListeningNow() || thinkingRef.current) return;
+        void voice.startListening();
+      })();
+      return;
+    }
+    if (!phrase) {
+      void voice.startListening();
+      return;
+    }
+    const kind = phrase;
+    void (async () => {
+      // Say hello first, then open the mic (so it doesn't hear Hollo). If the phrase isn't ready
+      // within 2s, skip it — talking matters more than the greeting.
+      const heard = await voice.playSignature(kind, lastUserLang(), { fetchTimeoutMs: 2000 });
+      if (heard && kind !== 'wake') lastGreetRef.current = { kind, at: Date.now() };
+      // A second tap during the greeting already decided what happens (opened the mic, or failed)
+      if (tap !== tapSeqRef.current || voice.isListeningNow() || thinkingRef.current) return;
+      void voice.startListening();
+    })();
+  }, [voice, lastUserLang]);
+
+  // "Listen again after an answer" (orb and widget): after a spoken answer to a voice request the
+  // mic opens once for your reply. Nobody talks within ~5s → it closes quietly. The voice call
+  // dialog (useConversationCall) is the hands-free mode and doesn't use this setting.
+  const continuous = Boolean(state?.voice.sttContinuous);
+  const wasSpeakingRef = React.useRef(false);
+  useEffect(() => {
+    const was = wasSpeakingRef.current;
+    wasSpeakingRef.current = voice.isSpeaking;
+    if (!was || voice.isSpeaking || !continuous || !voiceTurnRef.current) return;
+    // Streamed answers can pause between sentences — only reopen once it has really finished
+    const t = window.setTimeout(() => {
+      if (!voiceTurnRef.current || activeRequestRef.current || voice.isListeningNow() || voice.isSpeakingNow()) return;
+      voiceTurnRef.current = false;
+      void voice.startListening({ auto: true });
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [voice.isSpeaking, voice.isListening, voice.startListening, continuous]);
+
+  // Every "brief" button plays the one daily brief (see utils/brief.ts)
+  useEffect(() => {
+    if (isWidgetMode) return;
+    setBriefPlayer(async () => {
+      let text = todaysBrief(stateRef.current?.dailyBrief)?.text || '';
+      if (!text) {
+        const res = await window.hollo?.morningBrief?.().catch(() => null);
+        text = res?.brief?.text || '';
+      }
+      if (!text) return false;
+      void window.hollo?.markBriefSpoken?.();
+      // A tap on a brief button asks for it out loud, even with automatic voice replies off
+      await voice.speak(text, { maxChars: 1500, force: true });
+      return true;
+    });
+    return () => setBriefPlayer(null);
+  }, [voice.speak]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Scheduled automations (e.g. the morning brief) are read aloud by the main window only
+  useEffect(() => {
+    if (isWidgetMode) return;
+    const unsub = window.hollo?.onAutomationResult?.((ev) => {
+      // Only out loud when you're at the Mac — otherwise the brief waits for your first "good morning"
+      const present = ev.idleSeconds === undefined || ev.idleSeconds < 120;
+      if (voiceSettings.ttsEnabled && voiceSettings.autoSpeakReplies && present && !conversationCall.call) {
+        void voice.speak(ev.output, { maxChars: 1500 });
+        if (ev.isBrief) void window.hollo?.markBriefSpoken?.();
+      }
+    });
+    // Background checks (a new task for you, an event about to start) show under the orb too
+    const unsubNotice = window.hollo?.onNotice?.((n) => {
+      setVoiceNotice(`${n.title}${n.body ? ` — ${n.body.split('\n')[0]}` : ''}`);
+      window.setTimeout(() => setVoiceNotice(null), 12000);
+    });
+    return () => {
+      unsub?.();
+      unsubNotice?.();
+    };
+  }, [isWidgetMode, voice, voiceSettings.ttsEnabled, voiceSettings.autoSpeakReplies, conversationCall.call]);
+
+  // Greet once per launch, in the language of the last conversation
+  const greetedRef = React.useRef(false);
+  useEffect(() => {
+    if (greetedRef.current || !state || isWidgetMode) return;
+    greetedRef.current = true;
+    if (!state.persona?.greetOnLaunch || !state.voice.ttsEnabled) return;
+    // No cleanup: `state` updates constantly and must not cancel the one-time greeting.
+    // On the iPhone sound stays blocked until you touch the screen — then your first tap greets you.
+    window.setTimeout(async () => {
+      if (activeRequestRef.current || voice.isListeningNow() || voice.isSpeakingNow() || document.hidden) return;
+      const kind = timeOfDayGreeting();
+      const lang = lastUserLang();
+      // Not ready, or greeted in the last 30 minutes: stay quiet rather than repeat a stock line
+      if (await voice.playSignature(kind, lang, { fetchTimeoutMs: 1800 })) {
+        lastGreetRef.current = { kind, at: Date.now() };
+      }
+    }, 600);
+  }, [state, isWidgetMode, voice, lastUserLang]);
+
+  useEffect(() => {
+    sendPromptRef.current = handleSendPrompt;
+  }, [handleSendPrompt]);
+
+  const handleToggleTts = useCallback(async () => {
+    if (!state) return;
+    const next = !state.voice.ttsEnabled;
+    if (!next) voice.stopSpeaking();
+    await window.hollo?.updateVoice({ ttsEnabled: next });
+  }, [state, voice]);
+
+  if (loading) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+        Initializing Hollo Core...
+      </div>
+    );
+  }
+
+  if (!state) {
+    // Still waiting for the Mac: the boot splash (index.html) stays up. Without a bridge at all, explain.
+    if (window.hollo) return null;
+    window.__orionBootDone?.();
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-6 text-center">
+        <div className="text-lg font-semibold">Hollo Desktop Runtime Required</div>
+        <p className="text-xs max-w-md" style={{ color: 'var(--text-secondary)' }}>
+          Launch Hollo via <code className="font-mono">npm run dev</code> or <code className="font-mono">npm start</code> so the Electron main process, macOS menu bar widget, MCP bridge, and local model router are active.
+        </p>
+      </div>
+    );
+  }
+
+  // The same list Needs you shows (sources that are on, picks still fresh), so the badge matches the page
+  const needsCount = pendingInbox(state).length;
+  const runningMissions = state.missions.filter((m) => m.status === 'running').length;
+  // What the orb shows, most urgent first: your turn, Hollo talking, Hollo working, resting
+  const orbStatus: OrbStatus = voice.isListening
+    ? 'listening'
+    : voice.isSpeaking
+    ? 'speaking'
+    : isDelegating || runningMissions > 0
+    ? 'delegating'
+    : isThinking || Boolean(voice.interimTranscript)
+    ? 'thinking'
+    : 'idle';
+
+  const activeConv =
+    state.conversations.find((c) => c.id === state.activeConversationId) || state.conversations[0];
+  const lastActiveChat = activeConv?.id !== 'conv-briefings' && activeConv?.messages.some((message) => message.role === 'user')
+    ? activeConv : undefined;
+  const recentConversation = lastActiveChat ?? state.conversations.reduce<{ thread: typeof activeConv; at: number } | undefined>((latest, thread) => {
+    const lastUser = [...thread.messages].reverse().find((message) => message.role === 'user');
+    return lastUser && (!latest || lastUser.timestamp > latest.at) ? { thread, at: lastUser.timestamp } : latest;
+  }, undefined)?.thread;
+
+  // First run (or after an update that added setup): the onboarding flow, once.
+  if (!isWidgetMode && (setupMode === 'force' || (setupMode === 'auto' && !(state as { setupCompletedAt?: number }).setupCompletedAt))) {
+    return <OnboardingView state={state} onDone={() => setSetupMode('done')} />;
+  }
+
+  if (isWidgetMode) {
+    return (
+      <AssistantNameContext.Provider value={assistantName}>
+        <WidgetView
+          state={state}
+          orbStatus={orbStatus}
+          audioLevel={voice.audioLevel}
+          isListening={voice.isListening}
+          isSpeaking={voice.isSpeaking}
+          interimTranscript={voice.interimTranscript}
+          spokenLine={voice.spokenLine}
+          sttError={voiceNotice || voice.sttError}
+          onToggleListen={handleOrbTap}
+          onToggleTts={handleToggleTts}
+          onStopSpeaking={voice.stopSpeaking}
+          onSendPrompt={(t) => handleSendPrompt(t, { voiceMode: true })}
+          streamingText={streaming?.text}
+        />
+      </AssistantNameContext.Provider>
+    );
+  }
+
+  const picks = discovery.items.slice(0, 16);
+  const pickIndex = picks.length ? ((featuredIndex % picks.length) + picks.length) % picks.length : 0;
+  const openDiscover = (item?: DiscoverItem) => {
+    setReadingUrl(item?.url);
+    navigate('discover');
+  };
+  const discoveryCard = <DiscoverCarousel items={picks} index={pickIndex}
+    loading={discovery.loading} failed={discovery.failed} onStep={(step) => setFeaturedIndex((index) => index + step)}
+    onOpen={openDiscover} />;
+
+  const ExtensionScreen = extensionScreen(activeView)?.Component;
+  const screens = (
+    <>
+          {activeView === 'dashboard' && (
+            <DashboardView
+              state={state}
+              discovery={discoveryCard}
+              connectors={connectors}
+              onSendPrompt={(text, options) => handleSendPrompt(text, { ...options, fromHome: true })}
+              onNavigate={navigate}
+              onOpenConversation={openConversation}
+              onOpenProfile={() => setActiveView('profile')}
+            />
+          )}
+          {activeView === 'discover' && (
+            <DiscoverView items={discovery.items} loading={discovery.loading} failed={discovery.failed} feedNote={discovery.feedNote}
+              selected={readingUrl} onSelect={setReadingUrl} onRefresh={() => void discovery.refresh(true)}
+              updatedAt={discovery.updatedAt} suggestion={discovery.suggestion}
+              preferences={state.profile.discover} onPreference={async (action) => {
+                if (!window.hollo) throw new Error('Hollo is disconnected');
+                return window.hollo.updateDiscover(action);
+              }}
+              onManageInterests={() => navigate('profile')}
+              onAsk={(item) => void handleSendPrompt(`Give me the key points and why this matters: ${item.title} — ${item.url}. Use the source if accessible and say if you cannot verify its contents.`, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
+          )}
+          {activeView === 'connections' && (
+            <ConnectionsHub state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />
+          )}
+          {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
+          {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
+          {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
+          {activeView === 'automations' && <AutomationsView state={state} />}
+          {(activeView === 'brain' || activeView === 'knowledge') && (
+            <BrainHub
+              state={state}
+              initialTab={activeView === 'knowledge' ? 'notes' : undefined}
+              onOpenBrainSettings={() => setActiveView('brain_settings')}
+              onOpenProfile={() => setActiveView('profile')}
+            />
+          )}
+          {(activeView === 'system' || activeView === 'router' || activeView === 'profile' || activeView === 'brain_settings' || activeView === 'messages_settings') && (
+            <SettingsView
+              state={state}
+              telemetry={telemetry}
+              providerHealth={providerHealth}
+              onTestVoice={(t) => void voice.speak(t)}
+              onRefreshHealth={() => refreshHealth(true)}
+              initialTab={activeView === 'router' ? 'routing' : activeView === 'profile' ? 'general' : activeView === 'brain_settings' ? 'brain' : activeView === 'messages_settings' ? 'private' : undefined}
+              onNavigate={navigate}
+            />
+          )}
+    </>
+  );
+
+  const panelView = activeView === 'home' ? null : activeView;
+    // An explicit choice wins; 'auto'/'system' follow what applyAppearanceToDocument resolved
+    const nightMode = state.appearance.mode === 'dark' ? true : state.appearance.mode === 'light' ? false
+      : typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark';
+    const chatConv = activeConv && activeConv.id !== 'conv-briefings' ? activeConv : undefined;
+    return (
+      <AssistantNameContext.Provider value={assistantName}>
+        <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined} data-night={nightMode ? 'true' : undefined}
+          style={paletteStyle(state.appearance.canvas, nightMode)}>
+          <CompanionChat
+            state={state}
+            sheetNames={panelTabs(hiddenNavigation, EXTRA_SCREENS).slice(0, 3).map((t) => t.label).join(' · ')}
+            name={assistantName}
+            conversation={chatConv}
+            streamingText={streaming && (!chatConv || streaming.conversationId === chatConv.id) ? streaming.text : undefined}
+            busy={isThinking || isDelegating || Boolean(chatConv && pendingConversationId === chatConv.id)}
+            delegating={isDelegating}
+            orbStatus={orbStatus}
+            audioLevel={voice.audioLevel}
+            isListening={voice.isListening}
+            interimTranscript={voice.interimTranscript}
+            sttError={voice.sttError}
+            notice={voiceNotice}
+            sendError={homeSendError?.id === chatConv?.id ? homeSendError?.message : undefined}
+            night={nightMode}
+            panelOpen={Boolean(panelView)}
+            onSend={(text) => handleSendPrompt(text, chatConv ? { conversationId: chatConv.id } : { fromHome: true })}
+            onCancel={() => cancelReplyRef.current()}
+            onToggleListen={handleOrbTap}
+            onNewChat={() => void window.hollo?.createConversation()}
+            onToggleNight={() => void window.hollo?.updateAppearance({ mode: nightMode ? 'light' : 'dark' })}
+            onEverything={() => navigate('dashboard')}
+          />
+          {panelView && (
+            <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} extraScreens={EXTRA_SCREENS}
+              onNavigate={navigate} onClose={() => navigate('home')}>
+              {panelView === 'conversations'
+                ? <ConversationPicker conversations={state.conversations} activeId={chatConv?.id}
+                    onPick={(id) => { void openConversation(id); if (isPhone) navigate('home'); }}
+                    onJump={(id) => { window.dispatchEvent(new CustomEvent('orion:jump', { detail: id })); if (isPhone) navigate('home'); }} />
+                : screens}
+            </CompanionPanel>
+          )}
+          {conversationCall.call && !conversationCall.trackerOpen && (
+            <VoiceCallDialog assistant={assistantName} call={conversationCall}
+              level={voice.audioLevel} interim={voice.interimTranscript}
+              micError={voice.sttError} modelMode={state.modelRoutingMode} />
+          )}
+          {conversationCall.trackerOpen && (
+            <EnglishTracker tracker={state.englishTracker ?? { sessions: [], notes: '' }} saving={conversationCall.reviewing}
+              error={conversationCall.error} onRetry={conversationCall.finishPractice} onClose={conversationCall.closeTracker} />
+          )}
+        </div>
+      </AssistantNameContext.Provider>
+  );
+};
+
+export default App;

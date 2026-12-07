@@ -1,0 +1,1092 @@
+/** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
+export type HolloTheme = 'studio';
+
+export type AccentPreset = 'default' | 'custom';
+
+export interface ThemeAccentConfig {
+  preset: AccentPreset;
+  primaryColor: string;
+  secondaryColor: string;
+}
+
+export type ProviderId = 'ollama' | 'lmstudio' | 'openrouter' | 'claude' | 'codex' | 'gemini';
+
+export type ReasoningEffort = 'low' | 'medium' | 'high';
+
+export type ModelRoutingMode = 'auto' | 'local_only' | 'cloud_only';
+
+export type RoutingPolicy =
+  | 'balanced'
+  | 'local_first'
+  | 'frontier_max'
+  | 'privacy_strict'
+  | 'cost_saver';
+
+export type TaskCategory =
+  | 'quick_chat'
+  | 'coding'
+  | 'architecture'
+  | 'research'
+  | 'home_family'
+  | 'messaging'
+  | 'automation'
+  | 'creative'
+  | 'mission_delegation';
+
+export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delegating';
+
+export type NavView =
+  | 'home'
+  /** "Needs you": the private inbox as its own screen */
+  | 'needs'
+  | 'dashboard'
+  | 'discover'
+  | 'profile'
+  | 'brain'
+  | 'brain_settings'
+  | 'conversations'
+  | 'projects'
+  | 'router'
+  | 'connections'
+  | 'automations'
+  | 'knowledge'
+  | 'system'
+  /** Settings → Messages (WhatsApp & Telegram) */
+  | 'messages_settings'
+  /** A screen an extension adds (see src/extensions.ts) */
+  | `ext:${string}`;
+
+export interface ModelConfig {
+  id: string;
+  provider: ProviderId;
+  modelName: string;
+  displayName: string;
+  tier: 'local' | 'fast' | 'frontier' | 'coding';
+  enabled: boolean;
+  useCli?: boolean;
+  contextWindow: number;
+  costPer1kTokens: number;
+  strengths: TaskCategory[];
+}
+
+export interface ProviderCredentials {
+  ollamaUrl: string;
+  lmstudioUrl: string;
+  openrouterApiKey: string;
+  openrouterCustomModel: string;
+  anthropicApiKey: string;
+  claudeCliPath: string;
+  preferClaudeCli: boolean;
+  openaiApiKey: string;
+  codexCliPath: string;
+  preferCodexCli: boolean;
+  geminiApiKey: string;
+  antigravityCliPath: string;
+  preferAntigravityCli: boolean;
+  azureSpeechKey: string;
+  azureSpeechRegion: string;
+  /** Name of the Azure Speech resource; Hollo can fetch its key via the Azure CLI. */
+  azureSpeechResource: string;
+  azureSpeechResourceGroup: string;
+  elevenLabsApiKey: string;
+  /** Optional key for a local ElevenLabs-compatible server (VoiceStudio) */
+  voiceStudioApiKey?: string;
+  /** Remote (phone) access: pairing PIN and cookie-signing key. Kept encrypted. */
+  remotePinSecret?: string;
+  remoteSecret?: string;
+}
+
+export interface RoutingRule {
+  category: TaskCategory;
+  label: string;
+  primaryModelId: string;
+  primaryProvider?: ProviderId;
+  primaryModelName?: string;
+  reasoningEffort?: ReasoningEffort;
+  fallbackModelIds: string[];
+  allowCloud: boolean;
+}
+
+export interface PrivacyScanResult {
+  hasSensitiveData: boolean;
+  reasons: string[];
+  forceLocal: boolean;
+}
+
+export interface TaskClassification {
+  category: TaskCategory;
+  complexity: 'low' | 'medium' | 'high';
+  estimatedTokens: number;
+  shouldDelegate: boolean;
+  suggestedConnectors: string[];
+  confidence: number;
+  signals: string[];
+}
+
+export interface RoutingDecision {
+  selectedModel: ModelConfig | null;
+  candidateChain: string[];
+  fallbacksAttempted: Array<{ modelId: string; error: string }>;
+  policy: RoutingPolicy;
+  reasoningEffort?: ReasoningEffort;
+  classification: TaskClassification;
+  privacy: PrivacyScanResult;
+  reason: string;
+  manualOverride?: boolean;
+  latencyMs?: number;
+  /** A local answer looked weak, so a stronger model answered instead */
+  escalatedFrom?: { modelId: string; reason: string };
+}
+
+export interface ProviderHealth {
+  provider: ProviderId;
+  status: 'online' | 'degraded' | 'offline' | 'unconfigured';
+  latencyMs?: number;
+  discoveredModels: string[];
+  remoteModels?: string[];
+  detail: string;
+  mode: 'api' | 'cli' | 'local';
+}
+
+export interface EnglishPracticeReview {
+  recap: string;
+  focus: string;
+  corrections: Array<{ original: string; improved: string; tip: string }>;
+  vocabulary: Array<{ word: string; meaning: string }>;
+}
+
+export interface EnglishPracticeSession {
+  id: string;
+  conversationId: string;
+  topic: string;
+  private?: boolean;
+  startedAt: number;
+  endedAt?: number;
+  turns: number;
+  spokenTurns: number;
+  review?: EnglishPracticeReview;
+}
+
+export interface EnglishTracker {
+  notes: string;
+  sessions: EnglishPracticeSession[];
+}
+
+export interface ChatMessage {
+  englishPractice?: { sessionId: string; kind: 'turn' | 'saved' | 'unavailable' };
+  automationDraft?: { kind: 'x'; handle?: string; timing?: { schedule?: string } } | { kind: 'routine'; prompt: string };
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  timestamp: number;
+  /** A short topic label Hollo gives a question (1–3 words), so one long conversation can be browsed by topic */
+  topic?: string;
+  routing?: RoutingDecision;
+  missionId?: string;
+  /** A coding job this message follows live */
+  codingJob?: CodingJob;
+  /** Hollo asked which project a coding request is for; the next answer picks it */
+  codingDraft?: { task: string; tool?: string };
+  /** Actions that need the user's OK before they run (sending messages, external writes) */
+  pendingActions?: PendingAction[];
+  /** Web pages the answer was based on, numbered like the [n] citations in the text */
+  sources?: Array<{ title: string; url: string }>;
+  toolTrace?: Array<{
+    connectorId: string;
+    action: string;
+    status: 'ok' | 'error';
+    summary: string;
+  }>;
+}
+
+/** One line of what a coding job did ("Edit src/App.tsx", "Run npm test", a sentence it wrote) */
+export interface CodingJobStep {
+  at: number;
+  kind: 'tool' | 'text' | 'info' | 'error';
+  text: string;
+}
+
+/** A coding agent (Claude Code, Codex, Antigravity, or Codex on a local model) working on a project */
+export interface CodingJob {
+  id: string;
+  tool: 'claude' | 'codex' | 'antigravity' | 'local';
+  /** The project's name */
+  project: string;
+  projectPath: string;
+  /** Where it works: its own git worktree, or the project folder when it is not a git repository */
+  workdir: string;
+  /** The new branch the work goes on */
+  branch?: string;
+  baseCommit?: string;
+  task: string;
+  status: 'starting' | 'running' | 'done' | 'error' | 'stopped';
+  startedAt: number;
+  updatedAt: number;
+  endedAt?: number;
+  /** The agent's own conversation id, to continue it */
+  sessionId?: string;
+  steps: CodingJobStep[];
+  /** The agent's closing message */
+  summary?: string;
+  /** "3 files changed, 40 insertions(+)…" and the files */
+  changes?: string;
+  costUsd?: number;
+  turns: number;
+  conversationId?: string;
+  messageId?: string;
+}
+
+/** One project in the Projects plugin */
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  folder: string;
+  /** Empty for a repository that is only on GitHub */
+  path: string;
+  summary?: string;
+  isGit: boolean;
+  branch?: string;
+  changedFiles: number;
+  ahead: number;
+  behind: number;
+  lastCommitAt?: number;
+  lastCommit?: string;
+  remote?: string;
+  github?: { fullName: string; url: string; private: boolean; openIssues: number; pushedAt?: string };
+  jobs: Array<{ id: string; tool: CodingJob['tool']; status: CodingJob['status']; task: string; startedAt: number; branch?: string }>;
+}
+
+export interface PendingAction {
+  id: string;
+  connector: string;
+  action: string;
+  params: Record<string, unknown>;
+  /** Human description, e.g. "Send a Telegram message" */
+  label: string;
+  /** Short preview of what will be sent / changed */
+  preview: string;
+  status: 'pending' | 'running' | 'done' | 'error' | 'cancelled';
+  result?: string;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatMessage[];
+  /** Holds private messages (WhatsApp…): every turn of it stays on local models */
+  private?: boolean;
+}
+
+export interface AgentSubTask {
+  id: string;
+  agentName: string;
+  agentRole: string;
+  modelId: string;
+  provider: ProviderId;
+  prompt: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  progress: number;
+  output?: string;
+  startedAt?: number;
+  completedAt?: number;
+  error?: string;
+}
+
+export interface Mission {
+  id: string;
+  title: string;
+  goal: string;
+  status: 'planning' | 'running' | 'completed' | 'failed';
+  createdAt: number;
+  updatedAt: number;
+  /** 'orion', or the extension that ran it */
+  source: string;
+  subtasks: AgentSubTask[];
+  synthesis?: string;
+}
+
+export interface ConnectorConfigField {
+  key: string;
+  label: string;
+  type: 'text' | 'password' | 'url' | 'number' | 'boolean' | 'select';
+  placeholder?: string;
+  required?: boolean;
+  options?: string[];
+}
+
+export type PluginTier = 'core' | 'official' | 'optional' | 'local';
+
+export interface ConnectorSummary {
+  id: string;
+  name: string;
+  category: 'messaging' | 'ecosystem' | 'productivity' | 'system' | 'media' | 'smarthome' | 'mcp' | 'custom';
+  tier?: PluginTier;
+  description: string;
+  enabled: boolean;
+  status: 'online' | 'configured' | 'disconnected' | 'error';
+  statusDetail: string;
+  actions: Array<{
+    name: string;
+    description: string;
+    paramsSchema?: Record<string, string>;
+    /** read: looks things up · write: changes something · send: speaks for you · destructive: can't be undone. Missing: read for get/list/search-style names, write otherwise */
+    permission?: 'read' | 'write' | 'send' | 'destructive';
+  }>;
+  configSchema: ConnectorConfigField[];
+  config: Record<string, unknown>;
+  isCustom?: boolean;
+  /** Optional sidebar view unlocked when this plugin is enabled */
+  sidebarView?: { id: string; label: string };
+}
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  transport: 'stdio' | 'http';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  /** HTTP servers: sent with every request (e.g. Authorization). Values are kept encrypted */
+  headers?: Record<string, string>;
+  enabled: boolean;
+  status?: 'connected' | 'disconnected' | 'error';
+  lastError?: string;
+  tools?: Array<{
+    name: string;
+    description?: string;
+    inputSchema?: Record<string, unknown>;
+  }>;
+}
+
+export interface CustomConnectorDefinition {
+  id: string;
+  name: string;
+  description: string;
+  category: 'messaging' | 'ecosystem' | 'productivity' | 'custom';
+  baseUrl: string;
+  method: 'GET' | 'POST' | 'PUT';
+  headers: Record<string, string>;
+  healthEndpoint?: string;
+  actionName: string;
+  actionDescription: string;
+  enabled: boolean;
+}
+
+export type MemoryCategory =
+  | 'identity'
+  | 'family'
+  | 'work'
+  | 'projects'
+  | 'routine'
+  | 'preferences'
+  | 'health'
+  | 'interests'
+  | 'goals'
+  | 'other';
+
+export interface MemoryItem {
+  id: string;
+  title: string;
+  content: string;
+  tags: string[];
+  /** Pinned memories are always in Hollo's context; others are recalled when relevant */
+  pinned: boolean;
+  createdAt: number;
+  category?: MemoryCategory;
+  /** Where Hollo learned it */
+  /** Where it came from; extensions may add their own (e.g. a family hub) */
+  source?: 'manual' | 'interview' | 'conversation' | 'projects' | 'import' | 'chatgpt' | 'wiki' | (string & {});
+  updatedAt?: number;
+}
+
+export interface AppearanceSettings {
+  hiddenNavigation?: NavView[];
+  /** Font id — see FONT_OPTIONS in the renderer (rubik, heebo, orbitron, …) */
+  font: string;
+  /** Text scale, 0.9–1.2 */
+  textScale: number;
+  density: 'compact' | 'comfortable' | 'spacious';
+  /** Corner roundness in px for cards */
+  radius: number;
+  /** Glass panel opacity 0.4–1 */
+  glass: number;
+  /** Animated ambient background */
+  background: 'aurora' | 'grid' | 'stars' | 'plain' | 'flow' | 'silk' | 'deepspace';
+  /** Night (dark), morning (light), or follow the time of day */
+  /** 'auto' follows the time of day, 'system' follows the computer's own light/dark setting */
+  mode?: 'dark' | 'light' | 'auto' | 'system';
+  motion: 'full' | 'reduced';
+  /** Glow intensity on borders/accents, 0–1 */
+  glow: number;
+  /** Home-screen avatar: 'orb' (glass orb), 'core' (holographic AI core), 'particles' (voice point cloud) */
+  /** The companion character's look */
+  companion?: CompanionLook;
+  /** Companion layout: the day background gradient (see src/components/companion/palettes.ts) */
+  canvas?: string;
+  /** How the companion is drawn: soft 3D, 3D with an ink outline (hybrid), or flat 2D */
+  companionStyle?: 'soft' | 'hybrid' | 'flat';
+}
+
+/** Hollo's soft 3D companion: body shape, colours and accessories (see Settings → Appearance → Avatar). */
+export interface CompanionLook {
+  /** Ready-made character this started from, if any */
+  preset?: string;
+  shape: string;
+  color: string;
+  ears: string;
+  material: string;
+  markings: string;
+  iris: string;
+  head: string;
+  face: string;
+  neck: string;
+}
+
+/** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */
+export interface RemoteAccessSettings {
+  enabled: boolean;
+  port: number;
+  /** Start Hollo when you log in to the computer, so it is always reachable */
+  openAtLogin: boolean;
+}
+
+export interface RemoteAccessStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  pin: string;
+  urls: Array<{ label: string; url: string; kind: 'lan' | 'tailscale' | 'tailscale_https' }>;
+  tailscale: 'running' | 'stopped' | 'not_installed';
+  pairedDevices: number;
+  error?: string;
+}
+
+export interface BrainSettings {
+  /** Folder with Hollo's Markdown knowledge base (Obsidian-compatible) */
+  folder: string;
+  /** Folder whose project READMEs Hollo can learn from */
+  projectsFolder: string;
+  /** Learn facts about you from conversations automatically */
+  autoLearn: boolean;
+  lastProjectsScan?: number;
+  /** Per project folder: a fingerprint of its last scan (commit + newest file), so only changed projects are re-read */
+  projectStamps?: Record<string, string>;
+  /** Per project folder: the page title (the product's name from its README), so renames migrate */
+  projectTitles?: Record<string, string>;
+  /** Last import from ChatGPT or another assistant */
+  lastImportAt?: number;
+  /** When Hollo first read the whole conversation history */
+  historyDigestedAt?: number;
+  /** 1 = knowledge kept as maintained wiki pages (not one note per fact) */
+  pagesVersion?: number;
+  interviewDone?: string[];
+  /** Daily tending: hour of day (0–23) to tend the brain */
+  tendHour?: number;
+  lastTendedAt?: number;
+  journal?: BrainJournalEntry[];
+  /** Background steps that failed last time (shown on the Brain page) */
+  entitiesAt?: number;
+  /** People, places and things with a page in Entities/, and the pages that mention each (for the People tab) */
+  entityPages?: Array<{ name: string; kind: 'person' | 'place' | 'organization' | 'product' | 'thing'; about?: string; pages: string[] }>;
+  status?: Partial<Record<'portrait' | 'extraction' | 'embeddings' | 'lint' | 'entities', BrainStepStatus>>;
+}
+
+export interface BrainStepStatus {
+  ok: boolean;
+  /** When this outcome was last seen */
+  at: number;
+  note: string;
+}
+
+export interface MacInfo {
+  model: string;
+  chip: string;
+  macos: string;
+  hostname: string;
+  uptimeHours: number;
+  battery?: { percent: number; charging: boolean; source: string; timeRemaining?: string };
+  network: { wifi?: string; localIp?: string; online: boolean };
+  storage: { totalGb: number; usedGb: number; freeGb: number; percent: number };
+  memory: { totalGb: number; usedGb: number; percent: number };
+  cpu: { percent: number; cores: number; load: number[] };
+  topProcesses: Array<{ name: string; cpu: number; memMb: number }>;
+  localAi: { lmstudio: { running: boolean; loaded: string[]; available: number }; ollama: { running: boolean; models: string[] } };
+  permissions: { microphone: string; notifications: boolean };
+  orion: { dataMb: number; ttsCacheMb: number; dataFolder: string };
+}
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  description: string;
+  trigger: 'manual' | 'schedule' | 'event';
+  schedule?: string;
+  connectorIds: string[];
+  promptTemplate: string;
+  /** Built-in behaviour this rule stands for (the morning brief is delivered from today's brief). */
+  kind?: 'morning_brief';
+  preferredModelId?: string;
+  enabled: boolean;
+  startsAt?: number;
+  lastRunAt?: number;
+  lastResult?: string;
+  lastError?: string;
+  /** The last 10 runs, newest first */
+  runs?: AutomationRun[];
+  xProfile?: {
+    handle: string;
+    since: number;
+    hebrew: boolean;
+    latestPostId?: string;
+    items?: Array<{ title: string; url: string; author?: string; published?: string; excerpt?: string; thumb?: string }>;
+  };
+}
+
+export type AutomationSettings = Pick<AutomationRule, 'name' | 'description' | 'trigger' | 'schedule' |
+  'connectorIds' | 'promptTemplate' | 'enabled' | 'startsAt'> & {
+  xHandle?: string;
+  /** '' = automatic (the task rules decide) */
+  preferredModelId?: string;
+};
+
+export interface AutomationRun {
+  at: number;
+  ok: boolean;
+  /** Up to 2000 characters */
+  output?: string;
+  error?: string;
+  /** The model that answered */
+  model?: string;
+  /** Ran by hand ("Run now") rather than on schedule */
+  manual?: boolean;
+}
+
+
+export interface SystemTelemetry {
+  hostname: string;
+  platform: string;
+  arch: string;
+  cpuPercent: number;
+  ramPercent: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  diskPercent: number;
+  uptimeHours: number;
+  ollamaRunning: boolean;
+  ollamaModels: string[];
+  tailscaleConnected: boolean;
+  tailscaleIp?: string;
+}
+
+export type TtsProviderId = 'auto' | 'azure' | 'edge' | 'elevenlabs' | 'openai' | 'gemini' | 'voicestudio' | 'system';
+export type SpeechLang = 'he' | 'en';
+export type SignatureKind =
+  | 'wake'
+  | 'ack'
+  | 'greeting_morning'
+  | 'greeting_afternoon'
+  | 'greeting_evening'
+  | 'greeting_night'
+  | 'call_open'
+  | 'done'
+  | 'error';
+
+export interface VoiceSettings {
+  ttsEnabled: boolean;
+  autoSpeakReplies: boolean;
+  sttContinuous: boolean;
+  /** macOS system voice, used only by the offline 'system' fallback */
+  voiceName: string;
+  rate: number;
+  pitch: number;
+  ttsProvider: TtsProviderId;
+  voiceHe: string;
+  voiceEn: string;
+  elevenVoiceId: string;
+  elevenModelId: string;
+  /** Use ElevenLabs (if a key is set) for short cached phrases: greetings, acknowledgements */
+  signatureWithEleven: boolean;
+  /** OpenAI voice (alloy, ash, coral, sage…) and model; uses the OpenAI API key */
+  openaiTtsVoice?: string;
+  openaiTtsModel?: string;
+  /** Gemini voice (Kore, Puck, Charon…) and model; uses the Gemini API key */
+  geminiTtsVoice?: string;
+  geminiTtsModel?: string;
+  /** A local ElevenLabs-compatible server (VoiceStudio): base URL and voice id; off unless chosen */
+  voiceStudioUrl?: string;
+  voiceStudioVoiceId?: string;
+  /** 'auto' recognizes Hebrew and English in parallel and keeps the more confident one */
+  sttLang: 'auto' | 'en-US' | 'he-IL';
+  /** End-of-speech detection in a voice call: the Silero model, or the older loudness detector */
+  vadEngine?: 'silero' | 'energy';
+  /** In a call, talking over Hollo interrupts it (best with headphones: no echo to mistake for you) */
+  bargeIn?: boolean;
+  /** A speech-to-text server with the OpenAI API (/v1/audio/transcriptions), used when local Whisper isn't running */
+  sttServerUrl?: string;
+  sttServerModel?: string;
+}
+
+export type WidgetType =
+  | 'briefing'
+  | 'discover'
+  | 'foryou'
+  | 'inbox'
+  | 'weather'
+  | 'news'
+  | 'feeds'
+  | 'sports'
+  | 'markets'
+  | 'quick_actions'
+  | 'automations'
+  | 'system'
+  | 'conversations'
+  | 'memory'
+  | 'connections'
+  | 'clock'
+  /** A card an extension adds (see electron/extensions.ts, src/extensions.ts) */
+  | `ext:${string}`;
+
+export interface HomeWidget {
+  id: string;
+  type: WidgetType;
+  /** legacy size hint (s/m/l) — the grid position below is what's used */
+  size: 's' | 'm' | 'l';
+  /** Position on the 12-column dashboard grid */
+  grid?: { x: number; y: number; w: number; h: number };
+  config?: Record<string, string>;
+}
+
+/** What Hollo knows about you — used by the dashboard and by Hollo's answers. */
+export interface DiscoverPreferences {
+  feedback?: Array<{ url: string; topic?: string; author?: string; vote: 'more' | 'hide' }>;
+  skippedTopics?: string[];
+  lastTopicPromptAt?: number;
+}
+
+export type DiscoverAction =
+  | { type: 'more' | 'hide'; url: string; topic?: string; author?: string }
+  | { type: 'follow' | 'skip'; topic: string; suggested?: boolean };
+
+export interface UserProfile {
+  city: string;
+  teams: Array<{ name: string; nameHe?: string }>;
+  newsEdition: 'he' | 'en';
+  /** Comma-separated topics you care about */
+  interests: string;
+  discover?: DiscoverPreferences;
+  /** Stock / ETF symbols you follow on the dashboard (Yahoo Finance symbols, e.g. NVDA, TEVA.TA) */
+  stocks?: string[];
+  role?: string;
+  workplace?: string;
+  /** Who you live with — partner, kids (names/ages), pets */
+  household?: string;
+  languages?: string;
+  birthday?: string;
+  wakeTime?: string;
+  sleepTime?: string;
+  /** Anything else, in your own words */
+  about?: string;
+  /** Hollo's own written picture of you, refreshed by the daily tending */
+  portrait?: { text: string; gaps: string[]; at: number };
+}
+
+export interface BrainGraph {
+  nodes: Array<{
+    id: string;
+    label: string;
+    /** entity: a person, place or thing the pages mention (Entities/ in the brain folder) */
+    type: 'me' | 'category' | 'memory' | 'entity';
+    category?: MemoryCategory;
+    content?: string;
+    source?: string;
+    pinned?: boolean;
+    createdAt?: number;
+  }>;
+  links: Array<{ source: string; target: string; kind: 'category' | 'related' | 'part'; strength?: number }>;
+}
+
+export interface BrainJournalEntry {
+  date: string;
+  learned: number;
+  linked: number;
+  summary: string;
+}
+
+export interface HomeLayout {
+  /** focus = big orb on top; compact = small orb row, more room for widgets */
+  hero: 'focus' | 'compact';
+  widgets: HomeWidget[];
+  dashboardVersion?: number;
+  phoneOrder?: string[];
+}
+
+export type PersonaStyle = 'companion' | 'jarvis' | 'friendly' | 'minimal';
+
+export interface PersonaSettings {
+  style: PersonaStyle;
+  addressAsEn: string;
+  addressAsHe: string;
+  hebrewAddressForm: 'masculine' | 'feminine';
+  humor: 'off' | 'light' | 'dry';
+  replyLength: 'brief' | 'balanced' | 'detailed';
+  greetOnLaunch: boolean;
+  thinkingAcks: boolean;
+  /** Suggestions Hollo brings up in the chat during the day (absent = 'often') */
+  proactive?: 'off' | 'few' | 'often';
+}
+
+export interface TtsResult {
+  ok: boolean;
+  audio?: Uint8Array;
+  mime?: string;
+  lang: SpeechLang;
+  provider?: Exclude<TtsProviderId, 'auto'>;
+  voice?: string;
+  cached?: boolean;
+  error?: string;
+  /** The words spoken (signature phrases), for the on-screen caption */
+  text?: string;
+}
+
+/** Private sources (WhatsApp, Telegram): read on this computer, only ever handled by local models */
+export interface PrivacySettings {
+  whatsappEnabled: boolean;
+  /** Your own Telegram account (signed in on this computer), read-only */
+  telegramEnabled: boolean;
+  /** Channels/groups Hollo scans for things you'd like (deals, news) — picks by your interests */
+  pickChannels: string[];
+  /** What you're looking for in those channels ("headphones, LEGO, flights to Europe…") */
+  pickInterests: string;
+  /** Remind me when someone has waited this many hours for my reply */
+  replyNudgeHours: number;
+  /** Reply reminders only for these chats (ids). Empty = every one-to-one chat */
+  importantChats: string[];
+  /** Groups Hollo reads for dates, requests and things I shouldn't miss */
+  watchedGroups: string[];
+  /** Chats turned Off: never read — no reminders, no scans, not used to answer questions */
+  offChats?: string[];
+  /** Reply reminders per app: everyone you talk to, or only the people you chose */
+  replyReminders?: Partial<Record<'whatsapp' | 'telegram', 'everyone' | 'chosen'>>;
+  /** All reply reminders on hold */
+  replyPaused?: boolean;
+  /** macOS notifications for new items */
+  notify: boolean;
+  /** No notifications between these times (HH:MM) */
+  quietFrom: string;
+  quietTo: string;
+}
+
+/** 'off' = not tracked (the default); 'never' = Off: never read */
+export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused'>;
+
+export interface PrivateChatInfo {
+  /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */
+  id: string;
+  source: 'whatsapp' | 'telegram';
+  /** A broadcast channel (Telegram) — posts, no conversation */
+  isChannel?: boolean;
+  name: string;
+  isGroup: boolean;
+  unread: number;
+  lastAt: number;
+  lastFromMe: boolean;
+}
+
+export type InboxKind = 'reply_nudge' | 'group_event' | 'group_note' | 'pick';
+
+export interface InboxItem {
+  id: string;
+  source: 'whatsapp' | 'telegram';
+  kind: InboxKind;
+  chatId: string;
+  chatName: string;
+  /** Short line shown and spoken ("Mom has waited 3 hours for your reply") */
+  title: string;
+  detail?: string;
+  /** When the message(s) behind it were sent */
+  at: number;
+  /** group_event: what could go on the calendar */
+  event?: { title: string; date?: string; time?: string };
+  /** pick: open the post */
+  link?: string;
+  status: 'new' | 'dismissed' | 'done';
+  createdAt: number;
+}
+
+export interface PrivateInbox {
+  whatsapp: { status: 'off' | 'ok' | 'needs_access' | 'not_installed' | 'error'; detail: string; checkedAt: number };
+  telegram: { status: 'off' | 'ok' | 'needs_login' | 'error'; detail: string; checkedAt: number; account?: string };
+  chats: PrivateChatInfo[];
+  items: InboxItem[];
+  /** Per watched group: time of the last message already read */
+  groupCursor: Record<string, number>;
+}
+
+/** A parcel you asked Hollo to follow (by tracking number) */
+export interface DailyBrief {
+  /** Local date YYYY-MM-DD */
+  date: string;
+  text: string;
+  at: number;
+  lang: 'he' | 'en';
+  spokenAt?: number;
+}
+
+export interface TrackedPackage {
+  number: string;
+  /** What's inside / where it's from, if you said ("AliExpress headphones") */
+  label?: string;
+  addedAt: number;
+  checkedAt: number;
+  /** Latest status line from the carrier, e.g. "Arrived in destination country" */
+  status: string;
+  lastEventAt: number;
+  delivered: boolean;
+  /** Newest first, a few lines */
+  events: Array<{ at: number; text: string }>;
+  error?: string;
+}
+
+export interface HolloAppState {
+  /** process.platform of the computer the app runs on (set at every start, not a preference) */
+  hostPlatform?: string;
+  englishTracker?: EnglishTracker;
+  userName: string;
+  /** What the user calls the assistant (absent = "Hollo"; the app itself stays "Hollo"). */
+  assistantName?: string;
+  /** When the first-run setup was finished (absent = show the setup flow). */
+  setupCompletedAt?: number;
+  theme: HolloTheme;
+  accent: ThemeAccentConfig;
+  routingPolicy: RoutingPolicy;
+  modelRoutingMode: ModelRoutingMode;
+  models: ModelConfig[];
+  routingRules: RoutingRule[];
+  credentials: ProviderCredentials;
+  voice: VoiceSettings;
+  persona: PersonaSettings;
+  home: HomeLayout;
+  profile: UserProfile;
+  appearance: AppearanceSettings;
+  brain: BrainSettings;
+  remote: RemoteAccessSettings;
+  privacy: PrivacySettings;
+  inbox: PrivateInbox;
+  packages: TrackedPackage[];
+  /** Today's morning brief (written early by a local model, spoken the first time you talk) */
+  dailyBrief?: DailyBrief;
+  schemaVersion?: number;
+  conversations: Conversation[];
+  activeConversationId: string;
+  missions: Mission[];
+  /** Coding jobs started from Hollo, newest first */
+  codingJobs?: CodingJob[];
+  memories: MemoryItem[];
+  automations: AutomationRule[];
+  connectorConfigs: Record<string, Record<string, unknown>>;
+  connectorEnabled: Record<string, boolean>;
+  /** Plugins you turned on or off (Settings → Plugins); missing = the plugin's default */
+  plugins?: Record<string, boolean>;
+  mcpServers: McpServerConfig[];
+  customConnectors: CustomConnectorDefinition[];
+}
+
+export interface StreamEvent {
+  streamId: string;
+  conversationId: string;
+  /** Full visible text so far (not just the delta). */
+  text: string;
+  phase: 'answer' | 'final';
+  done: boolean;
+}
+
+export interface HolloBridge {
+  getState: () => Promise<HolloAppState>;
+  setPluginEnabled: (id: string, enabled: boolean) => Promise<HolloAppState>;
+  listPlugins: () => Promise<PluginList>;
+  reloadPlugins: () => Promise<boolean>;
+  openPluginsFolder: () => Promise<string>;
+  draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  pluginFile: (id: string) => Promise<string | null>;
+  uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  setAccent: (accent: ThemeAccentConfig) => Promise<HolloAppState>;
+  setUserName: (name: string) => Promise<HolloAppState>;
+  /** Trimmed, 1–24 chars; empty falls back to "Hollo". */
+  setAssistantName: (name: string) => Promise<HolloAppState>;
+  /** Marks the first-run setup as done (setupCompletedAt = now). */
+  completeSetup: () => Promise<HolloAppState>;
+  updateVoice: (patch: Partial<VoiceSettings>) => Promise<VoiceSettings>;
+  updateCredentials: (patch: Partial<ProviderCredentials>) => Promise<ProviderCredentials>;
+  updatePersona: (patch: Partial<PersonaSettings>) => Promise<PersonaSettings>;
+  widgetData: (type: string, config?: Record<string, unknown>, force?: boolean) => Promise<{ ok: boolean; data?: unknown; error?: string; at: number }>;
+  updateHome: (home: HomeLayout) => Promise<HomeLayout>;
+  updateDiscover: (action: DiscoverAction) => Promise<UserProfile>;
+  updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
+  macInfo: () => Promise<MacInfo>;
+  updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
+  updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
+  setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;
+  updateMessagePreferences: (patch: Partial<MessagePreferences>) => Promise<PrivacySettings>;
+  inboxScan: () => Promise<PrivateInbox>;
+  telegramSendCode: (apiId: string, apiHash: string, phone: string) => Promise<{ ok: boolean; detail: string }>;
+  telegramSignIn: (code: string, password?: string) => Promise<{ ok: boolean; needPassword?: boolean; detail: string }>;
+  telegramSignOut: () => Promise<{ ok: boolean }>;
+  packagesRefresh: () => Promise<TrackedPackage[]>;
+  packageAdd: (numbers: string[], label?: string) => Promise<TrackedPackage[]>;
+  packageRemove: (number: string) => Promise<TrackedPackage[]>;
+  openFullDiskAccess?: () => Promise<void>;
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'open') => Promise<{ ok: boolean; summary: string }>;
+  remoteStatus: () => Promise<RemoteAccessStatus>;
+  updateRemote: (patch: Partial<RemoteAccessSettings>) => Promise<RemoteAccessStatus>;
+  rotateRemotePin: () => Promise<RemoteAccessStatus>;
+  remoteEnableHttps: () => Promise<{ ok: boolean; detail: string; link?: string; status: RemoteAccessStatus }>;
+  brainPage: (title: string) => Promise<{ file: string; text: string } | null>;
+  brainImport: (kind: 'text' | 'chatgpt', text?: string) => Promise<{ ok: boolean; added: number; updated: number; sources: number; detail: string }>;
+  personaPreview: (question: string, personaPatch?: Partial<PersonaSettings>, voiceMode?: boolean) => Promise<{ text: string; model: string }>;
+  openFolder: (which: 'data' | 'brain' | 'projects') => Promise<string>;
+  clearTtsCache: () => Promise<{ removed: number }>;
+  brainSaveFacts: (facts: Array<{ title: string; content: string; category?: MemoryCategory }>, source?: MemoryItem['source'], pinned?: boolean) => Promise<{ added: number; updated: number }>;
+  brainScanProjects: () => Promise<{ ok: boolean; projects: number; detail: string }>;
+  brainSync: () => Promise<{ file: string }>;
+  brainGraph: () => Promise<BrainGraph>;
+  brainPortrait: () => Promise<{ text: string; gaps: string[]; at: number } | null>;
+  brainTend: () => Promise<BrainJournalEntry>;
+  updateMemory: (memId: string, patch: Partial<MemoryItem>) => Promise<MemoryItem[]>;
+  onBrainProgress: (cb: (ev: { done: number; total: number; name: string }) => void) => () => void;
+  onBrainLearned: (cb: (ev: { count: number }) => void) => () => void;
+  ttsSynthesize: (text: string, opts?: { lang?: SpeechLang }) => Promise<TtsResult>;
+  ttsSignature: (kind: SignatureKind, lang: SpeechLang) => Promise<TtsResult>;
+  ttsTest: (provider: Exclude<TtsProviderId, 'auto'>) => Promise<{ ok: boolean; detail: string }>;
+  azureConnect: () => Promise<{ ok: boolean; detail: string }>;
+  resolveAction: (conversationId: string, messageId: string, actionId: string, approve: boolean) => Promise<{ ok: boolean; summary?: string; error?: string }>;
+  ensureMic: () => Promise<{ status: string }>;
+  openMicSettings: () => Promise<void>;
+  unfollowSource?: (platform: 'youtube' | 'x', target: string) => Promise<{ ok: boolean }>;
+  sttTranscribe: (wav: Uint8Array, language?: 'en-US') => Promise<{ ok: boolean; text?: string; lang?: string; confidence?: number; error?: string }>;
+  /** Stop a reply that is being written (it isn't saved) */
+  cancelMessage?: (requestId: string) => Promise<void>;
+  sttStatus?: () => Promise<LocalWhisperStatus>;
+  sttRestart?: () => Promise<LocalWhisperStatus>;
+  updateRoutingPolicy: (policy: RoutingPolicy) => Promise<HolloAppState>;
+  setModelRoutingMode: (mode: ModelRoutingMode) => Promise<ModelRoutingMode>;
+  updateRoutingRule: (rule: RoutingRule) => Promise<HolloAppState>;
+  toggleModel: (modelId: string, enabled: boolean) => Promise<HolloAppState>;
+  getProviderHealth: (forceRefresh?: boolean) => Promise<Record<ProviderId, ProviderHealth>>;
+  startLmStudio: () => Promise<{ ok: boolean; detail: string }>;
+  simulateRoute: (
+    prompt: string,
+    overrideModelId?: string,
+    overrideProvider?: ProviderId,
+    overrideModelName?: string,
+    reasoningEffort?: ReasoningEffort
+  ) => Promise<RoutingDecision>;
+
+  beginEnglishPractice: (conversationId: string, topic?: string) => Promise<{ session: EnglishPracticeSession; opening: ChatMessage }>;
+  englishPracticeTurn: (sessionId: string, text: string, spoken: boolean, requestId: string) => Promise<ChatMessage>;
+  finishEnglishPractice: (sessionId: string) => Promise<EnglishPracticeSession>;
+  saveEnglishNotes: (notes: string) => Promise<void>;
+
+  createConversation: (title?: string) => Promise<Conversation>;
+  renameConversation: (id: string, title: string) => Promise<HolloAppState>;
+  selectConversation: (convId: string) => Promise<HolloAppState>;
+  deleteConversation: (convId: string) => Promise<HolloAppState>;
+  sendMessage: (payload: {
+    prompt: string;
+    conversationId?: string;
+    overrideModelId?: string;
+    overrideProvider?: ProviderId;
+    overrideModelName?: string;
+    reasoningEffort?: ReasoningEffort;
+    forceDelegate?: boolean;
+    voiceMode?: boolean;
+    requestId?: string;
+    liveCall?: boolean;
+  }) => Promise<ChatMessage>;
+
+  /** The operating system of the computer (absent on the phone) */
+  platform?: string;
+  /** Calls a handler that an extension registered (electron/extensions.ts) */
+  invokeExtension: (name: string, ...args: unknown[]) => Promise<unknown>;
+
+  listConnectors: () => Promise<ConnectorSummary[]>;
+  updateConnector: (
+    connectorId: string,
+    enabled: boolean,
+    config: Record<string, unknown>
+  ) => Promise<ConnectorSummary[]>;
+  executeConnector: (
+    connectorId: string,
+    action: string,
+    params?: Record<string, unknown>
+  ) => Promise<{ ok: boolean; summary: string; data?: unknown; error?: string }>;
+  addCustomConnector: (def: CustomConnectorDefinition) => Promise<ConnectorSummary[]>;
+  deleteCustomConnector: (connectorId: string) => Promise<ConnectorSummary[]>;
+
+  addMcpServer: (server: Omit<McpServerConfig, 'id'>) => Promise<McpServerConfig[]>;
+  removeMcpServer: (serverId: string) => Promise<McpServerConfig[]>;
+  discoverMcpTools: (serverId: string) => Promise<{ ok: boolean; tools?: McpServerConfig['tools']; error?: string }>;
+  callMcpTool: (
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>
+  ) => Promise<{ ok: boolean; result?: unknown; error?: string }>;
+
+  addMemory: (item: Omit<MemoryItem, 'id' | 'createdAt'>) => Promise<MemoryItem[]>;
+  togglePinMemory: (memId: string) => Promise<MemoryItem[]>;
+  deleteMemory: (memId: string) => Promise<MemoryItem[]>;
+
+  updateAutomation: (id: string, settings: AutomationSettings) => Promise<AutomationRule[]>;
+  addAutomation: (rule: AutomationSettings) => Promise<AutomationRule[]>;
+  toggleAutomation: (ruleId: string) => Promise<AutomationRule[]>;
+  deleteAutomation: (ruleId: string) => Promise<AutomationRule[]>;
+  runAutomation: (ruleId: string) => Promise<{ ok: boolean; output?: string; error?: string }>;
+
+  getTelemetry: () => Promise<SystemTelemetry>;
+  toggleWidget: () => Promise<boolean>;
+  hideWidget: () => Promise<boolean>;
+  /** Keep the floating widget above other windows (pin) or let it sink like a normal window */
+  setWidgetPinned?: (pinned: boolean) => Promise<boolean>;
+  isWidgetPinned?: () => Promise<boolean>;
+  openMainWindow: (view?: string) => Promise<boolean>;
+
+  onStateChanged: (cb: (state: HolloAppState) => void) => () => void;
+  onMissionUpdate: (cb: (mission: Mission) => void) => () => void;
+  onNavigate: (cb: (view: string) => void) => () => void;
+  onStream: (cb: (ev: StreamEvent) => void) => () => void;
+  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; idleSeconds?: number }) => void) => () => void;
+  onNotice?: (cb: (ev: { title: string; body: string; kind: string }) => void) => () => void;
+  /** Fresh "For you" suggestions built in the background */
+  onRecommendations?: (cb: (set: unknown) => void) => () => void;
+  morningBrief?: (opts?: { onlyIfDue?: boolean; force?: boolean }) => Promise<{ due: boolean; brief?: DailyBrief }>;
+  markBriefSpoken?: () => Promise<boolean>;
+}
+
+declare global {
+  interface Window {
+    hollo?: HolloBridge;
+    /** Fades out the boot splash in index.html (no-op once it's gone) */
+    __orionBootDone?: () => void;
+  }
+}
+
+/** Local Whisper speech recognition (Settings → Voice) */
+export interface LocalWhisperStatus {
+  installed: boolean;
+  running: boolean;
+  restarts: number;
+  lastError?: string;
+  home: string;
+}
+
+/** Settings → Plugins: every plugin's status, and the plugins you added that couldn't load. */
+export interface PluginList {
+  plugins: import('../../electron/engine/plugins').PluginStatus[];
+  errors: Array<{ file: string; id?: string; name?: string; reason: string }>;
+  folder: string;
+}

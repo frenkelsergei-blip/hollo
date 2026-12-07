@@ -1,0 +1,139 @@
+<div align="center">
+
+<img src="resources/icon.png" width="96" alt="Hollo">
+
+# Hollo
+
+**A personal AI companion that lives on your computer.**
+Talk to it, let it learn what matters to you, and extend it with plugins.
+
+macOS · Windows · your phone, privately over your own network
+
+[User guide](docs/USER_GUIDE.md) · [Writing plugins](docs/PLUGINS.md) · [Website](https://frenkelsergei-blip.github.io/hollo/)
+
+<br>
+
+<img src="docs/images/themes/ember/desk-today-light.jpg" width="860" alt="Hollo by day: the chat with the companion on the left, the Today dashboard on the right">
+
+</div>
+
+---
+
+## What it is
+
+Hollo is a desktop app with a small, friendly companion next to the chat. You talk to it (by
+voice or text), and it answers with the AI models you choose: local ones on your own computer,
+cloud ones, or both. Over time it builds a private **Brain**, a set of plain Markdown pages about
+your people, projects and preferences, kept in a folder you own.
+
+Everything beyond the core is a **plugin** you can turn on or off, and a plugin whose source isn't
+connected stays out of sight.
+
+<div align="center">
+<img src="docs/images/companions.png" width="860" alt="The seven companions: Hollo, Moss, Nori, Pixel, Plum, Professor and Zip">
+<br><sub>Pick a companion and dress it: shape, colour, ears, glasses, hats.</sub>
+</div>
+
+## Highlights
+
+| | |
+|---|---|
+| **A companion, not a window full of tabs** | The chat is always there. Today, Discover, Routines and everything else open beside it as a panel (or a sheet on the phone), and the companion comments on what is shown. |
+| **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
+| **Voice** | Hands-free calls with turn-taking and barge-in. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. Voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
+| **A Brain you can read** | Facts from your conversations, projects from your code folder, and imports from ChatGPT or notes, written as linked Markdown pages (Obsidian-friendly). |
+| **On your phone** | Hollo serves its own interface to your phone over Wi-Fi or [Tailscale](https://tailscale.com), paired with a PIN. Nothing is opened to the internet. |
+| **Plugins** | Needs you (who is waiting for your reply on WhatsApp or Telegram), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Discover packs, Mac apps, plus your own. Describe a plugin in words and the AI writes it for you, with a review before anything is installed. |
+| **MCP** | Connect any Model Context Protocol server (stdio or HTTP) and its tools become actions Hollo can use, each with your OK. |
+| **Day and night** | Two palettes, Ember by day and Lantern by night, with adjustable colours. |
+
+<div align="center">
+<img src="docs/images/themes/ember/phone-home-light.jpg" width="260" alt="Hollo on the phone by day">
+&nbsp;&nbsp;
+<img src="docs/images/themes/ember/phone-home-dark.jpg" width="260" alt="Hollo on the phone by night">
+</div>
+
+## Getting started
+
+You need [Node.js](https://nodejs.org) 20 or newer and git.
+
+```bash
+git clone https://github.com/frenkelsergei-blip/hollo.git
+cd hollo
+npm install
+npm start
+```
+
+On first launch a short setup asks for your name, the companion's name and look, and which AI to
+use. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model loaded: free,
+private and offline. Cloud keys can be added later in **Settings → AI models**.
+
+| Command | What it does |
+|---|---|
+| `npm start` | Build and run the app |
+| `npm run dev` | Development mode with hot reload |
+| `npm run dist:mac` / `npm run dist:win` | Build an installer (DMG or NSIS) into `release/` |
+| `npm run test:model-routing` | Routing, Brain, plugins and settings tests |
+| `npm run test:coding` | Coding jobs, Telegram line and deep research tests |
+
+### Platforms
+
+Hollo runs on **macOS** and **Windows** (Linux works for most features). A few things depend on
+the operating system and are hidden where they can't work:
+
+| Feature | macOS | Windows |
+|---|---|---|
+| Chat, Brain, plugins, MCP, phone access, coding jobs | ✓ | ✓ |
+| Local Whisper speech recognition (MLX) | Apple Silicon | Use a speech server or cloud recognition |
+| Calendar, Reminders, Notes, Contacts, Mail ("Mac apps") | ✓ | – |
+| WhatsApp messages for Needs you (read from WhatsApp Desktop) | ✓ | – (Telegram works) |
+| Open apps, timers, file search, system status | ✓ | ✓ |
+
+## Privacy
+
+- Your data stays in your user folder: settings, chats and keys in the app's data folder, the
+  Brain in a folder you choose, plugins in `~/.hollo`.
+- Keys are kept in the app's settings on your computer and are never sent to the phone.
+- Private messages (WhatsApp, Telegram) are read by **local models only**.
+- Every action that changes something (sending, creating, running) waits for your OK in chat.
+- No telemetry. Hollo talks to the services you connect, and to nothing else.
+
+## Extending Hollo
+
+- **Plugins** are a `plugin.json` in `~/.hollo/plugins`: Discover topics and HTTP actions on one
+  site, limited to what they declare. See [docs/PLUGINS.md](docs/PLUGINS.md) and the
+  [example](docs/examples/plugins/hacker-news/plugin.json).
+- **MCP servers** are added in Connections.
+- **Extensions** are for features that ship inside your own build (their own screens, widgets and
+  background work). They live in `electron/personal/` and `src/personal/`, which are ignored by git,
+  so a fork can keep private features next to the public code. See
+  [Extensions](docs/PLUGINS.md#extensions-for-your-own-build).
+
+## How it is built
+
+Electron and TypeScript in the main process (`electron/`): the model router, connectors, MCP
+bridge, Brain, voice and the phone server. React, Vite and Three.js for the interface (`src/`).
+The companion is a real-time 3D character, and its portraits are rendered from the same model.
+
+```
+electron/
+  engine/        model routing, Brain, plugins, coding jobs, automations
+  connectors/    built-in connectors and the MCP bridge
+  voice/         speech recognition and text to speech
+  remote/        the phone server (PIN pairing, Tailscale HTTPS)
+src/
+  components/    companion, chat, panels, settings
+docs/            user guide, plugin guide, and the website (index.html)
+```
+
+The website is a single static page: on GitHub, turn on Pages for the `main` branch and the
+`/docs` folder. It is served at https://frenkelsergei-blip.github.io/hollo/.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run both test commands and `npx tsc --noEmit` before
+opening a pull request, and keep personal data out of fixtures and screenshots.
+
+## License
+
+[MIT](LICENSE). The bundled fonts (Fraunces, Inter and others) are under the SIL Open Font License.

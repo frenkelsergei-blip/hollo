@@ -1,0 +1,30 @@
+/* Phone layout (Hollo opened on the phone, or a very narrow window) */
+html[data-remote-offline] body::before {
+  content: 'Reconnecting to your Mac…';
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+/* Settings: the tab list becomes a horizontal, swipeable strip on the phone */
+
+/* Text marked dir="auto" follows its own language: Hebrew right, English left
+   (unless the element sets its own alignment). */
+@layer base {
+  [dir='auto'] {
+    text-align: start;
+  }
+}
+
+/* Phone: no scrollbars (you know you can scroll), room for the Dynamic Island */
+
+/* Home on the phone: the ask bar stays at the bottom, in thumb reach */

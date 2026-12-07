@@ -1,0 +1,48 @@
+/*
+ * Secondary menus, one look everywhere (Discover sources, Memory sections and topics, Needs you
+ * filters, Settings on the phone): a single row in a soft tray that scrolls sideways when it doesn't
+ * fit, an icon before each name, and the chosen one is a filled pill, not just a different colour.
+ */
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) {
+  display: flex !important; flex-wrap: nowrap !important; gap: 3px !important;
+  grid-template-columns: none !important;
+  width: fit-content; max-width: 100%; min-width: 0; margin-inline: 0;
+  padding: 4px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
+  border: 1px solid var(--rule, var(--border-subtle)) !important; border-radius: 13px;
+  background: var(--bg-panel, rgba(255, 255, 255, 0.6));
+}
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented)::-webkit-scrollbar { display: none; }
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button {
+  flex: none !important; display: inline-flex !important; align-items: center; justify-content: center; gap: 7px;
+  height: 36px !important; min-height: 36px !important; min-width: 0; padding: 0 13px !important; margin: 0 !important;
+  border: 0 !important; border-radius: 9px !important; background: transparent !important; box-shadow: none !important;
+  color: var(--muted, var(--text-secondary)) !important; font-size: 0.86rem !important; font-weight: 600 !important; line-height: 1;
+  white-space: nowrap; scroll-snap-align: start; cursor: pointer; transition: background 160ms, color 160ms;
+}
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button svg { width: 15px; height: 15px; flex: none; opacity: 0.85; }
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button span { overflow: visible; }
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button:hover { color: var(--ink, var(--text-primary)) !important; }
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button:is([aria-pressed='true'], [aria-selected='true']) {
+  background: var(--accent-soft, var(--accent-glow)) !important; color: var(--accent-primary) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent) !important;
+}
+:is(.discover-filters, .brain-tabs, .brain-filters, .needs-segmented) > button:is([aria-pressed='true'], [aria-selected='true']) svg { opacity: 1; }
+/* counts inside a filter ("Notes 6", "All (6)") sit quietly after the name */
+:is(.brain-tabs, .brain-filters, .needs-segmented) > button :is(span, b):not(:only-child):last-child { font-size: 0.72rem; font-weight: 600; opacity: 0.6; background: none; padding: 0; min-width: 0; }
+.brain-tabs { margin: 0 0 16px !important; }
+
+/* Needs you on the phone: the same rows instead of two dropdowns */
+.needs-toolbar--desktop { display: flex !important; flex-wrap: wrap; gap: 8px; }
+.needs-toolbar--mobile { display: none !important; }
+
+/* Settings on the phone: its section row gets the same tray and pill */
+@media (max-width: 760px) {
+  .st-menu { padding: 4px !important; gap: 3px !important; border-radius: 13px !important; }
+  .st-menu__item { height: 36px; min-height: 36px !important; padding: 0 13px !important; border-radius: 9px !important; gap: 7px; font-size: 0.86rem; }
+  .st-menu__item[aria-current='page'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent); }
+}
+.orion-phone .st-menu__item { padding: 0 13px !important; }
+/* a long row scrolls inside its tray; it never widens the page around it */
+.discover-toolbar > .discover-filters { flex: 0 1 auto !important; }
+.discover-page, .cmp-panel__body > * { min-width: 0; }
+.discover-page { width: 100%; box-sizing: border-box; }

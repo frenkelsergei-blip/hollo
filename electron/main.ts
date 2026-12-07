@@ -1,0 +1,2284 @@
+// Must run before anything reads the data folder
+import './appPaths';
+import fs from 'fs';
+import { pathToFileURL } from 'url';
+import { isMac, isWindows } from './platform';
+import os from 'os';
+import { pluginStatuses } from './engine/plugins';
+import { allPlugins, loadUserPlugins, LOCAL_PLUGINS_DIR, reloadUserPlugins } from './connectors/localPlugins';
+import { PLUGIN_CATALOG } from './engine/pluginCatalog';
+import { writeTtsSamples } from './voice/ttsSamples';
+import { chatOpenUrl } from './engine/replyRules';
+import path from 'path';
+import {
+  app,
+  BrowserWindow,
+  nativeTheme,
+  dialog,
+  globalShortcut,
+  Notification,
+  powerMonitor,
+  shell,
+  systemPreferences,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  session,
+  Tray,
+} from 'electron';
+import { getStore } from './store';
+import {
+  AutomationSettings,
+  ChatMessage,
+  CustomConnectorDefinition,
+  McpServerConfig,
+  MemoryItem,
+  ModelRoutingMode,
+  HomeLayout,
+  UserProfile,
+  AppearanceSettings,
+  BrainSettings,
+  PrivacySettings,
+  HolloAppState,
+  HolloTheme,
+  PendingAction,
+  PersonaSettings,
+  SignatureKind,
+  SpeechLang,
+  TtsProviderId,
+  ProviderCredentials,
+  ProviderId,
+  ReasoningEffort,
+  RoutingPolicy,
+  RoutingRule,
+  ThemeAccentConfig,
+  VoiceSettings,
+} from './types';
+import { tagTopics } from './engine/topics';
+import { getAllProviderHealth, getRoutingProviderHealth, planRoute, planWebSearch, quickComplete, routeAndExecute } from './engine/modelRouter';
+import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engine/pluginWizard';
+import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
+import { isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
+import { scanPromptPrivacy } from './engine/privacyGuard';
+import { startLmStudioServer } from './engine/providers';
+import { CodingTool, matchProject, parseCodingIntent, TOOL_LABEL } from './engine/codingAgents';
+import { defaultTool, listLocalProjects, markInterruptedJobs, setCodingJobsListener } from './engine/codingJobs';
+import { syncTelegramChat } from './engine/telegramChat';
+import { syncWhatsappSelf } from './engine/whatsappSelf';
+import { deepResearch, deepResearchAvailable, wantsDeepResearch } from './engine/deepResearch';
+import {
+  executeConnectorAction,
+  listConnectorSummaries,
+} from './connectors/registry';
+import { collectSystemTelemetry } from './connectors/builtin/macSystem';
+import { mcpBridge } from './connectors/builtin/mcpBridge';
+import { classifyTask } from './engine/taskClassifier';
+import { assistantNameOf, detectSpeechLang, pickSignaturePhrase, userLabel } from './engine/persona';
+import { isUntrustedSource } from './engine/permissions';
+import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
+import { continueWithTools } from './engine/toolLoop';
+import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
+import { extensionForConnector, extensions } from './extensions';
+import { clearWidgetCache, getWidgetData } from './engine/widgetData';
+import { discoverPreferencePatch } from './engine/discoverTopics';
+import { invalidateRecommendations, startRecommendationRefresher } from './engine/recommendations';
+import { getMacInfo } from './engine/macInfo';
+import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
+import { transcribeSpeech } from './voice/stt';
+import { beginEnglishPractice, englishPracticeTurn, finishEnglishPractice, saveEnglishNotes } from './engine/englishPractice';
+import { localWhisperStatus, restartLocalWhisper, startLocalWhisper, stopLocalWhisper } from './voice/localWhisper';
+import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBroadcaster, setPrivateChatMode, updateMessagePreferences, answerChatTracking, answerTeamTracking } from './engine/skills';
+import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
+import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
+import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
+import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
+import { applyAutomationSettings } from './engine/automationSettings';
+import { parseYouTubeTrackingIntent } from './engine/youtubeTrackingIntent';
+import { parseXProfile, parseXTrackingIntent } from './engine/xTrackingIntent';
+import { parseTeamTrackingIntent } from './engine/teamIntent';
+import { musicReply, parseMacMusicIntent, parseMusicAnswer } from './engine/musicIntent';
+import { inQuietHours, isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
+import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/telegram';
+import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
+import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
+import crypto from 'crypto';
+import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts } from './voice/tts';
+import {
+  buildAgentToolInstructions,
+  describeAction,
+  extractAndStripActions,
+  needsConfirmation,
+  prepareActions,
+  runParsedActions,
+  type ParsedOrionAction,
+} from './engine/actionExecutor';
+
+let mainWindow: BrowserWindow | null = null;
+let widgetWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+
+// `npm run dev` passes --dev-url (works in every shell); the environment variable is the older way
+const DEV_URL = process.argv.find((a) => a.startsWith('--dev-url='))?.slice('--dev-url='.length) || process.env.ELECTRON_START_URL;
+
+/** Tool output as compact text for the model (long values cut so one tool can't fill the prompt). */
+function toolDataForModel(data: unknown, max: number): string {
+  let text: string;
+  if (typeof data === 'string') text = data;
+  else {
+    try {
+      text = JSON.stringify(data, (_k, v) => (typeof v === 'string' && v.length > 600 ? `${v.slice(0, 600)}…` : v));
+    } catch {
+      text = String(data);
+    }
+  }
+  return text.length > max ? `${text.slice(0, max)}… (cut)` : text;
+}
+
+/** Until when speech must stay on this computer (a reply about private messages is being written or read). */
+let privateSpeechUntil = 0;
+
+/** Replies the user interrupted (voice call): no more streaming, and the answer isn't saved. */
+const cancelledRequests = new Set<string>();
+
+/** App icons live in <repo>/resources (made from the Hollo mark "Threshold": a doorway holding a star). */
+function resourcePath(name: string): string {
+  return path.join(app.getAppPath(), 'resources', name);
+}
+
+/** Menu-bar icon: a black "Template" image, so macOS tints it for light and dark menu bars (@2x/@3x load automatically). */
+function createOrionTrayIcon(): Electron.NativeImage {
+  if (!isMac) {
+    // Windows/Linux trays are not tinted for the taskbar: the full-colour icon, at tray size
+    return nativeImage.createFromPath(resourcePath('icon.png')).resize({ width: 16, height: 16 });
+  }
+  const img = nativeImage.createFromPath(resourcePath('trayTemplate.png'));
+  img.setTemplateImage(true);
+  return img;
+}
+
+function getWindowUrl(mode: 'main' | 'widget'): string {
+  const query = mode === 'widget' ? '?mode=widget' : '';
+  if (DEV_URL) {
+    return `${DEV_URL}${query}`;
+  }
+  const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+  // pathToFileURL: a Windows path (C:\\…) is not a valid URL as it is
+  return `${pathToFileURL(indexPath).href}${query}`;
+}
+
+function broadcast(channel: string, payload: unknown): void {
+  for (const win of [mainWindow, widgetWindow]) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+  remoteBroadcast(channel, payload);
+}
+
+/** What the user should see of a partially streamed reply. */
+function visibleStreamText(raw: string): string {
+  let t = raw.replace(/\[\[ORION_ACTION:[\s\S]*?\]\]/g, '').replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const openAction = t.indexOf('[[');
+  if (openAction >= 0) t = t.slice(0, openAction);
+  const openThink = t.toLowerCase().indexOf('<think>');
+  if (openThink >= 0) t = t.slice(0, openThink);
+  return t.replace(/\n{3,}/g, '\n\n').trimStart();
+}
+
+function broadcastState(): void {
+  broadcast('orion:stateChanged', getStore().getState());
+  scheduleTopics();
+}
+
+// Name the topics of the newest questions a few seconds after things settle (see engine/topics.ts)
+let topicTimer: NodeJS.Timeout | null = null;
+function scheduleTopics(): void {
+  if (topicTimer) clearTimeout(topicTimer);
+  topicTimer = setTimeout(() => {
+    topicTimer = null;
+    const id = getStore().getState().activeConversationId;
+    if (!id) return;
+    // only when the talk has paused: never compete with an answer for the local model
+    const conv = getStore().getState().conversations.find((c) => c.id === id);
+    if (!conv || conv.messages.at(-1)?.role !== 'assistant' || Date.now() - (conv.updatedAt || 0) < 20_000) {
+      if (conv) topicTimer = setTimeout(scheduleTopics, 15_000);
+      return;
+    }
+    void tagTopics(() => getStore().getState(), (convId, msgId, topic) => {
+      getStore().updateState((d) => {
+        const m = d.conversations.find((c) => c.id === convId)?.messages.find((x) => x.id === msgId);
+        if (m) m.topic = topic;
+      });
+      broadcast('orion:stateChanged', getStore().getState());
+    }, id).catch((err) => console.warn('[topics]', err instanceof Error ? err.message : err));
+  }, 4000);
+}
+
+function changeModelRoutingMode(mode: ModelRoutingMode, publish = true): ModelRoutingMode {
+  const store = getStore();
+  if (store.getState().modelRoutingMode !== mode) {
+    store.updateState((draft) => { draft.modelRoutingMode = mode; });
+    if (publish) broadcastState();
+  }
+  return mode;
+}
+setSkillsBroadcaster(() => broadcastState());
+// Profile edits (from Settings or chat) show up in the brain's About me page right away
+setProfileChangeHook(() => scheduleMarkdownSync());
+
+/** The Studio paper (or its night version) so the window never flashes dark/light before the boot splash */
+function bootBackground(): string {
+  let mode = 'light';
+  try {
+    const m = getStore().getState().appearance?.mode;
+    const h = new Date().getHours();
+    mode =
+      m === 'dark' || m === 'light'
+        ? m
+        : m === 'auto'
+          ? h >= 7 && h < 19 ? 'light' : 'dark'
+          : m === 'system'
+            ? nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+            : 'dark';
+  } catch {
+    /* store not ready: paper */
+  }
+  return mode === 'dark' ? '#211e1a' : '#f8f5ee';
+}
+
+/** Tool results that are private: the answer written from them uses local models only */
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail']);
+
+function createMainWindow(): BrowserWindow {
+  const work = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.max(1180, Math.min(1580, work.width - 48));
+  const height = Math.max(760, Math.min(980, work.height - 48));
+  const win = new BrowserWindow({
+    width,
+    height,
+    minWidth: 1080,
+    minHeight: 700,
+    show: false,
+    // macOS: traffic lights inside the window; Windows/Linux: the native buttons drawn over the top-right corner
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 18, y: 18 } } : { titleBarOverlay: { color: '#00000000', symbolColor: '#9a8f86', height: 32 } }),
+    backgroundColor: bootBackground(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  win.loadURL(getWindowUrl('main'));
+  win.once('ready-to-show', () => win.show());
+
+  win.on('close', (e) => {
+    // Closing the window keeps the app (and the phone link) running in the menu bar / tray; Quit is in its menu
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+
+  win.on('closed', () => {
+    mainWindow = null;
+  });
+
+  return win;
+}
+
+function positionWidgetWindow(win: BrowserWindow): void {
+  const display = screen.getPrimaryDisplay();
+  const { width: workW, x: workX, y: workY } = display.workArea;
+  const winW = win.getBounds().width || 396;
+  const x = workX + workW - winW - 18;
+  const y = workY + 12;
+  win.setPosition(x, y, false);
+}
+
+function createWidgetWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 396,
+    height: 640,
+    minWidth: 340,
+    minHeight: 480,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: true,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: true,
+    vibrancy: 'hud',
+    visualEffectState: 'active',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  if (process.platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+
+  positionWidgetWindow(win);
+  win.loadURL(getWindowUrl('widget'));
+
+  win.on('closed', () => {
+    widgetWindow = null;
+  });
+
+  return win;
+}
+
+function toggleWidget(): void {
+  if (!widgetWindow || widgetWindow.isDestroyed()) {
+    widgetWindow = createWidgetWindow();
+    widgetWindow.once('ready-to-show', () => {
+      positionWidgetWindow(widgetWindow!);
+      widgetWindow!.show();
+      widgetWindow!.focus();
+    });
+    return;
+  }
+  if (widgetWindow.isVisible()) {
+    widgetWindow.hide();
+  } else {
+    positionWidgetWindow(widgetWindow);
+    widgetWindow.show();
+    widgetWindow.focus();
+  }
+}
+
+function openMainWindow(navigateTo?: string): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow();
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (navigateTo) {
+    mainWindow.webContents.send('orion:navigate', navigateTo);
+  }
+}
+
+function setupTray(): void {
+  const icon = createOrionTrayIcon();
+  tray = new Tray(icon);
+  tray.setToolTip(`Hollo — Your Personal AI (${isMac ? 'Cmd' : 'Ctrl'}+Shift+Space)`);
+
+  tray.on('click', () => {
+    toggleWidget();
+  });
+
+  tray.on('right-click', () => {
+    const contextMenu = Menu.buildFromTemplate([
+      { label: 'Toggle Hollo Floating Widget', accelerator: 'CommandOrControl+Shift+Space', click: () => toggleWidget() },
+      { label: 'Open Hollo Dashboard', click: () => openMainWindow('home') },
+      { type: 'separator' },
+      { label: 'Connections', click: () => openMainWindow('connections') },
+      { label: 'Settings', click: () => openMainWindow('system') },
+      { type: 'separator' },
+      {
+        label: 'Quit Hollo',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    tray?.popUpContextMenu(contextMenu);
+  });
+}
+
+/** Every IPC handler, so the phone (remote server) can call the same code as the window. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const ipcHandlers = new Map<string, (event: any, ...args: any[]) => unknown>();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function handleIpc(channel: string, fn: (event: any, ...args: any[]) => unknown): void {
+  ipcHandlers.set(channel, fn);
+  ipcMain.handle(channel, fn);
+}
+
+// ---------- Remote (phone) access ----------
+
+function ensureRemoteSecrets(): void {
+  const c = getStore().getState().credentials;
+  if (c.remotePinSecret && c.remoteSecret) return;
+  getStore().updateState((d) => {
+    if (!d.credentials.remotePinSecret) d.credentials.remotePinSecret = String(crypto.randomInt(100000, 1000000));
+    if (!d.credentials.remoteSecret) d.credentials.remoteSecret = crypto.randomBytes(32).toString('hex');
+  });
+}
+
+const LAUNCH_AGENT = path.join(app.getPath('home'), 'Library', 'LaunchAgents', 'com.orion.personal-assistant.plist');
+
+/** Start Hollo at login. A packaged app uses the system login item; a dev checkout gets a LaunchAgent. */
+function applyOpenAtLogin(on: boolean): void {
+  try {
+    if (app.isPackaged) {
+      app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+      return;
+    }
+    if (!isMac) {
+      // Windows keeps a Run entry: for a dev checkout it starts Electron with this folder
+      app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: [app.getAppPath()] });
+      return;
+    }
+    if (!on) {
+      if (fs.existsSync(LAUNCH_AGENT)) fs.unlinkSync(LAUNCH_AGENT);
+      return;
+    }
+    const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.orion.personal-assistant</string>
+  <key>ProgramArguments</key><array><string>${esc(process.execPath)}</string><string>${esc(app.getAppPath())}</string></array>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+`;
+    if (!fs.existsSync(LAUNCH_AGENT) || fs.readFileSync(LAUNCH_AGENT, 'utf8') !== plist) {
+      fs.mkdirSync(path.dirname(LAUNCH_AGENT), { recursive: true });
+      fs.writeFileSync(LAUNCH_AGENT, plist);
+    }
+  } catch (err) {
+    console.error('[Hollo] open at login', err);
+  }
+}
+
+async function applyRemoteSettings(): Promise<void> {
+  const remote = getStore().getState().remote;
+  applyOpenAtLogin(Boolean(remote?.openAtLogin));
+  if (!remote?.enabled) {
+    stopRemoteServer();
+    return;
+  }
+  ensureRemoteSecrets();
+  await startRemoteServer(
+    {
+      handlers: ipcHandlers,
+      distDir: path.join(__dirname, '..', 'dist'),
+      preloadPath: path.join(__dirname, 'preload.js'),
+      getPinSecret: () => getStore().getState().credentials.remotePinSecret || '',
+      getSigningKey: () => getStore().getState().credentials.remoteSecret || '',
+      rotatePin: () => undefined,
+    },
+    remote.port || 4321
+  );
+}
+
+async function remoteStatusNow() {
+  const s = getStore().getState();
+  return getRemoteStatus(Boolean(s.remote?.enabled), s.remote?.port || 4321, s.credentials.remotePinSecret || '');
+}
+
+/**
+ * Where "Add to calendar" puts an event: an extension's calendar, else Google Calendar when it is
+ * connected. Null when there is none (the button is hidden then).
+ */
+function calendarTarget(): { name: string; add: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string }) => Promise<{ ok: boolean; summary: string }> } | null {
+  const state = getStore().getState();
+  const ext = extensions().find((x) => x.addCalendarEvent && x.connectors?.some((c) => state.connectorEnabled[c.id]));
+  if (ext) return { name: ext.connectors?.find((c) => state.connectorEnabled[c.id])?.name || 'your calendar', add: ext.addCalendarEvent! };
+  if (state.connectorEnabled.google_workspace) {
+    return {
+      name: 'Google Calendar',
+      add: (ev) => {
+        const day = ev.date || new Date().toISOString().slice(0, 10);
+        const start = new Date(`${day}T${ev.time || '09:00'}:00`);
+        if (Number.isNaN(start.getTime())) return Promise.resolve({ ok: false, summary: 'The event has no usable date' });
+        return executeConnectorAction('google_workspace', 'create_event', { title: ev.title, start: start.toISOString() });
+      },
+    };
+  }
+  return null;
+}
+
+function registerIpcHandlers(): void {
+  handleIpc('orion:remoteStatus', () => remoteStatusNow());
+  handleIpc('orion:updateRemote', async (_e, patch: Partial<HolloAppState['remote']>) => {
+    getStore().updateState((d) => {
+      d.remote = { ...d.remote, ...patch, port: Math.min(65535, Math.max(1024, Number(patch.port ?? d.remote.port) || 4321)) };
+    });
+    await applyRemoteSettings();
+    broadcastState();
+    return remoteStatusNow();
+  });
+  handleIpc('orion:remoteEnableHttps', async () => {
+    const res = await enableTailscaleHttps(getStore().getState().remote?.port || 4321);
+    return { ...res, status: await remoteStatusNow() };
+  });
+  handleIpc('orion:rotateRemotePin', async () => {
+    getStore().updateState((d) => {
+      d.credentials.remotePinSecret = String(crypto.randomInt(100000, 1000000));
+    });
+    forgetPairedDevices();
+    broadcastState();
+    return remoteStatusNow();
+  });
+
+  handleIpc('orion:getState', () => getStore().getState());
+
+  handleIpc('orion:setPluginEnabled', (_e, id: string, enabled: boolean) => {
+    if (!allPlugins().some((p) => p.id === id)) throw new Error(`Unknown plugin: ${id}`);
+    getStore().updateState((d) => {
+      d.plugins = { ...(d.plugins || {}), [id]: Boolean(enabled) };
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  // Settings → Plugins: built-in ones, the ones you added, and the ones that couldn't load
+  handleIpc('orion:listPlugins', () => {
+    const { errors } = loadUserPlugins();
+    return { plugins: pluginStatuses(getStore().getState(), allPlugins()), errors: errors.map((e) => ({ ...e, file: e.file.replace(os.homedir(), '~') })), folder: LOCAL_PLUGINS_DIR.replace(os.homedir(), '~') };
+  });
+  handleIpc('orion:reloadPlugins', () => {
+    reloadUserPlugins();
+    broadcastState();
+    return true;
+  });
+  // Add plugin: the AI on this computer writes a manifest; you review it before anything is installed
+  handleIpc('orion:draftPlugin', async (_e, description: string) => {
+    const text = String(description || '').trim();
+    if (text.length < 8) return { ok: false, error: 'Describe what the plugin should do in a sentence or two.' };
+    const answer = await quickComplete(getStore().getState(), PLUGIN_WIZARD_SYSTEM, pluginWizardUser(text), 120_000, 'local', (t) => Boolean(extractManifest(t)), { localTries: 2, internalContext: true });
+    if (!answer) return { ok: false, error: 'No AI model answered with a plugin. Check that LM Studio (or another model) is running, then try again.' };
+    const manifest = extractManifest(answer);
+    if (!manifest) return { ok: false, error: 'The model didn’t answer with a manifest. Try again, or describe it differently.' };
+    return { ok: true, json: JSON.stringify(manifest, null, 2) };
+  });
+  // Install (from the wizard, a file, or the catalog), or save an edit of one you added (replace)
+  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean } = {}) => {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(String(json || ''));
+    } catch {
+      return { ok: false, error: 'That isn’t valid JSON.' };
+    }
+    const parsed = parseUserPlugin(raw, '');
+    if ('error' in parsed) return { ok: false, error: parsed.error };
+    const id = parsed.plugin.id;
+    const existing = loadUserPlugins().plugins.find((p) => p.id === id);
+    let file = path.join(LOCAL_PLUGINS_DIR, id, 'plugin.json');
+    if (existing && opts.replace) file = existing.file;
+    else if (existing || fs.existsSync(path.dirname(file)) || allPlugins().some((p) => p.id === id)) {
+      return { ok: false, error: `A plugin with the id "${id}" is already installed. Change the id, or uninstall the old one first.` };
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
+    reloadUserPlugins();
+    // A new install starts off unless you asked for it on (a switch kept from an earlier install
+    // of the same id doesn't count); editing one keeps its switch as it was
+    if (opts.enable || !existing) {
+      getStore().updateState((d) => {
+        d.plugins = { ...(d.plugins || {}), [id]: Boolean(opts.enable) };
+      });
+    }
+    broadcastState();
+    return { ok: true, id };
+  });
+  handleIpc('orion:pluginFile', (_e, id: string) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    return p ? fs.readFileSync(p.file, 'utf-8') : null;
+  });
+  // Uninstall: the plugin's file goes to the Trash (so it can be put back); its settings and keys
+  // stay unless you ticked "Also delete its data"
+  handleIpc('orion:uninstallPlugin', async (_e, id: string, deleteData = false) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p) return { ok: false, error: 'Only plugins you installed can be uninstalled; built-in ones can be turned off.' };
+    const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
+    await shell.trashItem(target);
+    if (deleteData) {
+      const cid = pluginConnectorId(id);
+      getStore().updateState((d) => {
+        if (d.plugins) delete d.plugins[id];
+        delete d.connectorConfigs[cid];
+        delete d.connectorEnabled[cid];
+      });
+    }
+    reloadUserPlugins();
+    broadcastState();
+    return { ok: true };
+  });
+
+  handleIpc('orion:openPluginsFolder', () => {
+    fs.mkdirSync(LOCAL_PLUGINS_DIR, { recursive: true });
+    return shell.openPath(LOCAL_PLUGINS_DIR);
+  });
+
+  handleIpc('orion:setAccent', (_e, accent: ThemeAccentConfig) => {
+    getStore().updateState((d) => {
+      d.accent = accent;
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:setUserName', (_e, userName: string) => {
+    getStore().updateState((d) => {
+      // An empty name clears it; nothing is filled in for the user
+      d.userName = String(userName || '').trim();
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:setAssistantName', (_e, name: string) => {
+    getStore().setAssistantName(name);
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:completeSetup', () => {
+    getStore().completeSetup();
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:updateVoice', (_e, patch: Partial<VoiceSettings>) => {
+    getStore().updateState((d) => {
+      d.voice = { ...d.voice, ...patch };
+    });
+    broadcastState();
+    return getStore().getState().voice;
+  });
+
+  handleIpc('orion:widgetData', (_e, type: string, config?: Record<string, unknown>, force?: boolean) =>
+    getWidgetData(type, config || {}, Boolean(force))
+  );
+
+  handleIpc('orion:updateHome', (_e, home: HomeLayout) => {
+    getStore().updateState((d) => {
+      d.home = home;
+    });
+    broadcastState();
+    return getStore().getState().home;
+  });
+
+  handleIpc('orion:macInfo', () => getMacInfo());
+
+  handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
+    getStore().updateState((d) => {
+      d.appearance = { ...d.appearance, ...patch };
+    });
+    broadcastState();
+    return getStore().getState().appearance;
+  });
+
+  handleIpc('orion:updateBrain', (_e, patch: Partial<BrainSettings>) => {
+    getStore().updateState((d) => {
+      d.brain = { ...d.brain, ...patch };
+    });
+    broadcastState();
+    return getStore().getState().brain;
+  });
+
+  // Private sources (WhatsApp…): read on this computer, handled by local models only
+  // Morning brief: is one due (first talk of the morning)? Returns today's brief, writing it if needed
+  handleIpc('orion:morningBrief', async (_e, opts?: { onlyIfDue?: boolean; force?: boolean }) => {
+    const due = briefDue();
+    if (opts?.onlyIfDue && !due) return { due: false };
+    const brief = await getTodayBrief(Boolean(opts?.force));
+    broadcastState();
+    return { due, brief };
+  });
+  handleIpc('orion:markBriefSpoken', () => {
+    markBriefSpoken();
+    broadcastState();
+    return true;
+  });
+  handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => applyPrivacyPatch(patch || {}));
+  handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
+  handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
+  handleIpc('orion:packagesRefresh', async () => {
+    await refreshPackages();
+    broadcastState();
+    return getStore().getState().packages;
+  });
+  handleIpc('orion:packageAdd', async (_e, numbers: string[], label?: string) => {
+    await addPackages((numbers || []).map((n) => String(n).trim()).filter(Boolean), label);
+    broadcastState();
+    return getStore().getState().packages;
+  });
+  handleIpc('orion:packageRemove', (_e, number: string) => {
+    removePackage(number);
+    broadcastState();
+    return getStore().getState().packages;
+  });
+  // Telegram sign-in: you type the code (and 2FA password); Hollo passes them to Telegram only
+  handleIpc('orion:telegramSendCode', (_e, apiId: string, apiHash: string, phone: string) => telegramSendCode(apiId, apiHash, phone));
+  handleIpc('orion:telegramSignIn', async (_e, code: string, password?: string) => {
+    const res = await telegramSignIn(code, password);
+    broadcastState();
+    if (res.ok) void scanPrivateInbox({ notify: false }).then(() => broadcastState());
+    return res;
+  });
+  handleIpc('orion:telegramSignOut', async () => {
+    await telegramSignOut();
+    broadcastState();
+    return { ok: true };
+  });
+  handleIpc('orion:inboxScan', async () => {
+    await scanPrivateInbox({ notify: false });
+    broadcastState();
+    return getStore().getState().inbox;
+  });
+  // Your tap on an inbox card: dismiss it, or put the event on your calendar
+  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'open') => {
+    let calendarName = 'your calendar';
+    const item = getStore().getState().inbox.items.find((i) => i.id === id);
+    if (!item) return { ok: false, summary: 'Not found' };
+    if (action === 'open') {
+      // The chat itself when its id says who it is, otherwise the app
+      const url = chatOpenUrl(item.chatId, item.source);
+      const appName = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
+      try {
+        if (url) await shell.openExternal(url);
+        else await executeConnectorAction('mac_system', 'open_app', { appName });
+        return { ok: true, summary: `Opened ${appName}` };
+      } catch (err) {
+        return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
+      }
+    }
+    if (action === 'calendar') {
+      if (!item.event) return { ok: false, summary: 'Nothing to add to the calendar' };
+      const target = calendarTarget();
+      if (!target) return { ok: false, summary: 'No calendar is connected' };
+      const res = await target.add({
+        title: item.event.title,
+        date: item.event.date,
+        time: item.event.time,
+        allDay: !item.event.time,
+        note: [item.detail, `From ${item.source === 'telegram' ? 'Telegram' : 'WhatsApp'} · ${item.chatName}`].filter(Boolean).join('\n'),
+      });
+      if (!res.ok) return { ok: false, summary: res.summary };
+      calendarName = target.name;
+    }
+    getStore().updateState((d) => {
+      const it = d.inbox.items.find((i) => i.id === id);
+      if (it) it.status = action === 'calendar' ? 'done' : 'dismissed';
+    });
+    broadcastState();
+    return { ok: true, summary: action === 'calendar' ? `Added to ${calendarName}` : 'Dismissed' };
+  });
+
+  // Try a personality live: answer a sample question with (unsaved) persona settings
+  handleIpc('orion:personaPreview', async (_e, question: string, personaPatch?: Partial<PersonaSettings>, voiceMode?: boolean) => {
+    const base = getStore().getState();
+    const previewState = {
+      ...base,
+      get modelRoutingMode() { return getStore().getState().modelRoutingMode; },
+      persona: { ...base.persona, ...(personaPatch || {}) },
+    };
+    const res = await routeAndExecute(String(question || 'Introduce yourself in two sentences.'), [], previewState, { voiceMode: Boolean(voiceMode) });
+    return { text: extractAndStripActions(res.text).cleanText, model: res.routing.selectedModel?.displayName ?? 'No model available' };
+  });
+
+  // Open Hollo-owned folders in Finder (data folder, brain folder) — nothing else
+  handleIpc('orion:openFolder', (_e, which: 'data' | 'brain' | 'projects') => {
+    const st = getStore().getState();
+    const target = which === 'data' ? app.getPath('userData') : which === 'brain' ? st.brain.folder : st.brain.projectsFolder;
+    fs.mkdirSync(target, { recursive: true });
+    return shell.openPath(target);
+  });
+
+  handleIpc('orion:clearTtsCache', () => {
+    const dir = path.join(app.getPath('userData'), 'tts-cache');
+    let removed = 0;
+    if (fs.existsSync(dir)) {
+      for (const f of fs.readdirSync(dir)) {
+        if (f.endsWith('.mp3')) {
+          fs.unlinkSync(path.join(dir, f));
+          removed += 1;
+        }
+      }
+    }
+    return { removed };
+  });
+
+  handleIpc('orion:updateDiscover', (_e, action: import('./types').DiscoverAction) => {
+    const profile = getStore().getState().profile;
+    const patch = discoverPreferencePatch(profile, action);
+    return patch ? applyProfilePatch(patch) : profile;
+  });
+
+  handleIpc('orion:updateProfile', (_e, patch: Partial<UserProfile>) => applyProfilePatch(patch || {}));
+
+  handleIpc('orion:updatePersona', (_e, patch: Partial<PersonaSettings>) => {
+    getStore().updateState((d) => {
+      d.persona = { ...d.persona, ...patch };
+    });
+    broadcastState();
+    return getStore().getState().persona;
+  });
+
+  handleIpc('orion:tts:synthesize', (_e, text: string, opts?: { lang?: SpeechLang }) => {
+    // Cloud voices would receive the text of private WhatsApp/Telegram answers: the renderer falls
+    // back to the computer's built-in voice when synthesis is refused
+    if (Date.now() < privateSpeechUntil) {
+      return { ok: false, lang: opts?.lang || 'en', provider: 'system', error: 'Private reply: spoken with the Mac voice' };
+    }
+    return synthesizeSpeech(getStore().getState(), String(text || ''), { lang: opts?.lang });
+  });
+
+  handleIpc('orion:tts:signature', async (_e, kind: SignatureKind, lang: SpeechLang) => {
+    const state = getStore().getState();
+    const phrase = pickSignaturePhrase(state, kind, lang);
+    // Null: an unknown kind, or a greeting already spoken in the last 30 minutes (stay quiet)
+    if (!phrase) return { ok: false, lang, error: 'skipped' };
+    const useEleven = state.voice.signatureWithEleven && Boolean(state.credentials.elevenLabsApiKey);
+    const res = await synthesizeSpeech(state, phrase, {
+      lang,
+      cache: true,
+      provider: useEleven ? 'elevenlabs' : undefined,
+    });
+    return { ...res, text: phrase };
+  });
+
+  handleIpc('orion:tts:test', (_e, provider: Exclude<TtsProviderId, 'auto'>) =>
+    testTtsProvider(getStore().getState(), provider)
+  );
+
+  // macOS microphone permission: ask once, report the state, and open the right Settings pane
+  handleIpc('orion:ensureMic', async () => {
+    if (isWindows) return { status: systemPreferences.getMediaAccessStatus('microphone') };
+    if (!isMac) return { status: 'granted' };
+    let status = systemPreferences.getMediaAccessStatus('microphone');
+    if (status === 'not-determined') {
+      const ok = await systemPreferences.askForMediaAccess('microphone');
+      status = ok ? 'granted' : systemPreferences.getMediaAccessStatus('microphone');
+    }
+    return { status };
+  });
+  handleIpc('orion:openFullDiskAccess', async () => {
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+    // Also show the app that needs the permission (Hollo runs as "Electron"), so it can be dragged
+    // into the list — it's buried in node_modules and easy to confuse with WhatsApp itself
+    const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
+    if (appBundle) shell.showItemInFolder(appBundle);
+  });
+  handleIpc('orion:openMicSettings', () =>
+    shell.openExternal(isWindows ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone')
+  );
+
+  handleIpc('orion:cancelMessage', (_e, requestId: string) => {
+    if (typeof requestId === 'string' && /^reply-[a-z0-9-]{1,80}$/i.test(requestId)) {
+      cancelledRequests.add(requestId);
+      // Forget it eventually even if the request never reaches the end
+      setTimeout(() => cancelledRequests.delete(requestId), 10 * 60_000);
+    }
+  });
+
+  // Settings → Profile → Followed sources: the remove button
+  handleIpc('orion:unfollowSource', (_e, platform: FollowPlatform, target: string) => {
+    if ((platform !== 'youtube' && platform !== 'x') || typeof target !== 'string' || !target.trim()) return { ok: false };
+    const res = unfollowSource(platform, target);
+    clearWidgetCache();
+    invalidateRecommendations();
+    broadcastState();
+    return { ok: res.youtube.length + res.x.length > 0 };
+  });
+  handleIpc('orion:stt:status', () => localWhisperStatus());
+  handleIpc('orion:stt:restart', () => restartLocalWhisper());
+
+  handleIpc('orion:stt:transcribe', (_e, wav: Uint8Array, language?: 'en-US') => {
+    const state = getStore().getState();
+    const voice = language === 'en-US' ? { ...state.voice, sttLang: language } : state.voice;
+    return transcribeSpeech({ ...state, voice }, Buffer.from(wav));
+  });
+
+  handleIpc('orion:azureConnect', async () => {
+    const res = await connectAzureSpeechViaCli(getStore().getState());
+    if (res.ok && res.key && res.region) {
+      getStore().updateState((d) => {
+        d.credentials.azureSpeechKey = res.key!;
+        d.credentials.azureSpeechRegion = res.region!;
+        d.credentials.azureSpeechResource = res.resource || '';
+        d.credentials.azureSpeechResourceGroup = res.resourceGroup || '';
+        if (d.voice.ttsProvider === 'edge') d.voice.ttsProvider = 'auto';
+      });
+      broadcastState();
+    }
+    // Never send the key itself back to the renderer
+    return { ok: res.ok, detail: res.detail };
+  });
+
+  handleIpc('orion:updateCredentials', (_e, patch: Partial<ProviderCredentials>) => {
+    getStore().updateState((d) => {
+      d.credentials = { ...d.credentials, ...patch };
+    });
+    broadcastState();
+    return getStore().getState().credentials;
+  });
+
+  handleIpc('orion:updateRoutingPolicy', (_e, policy: RoutingPolicy) => {
+    getStore().updateState((d) => {
+      if (policy === 'privacy_strict') d.modelRoutingMode = 'local_only';
+      else if (['balanced', 'local_first', 'frontier_max', 'cost_saver'].includes(policy)) d.routingPolicy = policy;
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:setModelRoutingMode', (_e, mode: unknown) => {
+    if (!isModelRoutingMode(mode)) throw new Error('Unknown model routing mode');
+    return changeModelRoutingMode(mode);
+  });
+
+  handleIpc('orion:updateRoutingRule', (_e, rule: RoutingRule) => {
+    getStore().updateState((d) => {
+      const idx = d.routingRules.findIndex((r) => r.category === rule.category);
+      if (idx >= 0) d.routingRules[idx] = rule;
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:toggleModel', (_e, modelId: string, enabled: boolean) => {
+    getStore().updateState((d) => {
+      const m = d.models.find((x) => x.id === modelId);
+      if (m) m.enabled = enabled;
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc('orion:getProviderHealth', async (_e, forceRefresh = false) => {
+    return getAllProviderHealth(getStore().getState(), forceRefresh);
+  });
+
+  handleIpc('orion:startLmStudio', async () => {
+    return startLmStudioServer();
+  });
+
+  handleIpc(
+    'orion:simulateRoute',
+    async (
+      _e,
+      prompt: string,
+      overrideModelId?: string,
+      overrideProvider?: ProviderId,
+      overrideModelName?: string,
+      reasoningEffort?: ReasoningEffort
+    ) => {
+      const state = getStore().getState();
+      const health = await getRoutingProviderHealth(state, prompt);
+      return planRoute(
+        prompt,
+        state,
+        health,
+        overrideModelId,
+        overrideProvider,
+        overrideModelName,
+        reasoningEffort
+      );
+    }
+  );
+
+  handleIpc('orion:beginEnglishPractice', (_e, conversationId: string, topic?: string) => beginEnglishPractice(conversationId, topic, broadcastState));
+  handleIpc('orion:englishPracticeTurn', (_e, sessionId: string, text: string, spoken: boolean, requestId: string) =>
+    englishPracticeTurn(sessionId, text, spoken, requestId, broadcastState, (event) => broadcast('orion:stream', { ...event, text: visibleStreamText(event.text) })));
+  handleIpc('orion:finishEnglishPractice', (_e, sessionId: string) => finishEnglishPractice(sessionId, broadcastState));
+  handleIpc('orion:saveEnglishNotes', (_e, notes: string) => saveEnglishNotes(notes, broadcastState));
+
+  handleIpc('orion:createConversation', (_e, title?: string) => {
+    const conv = {
+      id: `conv-${crypto.randomUUID()}`,
+      title: title || 'New Conversation',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: [],
+    };
+    getStore().updateState((d) => {
+      d.conversations.unshift(conv);
+      d.activeConversationId = conv.id;
+    });
+    broadcastState();
+    return conv;
+  });
+
+  handleIpc('orion:selectConversation', (_e, convId: string) => {
+    const store = getStore();
+    if (!store.getState().conversations.some((c) => c.id === convId)) throw new Error('This chat is no longer available.');
+    store.updateState((d) => { d.activeConversationId = convId; });
+    broadcastState();
+    return store.getState();
+  });
+
+  handleIpc('orion:renameConversation', (_e, convId: string, title: string) => {
+    const name = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
+    if (!name) throw new Error('Enter a name for this chat.');
+    const store = getStore();
+    store.updateState((d) => {
+      const thread = d.conversations.find((c) => c.id === convId);
+      if (!thread) throw new Error('This chat is no longer available.');
+      thread.title = name;
+    });
+    broadcastState();
+    return store.getState();
+  });
+
+  handleIpc('orion:deleteConversation', (_e, convId: string) => {
+    getStore().updateState((d) => {
+      d.conversations = d.conversations.filter((c) => c.id !== convId);
+      if (d.conversations.length === 0) {
+        const fresh = {
+          id: `conv-${Date.now()}`,
+          title: 'Hollo Command Session',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          messages: [],
+        };
+        d.conversations.push(fresh);
+      }
+      if (!d.conversations.some((c) => c.id === d.activeConversationId)) {
+        d.activeConversationId = d.conversations[0].id;
+      }
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  handleIpc(
+    'orion:sendMessage',
+    async (
+      e,
+      payload: {
+        prompt: string;
+        conversationId?: string;
+        overrideModelId?: string;
+        overrideProvider?: ProviderId;
+        overrideModelName?: string;
+        reasoningEffort?: ReasoningEffort;
+        forceDelegate?: boolean;
+        voiceMode?: boolean;
+        requestId?: string;
+        liveCall?: boolean;
+      }
+    ) => {
+      const store = getStore();
+      const state = store.getState();
+      const convId = payload.conversationId ?? state.activeConversationId;
+      const conv = state.conversations.find((c) => c.id === convId);
+      if (!conv) throw new Error('This chat is no longer available. Open a chat and send your message again.');
+      const previous = conv.messages.at(-1);
+      const history = conv.messages.slice(-10).map(({ role, content }) => ({ role, content }));
+
+      const userMsg: ChatMessage = {
+        id: `msg-u-${crypto.randomUUID()}`,
+        role: 'user',
+        content: payload.prompt.trim(),
+        timestamp: Date.now(),
+      };
+
+      store.updateState((d) => {
+        const target = d.conversations.find((c) => c.id === conv.id);
+        if (target) {
+          if ((target.title === 'New Conversation' || target.title === 'Hollo Command Session') && !target.messages.some((m) => m.role === 'user')) {
+            target.title = userMsg.content.replace(/\s+/g, ' ').slice(0, 64);
+          }
+          target.messages.push(userMsg);
+          target.updatedAt = Date.now();
+        }
+      });
+      broadcastState();
+
+      const mode = parseModelModeCommand(userMsg.content, state.assistantName);
+      if (mode) {
+        changeModelRoutingMode(mode, false);
+        const reply: ChatMessage = {
+          id: 'msg-mode-' + crypto.randomUUID(),
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: modelModeReply(mode, /[\u05D0-\u05EA]/.test(userMsg.content)),
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // "Stop following @channel on YouTube" / "תפסיק לעקוב אחרי @x בטוויטר"
+      const unfollow = payload.forceDelegate ? null : parseUnfollowIntent(userMsg.content, state.assistantName);
+      if (unfollow) {
+        const hebrew = detectSpeechLang(userMsg.content) === 'he';
+        const { youtube: ytGone, x: xGone } = unfollowSource(unfollow.platform, unfollow.target);
+        const gone = [...ytGone.map((c) => `${c} (YouTube)`), ...xGone.map((h) => `${h} (X)`)];
+        const reply: ChatMessage = {
+          id: `msg-unfollow-${crypto.randomUUID()}`,
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: gone.length
+            ? hebrew ? `הפסקתי לעקוב אחרי ${gone.join(', ')}. הפוסטים שלהם לא יופיעו יותר בפיד.` : `Stopped following ${gone.join(', ')}. Their posts won't show up in your feed any more.`
+            : hebrew ? `לא מצאתי את ${unfollow.target} ברשימת המקורות שבמעקב. הרשימה נמצאת בהגדרות → פרופיל → מקורות במעקב.` : `${unfollow.target} isn't among the sources you follow. The list is in Settings → Profile → Followed sources.`,
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (target) {
+            target.messages.push(reply);
+            target.updatedAt = reply.timestamp;
+          }
+        });
+        if (gone.length) {
+          clearWidgetCache();
+          invalidateRecommendations();
+        }
+        broadcastState();
+        return reply;
+      }
+
+      const pendingYouTube = previous?.id.startsWith('msg-youtube-channel-') &&
+        /^(?:@[^\s]+|https?:\/\/(?:www\.|m\.)?youtube\.com\/[^\s]+)[.!?]*$/i.test(userMsg.content);
+      const youtube = !payload.forceDelegate && (parseYouTubeTrackingIntent(userMsg.content, state.assistantName)
+        ?? (pendingYouTube ? parseYouTubeTrackingIntent(`Follow ${userMsg.content} on YouTube`) : null));
+      if (youtube) {
+        const hebrew = detectSpeechLang(pendingYouTube ? previous?.content || userMsg.content : userMsg.content) === 'he';
+        const added = youtube.channel ? await followYouTubeChannel(youtube.channel) : false;
+        const reply: ChatMessage = {
+          id: `msg-youtube-${added ? 'tracking' : 'channel'}-${crypto.randomUUID()}`,
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: added
+            ? hebrew ? `שמרתי את ${youtube.channel} במקורות YouTube שבמעקב. הסרטונים שלו יופיעו בפיד בדשבורד.`
+              : `Saved ${youtube.channel} to your followed YouTube channels. Its videos will appear in your Dashboard feed.`
+            : youtube.channel
+              ? hebrew ? 'לא הצלחתי לאמת את הערוץ הזה. בדוק את הקישור או את שם המשתמש.' : 'I could not verify that channel. Check the link or @handle.'
+              : hebrew ? 'שלח את שם המשתמש עם שטרודל או קישור לערוץ YouTube.' : 'Send the YouTube @handle or channel link.',
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (target) {
+            target.messages.push(reply);
+            target.updatedAt = reply.timestamp;
+          }
+        });
+        if (added) {
+          clearWidgetCache();
+          invalidateRecommendations();
+        }
+        broadcastState();
+        return reply;
+      }
+
+      const pending = previous?.automationDraft && Date.now() - previous.timestamp < 10 * 60_000
+        ? previous.automationDraft : undefined;
+      const alternatives = userMsg.content.split(/\s+(?:או|or)\s+/i);
+      const alternativeSchedules = alternatives.length > 1 ? alternatives.map((choice) => parseAutomationCadence(choice)) : [];
+      const multipleTimes = alternativeSchedules.length > 1 && alternativeSchedules.every(Boolean);
+      const cadence = multipleTimes ? null : parseAutomationCadence(userMsg.content);
+      const pendingX = pending?.kind === 'x' ? pending : undefined;
+      const suppliedHandle = pendingX || previous?.id.startsWith('msg-x-profile-') ? parseXProfile(userMsg.content) : undefined;
+      const editFrequency = /^(?:please\s+)?(?:change|update|set)\b.*\b(?:frequency|schedule|check)|^(?:בבקשה\s+)?(?:שנה|תשנה|עדכן|תעדכן|קבע|תקבע)\s+.*(?:תדירות|תזמון|בדיק)/iu.test(userMsg.content);
+      const cadenceFollowUp = (cadence || multipleTimes) && /^(?:אפשר\s+|בבקשה\s+|בוא\s+)?(?:כל |פעם |every |daily|hourly)/i.test(userMsg.content);
+      const explicitTarget = editFrequency ? parseXProfile(userMsg.content.match(/(?:^|\s)@[a-z0-9_]{1,15}(?![a-z0-9_])/i)?.[0] || '') : undefined;
+      const earlierX = (cadenceFollowUp || (editFrequency && !explicitTarget)) && !pending
+        ? [...conv.messages].slice(-12, -1).reverse().find((item) =>
+          item.role === 'user' && parseXTrackingIntent(item.content, state.assistantName)?.handle)
+        : undefined;
+      const contextHandle = earlierX ? parseXTrackingIntent(earlierX.content, state.assistantName)?.handle : undefined;
+      const updateTiming = Boolean((explicitTarget || contextHandle) && (editFrequency || cadenceFollowUp));
+      const xTracking = payload.forceDelegate ? null : parseXTrackingIntent(userMsg.content, state.assistantName)
+        ?? (updateTiming ? { handle: explicitTarget || contextHandle }
+          : suppliedHandle || (pendingX && (cadence || multipleTimes)) ? { handle: suppliedHandle || pendingX?.handle } : null);
+      const routineCommand = userMsg.content.match(/^(?:please\s+)?(?:create|set up|add) (?:an? )?automation(?: to)?\s+(.+)$/i)
+        ?? userMsg.content.match(/^(?:בבקשה\s+)?(?:תיצור|צור|תגדיר|הגדר|תוסיף)\s+אוטומציה\s+(.+)$/);
+      const routine = !payload.forceDelegate && (routineCommand?.[1] || (pending?.kind === 'routine' && cadence ? pending.prompt : undefined));
+      if (xTracking || routine) {
+        const handle = xTracking?.handle;
+        const hebrew = detectSpeechLang(pending ? previous?.content || userMsg.content : userMsg.content) === 'he';
+        const timestamp = Date.now();
+        const reply: ChatMessage = { id: `msg-automation-${crypto.randomUUID()}`, role: 'assistant', timestamp, content: '' };
+        let saved = false;
+        store.updateState((draft) => {
+          const existing = handle ? draft.automations.find((rule) => rule.xProfile?.handle === handle) : undefined;
+          const timing = cadence ?? (xTracking ? pendingX?.timing : undefined)
+            ?? (existing && !updateTiming && !multipleTimes ? { schedule: existing.schedule } : undefined);
+          if (xTracking && !handle) {
+            reply.content = hebrew ? 'מה שם המשתמש ב־X? אפשר לשלוח ‎@שם או קישור לפרופיל.'
+              : 'Which X profile? Send its @handle or profile link.';
+            reply.automationDraft = { kind: 'x', timing };
+          } else if (!timing) {
+            const choices = multipleTimes
+              ? alternativeSchedules.map((choice) => automationTimeText(choice?.schedule, hebrew)).join(hebrew ? ' או ' : ' or ')
+              : '';
+            reply.content = choices ? (hebrew ? `איזו תדירות לבחור? ${choices}?` : `Which schedule should I use? ${choices}?`)
+              : hebrew ? 'כל כמה זמן להריץ? למשל כל חצי שעה, כל שעה, כל יום ב־9:00, או רק בהפעלה ידנית.'
+                : 'How often should it run? For example, every 30 minutes, every hour, daily at 09:00, or manually.';
+            reply.automationDraft = handle ? { kind: 'x', handle } : { kind: 'routine', prompt: String(routine) };
+          } else {
+            const text = String(routine || '');
+            const connectorIds = [
+              /weather|מזג/i.test(text) ? 'weather' : '',
+              /schedule|calendar|tasks|family|יומן|משפח|משימות/i.test(text) ? 'calendar' : '',
+              /feeds|youtube|podcasts?|יוטיוב|פודקאסט|פידים/i.test(text) ? 'feeds' : '',
+              /my teams|fixtures|לוח משחקים|הקבוצות שלי/i.test(text) ? 'sports' : '',
+            ].filter(Boolean);
+            const config = applyAutomationSettings({
+              name: existing?.name || (handle ? `X · @${handle}` : text.slice(0, 64)),
+              description: existing?.description || (handle ? hebrew ? 'עדכונים על פוסטים חדשים' : 'Updates on new posts' : ''),
+              trigger: timing.schedule ? 'schedule' : 'manual',
+              schedule: timing.schedule,
+              connectorIds,
+              promptTemplate: text,
+              enabled: true,
+              xHandle: handle,
+            }, existing);
+            const id = existing?.id || `auto-${crypto.randomUUID()}`;
+            const index = existing ? draft.automations.indexOf(existing) : -1;
+            if (index >= 0) draft.automations[index] = { ...config, id };
+            else draft.automations.unshift({ ...config, id });
+            saved = true;
+            const timingText = automationTimeText(timing.schedule, hebrew);
+            const wantsXConnection = handle && !(draft.connectorEnabled.feeds && draft.connectorConfigs.feeds?.useSignedInX);
+            reply.content = hebrew
+              ? `שמרתי באוטומציות את ״${config.name}״. תדירות: ${timingText}. ${wantsXConnection ? 'כדי לבדוק פוסטים, צריך להתחבר ל־X בחיבורי הפידים.' : 'אפשר לערוך את הכלל במסך אוטומציות.'}`
+              : `Saved “${config.name}” in Automations. ${timingText}. ${wantsXConnection ? 'Sign in to X in the Feeds connection to check posts.' : 'You can edit the rule in Automations.'}`;
+          }
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (target) {
+            target.messages.push(reply);
+            target.updatedAt = timestamp;
+          }
+        });
+        if (saved) clearWidgetCache();
+        broadcastState();
+        return reply;
+      }
+
+      const teamIntent = !payload.forceDelegate ? parseTeamTrackingIntent(userMsg.content, store.getState(), state.assistantName) : null;
+      if (teamIntent) {
+        const answer = await answerTeamTracking(teamIntent, detectSpeechLang(userMsg.content) === 'he');
+        const reply: ChatMessage = {
+          id: `msg-team-${Date.now()}`,
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: answer.content,
+          toolTrace: [{
+            connectorId: 'profile',
+            action: answer.action,
+            status: answer.ok ? 'ok' : 'error',
+            summary: answer.summary,
+          }],
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      const tracking = parseChatTrackingIntent(userMsg.content, state.assistantName);
+      if (tracking) {
+        const answer = answerChatTracking(store.getState(), tracking, detectSpeechLang(userMsg.content) === 'he');
+        const reply: ChatMessage = {
+          id: `msg-tracking-${Date.now()}`,
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: answer.content,
+          pendingActions: answer.follow ? [{
+            id: `act-tracking-${Date.now()}`,
+            connector: 'messages',
+            action: 'follow_chat',
+            status: 'pending',
+            ...answer.follow,
+          }] : undefined,
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.private = true;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // Private messages (WhatsApp…): read on this computer, and from here on this whole conversation
+      // stays on local models — no cloud model, no web search, no agent missions
+      const privateQuestion = isPrivateQuery(store.getState(), userMsg.content);
+      const isPrivate = privateQuestion || scanPromptPrivacy(userMsg.content, false).forceLocal ||
+        Boolean(store.getState().conversations.find((c) => c.id === conv.id)?.private);
+      // "Build X in project Y (with Codex)": a coding job, after your OK on a card
+      const codingOn = !isPrivate && store.getState().connectorEnabled.projects !== false && store.getState().plugins?.projects !== false;
+      // The answer to "which project?" right after a coding request
+      const draft = codingOn && previous?.codingDraft && Date.now() - previous.timestamp < 15 * 60 * 1000 ? previous.codingDraft : null;
+      const draftProject = draft ? matchProject(userMsg.content, listLocalProjects(store.getState())) : null;
+      const codingIntent = draft && draftProject
+        ? { project: draftProject, tool: draft.tool as CodingTool | undefined, task: draft.task }
+        : codingOn ? parseCodingIntent(userMsg.content, listLocalProjects(store.getState())) : null;
+      if (codingIntent) {
+        const he = detectSpeechLang(userMsg.content) === 'he';
+        const tool = codingIntent.tool || defaultTool(store.getState());
+        const project = codingIntent.project;
+        let content: string;
+        let pendingActions: PendingAction[] | undefined;
+        let codingDraft: ChatMessage['codingDraft'];
+        if (!tool) {
+          content = he
+            ? 'אין על המק הזה סוכן קוד שאני יכול להפעיל (Claude Code, Codex או Antigravity). אחרי שתתקין אחד מהם, אוכל להריץ אותו על הפרויקט.'
+            : 'There is no coding agent on this computer that I can run (Claude Code, Codex or Antigravity). Install one and I can run it on the project.';
+        } else if (!project) {
+          const names = listLocalProjects(store.getState()).slice(0, 10).map((p) => p.title || p.folder);
+          content = he
+            ? `על איזה פרויקט לעבוד?${names.length ? ` הפרויקטים שלך: ${names.join(', ')}.` : ' לא מצאתי פרויקטים, אז כדאי לבחור תיקיית פרויקטים בהגדרות של ה-Brain.'}`
+            : `Which project should it work on?${names.length ? ` Your projects: ${names.join(', ')}.` : ' I found no projects: set your projects folder in Settings → Brain.'}`;
+          if (names.length) codingDraft = { task: codingIntent.task, tool: codingIntent.tool };
+        } else {
+          const name = project.title || project.folder;
+          content = he
+            ? `אפתח ענף חדש ב-${name} ואריץ עליו את ${TOOL_LABEL[tool]}. העבודה תיעשה בתיקייה נפרדת, ושום דבר לא יידחף לגיטהאב. להתחיל?`
+            : `I'll open a new branch in ${name} and run ${TOOL_LABEL[tool]} on it, in a separate folder. Nothing is pushed. Start?`;
+          const act = { connector: 'projects', action: 'start_job', params: { project: project.folder, task: codingIntent.task, tool, conversationId: conv.id } };
+          pendingActions = [{ id: `act-job-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
+        }
+        const reply: ChatMessage = { id: `msg-a-${Date.now()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, codingDraft };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // "Research X in depth": Claude Code with its own web search and page reading
+      if (!isPrivate && !codingIntent && wantsDeepResearch(userMsg.content) && deepResearchAvailable(store.getState())) {
+        const he = detectSpeechLang(userMsg.content) === 'he';
+        broadcast('orion:stream', { streamId: payload.requestId || `stream-${Date.now()}`, conversationId: conv.id, text: he ? 'חוקר ברשת… זה לוקח דקה או שתיים.' : 'Researching on the web… this takes a minute or two.', phase: 'answer', done: false });
+        const r = await deepResearch(store.getState(), userMsg.content);
+        if (r.ok) {
+          const reply: ChatMessage = {
+            id: `msg-a-${Date.now()}`,
+            role: 'assistant',
+            timestamp: Date.now(),
+            content: r.text,
+            sources: r.sources.length ? r.sources : undefined,
+            toolTrace: [{ connectorId: 'web_search', action: 'deep_research', status: 'ok', summary: `Claude Code researched it (${r.sources.length} sources)` }],
+          };
+          store.updateState((draft) => {
+            const target = draft.conversations.find((item) => item.id === conv.id);
+            if (!target) return;
+            target.messages.push(reply);
+            target.updatedAt = reply.timestamp;
+          });
+          broadcastState();
+          return reply;
+        }
+        // Claude couldn't do it: the usual search below still answers
+        console.warn('[Hollo] deep research failed:', r.error);
+      }
+
+      const musicQuestion = previous && previous.id.startsWith('msg-music-question-') && Date.now() - previous.timestamp < 120000;
+      const music = !isPrivate && !payload.forceDelegate && (
+        parseMacMusicIntent(userMsg.content, state.assistantName) ||
+        (musicQuestion && parseMusicAnswer(userMsg.content, detectSpeechLang(previous.content) === 'he'))
+      );
+      if (music) {
+        const played = music.query ? await executeConnectorAction('mac_system', 'play_music', {
+          query: music.query,
+          service: 'youtube_music',
+        }) : null;
+        const reply: ChatMessage = {
+          id: `msg-${played ? 'a' : 'music-question'}-${crypto.randomUUID()}`,
+          role: 'assistant',
+          timestamp: Date.now(),
+          content: played ? musicReply(played.data, played.summary, music.hebrew)
+            : music.hebrew ? 'איזה שיר לנגן במחשב?' : 'Which song should I play on the computer?',
+          toolTrace: played ? [{
+            connectorId: 'mac_system',
+            action: 'play_music',
+            status: played.ok ? 'ok' : 'error',
+            summary: played.summary,
+          }] : undefined,
+        };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      const classification = classifyTask(userMsg.content);
+      const toolTrace: ChatMessage['toolTrace'] = [];
+      let sources: ChatMessage['sources'] = undefined;
+      const contextBlocks: string[] = [];
+      // Replies about private messages are spoken with the computer's own voice, never a cloud voice
+      privateSpeechUntil = isPrivate ? Date.now() + 10 * 60_000 : 0;
+      if (isPrivate) {
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) target.private = true;
+        });
+      }
+      if (privateQuestion && state.modelRoutingMode !== 'cloud_only') {
+        contextBlocks.push(await privateContextFor(store.getState(), userMsg.content));
+        // Name the apps actually read, not WhatsApp for everything
+        const p = store.getState().privacy;
+        const apps = [p.whatsappEnabled && 'WhatsApp', p.telegramEnabled && 'Telegram'].filter(Boolean).join(' and ') || 'messages';
+        toolTrace.push({ connectorId: p.whatsappEnabled || !p.telegramEnabled ? 'whatsapp' : 'telegram', action: 'read_local', status: 'ok', summary: `Read ${apps} on this computer — local models only` });
+      }
+
+      // Live ecosystem enrichment based on detected connectors
+      // Extensions add their live data (e.g. a family calendar) when the request is about it
+      for (const ext of extensions()) {
+        if (!ext.chatContext) continue;
+        const ctx = await ext.chatContext(store.getState(), classification.suggestedConnectors, userLabel(state)).catch(() => null);
+        if (!ctx) continue;
+        if (ctx.trace) toolTrace.push(ctx.trace);
+        contextBlocks.push(ctx.block);
+      }
+
+      if (classification.suggestedConnectors.includes('weather')) {
+        const cityMatch = userMsg.content.match(
+          /\b(?:weather|forecast|temperature)\s+(?:in|for|at)\s+([a-zA-Z\s'-]{2,32}?)(?:\s+(?:today|tomorrow|now|right now)|\?|$)/i
+        );
+        const weatherRes = await executeConnectorAction('weather', 'get_weather', {
+          city: cityMatch ? cityMatch[1].trim() : store.getState().profile?.city || undefined,
+        });
+        toolTrace.push({
+          connectorId: 'weather',
+          action: 'get_weather',
+          status: weatherRes.ok ? 'ok' : 'error',
+          summary: weatherRes.summary,
+        });
+        if (weatherRes.ok) {
+          contextBlocks.push(`Live Weather Data (REAL-TIME FROM OPEN-METEO): ${weatherRes.summary}`);
+        } else {
+          contextBlocks.push(
+            `Live Weather Lookup Failed: ${weatherRes.error || weatherRes.summary}. Tell ${userLabel(state)} you could not fetch live weather right now and suggest setting a default city in Connections -> Live Weather.`
+          );
+        }
+      }
+
+      // Live web search: up front when the question clearly needs it, or later as a safety net
+      let webSearches = 0;
+      // Web pages were read into this answer: text someone else wrote could steer the model, so
+      // writes it asks for wait for your OK (permissions.ts)
+      let readUntrusted = false;
+      const runWebSearch = async (): Promise<string | null> => {
+        if (webSearches >= 2 || store.getState().connectorEnabled.web_search === false) return null;
+        // the second search goes deeper: new wording, more pages, all rendered
+        const deep = webSearches === 1;
+        webSearches += 1;
+        const plan = await planWebSearch(
+          store.getState(),
+          userMsg.content,
+          deep ? 'A first search did not find the answer. Use different wording and likely site names (official sites, schedule/table/live pages).' : undefined
+        );
+        const webRes = await executeConnectorAction('web_search', 'search', {
+          query: userMsg.content,
+          deep,
+          ...(plan ? { queries: plan.queries, recencyDays: plan.recencyDays } : {}),
+        });
+        toolTrace.push({
+          connectorId: 'web_search',
+          action: 'search',
+          status: webRes.ok ? 'ok' : 'error',
+          summary: webRes.summary,
+        });
+        if (!webRes.ok || !webRes.data || typeof webRes.data !== 'object') return null;
+        const data = webRes.data as { formatted?: string; sources?: Array<{ title: string; url: string }> };
+        if (!data.formatted) return null;
+        sources = data.sources;
+        readUntrusted = true;
+        return [
+          'Live Web Search Results (numbered sources). Rules for using them:',
+          '- Base your answer only on these sources and cite them like [1].',
+          '- For "today/yesterday/latest" questions, only state a result, score or event if a source clearly shows it happened on that date (check "published" dates and dates in the text). Today is ' + new Date().toDateString() + '.',
+          '- If the sources do not show it clearly, say plainly what you could and could not find (e.g. "I found reports from yesterday saying it was a bad result, but none of the pages I could read shows the exact score") — never guess a score and never contradict yourself.',
+          '',
+          data.formatted,
+        ].join('\n');
+      };
+      // Parcels: tracking numbers in the message are followed from now on; answer from live carrier data
+      if (!isPrivate && isParcelQuestion(userMsg.content)) {
+        try {
+          contextBlocks.push(await parcelContextFor(userMsg.content));
+          toolTrace.push({ connectorId: 'packages', action: 'track', status: 'ok', summary: `Following ${store.getState().packages.length} package(s)` });
+        } catch (err) {
+          toolTrace.push({ connectorId: 'packages', action: 'track', status: 'error', summary: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      let answeringFromWeb = false;
+      if (classification.suggestedConnectors.includes('web_search') && !isPrivate) {
+        const block = await runWebSearch();
+        if (block) {
+          contextBlocks.push(block);
+          answeringFromWeb = true;
+        }
+      }
+
+      if (classification.suggestedConnectors.includes('mac_system')) {
+        const tel = await collectSystemTelemetry(store.getState().credentials.ollamaUrl);
+        toolTrace.push({
+          connectorId: 'mac_system',
+          action: 'telemetry',
+          status: 'ok',
+          summary: `CPU ${tel.cpuPercent}% · RAM ${tel.ramPercent}% · Disk ${tel.diskPercent}%`,
+        });
+        contextBlocks.push(
+          `Mac Local Hub (${tel.hostname}): CPU ${tel.cpuPercent}%, RAM ${tel.ramUsedGb}/${tel.ramTotalGb}GB (${tel.ramPercent}%), Disk ${tel.diskPercent}%, Ollama ${tel.ollamaRunning ? `running (${tel.ollamaModels.join(', ') || 'no models'})` : 'stopped'}, Tailscale ${tel.tailscaleConnected ? tel.tailscaleIp : 'disconnected'}.`
+        );
+      }
+
+      let missionId: string | undefined;
+      const delegator = extensions().find((x) => x.delegate);
+      if (delegator && !isPrivate && (payload.forceDelegate || classification.shouldDelegate)) {
+        const mission = await delegator.delegate!(userMsg.content, undefined, (updated) => {
+          broadcast('orion:missionUpdate', updated);
+          broadcastState();
+        });
+        missionId = mission.id;
+        toolTrace.push({
+          connectorId: delegator.connectors?.[0]?.id || 'agents',
+          action: 'dispatch_mission',
+          status: mission.status === 'completed' ? 'ok' : 'error',
+          summary: `Delegated ${mission.subtasks.length} agents (${mission.subtasks.map((s) => s.agentName).join(', ')})`,
+        });
+
+        const assistantMsg: ChatMessage = {
+          id: `msg-a-${Date.now()}`,
+          role: 'assistant',
+          content:
+            mission.synthesis ||
+            `Mission "${mission.title}" completed across ${mission.subtasks.length} specialized agents.`,
+          timestamp: Date.now(),
+          missionId,
+          toolTrace,
+        };
+
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) {
+            target.messages.push(assistantMsg);
+            target.updatedAt = Date.now();
+          }
+        });
+        broadcastState();
+        return assistantMsg;
+      }
+
+      const toolInstructions = buildAgentToolInstructions(store.getState());
+      const combinedContext = [toolInstructions, ...contextBlocks].filter(Boolean).join('\n\n');
+
+      // Live streaming of the reply to the windows (tool-call tags and <think> blocks hidden)
+      const streamId = typeof payload.requestId === 'string' && /^reply-[a-z0-9-]{1,80}$/i.test(payload.requestId)
+        ? payload.requestId
+        : `stream-${Date.now()}`;
+      let streamRaw = '';
+      const emitStream = (phase: 'answer' | 'final', done = false) =>
+        !cancelledRequests.has(streamId) && broadcast('orion:stream', { streamId, conversationId: conv.id, text: visibleStreamText(streamRaw), phase, done });
+      const onDelta = (d: string) => {
+        streamRaw += d;
+        emitStream('answer');
+      };
+      const onStreamReset = () => {
+        streamRaw = '';
+        emitStream('answer');
+      };
+
+      const result = await routeAndExecute(userMsg.content, history, store.getState(), {
+        // The local model says it can't know (no live data)? Search the web and let it try again first.
+        onWeakLocal: isPrivate
+          ? undefined
+          : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
+        privateData: isPrivate,
+        onDelta,
+        onStreamReset,
+        // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
+        cloudFirst: answeringFromWeb,
+        overrideModelId: payload.overrideModelId,
+        overrideProvider: payload.overrideProvider,
+        overrideModelName: payload.overrideModelName,
+        reasoningEffort: payload.reasoningEffort,
+        extraSystemContext: combinedContext,
+        voiceMode: payload.voiceMode,
+        lowLatency: payload.liveCall === true && payload.voiceMode === true,
+      });
+      let answeredRouting = result.routing;
+
+      // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
+      const { cleanText, actions } = extractAndStripActions(result.text);
+      let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
+
+      // Sending messages / external writes wait for the user's OK (also protects against
+      // instructions hidden in web pages that the model may have read)
+      // In a private conversation only your own setup (teams, interests, which chats to follow) and
+      // the connectors an extension marks private-safe may be touched, and those only after your OK
+      const privateSafe = ['profile', 'messages', ...extensions().flatMap((x) => x.privateSafeConnectors || [])];
+      const privateNeedsOk = (a: ParsedOrionAction) => isPrivate && !['profile', 'messages'].includes(a.connector) && !/^(get|list|read)/.test(a.action);
+      const { ready: preparedActions, notes: actionNotes } = prepareActions(
+        isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
+      );
+      const allowedActions = preparedActions;
+      if (actionNotes.length) finalReplyText = [finalReplyText, ...actionNotes].filter(Boolean).join('\n\n');
+      // Where the request came from and what the model had read decide which writes need your OK
+      const fromPhone = Boolean(e?.remote);
+      const actionContext = (results: Array<{ connectorId: string }>) => ({
+        origin: fromPhone ? ('phone' as const) : ('mac' as const),
+        untrustedContent: readUntrusted || results.some((r) => isUntrustedSource(r.connectorId)),
+      });
+      const confirmActions = allowedActions.filter((a) => needsConfirmation(a, actionContext([])) || privateNeedsOk(a));
+      const autoActions = allowedActions.filter((a) => !confirmActions.includes(a));
+      const pendingActions: PendingAction[] = confirmActions.map((a, i) => ({
+        id: `act-${Date.now()}-${i}`,
+        connector: a.connector,
+        action: a.action,
+        params: a.params,
+        ...describeAction(a),
+        status: 'pending',
+      }));
+      if (pendingActions.length > 0 && !finalReplyText.trim()) {
+        finalReplyText = detectSpeechLang(userMsg.content) === 'he' ? 'זה מוכן — לאשר?' : 'Ready when you are — shall I go ahead?';
+      }
+
+      if (autoActions.length > 0) {
+        const executed = await runParsedActions(autoActions);
+        for (const rec of executed) {
+          toolTrace.push({
+            connectorId: rec.connectorId,
+            action: rec.action,
+            status: rec.status,
+            summary: rec.summary,
+          });
+        }
+
+        // Synthesize a complete, grounded final reply using ALL executed tool outputs
+        const formatResults = (records: typeof executed) => records
+          .map((r) => {
+            const webData = r.connectorId === 'web_search' && r.data && typeof r.data === 'object' ? (r.data as { formatted?: string; sources?: Array<{ title: string; url: string }> }) : null;
+            if (webData?.sources) sources = webData.sources;
+            // The data itself, not only the one-line summary: search results, file lists, MCP output…
+            const extra = webData
+              ? `\n(numbered sources — cite like [1])\n${webData.formatted || ''}`
+              : r.status === 'ok' && r.data !== undefined && r.data !== null ? `\n${toolDataForModel(r.data, 2500)}` : '';
+            return `- ${r.connectorId}.${r.action} (${r.status}): ${r.summary}${extra}`;
+          })
+          .join('\n')
+          .slice(0, 12000);
+        const toolResultsBlock = formatResults(executed);
+
+        const READ_ACTION = /^(get|list|read|search|find|fetch|query|lookup|show|describe|upcoming|home_summary|clipboard_read|telemetry|calendar)/i;
+        const needsFollowup =
+          executed.some((r) => r.connectorId === 'web_search' || r.connectorId === 'weather' || r.connectorId.startsWith('mcp:')) ||
+          executed.some((r) => r.status === 'ok' && r.data != null && READ_ACTION.test(r.action) && !extensionForConnector(r.connectorId)?.chatContext) ||
+          !finalReplyText ||
+          /\b(i'll fetch|i will fetch|let me check|checking now|fetching)\b/i.test(finalReplyText);
+
+        const feedActions = ['get_digest', 'fetch_youtube', 'fetch_x'];
+        if (executed.length && executed.every((r) => r.connectorId === 'feeds' && feedActions.includes(r.action))) {
+          const items = executed.flatMap((r) => r.status === 'ok' && Array.isArray(r.data) ? r.data as FeedItem[] : []);
+          const hebrew = detectSpeechLang(userMsg.content) === 'he';
+          finalReplyText = items.length
+            ? (hebrew ? 'פריטים מהמקורות שבחרת:' : 'Items from your selected sources:')
+            : (hebrew ? 'לא מצאתי כרגע פריטים במקורות שנבחרו. בדוק את חיבורי הפידים ואת המקורות שבמעקב.'
+              : 'No items found in the selected sources. Check your feed connections and followed sources.');
+          sources = items.slice(0, 8).map((item) => ({ title: item.title || item.author || item.source, url: item.url }));
+        } else if (executed.some((r) => r.connectorId === 'mac_system' && r.action === 'play_music')) {
+          const hebrew = detectSpeechLang(userMsg.content) === 'he';
+          finalReplyText = executed.map((r) => r.connectorId === 'mac_system' && r.action === 'play_music'
+            ? musicReply(r.data, r.summary, hebrew) : r.summary).join('\n');
+          finalReplyText = [finalReplyText, ...actionNotes].join('\n\n');
+          if (pendingActions.length > 0) {
+            finalReplyText += hebrew ? '\n\nיש גם פעולות שמחכות לאישור שלך.' : '\n\nThere are also actions waiting for your approval.';
+          }
+        } else if (needsFollowup && toolResultsBlock) {
+          // Up to 4 tool rounds in all: the model sees the results and may ask for more
+          // (search → read → act). Actions that need your OK stop the loop and become cards.
+          const filterActions = (list: ParsedOrionAction[]) =>
+            prepareActions(isPrivate ? list.filter((a) => privateSafe.includes(a.connector)) : list);
+          const confirmFor = (a: ParsedOrionAction, results: typeof executed) =>
+            needsConfirmation(a, actionContext(results)) || privateNeedsOk(a);
+          const loop = await continueWithTools(autoActions, executed, {
+            followUp: async (results, canAct) => {
+              streamRaw = '';
+              emitStream('final');
+              const synth = await routeAndExecute(
+                [
+                  'Based ONLY on these live tool execution results, answer the user\'s request directly. Reply in the same language as the user request.',
+                  canAct
+                    ? 'If you still need more information or must take a step to answer (for example: search, then read a result, then act), emit the [[ORION_ACTION:...]] tags for it now instead of answering; you will see their results. Otherwise just answer.'
+                    : 'Answer now from these results; do not request more tools.',
+                  '',
+                  `User request: ${userMsg.content}`,
+                  '',
+                  `Tool Results:\n${formatResults(results)}`,
+                ].join('\n'),
+                [],
+                store.getState(),
+                {
+                  extraSystemContext: canAct ? toolInstructions : undefined,
+                  overrideModelId: payload.overrideModelId,
+                  overrideProvider: payload.overrideProvider,
+                  overrideModelName: payload.overrideModelName,
+                  reasoningEffort: payload.reasoningEffort,
+                  voiceMode: payload.voiceMode,
+                  lowLatency: payload.liveCall === true && payload.voiceMode === true,
+                  // Your mail is read by a local model only, like WhatsApp and Telegram
+                  privateData: isPrivate || results.some((r) => PRIVATE_TOOL_ACTIONS.has(`${r.connectorId}.${r.action}`)),
+                  onDelta: (d) => {
+                    streamRaw += d;
+                    emitStream('final');
+                  },
+                  onStreamReset: () => {
+                    streamRaw = '';
+                    emitStream('final');
+                  },
+                }
+              );
+              // The message shows the model that wrote the final answer, not the first round's
+              if (synth.routing?.selectedModel) answeredRouting = { ...synth.routing, classification: result.routing.classification };
+              return synth.text;
+            },
+            extract: extractAndStripActions,
+            prepare: filterActions,
+            needsConfirmation: confirmFor,
+            execute: runParsedActions,
+            maxRounds: 4,
+          });
+          for (const rec of loop.executed) {
+            toolTrace.push({ connectorId: rec.connectorId, action: rec.action, status: rec.status, summary: rec.summary });
+          }
+          for (const [i, a] of loop.pending.entries()) {
+            pendingActions.push({ id: `act-${Date.now()}-r${i}`, connector: a.connector, action: a.action, params: a.params, ...describeAction(a), status: 'pending' });
+          }
+          finalReplyText = [loop.text || finalReplyText || formatResults([...executed, ...loop.executed]), ...loop.notes].filter(Boolean).join('\n\n');
+          if (loop.pending.length && !loop.text.trim()) {
+            finalReplyText = [finalReplyText, detectSpeechLang(userMsg.content) === 'he' ? 'זה מוכן — לאשר?' : 'Ready when you are — shall I go ahead?'].filter(Boolean).join('\n\n');
+          }
+        } else if (!finalReplyText) {
+          finalReplyText = executed.map((r) => `${r.status === 'ok' ? 'Done:' : 'Error:'} ${r.summary}`).join('\n');
+        }
+      }
+
+      const assistantMsg: ChatMessage = {
+        id: `msg-a-${Date.now()}`,
+        role: 'assistant',
+        content: finalReplyText,
+        timestamp: Date.now(),
+        routing: answeredRouting,
+        sources,
+        pendingActions: pendingActions.length > 0 ? pendingActions : undefined,
+        toolTrace: toolTrace.length > 0 ? toolTrace : undefined,
+      };
+
+      if (cancelledRequests.delete(streamId)) {
+        // You talked over it: the next thing you say is the real follow-up, not this answer
+        broadcast('orion:stream', { streamId, conversationId: conv.id, text: '', phase: 'final', done: true });
+        broadcastState();
+        return assistantMsg;
+      }
+      store.updateState((d) => {
+        const target = d.conversations.find((c) => c.id === conv.id);
+        if (target) {
+          target.messages.push(assistantMsg);
+          target.updatedAt = Date.now();
+        }
+      });
+      emitStream('final', true);
+      // Long enough to finish reading the private reply aloud
+      if (isPrivate) privateSpeechUntil = Date.now() + 3 * 60_000;
+      broadcastState();
+      // Second brain: quietly learn durable facts about the user from what they said
+      void learnFromMessage(userMsg.content)
+        .then((n) => {
+          if (n > 0) {
+            broadcastState();
+            broadcast('orion:brainLearned', { count: n });
+          }
+        })
+        .catch(() => undefined);
+      return assistantMsg;
+    }
+  );
+
+  handleIpc('orion:brainSaveFacts', async (_e, facts: NewFact[], source: MemoryItem['source'], pinned?: boolean) => {
+    const res = await saveFacts(facts, source || 'manual', Boolean(pinned));
+    broadcastState();
+    return res;
+  });
+
+  handleIpc('orion:brainScanProjects', async () => {
+    const res = await scanProjects((done, total, name) => broadcast('orion:brainProgress', { done, total, name }));
+    broadcastState();
+    return res;
+  });
+
+  handleIpc('orion:brainImport', async (e, kind: 'text' | 'chatgpt', text?: string) => {
+    const progress = (done: number, total: number, name: string) => broadcast('orion:brainProgress', { done, total, name });
+    if (kind === 'text') {
+      const res = await importKnowledge({ kind: 'text', text: String(text || '') }, progress);
+      broadcastState();
+      return res;
+    }
+    if (e?.remote) return { ok: false, added: 0, updated: 0, sources: 0, detail: 'Pick the export file on the computer.' };
+    const pick = await dialog.showOpenDialog({
+      title: 'Choose your ChatGPT export',
+      message: 'ChatGPT → Settings → Data controls → Export data. Pick the .zip you received (or conversations.json).',
+      properties: ['openFile'],
+      filters: [{ name: 'ChatGPT export', extensions: ['zip', 'json'] }],
+    });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, added: 0, updated: 0, sources: 0, detail: 'Cancelled' };
+    const res = await importKnowledge({ kind: 'chatgpt', file: pick.filePaths[0] }, progress);
+    broadcastState();
+    return res;
+  });
+
+  handleIpc('orion:brainSync', () => ({ file: writeMarkdown() }));
+  handleIpc('orion:brainPage', (_e, title: string) => readWikiPage(String(title || '')));
+  handleIpc('orion:brainGraph', () => buildBrainGraph());
+  handleIpc('orion:brainPortrait', async () => {
+    const p = await generatePortrait();
+    broadcastState();
+    return p;
+  });
+  handleIpc('orion:brainTend', async () => {
+    const entry = await tendBrain();
+    broadcastState();
+    return entry;
+  });
+
+  handleIpc('orion:updateMemory', (_e, memId: string, patch: Partial<MemoryItem>) => {
+    withProjectPagesMirrored(() => getStore().updateState((d) => {
+      const m = d.memories.find((x) => x.id === memId);
+      if (m) Object.assign(m, patch, { updatedAt: Date.now() });
+    }));
+    scheduleMarkdownSync();
+    broadcastState();
+    return getStore().getState().memories;
+  });
+
+  handleIpc(
+    'orion:resolveAction',
+    async (_e, conversationId: string, messageId: string, actionId: string, approve: boolean) => {
+      const store = getStore();
+      const find = () => {
+        const conv = store.getState().conversations.find((c) => c.id === conversationId);
+        const msg = conv?.messages.find((m) => m.id === messageId);
+        return { msg, act: msg?.pendingActions?.find((a) => a.id === actionId) };
+      };
+      const { act } = find();
+      if (!act || act.status !== 'pending') return { ok: false, error: 'This action is no longer waiting for approval.' };
+      const update = (patch: Partial<PendingAction>) => {
+        store.updateState(() => {
+          const { act: target } = find();
+          if (target) Object.assign(target, patch);
+        });
+        broadcastState();
+      };
+      if (!approve) {
+        update({ status: 'cancelled' });
+        return { ok: true };
+      }
+      update({ status: 'running' });
+      const [rec] = await runParsedActions([{ connector: act.connector, action: act.action, params: act.params }]);
+      update({ status: rec?.status === 'ok' ? 'done' : 'error', result: rec?.summary || 'No result' });
+      return { ok: rec?.status === 'ok', summary: rec?.summary };
+    }
+  );
+
+  handleIpc('orion:listConnectors', async () => listConnectorSummaries());
+
+  handleIpc(
+    'orion:updateConnector',
+    async (_e, connectorId: string, enabled: boolean, config: Record<string, unknown>) => {
+      getStore().updateState((d) => {
+        const custom = d.customConnectors.find((c) => c.id === connectorId);
+        if (custom) {
+          custom.enabled = enabled;
+          if (config.baseUrl) custom.baseUrl = String(config.baseUrl);
+        } else {
+          d.connectorEnabled[connectorId] = enabled;
+        }
+        d.connectorConfigs[connectorId] = { ...(d.connectorConfigs[connectorId] || {}), ...config };
+      });
+      if (connectorId === 'feeds') {
+        clearWidgetCache();
+        invalidateRecommendations();
+      }
+      if (connectorId === 'telegram') syncTelegramChat();
+      if (connectorId === 'whatsapp_self') syncWhatsappSelf();
+      await extensionForConnector(connectorId)?.onConnectorChanged?.(connectorId, enabled);
+      broadcastState();
+      return listConnectorSummaries();
+    }
+  );
+
+  handleIpc(
+    'orion:executeConnector',
+    async (_e, connectorId: string, action: string, params: Record<string, unknown> = {}) => {
+      const res = await executeConnectorAction(connectorId, action, params);
+      if (connectorId === 'feeds' && action === 'sync_apple_podcasts') clearWidgetCache();
+      broadcastState();
+      return res;
+    }
+  );
+
+  handleIpc('orion:addCustomConnector', async (_e, def: CustomConnectorDefinition) => {
+    getStore().updateState((d) => {
+      const cleanId = def.id || `custom-${Date.now()}`;
+      d.customConnectors.push({ ...def, id: cleanId, enabled: true });
+      d.connectorConfigs[cleanId] = { baseUrl: def.baseUrl };
+    });
+    broadcastState();
+    return listConnectorSummaries();
+  });
+
+  handleIpc('orion:deleteCustomConnector', async (_e, connectorId: string) => {
+    getStore().updateState((d) => {
+      d.customConnectors = d.customConnectors.filter((c) => c.id !== connectorId);
+      delete d.connectorConfigs[connectorId];
+    });
+    broadcastState();
+    return listConnectorSummaries();
+  });
+
+  handleIpc('orion:addMcpServer', (_e, server: Omit<McpServerConfig, 'id'>) => {
+    const item: McpServerConfig = {
+      ...server,
+      id: `mcp-${Date.now()}`,
+      status: 'disconnected',
+      tools: [],
+    };
+    getStore().updateState((d) => {
+      d.mcpServers.push(item);
+    });
+    broadcastState();
+    return getStore().getState().mcpServers;
+  });
+
+  handleIpc('orion:removeMcpServer', (_e, serverId: string) => {
+    mcpBridge.disconnect(serverId);
+    getStore().updateState((d) => {
+      d.mcpServers = d.mcpServers.filter((s) => s.id !== serverId);
+    });
+    broadcastState();
+    return getStore().getState().mcpServers;
+  });
+
+  handleIpc('orion:discoverMcpTools', async (_e, serverId: string) => {
+    const server = getStore().getState().mcpServers.find((s) => s.id === serverId);
+    if (!server) throw new Error('MCP server not found');
+    try {
+      const tools = await mcpBridge.discoverTools(server);
+      getStore().updateState((d) => {
+        const target = d.mcpServers.find((s) => s.id === serverId);
+        if (target) {
+          target.status = 'connected';
+          target.enabled = true;
+          target.tools = tools;
+          target.lastError = undefined;
+        }
+      });
+      broadcastState();
+      return { ok: true, tools };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      getStore().updateState((d) => {
+        const target = d.mcpServers.find((s) => s.id === serverId);
+        if (target) {
+          target.status = 'error';
+          target.lastError = message;
+        }
+      });
+      broadcastState();
+      return { ok: false, error: message };
+    }
+  });
+
+  handleIpc(
+    'orion:callMcpTool',
+    async (_e, serverId: string, toolName: string, args: Record<string, unknown>) => {
+      const server = getStore().getState().mcpServers.find((s) => s.id === serverId);
+      if (!server) return { ok: false, error: 'MCP server not found' };
+      try {
+        const result = await mcpBridge.callTool(server, toolName, args);
+        return { ok: true, result };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+  );
+
+  handleIpc('orion:addMemory', (_e, item: Omit<MemoryItem, 'id' | 'createdAt'>) => {
+    const mem: MemoryItem = {
+      ...item,
+      id: `mem-${Date.now()}`,
+      createdAt: Date.now(),
+    };
+    withProjectPagesMirrored(() => getStore().updateState((d) => {
+      d.memories.unshift(mem);
+    }));
+    scheduleMarkdownSync();
+    broadcastState();
+    return getStore().getState().memories;
+  });
+
+  handleIpc('orion:togglePinMemory', (_e, memId: string) => {
+    withProjectPagesMirrored(() => getStore().updateState((d) => {
+      const m = d.memories.find((x) => x.id === memId);
+      if (m) m.pinned = !m.pinned;
+    }));
+    scheduleMarkdownSync();
+    broadcastState();
+    return getStore().getState().memories;
+  });
+
+  handleIpc('orion:deleteMemory', (_e, memId: string) => {
+    withProjectPagesMirrored(() => getStore().updateState((d) => {
+      d.memories = d.memories.filter((x) => x.id !== memId);
+    }));
+    scheduleMarkdownSync();
+    broadcastState();
+    return getStore().getState().memories;
+  });
+
+  handleIpc('orion:addAutomation', (_e, settings: AutomationSettings) => {
+    const store = getStore();
+    store.updateState((d) => {
+      const config = applyAutomationSettings(settings);
+      if (config.xProfile && d.automations.some((rule) => rule.xProfile?.handle === config.xProfile?.handle)) {
+        throw new Error('This X profile already has a rule. Edit the existing rule.');
+      }
+      d.automations.unshift({ ...config, id: `auto-${crypto.randomUUID()}` });
+    });
+    clearWidgetCache();
+    broadcastState();
+    return store.getState().automations;
+  });
+
+  handleIpc('orion:updateAutomation', (_e, id: string, settings: AutomationSettings) => {
+    const store = getStore();
+    store.updateState((d) => {
+      const index = d.automations.findIndex((rule) => rule.id === id);
+      if (index < 0) throw new Error('This automation is no longer available.');
+      const config = applyAutomationSettings(settings, d.automations[index]);
+      if (config.xProfile && d.automations.some((rule) => rule.id !== id && rule.xProfile?.handle === config.xProfile?.handle)) {
+        throw new Error('This X profile already has a rule.');
+      }
+      d.automations[index] = { ...config, id };
+    });
+    clearWidgetCache();
+    broadcastState();
+    return store.getState().automations;
+  });
+
+  handleIpc('orion:toggleAutomation', (_e, ruleId: string) => {
+    getStore().updateState((d) => {
+      const r = d.automations.find((x) => x.id === ruleId);
+      if (r) r.enabled = !r.enabled;
+    });
+    clearWidgetCache();
+    broadcastState();
+    return getStore().getState().automations;
+  });
+
+  handleIpc('orion:deleteAutomation', (_e, ruleId: string) => {
+    getStore().updateState((d) => {
+      d.automations = d.automations.filter((x) => x.id !== ruleId);
+    });
+    clearWidgetCache();
+    broadcastState();
+    return getStore().getState().automations;
+  });
+
+  handleIpc('orion:runAutomation', async (_e, ruleId: string) => {
+    const res = await runAutomationRule(ruleId, { manual: true });
+    broadcastState();
+    return { ok: res.ok, output: res.output, error: res.error };
+  });
+
+  handleIpc('orion:getTelemetry', async () => {
+    return collectSystemTelemetry(getStore().getState().credentials.ollamaUrl);
+  });
+
+  handleIpc('orion:toggleWidget', () => {
+    toggleWidget();
+    return true;
+  });
+
+  handleIpc('orion:setWidgetPinned', (_e, pinned: boolean) => {
+    widgetWindow?.setAlwaysOnTop(Boolean(pinned), 'floating');
+    return widgetWindow?.isAlwaysOnTop() ?? false;
+  });
+  handleIpc('orion:isWidgetPinned', () => widgetWindow?.isAlwaysOnTop() ?? true);
+
+  handleIpc('orion:hideWidget', () => {
+    widgetWindow?.hide();
+    return true;
+  });
+
+  handleIpc('orion:openMainWindow', (_e, view?: string) => {
+    openMainWindow(view);
+    return true;
+  });
+}
+
+// Draw page content (text) on the CPU: Chromium's GPU rasterizer occasionally corrupted glyphs
+// ("Voic_", "AI ModeJs") over animated glass layers. WebGL (the 3D orb) still uses the GPU.
+app.commandLine.appendSwitch('disable-gpu-rasterization');
+
+// Only one Hollo at a time: several copies would overwrite each other's settings,
+// run automations twice and fight over the global shortcut.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => openMainWindow());
+}
+
+/** The Discover packs used to be built in; one you had switched on is installed for you, still on. */
+function migrateCatalogPlugins(): void {
+  try {
+    const on = getStore().getState().plugins || {};
+    const installed = new Set(loadUserPlugins().plugins.map((p) => p.id));
+    let wrote = false;
+    for (const entry of PLUGIN_CATALOG) {
+      const id = String(entry.manifest.id);
+      if (on[id] !== true || installed.has(id) || fs.existsSync(path.join(LOCAL_PLUGINS_DIR, id))) continue;
+      fs.mkdirSync(path.join(LOCAL_PLUGINS_DIR, id), { recursive: true });
+      fs.writeFileSync(path.join(LOCAL_PLUGINS_DIR, id, 'plugin.json'), JSON.stringify(entry.manifest, null, 2) + '\n');
+      wrote = true;
+    }
+    if (wrote) reloadUserPlugins();
+  } catch (err) {
+    console.warn('[Hollo plugins] could not carry over a Discover pack:', err);
+  }
+}
+
+app.whenReady().then(() => {
+  migrateCatalogPlugins();
+  // Coding jobs report progress to every window; jobs cut off by the last quit are marked stopped
+  setCodingJobsListener(broadcastState);
+  markInterruptedJobs();
+  // Developer check: write a voice comparison (every engine that is set up) and carry on
+  if (process.env.ORION_TTS_SAMPLES_DIR) {
+    const dir = process.env.ORION_TTS_SAMPLES_DIR;
+    void writeTtsSamples(getStore().getState(), dir)
+      .then((report) => console.log(`[Hollo voice] samples written to ${dir}:\n${report.join('\n')}`))
+      .catch((err) => console.warn('[Hollo voice] samples failed:', err));
+  }
+  if (!app.hasSingleInstanceLock()) return;
+  // Local speech recognition loads in the background so the first spoken question is fast
+  void startLocalWhisper();
+  // Allow microphone access cleanly for live voice visualization & speech input
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    if (permission === 'media' || permission === 'notifications') {
+      callback(true);
+    } else {
+      callback(false);
+    }
+  });
+
+  // Links (e.g. answer sources) open in the user's browser, never inside Hollo
+  app.on('web-contents-created', (_e, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+  });
+
+  registerIpcHandlers();
+  // Your own Telegram bot as a private line to Hollo (when turned on in Connections → Telegram)
+  syncTelegramChat({ handlers: ipcHandlers, onChange: broadcastState });
+  // WhatsApp's "Message yourself" chat as a line to Hollo (Connections → WhatsApp: chat with Hollo)
+  syncWhatsappSelf({ handlers: ipcHandlers, onChange: broadcastState });
+  warmUpTts(getStore().getState());
+  void applyRemoteSettings();
+
+  // The second brain grows once a day: links, wiki, journal, portrait
+  startBrainGardener((entry) => {
+    broadcastState();
+    broadcast('orion:brainTended', entry);
+  }, () => broadcastState());
+
+  // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
+  startScheduler((rule, output) => {
+    broadcastState();
+    // During quiet hours a result is filed in Briefings but not announced (no banner, no voice).
+    // The morning brief is exempt: it is what you asked to hear when you get up.
+    const p = getStore().getState().privacy;
+    if (!isMorningBriefRule(rule) && p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
+    // Spoken aloud only if you're at the Mac (no talking to an empty room)
+    broadcast('orion:automationResult', { ruleId: rule.id, name: rule.name, output, isBrief: isMorningBriefRule(rule), idleSeconds: powerMonitor.getSystemIdleTime() });
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: `Hollo · ${rule.name}`, body: output.replace(/[*#_`]/g, '').slice(0, 220) });
+      n.on('click', () => openMainWindow('conversations'));
+      n.show();
+    }
+  }, broadcastState);
+  // The morning brief is written soon after you wake up, ready for your first "good morning"
+  startMorningBrief(() => broadcastState());
+  // Extensions start their background work (e.g. watching a calendar for new items)
+  for (const ext of extensions()) {
+    ext.start?.({
+      notify: (n) => {
+        broadcast('orion:notice', n);
+        if (!Notification.isSupported()) return;
+        const note = new Notification({ title: `${assistantNameOf(getStore().getState())} · ${n.title}`, body: n.body });
+        note.on('click', () => openMainWindow('home'));
+        note.show();
+      },
+      broadcastState,
+      broadcast,
+      handle: (name, handler) => handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args)),
+      executeConnectorAction,
+    });
+  }
+  // Private inbox: reply reminders and what matters in the groups you follow (local only)
+  startPrivateInbox({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
+  startPackageTracker({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
+  // "For you today" suggestions stay fresh in the background
+  startRecommendationRefresher((set) => broadcast('orion:recommendations', set));
+  if (process.platform === 'darwin') {
+    const dockIcon = nativeImage.createFromPath(resourcePath('icon.png'));
+    if (!dockIcon.isEmpty()) app.dock?.setIcon(dockIcon);
+  }
+  setupTray();
+  mainWindow = createMainWindow();
+  widgetWindow = createWidgetWindow();
+
+  globalShortcut.register('CommandOrControl+Shift+Space', () => {
+    toggleWidget();
+  });
+
+  app.on('activate', () => {
+    openMainWindow();
+  });
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+  stopScheduler();
+  stopMorningBrief();
+  for (const ext of extensions()) ext.stop?.();
+  stopPrivateInbox();
+  stopPackageTracker();
+  stopRemoteServer();
+  stopLocalWhisper();
+  mcpBridge.disposeAll();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+});

@@ -1,0 +1,262 @@
+import { AutomationRule, ChatMessage, HolloAppState } from '../types';
+import { extensions, myDay } from '../extensions';
+import { getStore } from '../store';
+import { executeConnectorAction } from '../connectors/registry';
+import { routeAndExecute } from './modelRouter';
+import { extractAndStripActions } from './actionExecutor';
+import { getTodayBrief } from './morning';
+import { clearWidgetCache, getWidgetData } from './widgetData';
+import { fetchFeedsDigest, readXProfile } from '../connectors/builtin/feeds';
+import { lastDue, recordRun } from './automationSchedule';
+
+/** The morning brief automation: delivered from today's brief (one brief a day, one voice). */
+export function isMorningBriefRule(rule: AutomationRule): boolean {
+  if (rule.kind === 'morning_brief') return true;
+  // Older saved states have earlier wordings and connector lists for the built-in brief rule.
+  // Matching them exactly made the 08:00 brief fall back to a generic prompt.
+  return rule.id === 'auto-1' && /\bmorning brief\b/i.test(rule.promptTemplate);
+}
+
+export { cronMatches } from './automationSchedule';
+
+// ---------- Running an automation ----------
+
+const BRIEFINGS_ID = 'conv-briefings';
+
+async function gatherContext(rule: AutomationRule): Promise<{ blocks: string[]; privateData: boolean }> {
+  const state = getStore().getState();
+  const blocks: string[] = [];
+  const text = `${rule.name} ${rule.promptTemplate}`;
+  const wantsWeather = rule.connectorIds.includes('weather') || /brief|morning|weather|בוקר|תדריך|מזג/i.test(text);
+
+  if (wantsWeather && state.connectorEnabled.weather !== false) {
+    const w = await executeConnectorAction('weather', 'get_weather', {}).catch(() => null);
+    if (w?.ok) blocks.push(`Live Weather: ${w.summary}`);
+  }
+  // The calendar source of this build (an extension), when the rule asks for it
+  const calendarIds = extensions().filter((x) => x.myDay).flatMap((x) => (x.connectors || []).map((c) => c.id));
+  if (rule.connectorIds.some((id) => id === 'calendar' || calendarIds.includes(id))) {
+    const day = await myDay(state, true);
+    if (day) {
+      blocks.push(
+        `${day.source} (${day.live ? 'live' : 'NOT CONNECTED — cached data, say so'}):\n` +
+          `Their events: ${day.events.slice(0, 12).map((e) => `${e.date || 'today'} ${e.time || ''} ${e.title}`).join('; ') || 'none'}\n` +
+          `Their open tasks today${day.note ? ` (${day.note})` : ''}: ${day.tasks.slice(0, 12).map((t) => t.title).join('; ') || 'none'}`
+      );
+    }
+  }
+  if (rule.connectorIds.includes('web_search') && state.connectorEnabled.web_search !== false) {
+    const r = await executeConnectorAction('web_search', 'search', { query: rule.promptTemplate }).catch(() => null);
+    const data = r?.ok ? (r.data as { formatted?: string }) : null;
+    if (data?.formatted) blocks.push(`Live Web Search Results (cite like [1]):\n${data.formatted}`);
+  }
+  if (rule.connectorIds.includes('sports')) {
+    const result = await getWidgetData('sports_next');
+    blocks.push(`Upcoming matches for followed teams: ${result.ok ? JSON.stringify(result.data) : 'unavailable'}`);
+  }
+  let privateData = false;
+  if (rule.connectorIds.includes('feeds')) {
+    const items = state.connectorEnabled.feeds ? await fetchFeedsDigest(state.connectorConfigs.feeds || {}) : [];
+    privateData = items.some((item) => item.source === 'x');
+    blocks.push(`Items from followed feeds: ${items.length
+      ? items.slice(0, 12).map((item) => `\n- ${item.source}: ${item.title}${item.published ? ` (published ${item.published})` : ''} <${item.url}>`).join('')
+      : 'none available'}`);
+  }
+  return { blocks, privateData };
+}
+
+interface AutomationResult {
+  ok: boolean;
+  output?: string;
+  error?: string;
+  rule?: AutomationRule;
+}
+
+const readingX = new Set<string>();
+
+async function checkXProfile(rule: AutomationRule, profile: NonNullable<AutomationRule['xProfile']>, manual?: boolean): Promise<AutomationResult> {
+  const store = getStore();
+  const state = store.getState();
+  if (!state.connectorEnabled.feeds || !state.connectorConfigs.feeds?.useSignedInX) {
+    return { ok: false, error: profile.hebrew ? 'יש להתחבר ל-X ולהפעיל קריאה מהחשבון בחיבורי הפידים.'
+      : 'Sign in to X and enable signed-in X reads in Feeds.' };
+  }
+  if (readingX.has(rule.id)) return { ok: false, error: 'This X profile is already being checked.' };
+  readingX.add(rule.id);
+  const wasEnabled = rule.enabled;
+  try {
+    const items = await readXProfile(profile.handle);
+    const previousId = profile.latestPostId ?? '0';
+    const latestKnown = /^\d+$/.test(previousId) ? BigInt(previousId) : 0n;
+    const posts = items.flatMap((item) => {
+      const id = item.url.match(/\/status\/(\d+)$/)?.[1];
+      return id && item.published && Number.isFinite(Date.parse(item.published))
+        ? [{ ...item, id: BigInt(id), time: Date.parse(item.published) }] : [];
+    }).sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
+    const fresh = posts.filter((post) => post.id > latestKnown && post.time >= profile.since);
+    const error = !posts.length ? (profile.hebrew ? `לא הצלחתי לקרוא פוסטים מ-@${profile.handle}. בדוק את החיבור ואת הגישה לפרופיל.`
+      : `Could not read posts from @${profile.handle}. Check your X sign-in and profile access.`) : undefined;
+    const summary = fresh.length ? (profile.hebrew
+      ? `${fresh.length === 1 ? 'פוסט חדש' : `${fresh.length} פוסטים חדשים`} מאת @${profile.handle} ב-X.`
+      : `${fresh.length} new ${fresh.length === 1 ? 'post' : 'posts'} from @${profile.handle} on X.`)
+      : profile.hebrew ? `אין פוסטים חדשים מאת @${profile.handle}.` : `No new posts from @${profile.handle}.`;
+    const timestamp = Date.now();
+    let saved = false;
+    store.updateState((draft) => {
+      const current = draft.automations.find((item) => item.id === rule.id);
+      if (!draft.connectorEnabled.feeds || !draft.connectorConfigs.feeds?.useSignedInX ||
+        current !== rule || !current.xProfile || current.xProfile.since !== profile.since || (wasEnabled && !current.enabled)) return;
+      saved = true;
+      current.lastRunAt = timestamp;
+      current.lastResult = error ? undefined : summary;
+      current.lastError = error;
+      recordRun(current, { at: timestamp, ok: !error, output: error ? undefined : summary, error, manual });
+      if (posts.length) {
+        current.xProfile.items = posts.slice(0, 12).map(({ title, url, author, published, excerpt, thumb }) => ({ title, url, author, published, excerpt, thumb }));
+        if (posts[0].id > latestKnown) current.xProfile.latestPostId = String(posts[0].id);
+      }
+      if (fresh.length) {
+        const sources = fresh.map((post, index) => ({
+          title: post.title || `@${profile.handle} · ${index + 1}`,
+          url: post.url,
+        }));
+        saveBriefing(draft, rule.name, summary, timestamp, { sources });
+      }
+    });
+    if (!saved || error) return { ok: false, error };
+    clearWidgetCache();
+    return { ok: true, output: summary, rule: fresh.length ? rule : undefined };
+  } finally {
+    readingX.delete(rule.id);
+  }
+}
+
+function saveBriefing(draft: HolloAppState, name: string, output: string, timestamp: number, details: Pick<ChatMessage, 'routing' | 'sources'>) {
+  let conv = draft.conversations.find((c) => c.id === BRIEFINGS_ID);
+  if (!conv) {
+    conv = { id: BRIEFINGS_ID, title: 'Briefings & automations', createdAt: timestamp, updatedAt: timestamp, messages: [] };
+    draft.conversations.push(conv);
+  }
+  conv.messages.push({ id: `msg-auto-${crypto.randomUUID()}`, role: 'assistant', content: `**${name}**
+
+${output}`, timestamp, ...details });
+  conv.messages = conv.messages.slice(-60);
+  conv.updatedAt = timestamp;
+}
+
+export async function runAutomationRule(ruleId: string, opts: { manual?: boolean } = {}): Promise<AutomationResult> {
+  const store = getStore();
+  const rule = store.getState().automations.find((a) => a.id === ruleId);
+  if (!rule) return { ok: false, error: 'Automation not found' };
+  if (rule.xProfile) return checkXProfile(rule, rule.xProfile, opts.manual);
+
+  let output: string;
+  let routing: ChatMessage['routing'];
+  let usedOfflineFallback = false;
+  try {
+  if (isMorningBriefRule(rule)) {
+    output = (await getTodayBrief()).text;
+  } else {
+    const { blocks, privateData } = await gatherContext(rule);
+    const result = await routeAndExecute(rule.promptTemplate, [], store.getState(), {
+      overrideModelId: rule.preferredModelId,
+      voiceMode: true,
+      privateData,
+      extraSystemContext: [
+        `You are running the user's automation "${rule.name}" (${rule.description}). Produce the result directly — it will be shown as a notification and read aloud. No action tags.`,
+        ...blocks,
+      ].join('\n\n'),
+    });
+    output = extractAndStripActions(result.text).cleanText || result.text;
+    routing = result.routing;
+    usedOfflineFallback = result.usedOfflineFallback;
+  }
+  } catch (err) {
+    // A failure is part of the rule's history too, not only a line in the console
+    const error = err instanceof Error ? err.message : String(err);
+    store.updateState((d) => {
+      const r = d.automations.find((x) => x.id === ruleId);
+      if (r) {
+        r.lastError = error.slice(0, 600);
+        recordRun(r, { at: Date.now(), ok: false, error, manual: opts.manual });
+      }
+    });
+    throw err;
+  }
+
+  if (store.getState().automations.find((item) => item.id === ruleId) !== rule) {
+    return { ok: false, error: 'The rule changed while running. Run it again with the current settings.' };
+  }
+  store.updateState((d) => {
+    const r = d.automations.find((x) => x.id === ruleId);
+    if (!r) return;
+    if (usedOfflineFallback) {
+      // No model answered: record the error, but don't file the fallback text as a briefing and
+      // don't mark the slot as done, so the scheduler tries again
+      r.lastError = output.slice(0, 600);
+      recordRun(r, { at: Date.now(), ok: false, error: output, manual: opts.manual });
+      return;
+    }
+    r.lastRunAt = Date.now();
+    r.lastResult = output.slice(0, 600);
+    r.lastError = undefined;
+    const model = routing?.selectedModel;
+    recordRun(r, { at: r.lastRunAt, ok: true, output, model: model ? model.displayName || model.modelName : undefined, manual: opts.manual });
+    saveBriefing(d, rule.name, output, Date.now(), { routing });
+  });
+  return { ok: !usedOfflineFallback, output, rule, error: usedOfflineFallback ? output : undefined };
+}
+
+// ---------- Scheduler loop ----------
+
+export { lastDue } from './automationSchedule';
+
+let timer: NodeJS.Timeout | null = null;
+const running = new Set<string>();
+/** Failed attempts per rule and slot: retried every 10 minutes, at most 3 times */
+const failedSlots = new Map<string, { count: number; at: number }>();
+
+export function startScheduler(onResult: (rule: AutomationRule, output: string) => void, onChange?: () => void): void {
+  if (timer) return;
+  const tick = async () => {
+    const now = new Date();
+    const state = getStore().getState();
+    for (const rule of state.automations) {
+      if (rule.xProfile && !(state.connectorEnabled.feeds && state.connectorConfigs.feeds?.useSignedInX)) continue;
+      if (!rule.enabled || rule.trigger !== 'schedule' || !rule.schedule) continue;
+      // The latest time it should have run in the last 3 hours — so a Mac that was asleep or
+      // an Hollo that was closed at 08:00 still delivers the 08:00 brief when it comes back
+      const due = lastDue(rule.schedule, now, 180);
+      if (due === null || (rule.startsAt && due < Math.floor(rule.startsAt / 60000) * 60000)) continue;
+      if (rule.lastRunAt && rule.lastRunAt >= due) continue; // already ran for this slot
+      if (running.has(rule.id)) continue;
+      const slot = `${rule.id}@${due}`;
+      const failed = failedSlots.get(slot);
+      if (failed && (failed.count >= 3 || Date.now() - failed.at < 10 * 60_000)) continue;
+      running.add(rule.id);
+      runAutomationRule(rule.id)
+        .then((res) => {
+          if (res.ok && res.output && res.rule) {
+            failedSlots.delete(slot);
+            onResult(res.rule, res.output);
+          } else {
+            failedSlots.set(slot, { count: (failed?.count || 0) + 1, at: Date.now() });
+            onChange?.();
+          }
+        })
+        .catch((err) => {
+          failedSlots.set(slot, { count: (failed?.count || 0) + 1, at: Date.now() });
+          console.error('[Hollo scheduler]', rule.name, err);
+        })
+        .finally(() => running.delete(rule.id));
+    }
+  };
+  // check twice a minute so a run is never missed
+  timer = setInterval(() => void tick(), 30000);
+  void tick();
+}
+
+export function stopScheduler(): void {
+  if (timer) clearInterval(timer);
+  timer = null;
+}

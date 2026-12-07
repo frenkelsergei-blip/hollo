@@ -1,0 +1,329 @@
+/**
+ * Settings → Appearance. Light or dark, the background colour, the companion character, text size,
+ * density and motion. Every change previews instantly (applied to <html>
+ * locally) and is persisted through window.hollo.updateAppearance (debounced while dragging sliders).
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import type { AppearanceSettings as Appearance, OrbStatus, HolloAppState } from '../../types/hollo';
+import { Character } from '../Character';
+import { CompanionPicker } from './CompanionPicker';
+import type { CompanionLook } from '../../types/hollo';
+import { matchingPreset } from '../avatar/companion/looks';
+import { Switch } from '../ui';
+import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
+import { COMPANION_PALETTES, paletteSwatch } from '../companion/palettes';
+
+// ---------------------------------------------------------------------------------------
+// Static option metadata
+// ---------------------------------------------------------------------------------------
+
+const MODES: Array<{ id: NonNullable<Appearance['mode']>; label: string; hint: string }> = [
+  { id: 'light', label: 'Light', hint: 'Day' },
+  { id: 'dark', label: 'Dark', hint: 'Night' },
+  { id: 'auto', label: 'Auto', hint: 'By time of day' },
+  { id: 'system', label: 'Match system', hint: 'Follows your system' },
+];
+/** Opened from a paired phone: "match the system" means the phone's own setting there. */
+const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+const modeLabel = (m: (typeof MODES)[number]) => (m.id === 'system' && ON_PHONE ? { label: 'Match phone', hint: 'Follows this phone' } : m);
+/** Day (Ember) and night (Lantern) colours for the light/dark previews. */
+const DAY_SAMPLE = { bg: '#f7f2e7', block: '#f3c4a8', accent: '#d9603f' };
+const NIGHT_SAMPLE = { bg: '#24201c', block: '#504135', accent: '#f0a28a' };
+
+const PREVIEW_STATUSES: Array<{ id: OrbStatus; label: string }> = [
+  { id: 'idle', label: 'Idle' },
+  { id: 'listening', label: 'Listening' },
+  { id: 'thinking', label: 'Thinking' },
+  { id: 'speaking', label: 'Speaking' },
+];
+
+const DENSITIES: Array<{ id: Appearance['density']; label: string }> = [
+  { id: 'compact', label: 'Compact' },
+  { id: 'comfortable', label: 'Comfortable' },
+  { id: 'spacious', label: 'Spacious' },
+];
+
+// ---------------------------------------------------------------------------------------
+// Small building blocks
+// ---------------------------------------------------------------------------------------
+
+type SampleColors = { bg: string; block: string; accent: string };
+
+const sampleVars = (c: SampleColors, c2?: SampleColors) =>
+  ({
+    '--s-bg': c.bg,
+    '--s-block': c.block,
+    '--s-accent': c.accent,
+    ...(c2 ? { '--s-bg2': c2.bg, '--s-block2': c2.block } : {}),
+  }) as React.CSSProperties;
+
+/** Flat mini window: paper, a sidebar block, an accent bar and a content block. */
+const ThemeSample: React.FC<{ colors: SampleColors; split?: SampleColors }> = ({ colors, split }) => (
+  <span className={`st-sample${split ? ' st-sample--split' : ''}`} style={sampleVars(colors, split)} aria-hidden>
+    <i />
+    <i />
+    <i />
+  </span>
+);
+
+const Row: React.FC<{ title: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; wide?: boolean }> = ({ title, hint, children, wide }) => (
+  <div className={`st-row${wide ? ' st-row--wide' : ''}`}>
+    <div className="st-row__copy">
+      <strong>{title}</strong>
+      {hint && <span>{hint}</span>}
+    </div>
+    <div className="st-row__end">{children}</div>
+  </div>
+);
+
+const RangeRow: React.FC<{
+  title: string;
+  hint?: React.ReactNode;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  format: (v: number) => string;
+  onChange: (v: number) => void;
+  minLabel?: string;
+  maxLabel?: string;
+}> = ({ title, hint, value, min, max, step, format, onChange, minLabel, maxLabel }) => (
+  <Row title={title} hint={hint}>
+    <div className="st-range-field">
+      <input
+        type="range"
+        className="st-range"
+        aria-label={title}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      {(minLabel || maxLabel) && (
+        <span className="st-range-field__ends" aria-hidden>
+          <span>{minLabel}</span>
+          <span>{maxLabel}</span>
+        </span>
+      )}
+    </div>
+    <span className="st-value">{format(value)}</span>
+  </Row>
+);
+
+/** Live preview of the companion, with a state switcher and a simulated voice level. */
+const CompanionStage: React.FC<{ companion?: CompanionLook }> = ({ companion }) => {
+  const [status, setStatus] = useState<OrbStatus>('idle');
+  const [level, setLevel] = useState(0);
+
+  useEffect(() => {
+    if (status !== 'listening' && status !== 'speaking') {
+      setLevel(0);
+      return;
+    }
+    let t = 0;
+    const id = window.setInterval(() => {
+      t += 0.08;
+      // syllable-like envelope: a few overlapping sines, clipped at 0
+      const v = Math.max(0, Math.sin(t * 5.3) * 0.5 + Math.sin(t * 2.1 + 1) * 0.35 + Math.sin(t * 11.7) * 0.15);
+      setLevel(Math.min(1, v * (status === 'speaking' ? 1 : 0.75)));
+    }, 80);
+    return () => window.clearInterval(id);
+  }, [status]);
+
+  return (
+    <div className="st-stage">
+      <Character status={status} audioLevel={level} companion={companion} className="st-stage__avatar" />
+      <div className="st-seg st-stage__states" role="radiogroup" aria-label="Preview a state">
+        {PREVIEW_STATUSES.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={status === p.id} onClick={() => setStatus(p.id)}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------------------
+
+export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }) => {
+  const [draft, setDraft] = useState<Appearance>(() => normalizeAppearance(state.appearance));
+  const lastLocalEdit = useRef(0);
+  const pending = useRef<Partial<Appearance>>({});
+  const timer = useRef<number | null>(null);
+
+  // Follow external changes (other window, reset from elsewhere) unless the user is mid-edit.
+  const incomingKey = JSON.stringify(state.appearance ?? null);
+  useEffect(() => {
+    if (Date.now() - lastLocalEdit.current < 700) return;
+    setDraft(normalizeAppearance(state.appearance));
+  }, [incomingKey]);
+
+  // Live preview: apply the draft to the document immediately.
+  useEffect(() => {
+    applyAppearanceToDocument(draft);
+  }, [draft]);
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const patch = pending.current;
+    pending.current = {};
+    if (Object.keys(patch).length === 0) return;
+    const bridge = window.hollo;
+    if (bridge && typeof bridge.updateAppearance === 'function') {
+      void bridge.updateAppearance(patch).catch(() => {
+        /* keep local preview; next state broadcast will reconcile */
+      });
+    }
+  }, []);
+
+  // Persist whatever is pending when leaving the page.
+  useEffect(() => () => flush(), [flush]);
+
+  const update = useCallback(
+    (patch: Partial<Appearance>, immediate = false) => {
+      lastLocalEdit.current = Date.now();
+      setDraft((prev) => normalizeAppearance({ ...prev, ...patch }));
+      pending.current = { ...pending.current, ...patch };
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(flush, immediate ? 0 : 160);
+    },
+    [flush]
+  );
+
+  const isDefault = JSON.stringify(draft) === JSON.stringify(DEFAULT_APPEARANCE);
+  const L = APPEARANCE_LIMITS;
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const mode = draft.mode || 'dark';
+  const companionName = draft.companion ? matchingPreset(draft.companion) || 'Your own' : 'Hollo';
+  return (
+    <div className="st-stack">
+      {/* ---------- Light or dark, and the background ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>Appearance</h2>
+          <div className="st-head__end">
+            <button
+              type="button"
+              className="st-btn st-btn--quiet"
+              disabled={isDefault}
+              onClick={() => update({ ...DEFAULT_APPEARANCE }, true)}
+            >
+              <RotateCcw strokeWidth={1.6} />
+              Reset to defaults
+            </button>
+          </div>
+        </div>
+        <div className="st-themes" role="radiogroup" aria-label="Light or dark">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.id}
+              aria-pressed={mode === m.id}
+              className="st-theme"
+              onClick={() => update({ mode: m.id }, true)}
+            >
+              <ThemeSample colors={m.id === 'dark' ? NIGHT_SAMPLE : DAY_SAMPLE} split={m.id === 'auto' || m.id === 'system' ? NIGHT_SAMPLE : undefined} />
+              <span>
+                {modeLabel(m).label}
+                <small>{modeLabel(m).hint}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* ---------- Background gradient ---------- */}
+        <div className="st-sub">
+          <div className="st-head">
+            <h3>Background</h3>
+          </div>
+          <p className="st-desc">The colour behind the conversation. At night each one turns deep and dark in its own colour, and the companion carries a lantern.</p>
+          <div className="cmp-swatches" role="radiogroup" aria-label="Background">
+            {COMPANION_PALETTES.map((p) => (
+              <button key={p.id} type="button" role="radio" aria-checked={(draft.canvas || 'ember') === p.id}
+                onClick={() => update({ canvas: p.id }, true)} title={p.label}>
+                <i style={{ background: paletteSwatch(p.id) }} />
+                <span>{p.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- Your companion ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>Your companion</h2>
+          {companionName && <span className="st-chip st-chip--rose">{companionName}</span>}
+        </div>
+        <CompanionStage companion={draft.companion} />
+        {draft.companion && <CompanionPicker look={draft.companion} onChange={(look) => update({ companion: look })} />}
+      </section>
+
+      {/* ---------- Text & layout ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>Text & layout</h2>
+        </div>
+        <div className="st-list">
+          <RangeRow
+            title="Text size"
+            hint="Scales every page."
+            value={draft.textScale}
+            min={L.textScale.min}
+            max={L.textScale.max}
+            step={0.05}
+            format={pct}
+            minLabel="Smaller"
+            maxLabel="Larger"
+            onChange={(v) => update({ textScale: Math.round(v * 100) / 100 })}
+          />
+          <Row title="Density" hint="Spacing inside cards and lists.">
+            <div className="st-seg" role="radiogroup" aria-label="Density">
+              {DENSITIES.map((d) => (
+                <button key={d.id} type="button" role="radio" aria-checked={draft.density === d.id} onClick={() => update({ density: d.id }, true)}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <RangeRow
+            title="Card roundness"
+            hint="Corner radius of cards and panels."
+            value={draft.radius}
+            min={L.radius.min}
+            max={L.radius.max}
+            step={1}
+            format={(v) => `${Math.round(v)}px`}
+            minLabel="Sharp"
+            maxLabel="Round"
+            onChange={(v) => update({ radius: Math.round(v) })}
+          />
+        </div>
+      </section>
+
+      {/* ---------- Motion ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>Motion</h2>
+        </div>
+        <div className="st-list">
+          <Row title="Reduce motion" hint={`Calms the character and decorative animations. Also follows ${ON_PHONE ? 'this phone’s' : 'the system'} setting.`}>
+            <Switch checked={draft.motion === 'reduced'} onChange={(v) => update({ motion: v ? 'reduced' : 'full' }, true)} />
+          </Row>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+export default AppearanceSettings;

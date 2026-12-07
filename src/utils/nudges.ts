@@ -1,0 +1,220 @@
+import { extensionCalendarEvents } from '../extensions';
+import type { InboxItem, HolloAppState } from '../types/hollo';
+import { pendingInbox } from '../components/PrivateInboxCard';
+
+/**
+ * Suggestions Hollo brings up by itself during the day (v3 Companion, concept 10/13): someone waiting
+ * for a reply, an event a group mentioned, a deal or a post from a channel you follow, tonight's game,
+ * the next thing on the calendar, the morning brief. Each one is a line from Hollo with a small card
+ * and buttons that do the thing right there in the chat. Built from what Hollo already knows; nothing
+ * here asks a model.
+ */
+export type NudgeAction =
+  | { label: string; kind: 'ask'; prompt: string; primary?: boolean }
+  | { label: string; kind: 'inbox'; id: string; action: 'calendar' | 'open' | 'dismiss'; primary?: boolean; done?: string }
+  | { label: string; kind: 'brief'; primary?: boolean }
+  | { label: string; kind: 'dismiss' };
+
+export interface Nudge {
+  key: string;
+  /** what kind of thing, shown small on the card: REPLY, FROM A GROUP, PRICE DROP, GAME, TODAY, BRIEF */
+  eyebrow: string;
+  icon: 'reply' | 'event' | 'deal' | 'post' | 'game' | 'calendar' | 'brief';
+  /** Hollo's line */
+  text: string;
+  card?: { title: string; sub?: string };
+  /** the short chip label, when it is offered above the input instead */
+  chip: string;
+  actions: NudgeAction[];
+  /** higher first */
+  weight: number;
+  rtl?: boolean;
+}
+
+export interface SportsNext { team: string; title: string; when: string; league?: string }
+
+const HE = /[֐-׿]/;
+// A deal needs a real price (a number with a currency, or "% off") AND a shopping word, and never comes
+// from a news channel: "מבצע" is also a police/army operation, and news posts quote prices all the time.
+const PRICE = /(?:₪|\$|€|£)\s?\d|\d[\d,.]*\s?(?:₪|ש"ח|שח|שקל|\$|€|£|nis|usd|eur)(?![a-z])|\d+\s?%\s?(?:off|הנחה)|(?:הנחה|off)\s?(?:של\s?)?\d+\s?%/i;
+const SHOP = /\bdeal\b|\bsale\b|\bprice\b|\bcoupon\b|\bdiscount\b|\bshop\b|\border\b|הנחה|מחיר|קופון|במקום|מבצע|לקנות|להזמין|משלוח|אמזון|עלי\s?אקספרס|aliexpress|amazon/i;
+const NEWS_SOURCE = /חדשות|מבזק|עדכונ|כתב|news|breaking|ערוץ\s?\d+|\b(?:ynet|walla|mako|haaretz|kan|i24)\b|סגל|פוליטי|ביטחוני|צבאי/i;
+const NEWS_WORDS = /משטרה|שוטרים|צה"?ל|מחבל|פיגוע|חיסול|תקיפה|ירי|מבצע\s(?:צבאי|משטרתי|אכיפה|נרחב)|כוחות|נהרג|נפצע|police|army|idf|attack|killed|wounded/i;
+function isDeal(text: string, chatName: string): boolean {
+  if (NEWS_SOURCE.test(chatName) || NEWS_WORDS.test(text)) return false;
+  return PRICE.test(text) && SHOP.test(text);
+}
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+function clock(t: number): string {
+  return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function dayWord(t: number, he: boolean): string {
+  const d = new Date(t);
+  const today = new Date();
+  const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+  if (d.toDateString() === today.toDateString()) return he ? 'היום' : 'today';
+  if (d.toDateString() === tomorrow.toDateString()) return he ? 'מחר' : 'tomorrow';
+  return d.toLocaleDateString(he ? 'he-IL' : [], { weekday: 'long' });
+}
+
+function fromInbox(item: InboxItem): Nudge | null {
+  const he = HE.test(`${item.title} ${item.detail ?? ''}`);
+  const src = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
+  if (item.kind === 'reply_nudge') {
+    return {
+      key: `inbox:${item.id}`, eyebrow: he ? 'מחכה לתשובה' : 'Waiting for you', icon: 'reply', weight: 90, rtl: he,
+      text: he ? `${item.chatName} מחכה לתשובה שלך. לנסח לך תשובה?` : `${item.chatName} is still waiting for your reply. Want me to draft one?`,
+      card: { title: item.chatName, sub: clip(item.detail || item.title, 90) },
+      chip: he ? `לענות ל${item.chatName}` : `Reply to ${item.chatName}`,
+      actions: [
+        { label: he ? 'נסח תשובה' : 'Draft a reply', kind: 'ask', primary: true,
+          prompt: he ? `נסח תשובה קצרה ל${item.chatName} ב-${src}. ההודעה שלהם: "${item.detail || item.title}". תראה לי לפני ששולחים.`
+            : `Draft a short reply to ${item.chatName} on ${src}. Their message: "${item.detail || item.title}". Show it to me before sending.` },
+        { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
+        { label: he ? 'לא עכשיו' : 'Not now', kind: 'dismiss' },
+      ],
+    };
+  }
+  if (item.kind === 'group_event' && item.event) {
+    const when = [item.event.date, item.event.time].filter(Boolean).join(' · ');
+    return {
+      key: `inbox:${item.id}`, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 80, rtl: he,
+      text: he ? `ב${item.chatName} הזכירו את "${item.event.title}". להוסיף ליומן?` : `${item.chatName} mentioned "${item.event.title}". Add it to the calendar?`,
+      card: { title: item.event.title, sub: [when, item.chatName].filter(Boolean).join(' · ') },
+      chip: he ? `להוסיף ליומן: ${clip(item.event.title, 22)}` : `Add ${clip(item.event.title, 22)} to the calendar`,
+      actions: [
+        { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', primary: true, done: he ? 'נוסף ליומן' : 'Added to the calendar' },
+        { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
+      ],
+    };
+  }
+  if (item.kind === 'pick') {
+    const deal = isDeal(`${item.title} ${item.detail ?? ''}`, item.chatName ?? '');
+    const title = clip(item.title, 80);
+    if (deal) {
+      return {
+        key: `inbox:${item.id}`, eyebrow: he ? 'מבצע' : 'Price drop', icon: 'deal', weight: 70, rtl: he,
+        text: he ? `ראיתי מבצע ב${item.chatName}: ${title}. לעקוב אחרי המחיר בשבילך?` : `A deal in ${item.chatName}: ${title}. Want me to watch the price?`,
+        card: { title, sub: `${src} · ${item.chatName}` },
+        chip: he ? 'לעקוב אחרי המבצע' : 'Watch that deal',
+        actions: [
+          { label: he ? 'עקוב אחרי המחיר' : 'Watch the price', kind: 'ask', primary: true,
+            prompt: he ? `תיצור אוטומציה בדוק כל יום את המחיר של "${item.title}"${item.link ? ` (${item.link})` : ''} ותגיד לי אם הוא יורד, כל יום ב-09:00`
+              : `create automation check the price of "${item.title}"${item.link ? ` (${item.link})` : ''} and tell me if it gets cheaper, every day at 09:00` },
+          ...(item.link ? [{ label: he ? 'תראה לי' : 'Show me', kind: 'ask' as const, prompt: he ? `מה הפרטים של המבצע הזה? ${item.title} — ${item.link}` : `What are the details of this deal? ${item.title} — ${item.link}` }] : []),
+          { label: he ? 'לא, תודה' : 'No thanks', kind: 'inbox', id: item.id, action: 'dismiss' },
+        ],
+      };
+    }
+    return {
+      key: `inbox:${item.id}`, eyebrow: item.chatName, icon: 'post', weight: 40, rtl: he,
+      text: he ? `${item.chatName} פרסם משהו שאולי יעניין אותך.` : `${item.chatName} posted something you might like.`,
+      card: { title, sub: clip(item.detail || '', 90) || undefined },
+      chip: he ? `מה חדש ב${item.chatName}?` : `What's new from ${item.chatName}?`,
+      actions: [
+        { label: he ? 'ספר לי' : 'Tell me more', kind: 'ask', primary: true,
+          prompt: he ? `תן לי את עיקרי הדברים ולמה זה חשוב: ${item.title}${item.link ? ` — ${item.link}` : ''}` : `Give me the key points and why this matters: ${item.title}${item.link ? ` — ${item.link}` : ''}` },
+        { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
+      ],
+    };
+  }
+  return null;
+}
+
+/** Everything worth bringing up right now, best first. */
+export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now = Date.now()): Nudge[] {
+  const out: Nudge[] = [];
+  const he = (state.dailyBrief?.lang ?? 'en') === 'he';
+
+  // The morning brief, until it has been heard (mornings only)
+  const today = new Date(now);
+  const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  if (state.dailyBrief?.date === ymd && !state.dailyBrief.spokenAt && today.getHours() < 12) {
+    out.push({
+      key: `brief:${ymd}`, eyebrow: he ? 'בוקר' : 'Morning brief', icon: 'brief', weight: 100,
+      text: he ? 'סיכום הבוקר שלך מוכן. לשמוע אותו?' : 'Your morning brief is ready. Want to hear it?',
+      chip: he ? 'סיכום הבוקר' : 'Brief me',
+      actions: [{ label: he ? 'תקריא לי' : 'Brief me', kind: 'brief', primary: true }, { label: he ? 'אחר כך' : 'Later', kind: 'dismiss' }],
+    });
+  }
+
+  // What's next on the calendar, within the next three hours
+  for (const e of extensionCalendarEvents(state)) {
+    if (!e.time || (e.date && e.date !== ymd)) continue;
+    const [h, m] = e.time.split(':').map(Number);
+    if (Number.isNaN(h)) continue;
+    const at = new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m || 0).getTime();
+    const mins = (at - now) / 60000;
+    if (mins < 20 || mins > 180) continue;
+    const heE = HE.test(e.title);
+    out.push({
+      key: `event:${e.id}:${ymd}`, eyebrow: heE ? 'בקרוב' : 'Coming up', icon: 'calendar', weight: 85 - mins / 10, rtl: heE,
+      text: heE ? `${e.title} ב-${e.time}. להזכיר לך חצי שעה לפני?` : `${e.title} at ${e.time}. Want a reminder half an hour before?`,
+      card: { title: e.title, sub: [e.time, e.location].filter(Boolean).join(' · ') },
+      chip: heE ? `תזכורת ל${clip(e.title, 20)}` : `Remind me about ${clip(e.title, 20)}`,
+      actions: [
+        { label: heE ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
+          prompt: heE ? `תזכיר לי חצי שעה לפני ${e.title} (היום ב-${e.time}).` : `Remind me half an hour before ${e.title} (today at ${e.time}).` },
+        { label: heE ? 'לא צריך' : 'No need', kind: 'dismiss' },
+      ],
+    });
+  }
+
+  // A followed team playing today or tomorrow
+  for (const g of sports) {
+    const at = new Date(g.when.endsWith('Z') || g.when.includes('+') ? g.when : `${g.when}Z`).getTime();
+    const hours = (at - now) / 3600_000;
+    if (!(hours > 0.5 && hours < 30)) continue;
+    out.push({
+      key: `game:${g.title}:${g.when}`, eyebrow: he ? 'משחק' : 'Game', icon: 'game', weight: 60,
+      text: he ? `${g.team} משחקת ${dayWord(at, true)} ב-${clock(at)}. להזכיר לך לפני?` : `${g.team} play ${dayWord(at, false)} at ${clock(at)}. Want a reminder before kick-off?`,
+      card: { title: g.title, sub: [g.league, `${dayWord(at, he)} · ${clock(at)}`].filter(Boolean).join(' · ') },
+      chip: he ? `מתי ${g.team} משחקת?` : `When do ${g.team} play?`,
+      actions: [
+        { label: he ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
+          prompt: he ? `תזכיר לי חצי שעה לפני המשחק ${g.title} (${dayWord(at, true)} ב-${clock(at)}).` : `Remind me half an hour before ${g.title} (${dayWord(at, false)} at ${clock(at)}).` },
+        { label: he ? 'תן לי תצוגה מקדימה' : 'Preview the game', kind: 'ask', prompt: he ? `תן לי תצוגה מקדימה קצרה למשחק ${g.title}.` : `Give me a short preview of ${g.title}.` },
+        { label: he ? 'לא עכשיו' : 'Not now', kind: 'dismiss' },
+      ],
+    });
+  }
+
+  // Messages: someone waiting, an event from a group, a deal or a post from a followed channel.
+  // Only the newest post: a busy channel shouldn't fill the chat.
+  let posts = 0;
+  for (const item of pendingInbox(state)) {
+    if (item.kind === 'group_note') continue;
+    const n = fromInbox(item);
+    if (!n) continue;
+    if (n.icon === 'post' && posts++ >= 1) continue;
+    out.push(n);
+  }
+  return out.sort((a, b) => b.weight - a.weight);
+}
+
+// ---------- pacing: what has been shown, dismissed or done (per device) ----------
+
+const LOG_KEY = 'orion.nudges';
+interface NudgeLog { shown: Record<string, number>; closed: Record<string, number> }
+
+export function readLog(): NudgeLog {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOG_KEY) || '{}');
+    return { shown: v.shown || {}, closed: v.closed || {} };
+  } catch {
+    return { shown: {}, closed: {} };
+  }
+}
+
+export function writeLog(log: NudgeLog): void {
+  const week = Date.now() - 7 * 86400_000;
+  const prune = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).filter(([, t]) => t > week));
+  try { localStorage.setItem(LOG_KEY, JSON.stringify({ shown: prune(log.shown), closed: prune(log.closed) })); } catch { /* storage is a nicety */ }
+}
+
+export const PACE = {
+  few: { perDay: 4, gapMin: 45, visible: 1 },
+  often: { perDay: 12, gapMin: 12, visible: 2 },
+} as const;

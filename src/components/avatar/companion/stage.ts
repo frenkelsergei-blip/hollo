@@ -1,0 +1,807 @@
+/**
+ * Runs the companion inside the app: renderer, soft studio light, contact shadow, and the
+ * behaviour that makes it feel alive — blinks, glances, following the pointer, a pose for each
+ * of Hollo's states, and lip-sync to Hollo's real voice (see speechTap.ts).
+ *
+ * Pauses while the window is hidden or the avatar is scrolled out of view, and frees every GPU
+ * resource on dispose.
+ */
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import type { CompanionLook, OrbStatus } from '../../../types/hollo';
+import { Companion, RIM, withRim } from './companion';
+import { getSpeechAnalyser } from '../speechTap';
+
+export interface CompanionLiveState {
+  status: OrbStatus;
+  audioLevel: number;
+  reduced: boolean;
+}
+
+export interface CompanionHandle {
+  configure(look: CompanionLook): void;
+  /** A happy little hop (on tap) */
+  poke(): void;
+  dispose(): void;
+}
+
+interface VoiceFeatures {
+  vol: number;
+  open: number;
+  wide: number;
+  round: number;
+  sib: number;
+}
+
+/** Reads mouth features from the speech analyser (calibrated on Hollo's Azure voices). */
+class LipReader {
+  private freq: Float32Array<ArrayBuffer> = new Float32Array(0);
+  private time: Float32Array<ArrayBuffer> = new Float32Array(0);
+  readonly f: VoiceFeatures = { vol: 0, open: 0, wide: 0, round: 0, sib: 0 };
+
+  read(an: AnalyserNode | null): VoiceFeatures | null {
+    if (!an) return null;
+    if (this.time.length !== an.fftSize) {
+      this.time = new Float32Array(an.fftSize);
+      this.freq = new Float32Array(an.frequencyBinCount);
+    }
+    an.getFloatTimeDomainData(this.time);
+    let sum = 0;
+    for (let i = 0; i < this.time.length; i++) sum += this.time[i] * this.time[i];
+    const db = 20 * Math.log10(Math.sqrt(sum / this.time.length) + 1e-9);
+    const f = this.f;
+    f.vol = Math.min(1, Math.max(0, (db + 50) / 32));
+    an.getFloatFrequencyData(this.freq);
+    const hz = an.context.sampleRate / an.fftSize;
+    const band = (a: number, b: number) => {
+      let s = 0;
+      let n = 0;
+      for (let i = Math.floor(a / hz); i <= Math.min(this.freq.length - 1, Math.ceil(b / hz)); i++) {
+        s += Math.max(-120, this.freq[i]);
+        n++;
+      }
+      return s / Math.max(1, n);
+    };
+    const L = band(150, 700);
+    const A = band(700, 1500);
+    const E = band(1800, 3400);
+    const S = band(4500, 9000);
+    const c01 = (x: number) => Math.min(1, Math.max(0, x));
+    const a = A - L;
+    const e = E - A;
+    f.open = c01((a + 22) / 16);
+    f.wide = c01((e + 4) / 12);
+    f.round = c01((-a - 14) / 10) * (1 - f.wide);
+    f.sib = c01((S - E - 2) / 8);
+    return f;
+  }
+}
+
+function blobTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // a dark, tight core right under the feet that melts into a wide soft pool (the concept's stage shadow)
+  g.addColorStop(0, 'rgba(120,34,12,0.8)');
+  g.addColorStop(0.38, 'rgba(126,36,14,0.6)');
+  g.addColorStop(0.58, 'rgba(136,44,18,0.26)');
+  g.addColorStop(0.8, 'rgba(140,48,20,0.07)');
+  g.addColorStop(1, 'rgba(140,48,20,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+
+function glowTexture(inner: string, outer: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, inner);
+  g.addColorStop(0.45, outer);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Lantern mode (night): a small brass lantern hanging from the companion's hand, with a warm flame
+ * light. Built once; re-attached to the hand whenever the body is rebuilt.
+ */
+function buildLantern() {
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: '#3a2a20', metalness: 0.7, roughness: 0.38 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#b98a4a', metalness: 0.85, roughness: 0.3 });
+  // amber glass that glows by itself (lit glass washed out to white under tone mapping): deep at
+  // the top and bottom, golden round the flame
+  const glassTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 64;
+    const x = c.getContext('2d')!;
+    const gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, '#c4480e'); gr.addColorStop(0.36, '#ffa232'); gr.addColorStop(0.55, '#ffd06a'); gr.addColorStop(0.75, '#ff9a2a'); gr.addColorStop(1, '#b23c0a');
+    x.fillStyle = gr; x.fillRect(0, 0, 4, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const glass = new THREE.MeshBasicMaterial({ map: glassTex, transparent: true, opacity: 0.9, toneMapped: false });
+  const flameMat = new THREE.MeshBasicMaterial({ color: '#ffb23a', toneMapped: false });
+  // hangs from the origin (the hand): bail ring, cap, glass, posts, base
+  // a full handle loop: the hand closes round its top
+  const bail = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.011, 10, 32), brass);
+  bail.position.y = -0.04;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.07, 20), metal);
+  cap.position.y = -0.1;
+  const capRim = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.016, 24), brass);
+  capRim.position.y = -0.138;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.16, 24), glass);
+  body.position.y = -0.225;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.078, 0.03, 24), metal);
+  base.position.y = -0.318;
+  const posts = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.17, 6), brass);
+    post.position.set(Math.cos(a) * 0.072, -0.225, Math.sin(a) * 0.072);
+    posts.add(post);
+  }
+  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), flameMat);
+  flame.scale.set(0.7, 1.25, 0.7);
+  flame.position.y = -0.225;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,122,26,0.42)', 'rgba(255,84,14,0.16)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  halo.scale.setScalar(0.55);
+  halo.position.y = -0.225;
+  // the flame's light: warm, short reach, so it lights the hand and floor more than the face
+  const light = new THREE.PointLight('#ffb04a', 3, 3.4, 1.6);
+  light.position.set(0, -0.22, 0.12);
+  // the lantern lights the scene but casts no shadow of its own: a hard point-light shadow read as a black slab at night
+  light.castShadow = false;
+  light.shadow.mapSize.set(512, 512);
+  light.shadow.radius = 6;
+  light.shadow.bias = -0.002;
+  for (const m of [cap, capRim, base, bail]) m.castShadow = true;
+  g.add(bail, cap, capRim, body, base, posts, flame, halo, light);
+  g.traverse((n) => { n.userData.styleSkip = true; });
+  return { group: g, light, flame, halo };
+}
+
+
+export type CompanionStyle = 'soft' | 'hybrid' | 'flat';
+
+/** Soft two-tone light ramp for the hybrid (cel) style: a lit side and a shaded side with a soft edge. */
+function toonRamp(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255, 150, 150, 150, 255, 236, 236, 236, 255, 255, 255, 255, 255]), 4, 1);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+const FLAT_FILL = new THREE.Color('#fffaf2');
+const FLAT_INK = new THREE.Color('#5b3421');
+
+function outlineMaterial(color: THREE.Color, width: number): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${width.toFixed(3)};`);
+  };
+  m.customProgramCacheKey = () => `outline${width}`;
+  return m;
+}
+
+/**
+ * Draws the companion in one of three styles (Settings → Appearance → Character style), after concept 06:
+ * - soft: the soft 3D clay figure as built;
+ * - hybrid: cel shading (a lit side and a shade, with the warm rim) and a thin outline in each part's
+ *   own darker tone, like a coloured drawing — never a black line added onto the 3D;
+ * - flat: line art, cream fill with a brown ink line round every part; eyes, lenses and the inner ear keep
+ *   their colour.
+ * Every part is restyled, so hats, glasses and other accessories follow automatically.
+ * Outlines are inverted hulls: the mesh drawn again, back faces only, pushed out along its normals.
+ */
+function makeStyler() {
+  const ramp = toonRamp();
+  const outlines: THREE.Mesh[] = [];
+  const made: THREE.Material[] = [];
+  const inks = new Map<string, THREE.MeshBasicMaterial>();
+  const ink = (color: THREE.Color, width: number) => {
+    const key = `${color.getHexString()}_${width}`;
+    let m = inks.get(key);
+    if (!m) { m = outlineMaterial(color, width); inks.set(key, m); }
+    return m;
+  };
+  const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return {
+    apply(root: THREE.Object3D, style: CompanionStyle) {
+      for (const o of outlines.splice(0)) o.removeFromParent();
+      for (const m of made.splice(0)) m.dispose();
+      const meshes: THREE.Mesh[] = [];
+      root.traverse((n) => {
+        const mesh = n as THREE.Mesh;
+        if (mesh.isMesh && !mesh.userData.styleSkip) meshes.push(mesh);
+      });
+      for (const mesh of meshes) {
+        const ud = mesh.userData;
+        if (!ud.softMat) ud.softMat = mesh.material;
+        const soft = ud.softMat as THREE.MeshStandardMaterial;
+        mesh.material = soft;
+        if (style === 'soft' || Array.isArray(soft) || !soft.color) continue;
+        // decals (eyes' irises and glints, mouth, cheeks, lenses) and see-through parts stay as they are
+        const decal = soft.transparent || soft.polygonOffset || soft.type === 'MeshBasicMaterial';
+        if (decal) continue;
+        const dark = lum(soft.color) < 0.06 && !soft.vertexColors;
+        // the part's own colour (vertex-painted parts carry it in the geometry, so sample the first vertex)
+        const own = soft.color.clone();
+        const vc = mesh.geometry.getAttribute('color');
+        if (soft.vertexColors && vc) own.multiply(new THREE.Color(vc.getX(0), vc.getY(0), vc.getZ(0)));
+        let line: THREE.Color;
+        let width: number;
+        if (style === 'flat') {
+          const tint = soft.userData.flatTint as string | undefined;
+          const fill = dark ? FLAT_INK.clone().multiplyScalar(0.7) : tint ? new THREE.Color(tint) : FLAT_FILL;
+          const m = new THREE.MeshBasicMaterial({ color: fill, side: soft.side });
+          made.push(m);
+          mesh.material = m;
+          line = FLAT_INK;
+          width = 0.03;
+        } else {
+          if (!dark) {
+            const toon = withRim(new THREE.MeshToonMaterial({ color: soft.color, map: soft.map ?? null, vertexColors: soft.vertexColors, gradientMap: ramp, side: soft.side }), 0.7);
+            // the concept's painted gloss: one soft-edged highlight high on the lit side of each round part
+            const rim = toon.onBeforeCompile;
+            toon.onBeforeCompile = (shader, r) => {
+              rim(shader, r);
+              shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+                float gloss = smoothstep(0.9, 0.95, dot(normalize(normal), normalize(vec3(-0.42, 0.62, 0.66))));
+                outgoingLight = mix(outgoingLight, vec3(1.0, 0.97, 0.92), gloss * 0.45);
+                #include <opaque_fragment>`);
+            };
+            toon.customProgramCacheKey = () => 'toon_gloss_rim';
+            made.push(toon);
+            mesh.material = toon;
+          }
+          // a darker, richer shade of the part's own colour
+          const hsl = { h: 0, s: 0, l: 0 };
+          own.getHSL(hsl);
+          line = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 0.9 + 0.12), Math.max(0.12, hsl.l * 0.42));
+          width = 0.024;
+        }
+        if (dark) continue; // eyes and dark lenses are already a line of their own
+        mesh.geometry.computeBoundingSphere();
+        if ((mesh.geometry.boundingSphere?.radius ?? 0) < 0.03) continue;
+        const outline = new THREE.Mesh(mesh.geometry, ink(line, width));
+        outline.userData.styleSkip = true;
+        outline.userData.outlineOf = mesh;
+        outline.castShadow = false;
+        mesh.add(outline);
+        outlines.push(outline);
+      }
+    },
+    /** live meshes swap geometry: keep their outlines in step */
+    sync() {
+      for (const o of outlines) {
+        const src = o.userData.outlineOf as THREE.Mesh;
+        if (o.geometry !== src.geometry) o.geometry = src.geometry;
+      }
+    },
+    dispose() {
+      ramp.dispose();
+      for (const m of inks.values()) m.dispose();
+      for (const m of made) m.dispose();
+    },
+  };
+}
+
+/** The parts of the (untyped, ported) Companion class this runtime uses. */
+interface CompanionRig {
+  root: THREE.Group;
+  arms: Array<{ pv: THREE.Group; side: number }>;
+  shape: { H: number };
+  p: Record<string, number>;
+  opts: CompanionLook;
+  configure(look: Partial<CompanionLook>): void;
+  pose(t: number): void;
+}
+
+const SPEED: Record<string, number> = { yaw: 2.5, faceYaw: 3.5, facePitch: 3.5, mouthOpen: 30, mouthWidth: 22, mouthRound: 18, eyeOpen: 40, hop: 30, squash: 26, gazeX: 14, gazeY: 14 };
+const damp = (cur: number, tgt: number, k: number, dt: number) => cur + (tgt - cur) * (1 - Math.exp(-k * dt));
+
+export function mountCompanion(host: HTMLElement, look: CompanionLook, getState: () => CompanionLiveState): CompanionHandle {
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  } catch (err) {
+    console.warn('[Hollo companion] WebGL unavailable', err);
+    return { configure() {}, poke() {}, dispose() {} };
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.02;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.domElement.style.display = 'block';
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  host.innerHTML = '';
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.34;
+
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
+  const key = new THREE.DirectionalLight('#fff1de', 2.9);
+  key.position.set(-2.2, 5.2, 2.6); // high and frontal: the shadow pools under the feet, as in the concept
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = key.shadow.camera.bottom = -2;
+  key.shadow.camera.right = key.shadow.camera.top = 2.5;
+  key.shadow.radius = 14;
+  key.shadow.blurSamples = 16;
+  key.shadow.bias = -0.0006;
+  const rim = new THREE.DirectionalLight('#fff0e0', 1.9);
+  const rim2 = new THREE.DirectionalLight('#fff0e0', 1.6);
+  rim2.position.set(3.2, 2.2, -2.6);
+  rim.position.set(-3, 2.6, -3.2);
+  // warm bounce from the orange floor below, so the lower body is a deeper, richer tone (concept)
+  const fill = new THREE.HemisphereLight('#fff4ea', '#e7835a', 0.8);
+  scene.add(key, rim, rim2, fill);
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const blob = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 1.0),
+    new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, toneMapped: false })
+  );
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.set(0, 0.003, 0.17); // pooled under the feet, which stand in front of the body
+  scene.add(blob);
+  let blobBase = 1;
+  // night: the lantern's warm light spread on the floor round the figure, so its shadow reads
+  const floorGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.2, 2.4),
+    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,150,60,0.34)', 'rgba(255,110,40,0.1)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  floorGlow.rotation.x = -Math.PI / 2;
+  floorGlow.position.set(0.25, 0.0008, 0.25);
+  floorGlow.renderOrder = -1;
+  floorGlow.visible = false;
+  scene.add(floorGlow);
+  blob.renderOrder = 1;
+
+  // Night (the v3 Companion's Lantern mode): a lantern in the hand, its warm pool on the floor, a
+  // soft back light that keeps the silhouette off the dark background, and a real shadow.
+  const lantern = buildLantern();
+  lantern.group.visible = false;
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 2.2),
+    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,160,64,0.5)', 'rgba(255,110,30,0.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(0.55, 0.001, 0.2); // under the lantern, not the whole figure
+  pool.visible = false;
+  scene.add(pool);
+  // the lantern's own soft shadow on the floor, thrown a little forward by the low key light
+  const lanternShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.24),
+    new THREE.MeshBasicMaterial({ map: blobTexture(), color: '#3a1a0a', transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })
+  );
+  lanternShadow.rotation.x = -Math.PI / 2;
+  lanternShadow.visible = false;
+  scene.add(lanternShadow);
+  const lanternAt = new THREE.Vector3();
+  const backLight = new THREE.DirectionalLight('#ffb070', 0);
+  backLight.position.set(1.5, 2.4, -3);
+  scene.add(backLight);
+  let night = false;
+  const applyNight = (next: boolean) => {
+    if (next === night) return;
+    night = next;
+    lantern.group.visible = pool.visible = lanternShadow.visible = floorGlow.visible = night;
+    // night is lit warmly (the lantern, a low amber key and a soft fill): the companion glows, it is never a dark silhouette
+    // night: a soft warm top light that shapes the body (the cap shades the brow), the lantern on one
+    // side, a dim fill and a thin back rim — modelled, not a flat orange glow
+    // the velvet edge light: cream by day, lantern amber at night
+    // day: a warm golden edge; night: the lantern's amber
+    RIM.color.value.set(night ? '#ffb070' : '#ffcf98'); // warm amber-cream edge, never white
+    RIM.strength.value = night ? 0.48 : 0.55;
+    key.intensity = night ? 1.5 : 3.2;
+    key.color.set(night ? '#ffd6ae' : '#fff1de');
+    rim.intensity = night ? 0.9 : 1.9;
+    rim.color.set(night ? '#ffc890' : '#fff0e0');
+    rim2.intensity = night ? 0.25 : 1.6; // the lantern side is lit by the lantern
+    rim2.color.set(night ? '#ffb070' : '#fff0e0');
+    fill.intensity = night ? 0.46 : 0.6;
+    fill.color.set(night ? '#d9b4a4' : '#fff4ea');
+    fill.groundColor.set(night ? '#6a3218' : '#e7835a'); // warm bounce keeps shaded yellow amber, never olive
+    backLight.intensity = night ? 0.9 : 0;
+    // the contact shadow: warm brown by day, a soft near-black pool at night
+    (blob.material as THREE.MeshBasicMaterial).color.set(night ? '#2a120a' : '#ffffff');
+    blob.position.x = night ? -0.14 : 0;
+    blobBase = night ? 1.4 : 1; // at night the figure stands in a bigger, deeper pool of shadow
+    scene.environmentIntensity = document.documentElement.dataset.companionStyle === 'flat' ? 0 : night ? 0.16 : 0.34;
+    // the floor takes no cast shadow: only the round contact shadow under the feet, as in the concept
+    (ground.material as THREE.ShadowMaterial).opacity = 0;
+    renderer.toneMappingExposure = night ? 1.06 : 1.02;
+  };
+  // Lantern mode follows the companion layout's night palette (<div class="cmp-app" data-night>)
+  const shell = host.closest('.cmp-app');
+  const nightObserver = shell ? new MutationObserver(() => {
+    applyNight(shell.hasAttribute('data-night'));
+    resize();
+    if (!running) render(0);
+  }) : null;
+  nightObserver?.observe(shell!, { attributes: true, attributeFilter: ['data-night'] });
+  const attachLantern = () => {
+    const arm = buddy.arms?.[1];
+    if (!arm) return;
+    // held in the hand on the viewer's right, as in the concept (the hand sits ~0.3 below the shoulder pivot)
+    lantern.group.position.set(arm.side * 0.15, -0.27, 0.06);
+    lantern.group.scale.setScalar(1.45);
+    arm.pv.add(lantern.group);
+  };
+
+  const buddy = new Companion() as unknown as CompanionRig;
+  buddy.configure(look);
+  scene.add(buddy.root);
+  attachLantern();
+  applyNight(Boolean(shell?.hasAttribute('data-night')));
+
+  // Character style follows <html data-companion-style> (set by applyAppearanceToDocument)
+  const styler = makeStyler();
+  // The owner chose the soft 3D look only (6 Dec 2026): the hybrid and line-art styles are switched off
+  // (the styler stays for now, unused, in case they come back)
+  const styleOf = (): CompanionStyle => 'soft';
+  let style = styleOf();
+  const restyle = () => {
+    styler.apply(buddy.root, style);
+    const flat = style === 'flat';
+    // flat 2D: no soft studio shading or cast shadows on the body, just the contact shadow
+    renderer.shadowMap.enabled = !flat;
+    scene.environmentIntensity = flat ? 0 : night ? 0.22 : 0.55;
+  };
+  restyle();
+  const styleObserver = new MutationObserver(() => {
+    const next = styleOf();
+    if (next === style) return;
+    style = next;
+    restyle();
+    if (!running) render(0);
+  });
+  styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-companion-style'] });
+
+  const tight = !!host.closest('.cmp-buddy');
+  // the creature's bounds at rest (relative to where it stands), so framing never cuts ears, feet or the lantern
+  const box = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  const measure = () => {
+    const y = buddy.root.position.y;
+    const ry = buddy.root.rotation.y;
+    buddy.root.position.y = 0;
+    buddy.root.rotation.y = 0; // turning to look at you must not move the frame
+    buddy.root.updateMatrixWorld(true);
+    box.makeEmpty();
+    buddy.root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      tmpBox.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+      box.union(tmpBox);
+    });
+    if (box.isEmpty()) box.set(new THREE.Vector3(-0.8, 0, -0.5), new THREE.Vector3(0.8, buddy.shape.H + 0.4, 0.5));
+    buddy.root.position.y = y;
+    buddy.root.rotation.y = ry;
+    buddy.root.updateMatrixWorld(true);
+    return box;
+  };
+  let lastFit = '';
+  let frames = 0;
+  const resize = () => {
+    const w = host.clientWidth || 300;
+    const h = host.clientHeight || 270;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    // keep the whole creature, with its hat or ears, in frame at any box shape
+    // at night the lantern hangs to the left: frame a little to that side so it isn't cut off
+    const cx = night ? 0.32 : 0;
+    if (tight) {
+      // Companion layout: frame the creature by its real bounds (ears, hat, antennae, feet, lantern),
+      // with headroom for a hop and the ear sway, and room under the feet for the contact shadow.
+      const b = measure();
+      const top = b.max.y + 0.2;
+      const bottom = Math.min(b.min.y, 0) - 0.34;
+      const midX = (b.min.x + b.max.x) / 2;
+      const halfW = (b.max.x - b.min.x) / 2 + 0.12;
+      const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const dist = Math.max((top - bottom) / 2 / half, halfW / half / camera.aspect);
+      const cy = (top + bottom) / 2;
+      // a little above, looking slightly down, as in the concept: hats and the top of the head read,
+      // and the floor under the feet is seen in perspective
+      camera.position.set(midX, cy + (top - bottom) * 0.42, dist * 1.04);
+      camera.lookAt(midX, cy, 0);
+    } else {
+      const tall = buddy.shape.H + 0.6;
+      const dist = Math.max(6.4, 6.4 * (0.95 / camera.aspect)) * (tall / 2.3);
+      camera.position.set(cx, tall * 0.55, dist);
+      camera.lookAt(cx, tall * 0.43, 0);
+    }
+    camera.updateProjectionMatrix();
+  };
+  const ro = new ResizeObserver(() => {
+    resize();
+    if (!running) render(0);
+  });
+  ro.observe(host);
+  resize();
+
+  // ---------- behaviour ----------
+  const p = buddy.p;
+  const target: Record<string, number> = { ...p };
+  const lips = new LipReader();
+  const pointer = { x: 0, y: 0, at: -10 };
+  let clock = 0;
+  const onPointer = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return; // a finger scrolling the chat isn't something to look at: it made the figure jerk about
+    const r = host.getBoundingClientRect();
+    if (!r.width) return;
+    pointer.x = THREE.MathUtils.clamp((e.clientX - (r.left + r.width / 2)) / Math.max(r.width, 360), -1, 1);
+    pointer.y = THREE.MathUtils.clamp(-(e.clientY - (r.top + r.height * 0.42)) / Math.max(r.height, 320), -1, 1);
+    pointer.at = clock;
+  };
+  window.addEventListener('pointermove', onPointer, { passive: true });
+
+  let hopT = -1;
+  let happyUntil = 0;
+  let nextBlink = 1.5;
+  let blinkT = -1;
+  let nextSaccade = 0;
+  let saccade = { x: 0, y: 0 };
+  let nextTwitch = 3;
+  let twitchT = -1;
+  let env = 0;
+  let nodT = -1;
+  let nextGesture = 0;
+  let gestureArm = 0;
+  let gestureAmt = 0;
+  let prevStatus: OrbStatus = 'idle';
+
+  const render = (dt: number) => {
+    // Refit only in the first seconds (late-built parts); after that only a new look refits (configure).
+    // A refit every second used the animated pose (arm gestures, ear sway, the lantern swinging), so the
+    // camera snapped sideways now and then: that was the figure jumping left and right.
+    if (tight && frames < 150 && (frames++ % 30 === 0)) {
+      const k = measure();
+      const key = [k.min.x, k.max.x, k.max.y].map((v) => v.toFixed(1)).join();
+      if (key !== lastFit) { lastFit = key; resize(); }
+    }
+    const cur = getState();
+    const t = clock;
+    const status = cur.status === 'delegating' ? 'thinking' : cur.status;
+    const calm = cur.reduced;
+    if (status === 'listening' && prevStatus !== 'listening' && !calm) hopT = 0; // perk up when you start talking
+    prevStatus = status;
+
+    Object.assign(target, {
+      lean: 0, tilt: Math.sin(t * 0.7) * 0.02, earPerk: 0, earDroop: 0, browRaise: 0.05, browTilt: 0, eyeScale: 1, chin: 0, think: 0,
+      mouthShift: 0, mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, armL: 0, armR: 0,
+    });
+
+    if (t > nextSaccade) {
+      // calm, occasional glances (big, frequent ones read as the figure twitching side to side)
+      saccade = { x: (Math.random() - 0.5) * 0.5, y: (Math.random() - 0.4) * 0.35 };
+      nextSaccade = t + 2.6 + Math.random() * 3.2;
+    }
+    const followPointer = t - pointer.at < 2.5;
+    let gx = followPointer ? pointer.x : calm ? 0 : saccade.x;
+    let gy = followPointer ? pointer.y : calm ? 0 : saccade.y;
+    const level = Math.max(0, Math.min(1, cur.audioLevel || 0));
+
+    if (status === 'listening') {
+      Object.assign(target, { lean: 0.13 + level * 0.06, earPerk: 1, eyeScale: 1.08, browRaise: 0.5, smile: 0.35 });
+      target.earTwitch = level * 0.8;
+      gx *= 0.35;
+      gy = gy * 0.3 + 0.05;
+    } else if (status === 'thinking') {
+      Object.assign(target, { tilt: -0.1, browTilt: 0.7, chin: 1, think: 1, smile: 0.1, mouthWidth: 0.5, mouthShift: 0.035, mouthOpen: 0.05, earDroop: 0.7, browRaise: 0.2 });
+      gx = 0.75 + Math.sin(t * 1.3) * 0.08;
+      gy = 0.85;
+    } else if (status === 'speaking') {
+      // real sound when we can hear it; otherwise a believable mouth from the level meter
+      let f = lips.read(getSpeechAnalyser());
+      if (!f || (f.vol < 0.03 && level > 0.12)) {
+        f = { vol: level, open: 0.45 + 0.4 * Math.abs(Math.sin(t * 9.7)), wide: Math.sin(t * 5.3) > 0.55 ? 0.6 : 0.1, round: Math.sin(t * 3.1) > 0.7 ? 0.6 : 0, sib: 0 };
+      }
+      const v = f.vol;
+      if (v > 0.06) {
+        target.mouthOpen = Math.min(1, 1.4 * Math.pow(v, 0.9) * (0.22 + 0.78 * f.open) * (1 - 0.35 * f.wide));
+        target.mouthRound = f.round;
+        target.mouthWidth = 0.95 + 0.4 * f.wide - 0.15 * f.round;
+        if (f.sib > 0.5) Object.assign(target, { mouthOpen: Math.min(target.mouthOpen, 0.16), mouthWidth: 1.15, mouthRound: 0 });
+      }
+      target.smile = 0.45;
+      const onset = v - env;
+      env = damp(env, v, 6, Math.max(dt, 1e-3));
+      if (!calm && onset > 0.22 && nodT < 0) nodT = 0;
+      if (nodT >= 0) {
+        nodT += dt;
+        target.lean = Math.sin(Math.min(1, nodT / 0.22) * Math.PI) * 0.07;
+        target.browRaise = 0.35;
+        if (nodT > 0.26) nodT = -1;
+      }
+      if (!calm && v > 0.1 && t > nextGesture) {
+        gestureArm = night ? 0 : Math.random() < 0.5 ? 0 : 1; // at night the right hand holds the lantern
+        gestureAmt = 0.5 + Math.random() * 0.5;
+        nextGesture = t + 1.6 + Math.random() * 2.2;
+      }
+      gestureAmt = damp(gestureAmt, 0, 1.6, dt);
+      if (gestureArm === 0) target.armL = gestureAmt;
+      else target.armR = gestureAmt;
+      gx *= 0.25;
+      gy = gy * 0.2 + 0.05;
+    }
+
+    if (night) {
+      // the lantern arm is held out at chest height; the other one does the talking
+      target.armR = 0.95 + Math.sin(t * 1.1) * 0.03;
+      const flicker = 1 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1) * 0.06;
+      lantern.light.intensity = 2.5 * flicker; // a real light source: the near side of the body glows
+      lantern.halo.scale.setScalar(0.55 * (0.96 + (flicker - 1) * 0.8));
+      lantern.flame.scale.y = 1.25 * flicker;
+      // keep the lantern hanging straight down whatever the arm does
+      const arm = buddy.arms?.[1];
+      if (arm) lantern.group.rotation.set(-arm.pv.rotation.x, -arm.pv.rotation.y, -arm.pv.rotation.z);
+      // its light pool and shadow follow it on the floor
+      if (lantern.group.parent) {
+        lantern.group.getWorldPosition(lanternAt);
+        pool.position.set(lanternAt.x, 0.001, lanternAt.z + 0.05);
+        lanternShadow.position.set(lanternAt.x + 0.05, 0.004, lanternAt.z + 0.1);
+        (lanternShadow.material as THREE.MeshBasicMaterial).opacity = 0.75 * flicker;
+      }
+    }
+
+    if (t < happyUntil) Object.assign(target, { armL: 1.2, armR: night ? 0.95 : 1.2, smile: 1 });
+    target.happy = t < happyUntil ? 1 : 0;
+    if (hopT >= 0) {
+      hopT += dt;
+      const k = hopT / 0.55;
+      target.hop = k < 1 ? Math.sin(k * Math.PI) * 0.32 : 0;
+      target.squash = hopT < 0.07 ? 0.84 : k < 1 ? 1.07 : hopT < 0.7 ? 0.9 : 1;
+      if (hopT > 0.8) hopT = -1;
+    } else {
+      target.hop = 0;
+      target.squash = 1;
+    }
+
+    if (t > nextBlink && blinkT < 0) blinkT = 0;
+    if (blinkT >= 0) {
+      blinkT += dt;
+      target.eyeOpen = blinkT < 0.075 ? 0 : 1;
+      if (blinkT > 0.14) {
+        blinkT = -1;
+        nextBlink = t + (Math.random() < 0.2 ? 0.25 : 1.8 + Math.random() * 3.6);
+      }
+    } else target.eyeOpen = status === 'thinking' ? 0.85 : 1;
+    if (status !== 'listening') {
+      if (!calm && t > nextTwitch && twitchT < 0) twitchT = 0;
+      if (twitchT >= 0) {
+        twitchT += dt;
+        target.earTwitch = Math.sin(Math.min(1, twitchT / 0.25) * Math.PI);
+        if (twitchT > 0.25) {
+          twitchT = -1;
+          nextTwitch = t + 4 + Math.random() * 6;
+        }
+      } else target.earTwitch = 0;
+    }
+
+    target.gazeX = gx;
+    target.gazeY = gy;
+    target.faceYaw = gx * 0.15;
+    target.facePitch = gy * 0.045;
+    target.yaw = gx * 0.06;
+
+    if (dt > 0) {
+      for (const k of Object.keys(target)) p[k] = damp(p[k], target[k], SPEED[k] || 7, dt);
+      if (target.mouthOpen < p.mouthOpen) p.mouthOpen = damp(p.mouthOpen, target.mouthOpen, 40, dt);
+    }
+
+    buddy.pose(t);
+    if (style !== 'soft') styler.sync();
+    blob.scale.setScalar(blobBase * (1 - p.hop * 0.9));
+    (blob.material as THREE.MeshBasicMaterial).opacity = 1 - p.hop * 1.4;
+    renderer.render(scene, camera);
+  };
+
+  // ---------- loop (paused when hidden or off screen) ----------
+  let raf = 0;
+  let running = false;
+  let visible = !document.hidden;
+  let onScreen = true;
+  let last = performance.now();
+  let disposed = false;
+  const tick = (now: number) => {
+    raf = requestAnimationFrame(tick);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    clock += dt;
+    render(dt);
+  };
+  const start = () => {
+    if (running || disposed || !visible || !onScreen) return;
+    running = true;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+  const stop = () => {
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  const sync = () => (visible && onScreen ? start() : stop());
+  const onVisibility = () => {
+    visible = !document.hidden;
+    sync();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  const io =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver((entries) => {
+          const e = entries[entries.length - 1];
+          onScreen = !!e && e.isIntersecting;
+          sync();
+        })
+      : null;
+  io?.observe(host);
+  render(0);
+  start();
+
+  return {
+    configure(next) {
+      buddy.configure(next);
+      attachLantern();
+      restyle();
+      lastFit = '';
+      resize(); // a new hat, ears or lantern changes the bounds
+      if (!running) render(0);
+    },
+    poke() {
+      hopT = 0;
+      happyUntil = clock + 1.4;
+    },
+    dispose() {
+      disposed = true;
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointermove', onPointer);
+      io?.disconnect();
+      ro.disconnect();
+      nightObserver?.disconnect();
+      styleObserver.disconnect();
+      styler.dispose();
+      scene.traverse((node) => {
+        const n = node as THREE.Mesh;
+        n.geometry?.dispose();
+        const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
+        for (const m of mats) m.dispose();
+      });
+      envRT.dispose();
+      pmrem.dispose();
+      renderer.renderLists.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
+    },
+  };
+}

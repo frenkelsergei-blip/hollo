@@ -1,0 +1,347 @@
+# Hollo user guide
+
+This guide walks through Hollo from the first launch to the phone, plugins and settings. Hollo
+works on macOS and Windows. Where something differs between them, the guide says so.
+
+**Contents**
+
+1. [Install and first launch](#1-install-and-first-launch)
+2. [Choosing your AI](#2-choosing-your-ai)
+3. [The home screen](#3-the-home-screen)
+4. [Talking to Hollo](#4-talking-to-hollo)
+5. [Voice](#5-voice)
+6. [The Brain](#6-the-brain)
+7. [Today, Discover and Routines](#7-today-discover-and-routines)
+8. [Plugins](#8-plugins)
+9. [Connections and MCP](#9-connections-and-mcp)
+10. [Hollo on your phone (Wi-Fi and Tailscale)](#10-hollo-on-your-phone)
+11. [Telegram: a private line to Hollo](#11-telegram-a-private-line-to-hollo)
+12. [Settings, section by section](#12-settings-section-by-section)
+13. [Your data and privacy](#13-your-data-and-privacy)
+14. [Troubleshooting](#14-troubleshooting)
+
+---
+
+## 1. Install and first launch
+
+**From source** (Node.js 20 or newer):
+
+```bash
+git clone https://github.com/frenkelsergei-blip/hollo.git
+cd hollo
+npm install
+npm start
+```
+
+To make an installer instead, run `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS
+installer). It is written to `release/`.
+
+The first launch opens a short setup:
+
+1. **Your name** and what the assistant should be called. The default is Hollo; you can call it
+   anything, and you can change it later in Settings → Personality.
+2. **Your companion**: pick one of the characters and dress it. Settings → Appearance changes it
+   later.
+3. **AI**: pick at least one model (next section).
+4. **Choose your features**: the plugins you want. Anything you skip can be turned on later.
+
+Hollo then stays in the menu bar (macOS) or the system tray (Windows). Closing the window hides it;
+quit from the tray icon. **Cmd+Shift+Space** (macOS) or **Ctrl+Shift+Space** (Windows) opens the
+small floating widget from anywhere.
+
+## 2. Choosing your AI
+
+Hollo works with local and cloud models, and you can mix them. Set them up in
+**Settings → AI models**.
+
+| Kind | Options | Good for |
+|---|---|---|
+| **Local** | [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com) | Free, private, offline. Private messages always go here. |
+| **Cloud, by key** | Anthropic (Claude), OpenAI, Google Gemini, OpenRouter (including its free models) | Harder questions, longer answers |
+| **Cloud, by command-line tool** | Claude Code (`claude`), Codex (`codex`), Gemini CLI | Uses your existing subscription; also runs coding jobs |
+
+The simplest private start: install LM Studio, download a chat model (a 4 to 12 billion parameter
+model runs well on most recent computers), load it, and Hollo finds it on its default port.
+Settings → This computer shows whether LM Studio and Ollama are running, and can start LM Studio.
+
+**Routing** (Settings → Routing) decides which model answers which kind of request: quick chat,
+coding, research, home and family, messaging, automations, creative work. Each kind has a first
+choice and fallbacks, and a switch that allows or forbids the cloud for it. The route simulator
+shows which model a sample request would go to.
+
+**Model mode**, at the top of the chat, overrides routing for the moment: **Auto**, **Local only**
+or **Cloud only**. Local only is the switch to flip when you want nothing to leave the computer.
+
+The **privacy guard** checks every request before it is sent. If it finds a key, password, token
+or other secret, the request is answered locally, whatever the mode.
+
+## 3. The home screen
+
+The chat is always on screen, with your companion beside the input. Everything else opens as a
+**panel** next to the chat (on the phone, as a sheet from the bottom):
+
+- **Today**: your dashboard.
+- **Discover**: news, videos, posts and podcasts on your topics.
+- **Routines**: scheduled automations.
+- **More**: Needs you, Projects, History, Memory, Connections, Settings and any screen a plugin adds.
+
+Press **Everything** (or swipe up on the phone) to open the panel. The companion notices what you
+open and sometimes has something to say about it. Settings → Navigation chooses which screens show
+as tabs.
+
+## 4. Talking to Hollo
+
+Type or talk. Some things it can do in chat:
+
+- **Ask anything**: it answers with the model routing picks, and says when it used the web.
+- **Act**: open an app, set a timer, add a reminder, send an email, run a Shortcut, control a smart
+  home through Home Assistant. Anything that changes something comes as a **card** with what will
+  happen; nothing runs until you press OK.
+- **Remember**: "remember that I'm allergic to peanuts". Facts you share also go to the Brain on
+  their own (you can turn that off).
+- **Deep research**: say "deep research" or "dig into" for a sourced answer.
+  Hollo hands the question to Claude Code with web search and page reading (read-only, with a small
+  budget cap). It needs the `claude` command-line tool, and is never used in Local only mode or
+  for private conversations.
+- **Coding jobs** (with the Projects plugin): "add a dark mode toggle in my-app with Claude Code".
+  See [Plugins](#8-plugins).
+
+A conversation that holds **private messages** (for example a WhatsApp chat you asked about) is
+marked private, and every turn of it stays on local models.
+
+## 5. Voice
+
+Press the microphone to say one thing, or start a **call** to talk hands-free. In a call Hollo
+listens, waits for you to finish, answers aloud, and listens again.
+
+**Listening** (speech to text), in the order Hollo tries them:
+
+| Engine | Where | Notes |
+|---|---|---|
+| Local Whisper | macOS on Apple Silicon | Free and private. Hebrew uses a Hebrew-tuned model. Setup below. |
+| A speech server | Any computer | Any server with an OpenAI-compatible `/v1/audio/transcriptions` endpoint, for example [faster-whisper-server](https://github.com/fedirz/faster-whisper-server) or whisper.cpp's server. The way to keep listening local on Windows. |
+| Azure Speech | Cloud | Needs an Azure Speech key |
+| OpenAI | Cloud | Needs an OpenAI key |
+
+To install local Whisper on a Mac with Apple Silicon:
+
+```bash
+python3 -m venv ~/.hollo/whisper/.venv
+~/.hollo/whisper/.venv/bin/pip install mlx-whisper numpy
+```
+
+Then press **Restart** under Settings → Voice → Listening. The first start downloads the models.
+
+To use a speech server, enter its address (and model name, if it needs one) under Settings →
+Voice → Listening → Speech server.
+
+**Speaking** (text to speech): your system's voices, Microsoft Edge voices (free, online), Azure,
+OpenAI, Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
+
+**End of speech in calls**: *Smart* uses a small voice-activity model to tell a pause from the end
+of a sentence; *Basic* waits for a moment of silence. **Interrupting** (barge-in) lets you talk
+over Hollo to stop it; it is off by default because speakers can trigger it without headphones.
+
+If Hollo says it can't hear you, check the microphone shown in the message: it is often a headset
+whose mute switch is on.
+
+## 6. The Brain
+
+The Brain is what Hollo knows about you, kept as linked Markdown pages in a folder you choose
+(default: `Documents/Hollo Brain`). Open it in any editor or in Obsidian.
+
+- **About me**: everything learned, by topic.
+- **People & things**: one page per person, place or thing that comes up, with links between them.
+- **Projects**: one page per folder in your projects folder (read from each project's README and
+  git), refreshed on a scan. Your own edits to these pages are kept.
+- **Journal**: what Hollo tidied, merged or learned each day.
+
+Ways to fill it:
+
+- **From conversations**: on by default (Settings → Brain & learning → Learn from our
+  conversations).
+- **Interview**: a few questions about you, in Memory.
+- **Import**: a ChatGPT data export (the zip), notes, or pasted text.
+
+Hollo **tends** the Brain once a day (the hour is in Settings → Brain & learning): it merges
+duplicates, links pages and archives what no longer applies.
+
+## 7. Today, Discover and Routines
+
+**Today** is a dashboard of cards: your day (weather and calendar), For you, Needs you, stocks,
+sports teams, memory, routines and more. Press **Customize** to add, remove, resize and reorder
+cards. The phone keeps its own order.
+
+**Discover** brings recent posts, videos, episodes and news on your topics. Follow topics from
+your profile or by asking ("follow Formula 1"). YouTube channels, X accounts and podcasts are
+added in Connections → Feeds. Discover packs from the plugin catalog add ready-made topics.
+
+**Routines** run a prompt on a schedule: a morning brief, an evening wrap-up, a check on an X
+account. Each routine has a schedule (presets such as "every day at 08:00", or a cron line), the
+sources it may read (calendar, weather, web search, followed media and more) and a preferred model.
+Results arrive as a notice in the app and are kept with the routine's last runs. The morning brief
+can also be spoken when you first sit down.
+
+## 8. Plugins
+
+Settings → Plugins lists what is built in, what you installed, and a catalog.
+
+| Plugin | What it adds | Shows when |
+|---|---|---|
+| **Needs you** | Who is waiting for your reply, what came up in groups you follow, picks from channels | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
+| **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
+| **Mac apps** | Reading Calendar, Reminders, Notes, Contacts and Mail when you ask | macOS, with Mac Control on |
+| **Discover packs** | Topic packs for Discover (tech, sports, world, science) | Installed from the catalog |
+| **Hacker News, Wikipedia** | Search from chat | Installed from the catalog |
+
+A plugin whose source isn't connected stays hidden and Settings says what it is waiting for.
+Turning a plugin off hides it and keeps its data.
+
+**Needs you** reads your chats on this computer with a local model. It only nudges you about
+the people you choose (Settings → Messages privacy), never everyone by default.
+
+**Coding jobs**: Projects lists the folders in your projects folder and your GitHub repositories
+(through the `gh` tool, if installed). A job runs Claude Code or Codex in a separate copy of the
+project (a git worktree under `~/.hollo/worktrees`) on a new branch. Your working folder is never
+touched and nothing is pushed. You see each step live, and at the end the list of changes.
+**Continue** gives the job another instruction.
+
+**Add your own**: **Add plugin** asks what you want in words, has your AI write it, and shows a
+review before anything is installed. **Install from file** takes a `plugin.json`. Plugins you add
+are kept in `~/.hollo/plugins` and start turned off. How to write one by hand is in
+[PLUGINS.md](PLUGINS.md).
+
+## 9. Connections and MCP
+
+**Connections** lists every connector with its status. Each has its own settings, a Test button
+and an on/off switch.
+
+| Connector | What it does |
+|---|---|
+| Mac Control & Hub (PC Control on Windows) | Open apps and pages, timers, find files, system status; on macOS also Notes, Reminders, Shortcuts, volume |
+| Live Weather (Open-Meteo) | Forecast for your city, no key needed |
+| Live Web Search | Search and read pages for answers |
+| YouTube, X & Podcasts | Channels, accounts, podcasts and news for Discover |
+| YouTube Music & Spotify | Play and control music (full control on macOS; opened elsewhere) |
+| Email (SMTP / Mail) | Send email from your account |
+| Google Calendar & Gmail | Upcoming events, search mail, create events |
+| Home Assistant | Lights, devices and scenes |
+| Telegram Bot | Notifications, and the private chat line (section 11) |
+| WhatsApp Bridge | Send messages through the WhatsApp Cloud API or a webhook bridge |
+| WhatsApp: chat with Hollo (macOS) | Talk to Hollo in your own "Message yourself" chat: start a message with its name |
+| Projects | The Projects plugin's actions |
+
+**MCP servers** (Model Context Protocol): press **Add MCP server**, choose *stdio* (a command,
+such as `npx -y @modelcontextprotocol/server-github`) or *HTTP* (a URL), add environment variables
+or headers for keys, and press **Discover tools**. The tools become actions Hollo can use, each
+with your OK. Ready-made shortcuts add GitHub and local files.
+
+## 10. Hollo on your phone
+
+Hollo serves its own interface to your phone. Nothing is installed from an app store and nothing
+is opened to the internet: the phone talks straight to your computer.
+
+### At home (Wi-Fi)
+
+1. Settings → **Phone pairing** → turn on **Allow my phone to connect**.
+2. Scan the QR code with the phone (same Wi-Fi), or type the *Home Wi-Fi* address.
+3. Enter the 6-digit **PIN** shown on the computer. The phone stays paired after that.
+4. iPhone: in Safari, **Share → Add to Home Screen**, and Hollo opens full-screen like an app.
+   Android: Chrome's menu → **Add to Home screen**.
+
+### Anywhere, with Tailscale
+
+[Tailscale](https://tailscale.com) is a free private network between your own devices. With it,
+the phone reaches Hollo from anywhere, and still nothing is exposed to the internet.
+
+1. Install Tailscale on the computer and on the phone, and sign in to both **with the same
+   account**.
+2. Settings → Phone pairing shows a **Tailscale** address (`http://<computer>.<tailnet>.ts.net:4321`)
+   as soon as Tailscale is running. Pair with it the same way.
+3. **Voice on the phone** needs a secure (HTTPS) address, because browsers only allow the
+   microphone there. Under **Voice on the phone**, press **Turn on voice**: Hollo runs `tailscale serve` to give
+   your computer an HTTPS address that only your devices can reach. The first time, Tailscale may
+   ask you to turn on **HTTPS Certificates** for your network (Tailscale admin → DNS); Hollo shows
+   the link. Then use the **Tailscale + voice (HTTPS)** address on the phone.
+4. Turn on **Start Hollo when this computer starts** if the computer is always on.
+
+### Security
+
+- Every request needs the pairing cookie from the PIN. Rotating the PIN signs out every phone.
+- Only your computer's own addresses are accepted (this blocks DNS rebinding), requests must come
+  from Hollo's own page, and PIN guesses are rate limited.
+- Keys are never sent to the phone, and settings that set keys or run commands can only be changed
+  on the computer. From the phone, every action waits for your OK.
+- Features that only work on the computer (for example the Mac apps) are hidden on the phone.
+
+## 11. Telegram: a private line to Hollo
+
+Your own Telegram bot can become a private chat with Hollo, with the same chat, tools and Brain.
+It answers only the chat you pair.
+
+1. In Telegram, open **@BotFather**, send `/newbot`, and copy the token.
+2. Connections → **Telegram Bot**: paste the token, turn on **Chat with Hollo through this bot**,
+   and turn the connector on.
+3. Send your bot `/pair` followed by the code shown in Connections → Telegram.
+
+Actions that need your OK arrive as Yes/No buttons, coding jobs report back when they finish, and
+voice notes are transcribed on your computer. Hollo asks Telegram for new messages, so nothing on
+your computer is opened to the internet.
+
+## 12. Settings, section by section
+
+| Section | What is there |
+|---|---|
+| **Profile** | Your name, city, language, teams, stocks and interests; the people and accounts you follow; a portrait of what Hollo knows about you |
+| **Brain & learning** | Learn from conversations, the interview, the Brain and projects folders, the daily tending hour, imports |
+| **Voice** | Speaking voice and provider (with keys and tests), speed, listening engine, speech server, end of speech in calls, interrupting |
+| **Personality** | The assistant's name, style (Companion, Butler, Friendly, Minimal), humour, reply length, what it calls you |
+| **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
+| **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
+| **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
+| **Navigation** | Which screens are tabs, on the computer and on the phone |
+| **Plugins** | Built-in, installed and catalog plugins; Add plugin; Install from file; Choose your features |
+| **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
+| **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
+| **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
+
+## 13. Your data and privacy
+
+| What | Where |
+|---|---|
+| Settings, chats, keys | The app's data folder: `~/Library/Application Support/Hollo` (macOS), `%APPDATA%\Hollo` (Windows). Settings → This computer opens it. |
+| The Brain | The folder you chose (default `Documents/Hollo Brain`) |
+| Your plugins, coding-job worktrees, local Whisper | `~/.hollo` |
+
+- Nothing is sent anywhere except to the models and services you connect.
+- Private messages and private conversations are handled by local models only.
+- Actions that change something wait for your OK, every time.
+- To start over, quit Hollo and delete the data folder. Your Brain folder is yours and is not
+  deleted with it.
+
+## 14. Troubleshooting
+
+**"No model is available"**: start LM Studio or Ollama (Settings → This computer can start LM
+Studio), or add a cloud key in Settings → AI models.
+
+**Hollo can't hear me**: check the microphone permission (Settings → This computer →
+Permissions). On macOS: System Settings → Privacy & Security → Microphone. On Windows: Settings →
+Privacy & security → Microphone, and allow desktop apps. A muted headset sends silence; Hollo
+names the microphone it is listening to.
+
+**Local Whisper says not installed**: it needs macOS on Apple Silicon and the setup in
+[Voice](#5-voice). On Windows, use a speech server or a cloud engine.
+
+**The phone can't connect**: the computer and the phone must be on the same Wi-Fi, or both
+signed in to Tailscale with the same account. Check that Phone pairing is on and the address
+matches the one in Settings.
+
+**No microphone on the phone**: use the *Tailscale + voice (HTTPS)* address. Plain `http://`
+addresses can't use the microphone in mobile browsers.
+
+**A command-line tool isn't found** (claude, codex, gh): install it, then set its path in
+Settings → AI models if Hollo still can't find it. On Windows, tools installed with npm are found
+in `%APPDATA%\npm`.
+
+**A plugin doesn't appear**: Settings → Plugins shows whether it is off, waiting for a source, or
+couldn't be loaded, and why.

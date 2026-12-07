@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Hollo — Personal AI Assistant</title>
+    <!--
+      Boot splash (Studio): shown from the very first frame, before any JS bundle loads.
+      The Threshold arch draws itself, the star lights up inside the doorway, then "Hollo." settles in.
+      App.tsx fades it out once the Mac's state has arrived (window.__orionBootDone).
+    -->
+    <script>
+      (function () {
+        var root = document.documentElement;
+        // The same light/dark the app will open in, so nothing flashes or changes when it fades in:
+        // the saved setting ('auto' = time of day, 'system' = the Mac), else the Mac's own setting.
+        var pref = null, mode = null;
+        try { pref = localStorage.getItem('orion.bootPref'); mode = localStorage.getItem('orion.bootMode'); } catch (e) {}
+        var macDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        function resolve() {
+          if (pref === 'dark' || pref === 'light') return pref;
+          if (pref === 'auto') { var h = new Date().getHours(); return h >= 7 && h < 19 ? 'light' : 'dark'; }
+          if (pref === 'system' || !(mode === 'dark' || mode === 'light')) return macDark && macDark.matches ? 'dark' : 'light';
+          return mode;
+        }
+        root.setAttribute('data-boot', resolve());
+        // The floating widget has its own small, transparent window: no splash there
+        var off = /[?&]mode=widget/.test(location.search) || /[?&]preview=/.test(location.search);
+        if (off) root.setAttribute('data-boot', 'off');
+        else if (macDark && macDark.addEventListener) {
+          macDark.addEventListener('change', function () { if (root.getAttribute('data-boot') !== 'off') root.setAttribute('data-boot', resolve()); });
+        }
+        var started = Date.now();
+        window.__orionBootDone = function () {
+          var el = document.getElementById('orion-boot');
+          if (!el || el.getAttribute('data-leaving')) return;
+          // Let the mark finish drawing once (≈1s) so it never just flickers
+          var wait = Math.max(0, 1050 - (Date.now() - started));
+          setTimeout(function () {
+            el.setAttribute('data-leaving', '1');
+            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 520);
+          }, wait);
+        };
+      })();
+    </script>
+    <style>
+      /*
+        Every rule is under #orion-boot and every class starts with "orion-boot__": the app's own
+        stylesheet loads while the splash is still up, and its onboarding ".ob-*" classes used to
+        restyle this one into a small card in the middle of the window.
+      */
+      html[data-boot='dark'], html[data-boot='dark'] body { background: #211e1a; color-scheme: dark; }
+      html[data-boot='light'], html[data-boot='light'] body { background: #f8f5ee; color-scheme: light; }
+      html[data-boot='off'] #orion-boot { display: none; }
+      #orion-boot {
+        --boot-paper: #f8f5ee; --boot-ink: #27221e; --boot-muted: #6c6259; --boot-rule: #e5dcd0;
+        --boot-accent: #b64232; --boot-glow: #f7e4dd; --boot-wash: rgba(182, 66, 50, 0.07);
+        /* scales with the window: about 1/7 of its shorter side */
+        --boot-mark: clamp(96px, 15vmin, 176px);
+        position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
+        margin: 0; padding: 0; box-sizing: border-box;
+        background: radial-gradient(ellipse 60% 50% at 50% 46%, var(--boot-wash), transparent 70%), var(--boot-paper);
+        color: var(--boot-ink);
+        transition: opacity 480ms ease, visibility 0s linear 480ms;
+        -webkit-user-select: none; user-select: none; cursor: default; -webkit-app-region: drag;
+      }
+      html[data-boot='dark'] #orion-boot {
+        --boot-paper: #211e1a; --boot-ink: #f5ece1; --boot-muted: #bbada0; --boot-rule: #4a4138;
+        --boot-accent: #ffab97; --boot-glow: #483027; --boot-wash: rgba(255, 171, 151, 0.08);
+      }
+      #orion-boot * { box-sizing: border-box; margin: 0; padding: 0; background: none; border: 0; }
+      #orion-boot[data-leaving] { opacity: 0; visibility: hidden; pointer-events: none; }
+      #orion-boot[data-leaving] .orion-boot__stage { transform: scale(1.04); filter: blur(2px); }
+      #orion-boot .orion-boot__stage {
+        display: flex; flex-direction: column; align-items: center; width: auto; height: auto; overflow: visible;
+        transform: translateY(-2vmin); transition: transform 480ms ease, filter 480ms ease;
+      }
+
+      #orion-boot .orion-boot__mark { position: relative; width: var(--boot-mark); height: var(--boot-mark); color: var(--boot-accent); }
+      #orion-boot .orion-boot__mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      /* light inside the doorway */
+      #orion-boot .orion-boot__door { fill: var(--boot-glow); opacity: 0; animation: orion-boot-door 900ms ease 820ms forwards; }
+      /* the arch draws itself */
+      #orion-boot .orion-boot__arch { stroke-dasharray: 100; stroke-dashoffset: 100; animation: orion-boot-draw 1050ms cubic-bezier(0.65, 0, 0.35, 1) 120ms forwards; }
+      /* the star arrives, then breathes */
+      #orion-boot .orion-boot__star {
+        transform-box: fill-box; transform-origin: center; transform: scale(0) rotate(-90deg); opacity: 0;
+        animation: orion-boot-star 620ms cubic-bezier(0.34, 1.56, 0.64, 1) 760ms forwards, orion-boot-breathe 2600ms ease-in-out 1500ms infinite;
+      }
+      #orion-boot .orion-boot__halo {
+        transform-box: fill-box; transform-origin: center; fill: var(--boot-accent); opacity: 0;
+        animation: orion-boot-halo 2600ms ease-out 1500ms infinite;
+      }
+
+      #orion-boot .orion-boot__word {
+        margin-top: calc(var(--boot-mark) * 0.16); font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif; font-weight: 400;
+        font-size: calc(var(--boot-mark) * 0.46); line-height: 0.9; letter-spacing: -0.02em; color: var(--boot-ink); white-space: nowrap;
+        opacity: 0; transform: translateY(8px); animation: orion-boot-rise 640ms cubic-bezier(0.2, 0.8, 0.2, 1) 980ms forwards;
+      }
+      #orion-boot .orion-boot__word i { font-style: normal; color: var(--boot-accent); display: inline-block; transform: scale(0); animation: orion-boot-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 1380ms forwards; }
+
+      #orion-boot .orion-boot__line {
+        position: relative; width: calc(var(--boot-mark) * 0.64); height: 2px; margin-top: calc(var(--boot-mark) * 0.22);
+        border-radius: 2px; overflow: hidden; background: var(--boot-rule); opacity: 0; animation: orion-boot-fade 400ms ease 1400ms forwards;
+      }
+      #orion-boot .orion-boot__line::after {
+        content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 2px; background: var(--boot-accent);
+        animation: orion-boot-slide 1300ms cubic-bezier(0.65, 0, 0.35, 1) 1400ms infinite;
+      }
+      #orion-boot .orion-boot__note {
+        position: absolute; bottom: max(36px, 5vh); left: 0; right: 0; text-align: center;
+        font: 600 0.8rem/1.4 -apple-system, BlinkMacSystemFont, 'DM Sans Variable', system-ui, sans-serif; color: var(--boot-muted);
+        opacity: 0; animation: orion-boot-fade 600ms ease 3200ms forwards;
+      }
+
+      @keyframes orion-boot-draw { to { stroke-dashoffset: 0; } }
+      @keyframes orion-boot-door { to { opacity: 0.75; } }
+      @keyframes orion-boot-star { to { transform: scale(1) rotate(0deg); opacity: 1; } }
+      @keyframes orion-boot-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.84); } }
+      @keyframes orion-boot-halo { 0% { transform: scale(0.35); opacity: 0.32; } 70%, 100% { transform: scale(1.7); opacity: 0; } }
+      @keyframes orion-boot-rise { to { opacity: 1; transform: none; } }
+      @keyframes orion-boot-pop { to { transform: scale(1); } }
+      @keyframes orion-boot-fade { to { opacity: 1; } }
+      @keyframes orion-boot-slide { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #orion-boot .orion-boot__arch, #orion-boot .orion-boot__door, #orion-boot .orion-boot__star, #orion-boot .orion-boot__word,
+        #orion-boot .orion-boot__word i, #orion-boot .orion-boot__line, #orion-boot .orion-boot__halo { animation: none !important; }
+        #orion-boot .orion-boot__arch { stroke-dashoffset: 0; } #orion-boot .orion-boot__door { opacity: 0.75; }
+        #orion-boot .orion-boot__star { transform: none; opacity: 1; } #orion-boot .orion-boot__word { opacity: 1; transform: none; }
+        #orion-boot .orion-boot__word i { transform: none; } #orion-boot .orion-boot__line { opacity: 1; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="orion-boot" role="status" aria-label="Hollo is starting">
+      <div class="orion-boot__stage">
+        <div class="orion-boot__mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <path class="orion-boot__door" d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8Z" />
+            <circle class="orion-boot__halo" cx="24" cy="26.2" r="8.8" />
+            <path class="orion-boot__arch" pathLength="100" d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+            <path class="orion-boot__star" d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="orion-boot__word" dir="auto"><span id="orion-boot-name">Hollo</span><i>.</i></div>
+        <script>
+          try { var n = localStorage.getItem('orion.bootName'); if (n) document.getElementById('orion-boot-name').textContent = n; } catch (e) {}
+        </script>
+        <div class="orion-boot__line"></div>
+      </div>
+      <p class="orion-boot__note">Waking up your assistant…</p>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

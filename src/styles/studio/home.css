@@ -1,0 +1,56 @@
+/* Studio — Home (src/components/views/HomeView.tsx, ListenIn.tsx, PackagesCard.tsx).
+   .home-grid, .welcome, .greeting, .studio-stage, .ask-area/.compose,
+   .prompt-options, .home-inbox, .latest-reply, .brief-card, .glance-grid. The concept's viewport
+   breakpoints (1150 / 950 / 800 / 650 px, sidebar included) become container queries on the scroll
+   area, so they follow the space Home actually gets (desktop window, narrow window or phone).
+   Tokens fall back to the general app vars so older themes still render. */
+
+/* ---------- Grid ---------- */
+
+/* ---------- Stage (.welcome) ---------- */
+
+/* ---------- Ask bar (.ask-area + .compose.ask-bar) ---------- */
+/* Model, new/continue chat and delegate — the app's extras, kept quiet at the end of the row */
+
+/* ---------- Private inbox (.home-inbox) ---------- */
+/* The mini list fills the card and "Open inbox" sits at the bottom, as in the concept */
+
+/* ---------- Section heads (.section-head) ---------- */
+
+/* ---------- From Hollo (.latest-reply) ---------- */
+
+/* ---------- Listen in (.brief-card) ---------- */
+@keyframes home-wave {
+  to {
+    transform: scaleY(0.45);
+  }
+}
+
+/* ---------- At a glance (.glance-grid) ---------- */
+/* The glance tiles and the package tile share one grid (as in the concept); "For you today" spans it. */
+/* Concept order: glance tiles, then the package tile, then "For you today" ideas */
+
+/* Package tile — the concept's "Package tracking" glance card */
+
+/* Fallback quick actions (when no glance board is passed in) */
+
+/* ---------- Concept @media (max-width: 1150px) — Home gets ≤ ~965px ---------- */
+
+/* ---------- Concept @media (max-width: 950px) — Home gets ≤ ~800px ---------- */
+
+/* ---------- Concept @media (max-width: 800px) — one column ---------- */
+
+/* ---------- Concept @media (max-width: 650px) — the phone ---------- */
+
+/* ---------- From Hollo: the latest reply, tidy at every width ----------
+   Desktop: mark beside the eyebrow and the text (like the concept).
+   Phone: mark + eyebrow on one line, the reply uses the card's full width below. */
+
+/* Ends the voice conversation on the home screen (the mic turns off) */
+
+/* What Hollo is saying right now, one sentence at a time, in step with the voice */
+.orion-caption { animation: orion-caption-in 220ms ease both; unicode-bidi: plaintext; }
+@keyframes orion-caption-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .orion-caption { animation: none; } }
+
+/* The microphone sends silence: hard to miss, not a small grey note */

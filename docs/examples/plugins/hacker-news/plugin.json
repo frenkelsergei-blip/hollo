@@ -1,0 +1,30 @@
+{
+  "apiVersion": 1,
+  "id": "hacker-news",
+  "name": "Hacker News",
+  "description": "Search Hacker News from chat, and add startup and programming stories to Discover.",
+  "version": "1.0.0",
+  "discoverTopics": [
+    "Startups",
+    { "label": "Programming", "query": "programming language release OR open source project", "terms": ["programming", "rust", "python", "typescript", "open source"] }
+  ],
+  "http": {
+    "baseUrl": "https://hn.algolia.com/api/v1",
+    "healthEndpoint": "/search?query=test&hitsPerPage=1",
+    "actions": [
+      {
+        "name": "search",
+        "description": "Search Hacker News stories by words; returns titles, links, points and comment counts",
+        "method": "GET",
+        "path": "/search",
+        "paramsSchema": { "query": "string", "tags": "string? (story, comment, ask_hn, show_hn)" }
+      },
+      {
+        "name": "front_page",
+        "description": "The stories on the Hacker News front page right now",
+        "method": "GET",
+        "path": "/search?tags=front_page"
+      }
+    ]
+  }
+}

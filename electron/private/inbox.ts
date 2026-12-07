@@ -1,0 +1,585 @@
+/**
+ * Hollo's private inbox: watches WhatsApp and Telegram on this computer and tells you what needs you —
+ *  - reply reminders ("Mom has waited 3 hours for your reply") — no message text shown
+ *  - from groups you choose (e.g. the kindergarten group): dates, requests and deadlines, with an
+ *    offer to put events on your calendar
+ *  - from channels you choose (deals, news): picks that match your interests, with a link to the post
+ *
+ * Everything here runs on this computer. Message text is only ever given to LOCAL models
+ * (quickLocalComplete / routeAndExecute with privateData). Nothing is sent anywhere.
+ */
+import { Notification } from 'electron';
+import { getStore } from '../store';
+import { InboxItem, HolloAppState, PrivateChatInfo } from '../types';
+import { quickLocalComplete } from '../engine/modelRouter';
+import { pruneUnchosenNudges, replyReminderAllowed } from '../engine/replyRules';
+import { whatsappSource } from './whatsapp';
+import { telegramSource } from './telegram';
+import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
+import { fitBatch } from '../engine/inboxBatch';
+
+type WaMessage = SourceMessage;
+let testSources: MessageSource[] | null = null;
+/** Tests: replace the real sources */
+export function setTestSources(sources: MessageSource[] | null): void {
+  testSources = sources;
+}
+
+function sourcesFor(state: HolloAppState): MessageSource[] {
+  if (testSources) return testSources;
+  return [state.privacy.whatsappEnabled ? whatsappSource : null, state.privacy.telegramEnabled ? telegramSource : null].filter(
+    (s): s is MessageSource => Boolean(s)
+  );
+}
+
+function sourceById(id: 'whatsapp' | 'telegram'): MessageSource {
+  return testSources?.find((s) => s.id === id) || (id === 'telegram' ? telegramSource : whatsappSource);
+}
+
+function readMessages(chatId: string, opts: ReadOpts): Promise<SourceMessage[]> {
+  return sourceById(sourceOf(chatId)).readMessages(chatId, opts);
+}
+
+const SOURCE_NAME = { whatsapp: 'WhatsApp', telegram: 'Telegram' } as const;
+
+const SCAN_EVERY_MS = 5 * 60_000;
+const DAY = 24 * 3600_000;
+const KEEP_ITEMS_MS = 14 * DAY;
+const KEEP_PICKS_MS = 2 * DAY;
+
+let timer: NodeJS.Timeout | null = null;
+let scanning: Promise<void> | null = null;
+let onChange: (() => void) | null = null;
+let onOpen: (() => void) | null = null;
+
+// ---------- Wording (Hebrew: what you speak with Hollo) ----------
+
+export function waitedFor(ms: number): string {
+  const h = Math.floor(ms / 3600_000);
+  if (h < 1) return 'פחות משעה';
+  if (h === 1) return 'שעה';
+  if (h === 2) return 'שעתיים';
+  if (h < 24) return `${h} שעות`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? 'יום' : d === 2 ? 'יומיים' : `${d} ימים`;
+}
+
+export function inQuietHours(from: string, to: string, now = new Date()): boolean {
+  const mins = (t: string) => {
+    const [h, m] = t.split(':').map((n) => parseInt(n, 10));
+    return (h || 0) * 60 + (m || 0);
+  };
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const a = mins(from);
+  const b = mins(to);
+  return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
+}
+
+function formatForModel(msgs: WaMessage[]): string {
+  return msgs
+    .map((m) => {
+      const d = new Date(m.at);
+      const stamp = d.toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return `[${stamp}] ${m.sender}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`;
+    })
+    .join('\n');
+}
+
+/** Small models get weekday math wrong — give them a lookup table: "Fri 2026-12-04 (this Friday)…" */
+function calendarTable(today: Date): string {
+  const rows: string[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+    const iso = localIso(d);
+    const tag = i === 0 ? ' = TODAY' : i === 1 ? ' = tomorrow' : '';
+    rows.push(`${d.toLocaleDateString('en-US', { weekday: 'long' })} ${iso}${tag}`);
+  }
+  return rows.join('\n');
+}
+
+function localIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function shiftDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return localIso(new Date(y, m - 1, d + days));
+}
+
+/**
+ * Local model call with one retry. LM Studio can fail when a previous (timed-out) request is still
+ * running, so wait a little before trying again.
+ */
+async function askLocal(state: HolloAppState, system: string, user: string, timeoutMs: number): Promise<string | null> {
+  const first = await quickLocalComplete(state, system, user, timeoutMs);
+  if (first) return first;
+  await new Promise((r) => setTimeout(r, 4000));
+  return quickLocalComplete(state, system, user, timeoutMs);
+}
+
+function parseJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1)) as T;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Reply reminders ----------
+
+/** The last messages of a chat, or null when they can't be read */
+async function lastMessages(chat: PrivateChatInfo): Promise<WaMessage[] | null> {
+  try {
+    return await readMessages(chat.id, { limit: 8 });
+  } catch {
+    return null;
+  }
+}
+
+/** One line of their last message, for the Needs you row (read on this computer, kept short) */
+export function previewOf(msgs: WaMessage[] | null): string | undefined {
+  const last = [...(msgs || [])].reverse().find((m) => !m.fromMe && m.text.trim());
+  return last ? last.text.replace(/\s+/g, ' ').trim().slice(0, 120) : undefined;
+}
+
+/** Ask the local model whether the last messages expect an answer ("thanks 👍" doesn't). */
+async function needsReply(state: HolloAppState, msgs: WaMessage[] | null): Promise<boolean | null> {
+  if (!msgs || msgs.length === 0) return null;
+  const raw = await askLocal(
+    state,
+    'You look at the end of a private chat. Decide if the other person is waiting for a reply from "Me" (a question, a request, something that expects an answer, or a message that would be rude to leave unanswered). Messages like "thanks", "ok", "👍", "good night", or forwarded links usually do not need a reply. Answer with exactly one word: YES or NO.',
+    formatForModel(msgs),
+    60000
+  );
+  if (!raw) return null;
+  return /\bYES\b/i.test(raw) ? true : /\bNO\b/i.test(raw) ? false : null;
+}
+
+async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[]): Promise<InboxItem[]> {
+  const p = state.privacy;
+  const now = Date.now();
+  const threshold = Math.max(0.5, p.replyNudgeHours) * 3600_000;
+  if (p.replyPaused) return [];
+  const important = new Set(p.importantChats);
+  const isReadable = readable(state);
+  const existing = new Map(state.inbox.items.map((i) => [i.id, i]));
+  const fresh: InboxItem[] = [];
+  // A few model checks per scan (most recent chats first); the rest wait for the next scan
+  let checks = 0;
+  for (const chat of chats) {
+    if (chat.isGroup || chat.isChannel || chat.lastFromMe) continue;
+    if (!isReadable(chat)) continue;
+    // Only people you chose (or everyone, if you switched an app to Everyone)
+    if (!replyReminderAllowed(p, chat)) continue;
+    const waited = now - chat.lastAt;
+    if (waited < threshold || waited > 7 * DAY) continue;
+    const id = `${chat.source === 'telegram' ? 'tg' : 'wa'}-nudge-${chat.id}-${chat.lastAt}`;
+    if (existing.has(id)) continue;
+    // People you marked important always count; for everyone else, skip chats that don't need an answer
+    if (!important.has(chat.id) && checks >= 6) continue;
+    if (!important.has(chat.id)) checks += 1;
+    const msgs = await lastMessages(chat);
+    const verdict = important.has(chat.id) ? true : await needsReply(state, msgs);
+    // Model unavailable: don't guess for people you didn't mark — ask again next scan
+    if (verdict === null && !important.has(chat.id)) continue;
+    fresh.push({
+      id,
+      source: chat.source,
+      kind: 'reply_nudge',
+      chatId: chat.id,
+      chatName: chat.name,
+      title: `${chat.name} מחכה לתשובה שלך כבר ${waitedFor(waited)}`,
+      detail: previewOf(msgs),
+      at: chat.lastAt,
+      // The local model said no reply is needed: keep the verdict (so we don't ask again), but don't show it
+      status: verdict === false ? 'dismissed' : 'new',
+      createdAt: now,
+    });
+  }
+  return fresh;
+}
+
+// ---------- Watched groups ----------
+
+interface Extracted {
+  items?: Array<{ type?: string; title?: string; date?: string; time?: string; detail?: string }>;
+}
+
+async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
+  const read = await readMessages(chat.id, { sinceMs: since, limit: 150, fromSince: true });
+  const theirs = read.filter((m) => !m.fromMe);
+  if (theirs.length === 0) return { items: [], cursor: read.length ? read[read.length - 1].at : since };
+  // As many as the model can read; the rest waits for the next scan (the cursor stops where it read)
+  const { batch: msgs, cursor } = fitBatch(theirs, read, since, (m) => formatForModel([m]).length, 9000);
+  const today = new Date();
+  const ask = () => askLocal(
+    state,
+    [
+      `You help a busy parent not miss things in a ${SOURCE_NAME[chat.source]} group ("${chat.name}"). Read the new messages and list ONLY what he must act on or know:`,
+      '- events with a day or time (meeting, party, trip, show, early pickup, closed day)',
+      '- requests to the parents or to everyone (bring something, pay, sign, reply, volunteer)',
+      '- deadlines and changes to the usual schedule',
+      'Ignore greetings, thanks, chit-chat, photos and anything already over.',
+      `Dates: "Friday" or "this Friday" means the NEXT Friday on or after the day the message was sent — never an earlier one. Use this calendar:\n${calendarTable(today)}`,
+      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"short line in Hebrew","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","detail":"one short sentence in Hebrew"}]}',
+      'If there is nothing important, reply {"items":[]}.',
+    ].join('\n'),
+    formatForModel(msgs),
+    120000
+  );
+  let raw = await ask();
+  // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
+  const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
+    msgs.map((m) => m.text).join(' ')
+  );
+  if (looksImportant && (parseJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask();
+  if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
+  const parsed = parseJson<Extracted>(raw);
+  if (!parsed) return null; // local model unavailable — try again next scan, from the same point
+  const now = Date.now();
+  const seen = new Set(state.inbox.items.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
+  const items: InboxItem[] = [];
+  for (const it of parsed.items || []) {
+    const title = String(it.title || '').trim().slice(0, 140);
+    if (!title) continue;
+    let date = /^\d{4}-\d{2}-\d{2}$/.test(String(it.date || '')) ? String(it.date) : undefined;
+    // An event can't be before the message announcing it (the model picked last week's Friday): move it on a week
+    const sentDay = localIso(new Date(msgs[0].at));
+    while (date && date < sentDay) date = shiftDays(date, 7);
+    // Already over — nothing to do about it
+    if (it.type === 'event' && date && date < localIso(new Date())) continue;
+    const time = /^\d{1,2}:\d{2}$/.test(String(it.time || '')) ? String(it.time) : undefined;
+    const key = `${chat.id}|${title}|${date || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const isEvent = it.type === 'event' && Boolean(date);
+    items.push({
+      id: `grp-${chat.id}-${now}-${items.length}`,
+      source: chat.source,
+      kind: isEvent ? 'group_event' : 'group_note',
+      chatId: chat.id,
+      chatName: chat.name,
+      title,
+      detail: String(it.detail || '').trim().slice(0, 300) || undefined,
+      at: cursor,
+      event: isEvent ? { title, date, time } : undefined,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  return { items, cursor };
+}
+
+// ---------- Channels: picks by your interests ----------
+
+interface Picked {
+  picks?: Array<{ n?: number; title?: string; why?: string }>;
+}
+
+function linkKey(item: { chatId?: string; link?: string }): string {
+  return `${item.chatId || ''}|${item.link || ''}`;
+}
+
+/** Drops cards whose link (within the same chat) already has a card, newest list first */
+function dedupeByLink(items: InboxItem[]): InboxItem[] {
+  const seen = new Set<string>();
+  return items.filter((i) => {
+    if (!i.link) return true;
+    const key = linkKey(i);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function scanPicks(
+  state: HolloAppState,
+  channels: Array<{ chat: PrivateChatInfo; since: number }>
+): Promise<{ items: InboxItem[]; cursors: Record<string, number> } | null> {
+  const interests = (state.privacy.pickInterests || state.profile.interests || '').trim();
+  if (!interests) return { items: [], cursors: {} };
+  const posts: Array<{ chat: PrivateChatInfo; msg: SourceMessage }> = [];
+  const cursors: Record<string, number> = {};
+  for (const { chat, since } of channels) {
+    const read = await readMessages(chat.id, { sinceMs: since, limit: 40, fromSince: true });
+    const wanted = read.filter((m) => !m.fromMe && m.text.length > 15 && !/^\[(photo|file|message)\]$/.test(m.text));
+    // At most 25 posts a channel and 80 in all; what doesn't fit is read next scan, not dropped
+    const room = Math.max(0, 80 - posts.length);
+    if (room === 0) {
+      cursors[chat.id] = since;
+      continue;
+    }
+    const fit = fitBatch(wanted, read, since, () => 0, Infinity, Math.min(25, room));
+    cursors[chat.id] = fit.cursor;
+    for (const msg of fit.batch) posts.push({ chat, msg });
+  }
+  if (posts.length === 0) return { items: [], cursors };
+  const list = posts
+    .map((p, i) => `#${i + 1} [${p.chat.name}] ${p.msg.text.replace(/\s+/g, ' ').slice(0, 500)}`)
+    .join('\n');
+  const batch = posts;
+  const raw = await askLocal(
+    state,
+    [
+      'You scan new posts from channels the user follows (deals, shopping, news) and pick what he would really want to see.',
+      `He is interested in: ${interests}`,
+      'Pick at most 5 posts: a good deal on something he wants, or a product / news item that clearly matches his interests. Skip everything else (unrelated deals, generic ads, repeats).',
+      'Reply with JSON only: {"picks":[{"n":<post number>,"title":"short line in Hebrew: what it is, with the price if there is one","why":"very short reason in Hebrew"}]}',
+      'If nothing fits, reply {"picks":[]}.',
+    ].join('\n'),
+    list,
+    120000
+  );
+  const parsed = parseJson<Picked>(raw);
+  if (!parsed) return null;
+  const now = Date.now();
+  const items: InboxItem[] = [];
+  const seenLinks = new Set(state.inbox.items.filter((i) => i.link).map(linkKey));
+  for (const pick of (parsed.picks || []).slice(0, 5)) {
+    const post = batch[Number(pick.n) - 1];
+    const title = String(pick.title || '').trim().slice(0, 160);
+    if (!post || !title) continue;
+    // The same post is often forwarded twice in one channel: one card per link per chat
+    if (post.msg.link) {
+      const key = linkKey({ chatId: post.chat.id, link: post.msg.link });
+      if (seenLinks.has(key)) continue;
+      seenLinks.add(key);
+    }
+    const cleanSnippet = post.msg.text
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+    const why = String(pick.why || '').trim().slice(0, 120);
+    const detail = cleanSnippet && cleanSnippet.length > why.length + 12 ? cleanSnippet : why || undefined;
+    items.push({
+      id: `pick-${post.chat.id}-${post.msg.id ?? post.msg.at}`,
+      source: post.chat.source,
+      kind: 'pick',
+      chatId: post.chat.id,
+      chatName: post.chat.name,
+      title,
+      detail,
+      at: post.msg.at,
+      link: post.msg.link,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  return { items, cursors };
+}
+
+// ---------- Scan ----------
+
+function notifyNew(state: HolloAppState, items: InboxItem[]): void {
+  const p = state.privacy;
+  const shown = items.filter((i) => i.status === 'new');
+  if (!p.notify || shown.length === 0 || !Notification.isSupported() || inQuietHours(p.quietFrom, p.quietTo)) return;
+  const first = shown[0];
+  const n = new Notification({
+    title: shown.length === 1 ? (first.kind === 'reply_nudge' ? `Hollo · ${SOURCE_NAME[first.source]}` : first.kind === 'pick' ? 'Hollo · Found for you' : `Hollo · ${first.chatName}`) : `Hollo · ${shown.length} things for you`,
+    body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),
+    silent: false,
+  });
+  n.on('click', () => onOpen?.());
+  n.show();
+}
+
+async function scanInner(opts: { notify: boolean }): Promise<void> {
+  const store = getStore();
+  const state = store.getState();
+  const now = Date.now();
+  const sources = sourcesFor(state);
+  const statusPatch: Partial<Record<'whatsapp' | 'telegram', HolloAppState['inbox']['whatsapp'] | HolloAppState['inbox']['telegram']>> = {};
+  const chats: PrivateChatInfo[] = [];
+  const failed = new Set<string>();
+  for (const id of ['whatsapp', 'telegram'] as const) {
+    const src = sources.find((s) => s.id === id);
+    if (!src) {
+      statusPatch[id] = { status: 'off', detail: 'Off', checkedAt: now };
+      continue;
+    }
+    try {
+      const access = await src.access();
+      if (access.status !== 'ok') {
+        statusPatch[id] = { status: access.status as never, detail: access.detail, checkedAt: now, account: access.account };
+        failed.add(id);
+        continue;
+      }
+      const list = (await src.readChats()).slice(0, 400);
+      chats.push(...list);
+      statusPatch[id] = { status: 'ok', detail: `${access.detail} · ${list.length} chats`, checkedAt: now, account: access.account };
+    } catch (err) {
+      statusPatch[id] = { status: 'error', detail: `Could not read ${src.label}: ${(err as Error).message}`.slice(0, 200), checkedAt: now };
+      failed.add(id);
+    }
+  }
+  store.updateState((d) => {
+    d.inbox.whatsapp = { ...d.inbox.whatsapp, ...(statusPatch.whatsapp as HolloAppState['inbox']['whatsapp']) };
+    d.inbox.telegram = { ...(d.inbox.telegram || { status: 'off', detail: '', checkedAt: 0 }), ...(statusPatch.telegram as HolloAppState['inbox']['telegram']) };
+  });
+  // A source that failed this time keeps its last chat list (so pickers and context don't flicker)
+  const kept = store.getState().inbox.chats.filter((c) => failed.has(c.source || 'whatsapp'));
+  const allChats = [...chats, ...kept].sort((a, b) => b.lastAt - a.lastAt);
+  if (sources.length === 0 || (chats.length === 0 && kept.length === 0)) {
+    store.updateState((d) => {
+      d.inbox.chats = allChats;
+    });
+    onChange?.();
+    if (chats.length === 0) return;
+  }
+  const byId = new Map(allChats.map((c) => [c.id, c]));
+  const live = new Set(chats.map((c) => c.source));
+  store.updateState((d) => {
+    d.inbox.chats = allChats;
+    // You answered (or a newer message replaced it): the reminder is done
+    for (const item of d.inbox.items) {
+      if (item.kind !== 'reply_nudge' || item.status !== 'new' || !live.has(item.source)) continue;
+      const c = byId.get(item.chatId);
+      if (!c || c.lastFromMe || c.lastAt !== item.at) item.status = 'done';
+    }
+    d.inbox.items = d.inbox.items.filter((i) => now - i.createdAt < (i.kind === 'pick' ? KEEP_PICKS_MS : KEEP_ITEMS_MS));
+    // Reminders about people you didn't choose (or no longer choose) go away
+    d.inbox.items = pruneUnchosenNudges(d.inbox.items, d.privacy);
+  });
+  onChange?.();
+
+  const added: InboxItem[] = [];
+  const nudges = await updateReplyNudges(store.getState(), chats.filter((c) => live.has(c.source)));
+  added.push(...nudges);
+
+  const cursors: Record<string, number> = {};
+  for (const gid of store.getState().privacy.watchedGroups) {
+    const chat = byId.get(gid);
+    if (!chat) continue;
+    const since = store.getState().inbox.groupCursor[gid] || now - 3 * DAY;
+    if (chat.lastAt <= since || !live.has(chat.source)) continue;
+    try {
+      const res = await scanGroup(store.getState(), chat, since);
+      if (!res) continue;
+      cursors[gid] = res.cursor;
+      added.push(...res.items);
+    } catch (err) {
+      console.warn('[inbox] group scan failed:', (err as Error).message);
+    }
+  }
+
+  // Channels you chose for picks (deals, news): one batch, matched to your interests
+  const pickTargets = store
+    .getState()
+    .privacy.pickChannels.map((id) => byId.get(id))
+    .filter((c): c is PrivateChatInfo => Boolean(c) && live.has(c!.source))
+    .map((chat) => ({ chat, since: store.getState().inbox.groupCursor[chat.id] || now - DAY }))
+    .filter((t) => t.chat.lastAt > t.since);
+  if (pickTargets.length) {
+    try {
+      const res = await scanPicks(store.getState(), pickTargets);
+      if (res) {
+        Object.assign(cursors, res.cursors);
+        added.push(...res.items);
+      }
+    } catch (err) {
+      console.warn('[inbox] picks scan failed:', (err as Error).message);
+    }
+  }
+
+  if (added.length > 0 || Object.keys(cursors).length > 0) {
+    store.updateState((d) => {
+      d.inbox.items = dedupeByLink([...added, ...d.inbox.items]).slice(0, 300);
+      d.inbox.groupCursor = { ...d.inbox.groupCursor, ...cursors };
+    });
+    onChange?.();
+    if (opts.notify) notifyNew(store.getState(), added);
+  }
+}
+
+/** Run a scan now (one at a time). */
+export function scanPrivateInbox(opts: { notify?: boolean } = {}): Promise<void> {
+  if (scanning) return scanning;
+  scanning = scanInner({ notify: opts.notify !== false })
+    .catch((err) => console.warn('[inbox] scan failed:', err))
+    .finally(() => {
+      scanning = null;
+    });
+  return scanning;
+}
+
+export function startPrivateInbox(handlers: { onChange: () => void; onOpen: () => void }): void {
+  onChange = handlers.onChange;
+  onOpen = handlers.onOpen;
+  if (timer) return;
+  setTimeout(() => void scanPrivateInbox(), 20_000);
+  timer = setInterval(() => void scanPrivateInbox(), SCAN_EVERY_MS);
+}
+
+export function stopPrivateInbox(): void {
+  if (timer) clearInterval(timer);
+  timer = null;
+}
+
+// ---------- Chat: "who haven't I answered?", "what's new in the kindergarten group?" ----------
+
+const PRIVATE_WORDS =
+  /(טלגרם|telegram|וואטסאפ|ווטסאפ|ווטסאפ|וואצאפ|ווצאפ|whats\s?app|הודעות|הודעה|לא עניתי|לא ענית|מחכה לתשובה|מחכים לתשובה|מי כתב|כתבו לי|כתב לי|כתבה לי|unanswered|haven'?t (?:i )?(?:answered|replied)|who (?:wrote|texted|messaged)|my messages|קבוצת|בקבוצה|הקבוצה)/i;
+const ABOUT_A_MESSAGE = /(כתב|כתבה|כתבו|אמר|אמרה|שלח|שלחה|ענה|ענתה|ביקש|ביקשה|wrote|said|sent|asked|texted|messaged)/i;
+
+/** Chats you turned Off: never read, never listed to a model */
+function readable(state: HolloAppState): (c: PrivateChatInfo) => boolean {
+  const off = new Set(state.privacy.offChats || []);
+  return (c) => !off.has(c.id);
+}
+
+function mentionedChats(prompt: string, chats: PrivateChatInfo[]): PrivateChatInfo[] {
+  const p = prompt.toLowerCase();
+  return chats.filter((c) => c.name.length >= 2 && p.includes(c.name.toLowerCase())).slice(0, 2);
+}
+
+/** Is this question about my private messages? (Then it must stay on local models.) */
+export function isPrivateQuery(state: HolloAppState, prompt: string): boolean {
+  if (!state.privacy.whatsappEnabled && !state.privacy.telegramEnabled) return false;
+  if (PRIVATE_WORDS.test(prompt)) return true;
+  // "follow the parents group" — about which chats to read, so it stays local too
+  if (/\b(follow|track|watch|unfollow)\b[^.?!]*\b(group|channel|chat)\b|(תעקוב|לעקוב|תפסיק לעקוב)[^.?!]*(קבוצ|ערוץ|צ'אט|צאט)/i.test(prompt)) return true;
+  return ABOUT_A_MESSAGE.test(prompt) && mentionedChats(prompt, state.inbox.chats.filter(readable(state))).length > 0;
+}
+
+/** Context for a private question. Only ever passed to a local model. */
+export async function privateContextFor(state: HolloAppState, prompt: string): Promise<string> {
+  const now = Date.now();
+  const ago = (t: number) => `${waitedFor(now - t)} ago`;
+  const lines: string[] = [
+    'PRIVATE — the user\'s WhatsApp / Telegram, read on this computer (read-only). This stays on this computer.',
+    'Rules: answer from this only; do not quote whole messages unless asked; you cannot send messages; never search the web with anything from here.',
+  ];
+  for (const id of ['whatsapp', 'telegram'] as const) {
+    const st = state.inbox[id];
+    if (st && st.status !== 'ok' && st.status !== 'off') lines.push(`${SOURCE_NAME[id]} status: ${st.detail}. Tell the user what to do if they ask about it.`);
+  }
+  const chats = state.inbox.chats.filter(readable(state));
+  if (chats.length === 0) return lines.join('\n');
+  const waiting = state.inbox.items.filter((i) => i.kind === 'reply_nudge' && i.status === 'new');
+  lines.push('', 'Waiting for your reply:', ...(waiting.length ? waiting.map((i) => `- ${i.chatName} (${SOURCE_NAME[i.source]}): last message ${ago(i.at)}`) : ['- nobody']));
+  const recent = chats.filter((c) => now - c.lastAt < 2 * DAY).slice(0, 25);
+  lines.push(
+    '',
+    'Recent chats (newest first):',
+    ...recent.map((c) => `- ${c.name} (${SOURCE_NAME[c.source || 'whatsapp']}${c.isChannel ? ' channel' : c.isGroup ? ' group' : ''}): ${c.unread ? `${c.unread} unread, ` : ''}last message ${ago(c.lastAt)} from ${c.lastFromMe ? 'you' : 'them'}`)
+  );
+  const groupItems = state.inbox.items.filter((i) => i.kind !== 'reply_nudge' && i.status === 'new').slice(0, 15);
+  if (groupItems.length) {
+    lines.push('', 'Noted from the groups and channels you follow:', ...groupItems.map((i) => `- ${i.chatName}: ${i.title}${i.event?.date ? ` (${i.event.date}${i.event.time ? ' ' + i.event.time : ''})` : ''}${i.detail ? ` — ${i.detail}` : ''}`));
+  }
+  for (const chat of mentionedChats(prompt, chats)) {
+    try {
+      const msgs = await readMessages(chat.id, { limit: 40 });
+      lines.push('', `Latest messages in "${chat.name}":`, formatForModel(msgs));
+    } catch {
+      /* unreadable right now */
+    }
+  }
+  return lines.join('\n');
+}

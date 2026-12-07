@@ -1,0 +1,190 @@
+/**
+ * The morning brief: written once a day, early, by a local model (it reads your messages),
+ * then spoken the first time you talk to Hollo that morning — or at the scheduled brief time
+ * if you're at the Mac.
+ */
+import { DailyBrief } from '../types';
+import { getStore } from '../store';
+import { executeConnectorAction } from '../connectors/registry';
+import { routeAndExecute } from './modelRouter';
+import { extractAndStripActions } from './actionExecutor';
+import { myDay } from '../extensions';
+import { assistantNameOf, userLabel, userNameOf } from './persona';
+import { getWidgetData } from './widgetData';
+import { cachedRecommendations, userWritesHebrew } from './recommendations';
+
+export function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function minutesOf(t: string | undefined, fallback: number): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+}
+
+/** Morning = from your wake time (default 06:00) until 13:00. */
+export function isMorning(now = new Date()): boolean {
+  const wake = minutesOf(getStore().getState().profile.wakeTime, 6 * 60);
+  const cur = now.getHours() * 60 + now.getMinutes();
+  return cur >= wake && cur < 13 * 60;
+}
+
+/** Should the next conversation start with today's brief? */
+export function briefDue(): boolean {
+  const b = getStore().getState().dailyBrief;
+  return isMorning() && !(b && b.date === localDay() && b.spokenAt);
+}
+
+export function markBriefSpoken(): void {
+  getStore().updateState((d) => {
+    if (d.dailyBrief && d.dailyBrief.date === localDay()) d.dailyBrief.spokenAt = Date.now();
+  });
+}
+
+const timeOf = (iso: string) => {
+  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
+  return { d, hm: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) };
+};
+
+/** Everything the brief can mention, as plain facts. Includes private message metadata → local model only. */
+async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] } }> {
+  const state = getStore().getState();
+  const today = localDay();
+  const tomorrow = localDay(new Date(Date.now() + 86400000));
+  const facts: string[] = [];
+  const he: string[] = [];
+  const en: string[] = [];
+
+  // Suggestions take a model call (often a minute with a cold local model): the brief uses the
+  // ones already computed and never waits for them
+  const recs = cachedRecommendations();
+  const [weather, day, sportsRes, newsRes] = await Promise.all([
+    state.connectorEnabled.weather !== false ? executeConnectorAction('weather', 'get_weather', {}).catch(() => null) : null,
+    myDay(state, true),
+    getWidgetData('sports_next', {}).catch(() => null),
+    getWidgetData('news', {}).catch(() => null),
+  ]);
+
+  if (weather?.ok) facts.push(`Weather: ${weather.summary}`);
+
+  const fresh = getStore().getState();
+  if (day) {
+    const todayEvents = day.events.filter((e) => !e.date || e.date === today);
+    const tomorrowEvents = day.events.filter((e) => e.date === tomorrow);
+    const openTasks = day.tasks;
+    if (!day.live) facts.push(`${day.source} is not connected right now — the calendar below may be out of date.`);
+    facts.push(`Their calendar today: ${todayEvents.map((e) => `${e.time || ''} ${e.title}`.trim()).join('; ') || 'nothing'}`);
+    if (tomorrowEvents.length) facts.push(`Tomorrow: ${tomorrowEvents.slice(0, 4).map((e) => `${e.time || ''} ${e.title}`.trim()).join('; ')}`);
+    facts.push(`Their tasks today${day.note ? ` (${day.note})` : ''}: ${openTasks.slice(0, 8).map((t) => t.title).join('; ') || 'none'}`);
+    he.push(todayEvents.length ? `ביומן היום: ${todayEvents.slice(0, 3).map((e) => `${e.title}${e.time ? ` ב-${e.time}` : ''}`).join(', ')}.` : 'אין לך היום כלום ביומן.');
+    en.push(todayEvents.length ? `On your calendar today: ${todayEvents.slice(0, 3).map((e) => `${e.title}${e.time ? ` at ${e.time}` : ''}`).join(', ')}.` : 'Nothing on your calendar today.');
+    if (openTasks.length) {
+      he.push(`משימות שלך: ${openTasks.slice(0, 3).map((t) => t.title).join(', ')}.`);
+      en.push(`Your tasks: ${openTasks.slice(0, 3).map((t) => t.title).join(', ')}.`);
+    }
+  }
+
+  // Messages: who waits for you, what came up in your groups (names only — never message text)
+  const items = (fresh.inbox?.items || []).filter((i) => i.status === 'new');
+  const waiting = items.filter((i) => i.kind === 'reply_nudge');
+  const groupDates = items.filter((i) => i.kind === 'group_event' || i.kind === 'group_note');
+  const picks = items.filter((i) => i.kind === 'pick');
+  if (waiting.length) {
+    facts.push(`Waiting for his reply: ${waiting.slice(0, 5).map((i) => i.chatName).join(', ')}`);
+    he.push(`מחכים לתשובה ממך: ${waiting.slice(0, 3).map((i) => i.chatName).join(', ')}.`);
+    en.push(`Waiting for your reply: ${waiting.slice(0, 3).map((i) => i.chatName).join(', ')}.`);
+  }
+  if (groupDates.length) facts.push(`From his groups: ${groupDates.slice(0, 4).map((i) => `${i.title} (${i.chatName})`).join('; ')}`);
+  if (picks.length) facts.push(`Deals/news picked for him: ${picks.slice(0, 3).map((i) => i.title).join('; ')}`);
+
+  const pk = (fresh.packages || []).filter((p) => !p.delivered && p.lastEventAt > Date.now() - 36 * 3600_000);
+  if (pk.length) facts.push(`Package updates: ${pk.slice(0, 3).map((p) => `${p.label || p.number}: ${p.status}`).join('; ')}`);
+
+  const matches = ((sportsRes?.ok ? sportsRes.data : []) as Array<{ team: string; title: string; when: string }>) || [];
+  const soon = matches.filter((m) => {
+    const { d } = timeOf(m.when);
+    return d.getTime() > Date.now() - 2 * 3600_000 && d.getTime() < Date.now() + 36 * 3600_000;
+  });
+  if (soon.length) {
+    facts.push(`His teams play soon: ${soon.map((m) => `${m.title} at ${timeOf(m.when).hm} ${localDay(timeOf(m.when).d) === today ? 'today' : 'tomorrow'}`).join('; ')}`);
+    he.push(`${soon[0].title} ב-${timeOf(soon[0].when).hm}${localDay(timeOf(soon[0].when).d) === today ? ' היום' : ' מחר'}.`);
+    en.push(`${soon[0].title} at ${timeOf(soon[0].when).hm}${localDay(timeOf(soon[0].when).d) === today ? ' today' : ' tomorrow'}.`);
+  }
+
+  const headlines = ((newsRes?.ok ? newsRes.data : []) as Array<{ title: string }>) || [];
+  if (headlines.length) facts.push(`Top headlines: ${headlines.slice(0, 3).map((h) => h.title).join(' | ')}`);
+  if (recs?.items?.length) facts.push(`Suggestions for him today: ${recs.items.slice(0, 2).map((r) => `${r.title} — ${r.why}`).join('; ')}`);
+
+  return { facts, plain: { he, en } };
+}
+
+let inflight: Promise<DailyBrief> | null = null;
+
+/** Today's brief: the one already written, or a new one. */
+export function getTodayBrief(force = false): Promise<DailyBrief> {
+  const b = getStore().getState().dailyBrief;
+  if (!force && b && b.date === localDay() && b.text) return Promise.resolve(b);
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const state = getStore().getState();
+    const he = userWritesHebrew();
+    const name = (he ? state.persona?.addressAsHe?.trim() : '') || userNameOf(state);
+    const { facts, plain } = await gatherFacts();
+    const greeting = he ? (name ? `בוקר טוב ${name}.` : 'בוקר טוב.') : name ? `Good morning, ${name}.` : 'Good morning.';
+    let text = '';
+    try {
+      const res = await routeAndExecute(
+        'Write my morning brief.',
+        [],
+        state,
+        {
+          voiceMode: true,
+          privateData: true, // it mentions who wrote to him — stays on local models
+          extraSystemContext: [
+            `You are ${assistantNameOf(state)}, ${userLabel(state)}'s personal assistant, speaking his morning brief out loud. Language: ${he ? 'Hebrew (address him in masculine)' : 'English'}.`,
+            `Start with "${greeting}" Then, in natural spoken sentences (no lists, no markdown, no emoji), 70–120 words:`,
+            'the weather in one short line; what is HIS today (calendar, tasks); who is waiting for his reply (names only); a team match if today or tomorrow; one or two headlines worth knowing; end with one helpful suggestion or a question like whether to remind him about something.',
+            'Use only the facts below. Skip anything that is empty. Never mention other family members’ routines. No action tags.',
+            `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.`,
+            'FACTS:',
+            ...facts.map((f) => `- ${f}`),
+          ].join('\n'),
+        }
+      );
+      if (!res.usedOfflineFallback) text = extractAndStripActions(res.text).cleanText.trim();
+    } catch (err) {
+      console.warn('[Hollo morning] local model brief failed', err);
+    }
+    // No local model answered: still give a short, factual brief
+    if (!text || text.length < 30) text = [greeting, ...(he ? plain.he : plain.en)].join(' ');
+    const brief: DailyBrief = { date: localDay(), text, at: Date.now(), lang: he ? 'he' : 'en' };
+    getStore().updateState((d) => {
+      d.dailyBrief = { ...brief, spokenAt: d.dailyBrief?.date === brief.date ? d.dailyBrief.spokenAt : undefined };
+    });
+    return getStore().getState().dailyBrief as DailyBrief;
+  })().finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+/** Writes the brief soon after you wake up, so it's ready the moment you say good morning. */
+export function startMorningBrief(onReady: (b: DailyBrief) => void): void {
+  if (timer) return;
+  const tick = () => {
+    const b = getStore().getState().dailyBrief;
+    if (!isMorning() || (b && b.date === localDay())) return;
+    void getTodayBrief()
+      .then(onReady)
+      .catch((err) => console.warn('[Hollo morning]', err));
+  };
+  timer = setInterval(tick, 5 * 60_000);
+  setTimeout(tick, 20_000);
+}
+
+export function stopMorningBrief(): void {
+  if (timer) clearInterval(timer);
+  timer = null;
+}

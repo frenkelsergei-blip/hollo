@@ -1,0 +1,313 @@
+# Extending Hollo
+
+Hollo is a small core plus plugins. The core is what everyone uses: the companion and chat, the
+Brain, voice, model routing, Settings and the connector layer. Everything else is a plugin you
+turn on, and a plugin whose source isn't connected stays out of sight.
+
+There are four ways to add to Hollo, from the lightest to the most powerful:
+
+| Way | You write | Good for | Runs code? |
+|---|---|---|---|
+| [A plugin manifest](#1-plugin-manifests) | One `plugin.json` | Discover topics; actions on one web API | No |
+| [The Add plugin wizard](#2-the-add-plugin-wizard) | A sentence | The same, written for you | No |
+| [An MCP server](#3-mcp-servers) | Nothing (use an existing server) or a server in any language | Tools from the MCP ecosystem: GitHub, files, databases, browsers | Yes, as its own process |
+| [An extension](#4-extensions-for-your-own-build) | TypeScript and React inside your fork | Screens, dashboard cards, background work, your own connector | Yes, inside the app |
+
+**Contents**
+
+1. [Plugin manifests](#1-plugin-manifests)
+2. [The Add plugin wizard](#2-the-add-plugin-wizard)
+3. [MCP servers](#3-mcp-servers)
+4. [Extensions for your own build](#4-extensions-for-your-own-build)
+5. [How plugins appear and hide](#5-how-plugins-appear-and-hide)
+6. [Built-in connectors](#6-built-in-connectors)
+7. [Remote access for plugins (Tailscale)](#7-remote-access-for-plugins-tailscale)
+8. [Idea: character plugins](#8-idea-character-plugins)
+
+---
+
+## 1. Plugin manifests
+
+A plugin you add is a folder in `~/.hollo/plugins` with a `plugin.json` inside:
+
+```
+~/.hollo/plugins/
+  hacker-news/
+    plugin.json
+```
+
+(`%USERPROFILE%\.hollo\plugins` on Windows.) The folder is outside the app, so updates never touch
+it. Settings → Plugins → **Open folder** opens it, and **Reload** reads it again.
+
+### A complete example
+
+This is [docs/examples/plugins/hacker-news/plugin.json](examples/plugins/hacker-news/plugin.json):
+
+```json
+{
+  "apiVersion": 1,
+  "id": "hacker-news",
+  "name": "Hacker News",
+  "description": "Search Hacker News from chat, and add startup and programming stories to Discover.",
+  "version": "1.0.0",
+  "discoverTopics": [
+    "Startups",
+    { "label": "Programming", "query": "programming language release OR open source project", "terms": ["programming", "rust", "python", "typescript", "open source"] }
+  ],
+  "http": {
+    "baseUrl": "https://hn.algolia.com/api/v1",
+    "healthEndpoint": "/search?query=test&hitsPerPage=1",
+    "actions": [
+      {
+        "name": "search",
+        "description": "Search Hacker News stories by words; returns titles, links, points and comment counts",
+        "method": "GET",
+        "path": "/search",
+        "paramsSchema": { "query": "string", "tags": "string? (story, comment, ask_hn, show_hn)" }
+      },
+      {
+        "name": "front_page",
+        "description": "The stories on the Hacker News front page right now",
+        "method": "GET",
+        "path": "/search?tags=front_page"
+      }
+    ]
+  }
+}
+```
+
+Try it:
+
+```bash
+mkdir -p ~/.hollo/plugins
+cp -R docs/examples/plugins/hacker-news ~/.hollo/plugins/
+```
+
+Then Settings → Plugins → **Reload**, and turn **Hacker News** on. Ask "what's on the Hacker News
+front page?". Hollo shows the call it wants to make and waits for your OK.
+
+### Fields
+
+| Field | Required | What it is |
+|---|---|---|
+| `apiVersion` | yes | The plugin API it was written for. Today: `1`. |
+| `id` | yes | Lowercase letters, digits and dashes, 2 to 41 characters. Must not clash with a built-in plugin. |
+| `name` | yes | Shown in Settings and in chat |
+| `description` | | One or two sentences; the model reads it too |
+| `version` | | Your plugin's own version |
+| `discoverTopics` | one of these two | Up to 12 topics for Discover: a known topic name (`"Startups"`, `"Tech"`) or `{ "label", "query", "terms" }` with a search of its own. `terms` are words that mark a story as on-topic. |
+| `http` | one of these two | Actions on one web API (below) |
+
+### HTTP actions
+
+| Field | What it is |
+|---|---|
+| `http.baseUrl` | The one site the plugin may call (`https://…` or `http://…`). Leave it out for a service whose address differs per user (for example one on your own network); the user then enters the address in Connections. |
+| `http.healthEndpoint` | A path checked by the Test button and the status dot |
+| `http.headers` | Extra headers. Secrets are refused here: `Authorization`, `Cookie`, `X-API-Key` |
+| `http.actions[]` | Up to 20 actions |
+| `…name` | Lowercase letters, digits and `_` |
+| `…description` | What it does and what it returns. Write it for the model: this is how it decides to use the action. |
+| `…method` | `GET`, `POST`, `PUT` or `DELETE` (default `POST`) |
+| `…path` | A path on the site, like `/search`. Never a full address, `//` or `..`. |
+| `…paramsSchema` | The parameters, by name, with a short type hint (`"string"`, `"number?"`, `"string? (a, b, c)"`). `GET` sends them in the query string; other methods send them as a JSON body. |
+
+**Keys.** A plugin with HTTP actions gets a settings card in Connections, with an **API key /
+token** field. The key is kept with your other keys and sent as `Authorization: Bearer <key>`. It
+never goes in `plugin.json`, so a plugin file is always safe to share.
+
+### What a plugin you add can't do
+
+It can't add screens, dashboard cards or phone methods, use other connectors, call any site but
+its own, or run code. Those parts of a manifest are ignored, and Settings says which were left
+out. A plugin that breaks a rule (a secret in a header, a path off its site, an `apiVersion` newer
+than the app) is listed with the reason and not loaded.
+
+It also starts **turned off**, and every one of its actions waits for your OK in chat.
+
+### Versioning
+
+The core supports the current plugin API and the one before it, so a plugin written today keeps
+working while Hollo moves on. The older connector-only format (`id`, `name`, `baseUrl`, `actions`,
+no `apiVersion`) still loads.
+
+### Sharing a plugin
+
+Send the `plugin.json`. The receiver uses Settings → Plugins → **Install from file**, which shows
+the same review as the wizard. Ready-made plugins can also go in the catalog
+(`electron/engine/pluginCatalog.ts`): open a pull request.
+
+## 2. The Add plugin wizard
+
+Settings → Plugins → **Add plugin**:
+
+1. Describe what you want: "show Premier League results in Discover", "look up words in the Free
+   Dictionary API".
+2. The AI on your computer (a local model first; a cloud model only if your routing allows it)
+   writes the manifest.
+3. A review shows what the plugin adds, which site it may call with which actions, and the file
+   itself, which you can edit. The review updates as you type.
+4. Nothing is installed until you press **Install**, and the plugin starts off.
+
+## 3. MCP servers
+
+[Model Context Protocol](https://modelcontextprotocol.io) servers give Hollo tools from a large
+ecosystem. Connections → **Add MCP server**:
+
+| Transport | You enter | Example |
+|---|---|---|
+| stdio | A command and its arguments, plus environment variables for keys | `npx -y @modelcontextprotocol/server-github` with `GITHUB_PERSONAL_ACCESS_TOKEN` |
+| HTTP | A URL, plus headers for keys | `http://localhost:3000/mcp` |
+
+Hollo starts the server, lists its tools (`tools/list`) and offers them to the model as actions.
+Each call (`tools/call`) waits for your OK. Commands are found on macOS and Windows alike (npm's
+`.cmd` shims included). Keys in environment variables and headers are kept with your other keys.
+
+To write your own server, use one of the official SDKs (TypeScript, Python and others) and add it
+as above.
+
+## 4. Extensions for your own build
+
+Extensions are for features that need more than a manifest and ship inside a particular build:
+your own screens and dashboard cards, a connector with its own logic, background work, extra chat
+context. A fork can keep private features this way, next to the public code but never in it.
+
+They live in two folders that git ignores:
+
+```
+electron/personal/index.ts   exports  extensions: HolloExtension[]   (main process)
+src/personal/index.tsx       exports  extensions: RendererExtension[] (interface)
+```
+
+Both are optional. Without them the app works as published; with them, the build picks them up on
+its own (the main process loads `./personal` if it is there, and the interface uses an optional
+`import.meta.glob`).
+
+### Main process (`electron/extensions.ts`)
+
+An extension can bring, among others:
+
+| Field | What it does |
+|---|---|
+| `connectors` | Connectors with their own actions, health check and settings (see `electron/connectors/types.ts`) |
+| `plugins` | Plugin manifests, so its features appear in Settings → Plugins and hide when off |
+| `connectorDefaults`, `stateDefaults` | First-run settings and extra saved state |
+| `classifierRules` | Words that route a request to one of its connectors |
+| `myDay` | Your day (events and open tasks), used by the morning brief, routines and the Today card |
+| `chatContext` | A live context block for a chat turn |
+| `widgetData` | Data for its dashboard cards |
+| `memorySources` | Sources whose facts go into the Brain |
+| `assistantAliases`, `sttFixes` | Other spellings of the assistant's name (`{ nova: ['נובה'] }`) and fixes for words speech recognition mishears |
+| `phone` | What a paired phone may read and do for it |
+| `start(host)` / `stop()` | Background work. `host` can notify, broadcast state, run connector actions, and `handle(name, fn)` an IPC call that the interface makes with `window.hollo.invokeExtension(name, …)` |
+
+### Interface (`src/extensions.ts`)
+
+| Field | What it does |
+|---|---|
+| `screens` | Screens with a `view` id (`ext:<name>`), label, icon, and whether they are a panel tab |
+| `widgets` | Dashboard cards: title, icon, default size, and a React component |
+| `connectorLooks`, `sourceLabels` | How its connectors look in Connections and how its sources are named |
+| `calendarEvents` | Events for nudges and the day banner |
+
+Dashboard cards can use the shared kit in `src/components/dashboard/kit.tsx` (`useWidgetData`,
+`Row`, `Glyph`, `Figure` and more) so they match the rest of the app.
+
+Before publishing a fork, `node scripts/export-public.mjs <folder>` copies only the files git
+tracks, leaves out both private folders, and checks the copy for keys and private names.
+
+## 5. How plugins appear and hide
+
+Each plugin has two states, and both must be true for it to appear:
+
+- **Enabled**: your choice in Settings → Plugins (the default comes from the manifest).
+- **Available**: what it needs is connected (`requires`: any one connector or message source),
+  and it supports this operating system (`platforms`, for example `["darwin"]`).
+
+A plugin that is enabled but not available is listed with what it is waiting for. A plugin for
+another operating system isn't listed at all. Turning a plugin off hides its screens, cards and
+tabs and keeps its data.
+
+Built-in plugins (`electron/engine/plugins.ts`) use the full manifest, which also has `nav`
+(screens), `widgets`, `connectors`, `actions` (single actions of a shared connector) and
+`phoneMethods`.
+
+## 6. Built-in connectors
+
+Connectors are how Hollo acts. Each one has settings, a health check, and actions with a
+permission level: **read** runs freely, **write**, **send** and **destructive** wait for your OK.
+
+The built-in ones are in `electron/connectors/builtin/`: computer control, weather, web search,
+feeds (YouTube, X, podcasts, news), music, email (SMTP), Google Calendar and Gmail, Home Assistant,
+Telegram, WhatsApp, Projects and the MCP bridge. A new built-in connector implements
+`HolloConnector` from `electron/connectors/types.ts`:
+
+```ts
+export const myConnector: HolloConnector = {
+  id: 'my_service',
+  name: 'My service',
+  category: 'custom',
+  tier: 'official',
+  description: 'What it does, for Connections and for the model.',
+  configSchema: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
+  actions: [{ name: 'lookup', permission: 'read', description: 'Look something up', paramsSchema: { query: 'string' } }],
+  async healthCheck(config) {
+    return config.apiKey ? { status: 'online', detail: 'Ready' } : { status: 'configured', detail: 'Add a key' };
+  },
+  async execute(action, params, config) {
+    // …call the service…
+    return { ok: true, summary: 'Found 3 results', data: [] };
+  },
+};
+```
+
+Register it in `electron/connectors/registry.ts`. Keep platform differences in
+`electron/platform.ts`, and hide actions that can't work on an operating system instead of letting
+them fail.
+
+## 7. Remote access for plugins (Tailscale)
+
+Everything a plugin adds works from a paired phone too, through Hollo's own phone server, over
+home Wi-Fi or anywhere with [Tailscale](https://tailscale.com) (see the
+[user guide](USER_GUIDE.md#10-hollo-on-your-phone)). A few points for authors:
+
+- The phone calls the same handlers as the desktop, but only those on the phone allowlist
+  (`electron/engine/phoneAccess.ts`). A built-in plugin adds its own with `phoneMethods`; an
+  extension with `phone`.
+- From the phone, every write waits for your OK, and keys are never sent.
+- A plugin whose service runs on your home network can use its local address in `baseUrl`, since
+  the request is made by the computer, not the phone. For a service on another machine in your
+  tailnet, use its Tailscale name (`http://nas.<tailnet>.ts.net:8080`).
+- Features that only work on the computer should be hidden on the phone (the interface knows it
+  is on a phone through the bridge).
+
+## 8. Idea: character plugins
+
+_A proposal, not built yet._ Characters could become plugins too, so anyone can add a companion:
+
+```json
+{
+  "apiVersion": 2,
+  "id": "fox-companion",
+  "name": "Fox",
+  "character": {
+    "base": "egg",
+    "color": "#e8823a",
+    "ears": "fox",
+    "markings": "belly",
+    "accessories": ["scarf"],
+    "portrait": "portrait.png",
+    "voice": { "en": "en-US-AvaNeural", "he": "he-IL-HilaNeural" },
+    "greetings": ["Hey you!", "Back again?"],
+    "personality": "Curious and a little mischievous."
+  }
+}
+```
+
+- **Without code**: a look built from the parts the 3D companion already has (shapes, colours,
+  ears, materials, markings, eyes, hats and neckwear), plus a portrait, a default voice, greetings
+  and a personality line.
+- **With a model**: an optional glTF file with the same named animations (idle, listening,
+  thinking, speaking) for a character that isn't built from the shared parts.
+- They would appear in Settings → Appearance next to the built-in seven, and could be shared as
+  a file like any plugin.

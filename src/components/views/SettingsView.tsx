@@ -1,0 +1,171 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
+import { NavView, HolloAppState, ProviderHealth, ProviderId, SystemTelemetry } from '../../types/hollo';
+import { ModelRouterView } from './ModelRouterView';
+import { VoicePersonaSettings } from '../VoicePersonaSettings';
+import { ModelsSettings } from './ModelsSettings';
+import { DeviceSettings } from '../settings/DeviceSettings';
+import { BrainSettings } from '../settings/BrainSettings';
+import { ProfileSettings as ProfilePage } from '../settings/ProfileSettings';
+import { AppearanceSettings } from '../settings/AppearanceSettings';
+import { PersonalitySettings } from '../settings/PersonalitySettings';
+import { PhoneSettings } from '../settings/PhoneSettings';
+import { PrivateSettings } from '../settings/PrivateSettings';
+import { PluginSettings } from '../settings/PluginSettings';
+import { Page, PageHeader } from '../ui';
+import { PANEL_DESTINATIONS } from '../companion/CompanionPanel';
+import { extensionScreens } from '../../extensions';
+import { assistantNameOf } from '../../utils/assistantName';
+
+export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins';
+
+interface SettingsViewProps {
+  state: HolloAppState;
+  telemetry: SystemTelemetry | null;
+  providerHealth: Record<ProviderId, ProviderHealth> | null;
+  onTestVoice: (text: string) => void;
+  onRefreshHealth: () => void;
+  initialTab?: SettingsTab;
+  onNavigate?: (view: NavView) => void;
+}
+
+type IconType = React.FC<{ className?: string; strokeWidth?: number }>;
+
+/** The settings menu, in the concept's order: you, how Hollo sounds and behaves, models, looks, devices. */
+/** Fills the assistant's chosen name into tab copy ("{assistant}"). */
+const withName = (text: string, name: string) => text.split('{assistant}').join(name);
+
+const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: string; description: string }> = [
+  { id: 'general', label: 'Profile', icon: Users, title: 'Profile', description: 'Your name, city, teams and interests — what {assistant} knows about you.' },
+  { id: 'brain', label: 'Brain & learning', icon: BrainCircuit, title: 'Brain & learning', description: 'How {assistant} learns about you, where its brain is kept, and when it tends it.' },
+  { id: 'voice', label: 'Voice', icon: Mic, title: 'Voice', description: 'How {assistant} sounds: the voices it speaks with, speed, and how it listens.' },
+  { id: 'personality', label: 'Personality', icon: SlidersHorizontal, title: 'Personality', description: 'How {assistant} talks to you: style, humor, reply length and what it calls you.' },
+  { id: 'models', label: 'AI models', icon: Brain, title: 'AI models', description: 'Local models (LM Studio, Ollama) and cloud providers — keys and command-line tools.' },
+  { id: 'routing', label: 'Routing', icon: Route, title: 'Routing', description: 'Which model handles which kind of request, with privacy rules and fallbacks.' },
+  { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'The look of Hollo, your companion, and the finer details of type and layout.' },
+  { id: 'navigation', label: 'Navigation', icon: PanelLeft, title: 'Navigation', description: 'Choose shortcuts for the sidebar and phone tabs.' },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'Features not everyone uses, like Family hub and Needs you. Turn them on or off; each shows only when its source is connected.' },
+  { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
+  { id: 'phone', label: 'Phone pairing', icon: Smartphone, title: 'Phone pairing', description: 'Use Hollo from your phone — at home or anywhere — as a private app served by this computer.' },
+  { id: 'device', label: 'This computer', icon: Monitor, title: 'This computer', description: 'Live status of your computer, local AI, permissions and Hollo’s data.' },
+];
+
+/** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
+const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device'];
+const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS;
+const firstTab = (t?: SettingsTab): SettingsTab => (t && MENU.some((m) => m.id === t) ? t : 'general');
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  state,
+  telemetry,
+  providerHealth,
+  onTestVoice,
+  onRefreshHealth,
+  initialTab,
+  onNavigate,
+}) => {
+  const assistant = assistantNameOf(state);
+  const [tab, setTab] = useState<SettingsTab>(firstTab(initialTab));
+  useEffect(() => {
+    if (initialTab) setTab(firstTab(initialTab));
+  }, [initialTab]);
+  // On the phone the menu is a horizontal strip: keep the chosen tab in view.
+  const menuRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const menu = menuRef.current;
+    const item = menu?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!menu || !item || menu.scrollWidth <= menu.clientWidth) return;
+    const left = item.offsetLeft - menu.offsetLeft;
+    if (left < menu.scrollLeft || left + item.offsetWidth > menu.scrollLeft + menu.clientWidth) {
+      menu.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+    }
+  }, [tab]);
+
+  return (
+    <Page wide className="st-view">
+      <PageHeader title="Settings" subtitle={`Make ${assistant} feel at home on your computer.`} />
+
+      <div className="st-layout">
+        <nav ref={menuRef} className="st-menu" aria-label="Settings categories">
+          {MENU.map((t) => {
+            const Icon = t.icon;
+            const active = t.id === tab;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                aria-current={active ? 'page' : undefined}
+                title={withName(t.description, assistant)}
+                className="st-menu__item"
+              >
+                <Icon strokeWidth={1.6} />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+        {ON_PHONE && <p className="st-phone-note">AI models, Routing, Messages privacy and This computer: change these on your computer.</p>}
+
+        <div className="st-content" key={tab}>
+          {tab === 'routing' && <ModelRouterView state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} embedded />}
+          {tab === 'general' && (
+            <ProfilePage
+              state={state}
+              onOpenMemory={() => onNavigate?.('knowledge')}
+              onOpenBrain={() => onNavigate?.('brain')}
+            />
+          )}
+          {tab === 'brain' && <BrainSettings state={state} onOpenBrain={() => onNavigate?.('brain')} />}
+          {tab === 'voice' && <VoicePersonaSettings state={state} onTestVoice={onTestVoice} part="voice" />}
+          {tab === 'personality' && <PersonalitySettings state={state} onTestVoice={onTestVoice} />}
+          {tab === 'device' && <DeviceSettings state={state} />}
+          {tab === 'phone' && <PhoneSettings state={state} />}
+          {tab === 'private' && <PrivateSettings state={state} onOpenChat={onNavigate ? () => onNavigate('conversations') : undefined} />}
+          {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
+          {tab === 'navigation' && <NavigationSettings state={state} />}
+          {tab === 'appearance' && <AppearanceSettings state={state} />}
+          {tab === 'plugins' && <PluginSettings state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
+        </div>
+      </div>
+    </Page>
+  );
+};
+
+function NavigationSettings({ state }: { state: HolloAppState }) {
+  const [hidden, setHidden] = useState(state.appearance.hiddenNavigation || []);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function toggle(id: NavView) {
+    const next = hidden.includes(id) ? hidden.filter((view) => view !== id) : [...hidden, id];
+    setSaving(true);
+    setError(false);
+    try {
+      const appearance = await window.hollo?.updateAppearance({ hiddenNavigation: next });
+      if (!appearance) throw new Error('Navigation settings did not save');
+      setHidden(appearance.hiddenNavigation || []);
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="navigation-settings-title" className="space-y-4">
+      <h2 id="navigation-settings-title" className="text-xl font-semibold">Navigation shortcuts</h2>
+      <p className="text-sm">Choose which screens appear in the panel's tabs and More menu, on the computer and on your phone.</p>
+      <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
+        {[...PANEL_DESTINATIONS, ...extensionScreens().map((x) => ({ id: x.view, label: x.label }))].map(({ id, label }) => (
+          <label key={id} className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] p-3">
+            <input type="checkbox" checked={!hidden.includes(id)} onChange={() => void toggle(id)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {error && <p role="alert">Could not save your shortcuts. Try again.</p>}
+    </section>
+  );
+}

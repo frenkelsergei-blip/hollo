@@ -1,0 +1,296 @@
+/* =====================================================================================
+   Studio — the app's look.
+   Warm paper, deep ink and a tomato accent. Instrument Serif gives greetings and titles a
+   voice; shared layout and surfaces apply to every palette.
+   ===================================================================================== */
+
+:root {
+  --paper: var(--bg-root);
+  --surface: var(--panel-base);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+  --rule: var(--border-subtle);
+  --font-display: 'Instrument Serif', 'Frank Ruhl Libre Variable', Georgia, serif;
+  --font-display-weight: 400;
+  /* Appearance → Glow: a soft halo in the accent colour around cards */
+  --glow-halo: 0 0 calc(32px * var(--glow)) -10px color-mix(in srgb, var(--accent-primary) calc(var(--glow) * 30%), transparent);
+  --card-shadow: 0 1px 2px rgba(45, 33, 22, 0.045), 0 8px 22px -10px rgba(45, 33, 22, 0.09), var(--glow-halo);
+  --card-shadow-hover: 0 2px 6px rgba(45, 33, 22, 0.06), 0 12px 28px -10px rgba(45, 33, 22, 0.14), var(--glow-halo);
+  --sage: light-dark(#e8eee0, #333e2e);
+  --on-sage: light-dark(#44523b, #ccdcbf);
+  --sand: light-dark(#f7ebd4, #443826);
+  --on-sand: light-dark(#775727, #ebca8e);
+  --lilac: light-dark(#eee7f1, #40344a);
+  --on-lilac: light-dark(#655070, #e0c9ed);
+  --stage: color-mix(in srgb, var(--panel-base), var(--accent-primary) 14%);
+  --stage-floor: color-mix(in srgb, var(--stage), var(--accent-secondary) 20%);
+  --stage-ground: radial-gradient(ellipse closest-side, var(--stage-floor) 15%, transparent 100%);
+  --shadow-raised: 0 4px 14px var(--shadow-soft);
+  --shadow-float: 0 21px 55px var(--shadow-deep), 0 4px 14px var(--shadow-soft);
+  --accent-soft: color-mix(in srgb, var(--accent-primary) 13%, var(--surface));
+  --accent-hover: color-mix(in srgb, var(--accent-primary) 90%, var(--ink));
+  --glass-blur: blur(calc((1 - var(--glass-alpha)) * 32px)) saturate(calc(1 + (1 - var(--glass-alpha)) * 0.55));
+  --glass-sheen: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--accent-primary) calc((1 - var(--glass-alpha)) * 24%), transparent),
+    transparent 52%,
+    color-mix(in srgb, var(--accent-secondary) calc((1 - var(--glass-alpha)) * 30%), transparent)
+  );
+}
+
+:root,
+[data-theme='studio'] {
+  --paper: #f8f5ee;
+  --surface: #fffdf8;
+  --ink: #27221e;
+  --muted: #6c6259;
+  --rule: #e5dcd0;
+  --sage: #e8eee0;
+  --on-sage: #44523b;
+  --sand: #f7ebd4;
+  --on-sand: #775727;
+  --lilac: #eee7f1;
+  --on-lilac: #655070;
+  --stage: color-mix(in srgb, #f4e7d9, var(--accent-primary) 7%);
+  --shadow-raised: 0 4px 14px #4b322010, 0 1px 3px #4b32200b;
+  --shadow-float: 0 21px 55px #4b322024, 0 4px 14px #4b322012;
+
+  --bg-root: var(--paper);
+  --bg-sidebar: var(--surface);
+  --bg-panel: var(--surface);
+  --bg-panel-hover: #ffffff;
+  --bg-input: var(--surface);
+  --border-subtle: var(--rule);
+  --border-strong: #d6cabb;
+  --text-primary: var(--ink);
+  --text-secondary: var(--muted);
+  --text-muted: #8f8378;
+  --pill-bg: rgba(39, 34, 30, 0.045);
+  --accent-on: #fff8ef;
+
+  --panel-base: rgb(255 253 248);
+  --panel-hover-base: rgb(255 255 255);
+  --sidebar-base: rgb(255 253 248);
+  --glow-strength: 0.55;
+  --ambient-strength: 0.35;
+  --star-color: light-dark(#8a7865, #dbc8b4);
+  --vignette: transparent;
+  color-scheme: light;
+}
+
+html[data-mode='dark'] {
+  --card-shadow: 0 2px 6px rgba(0, 0, 0, 0.24), 0 10px 26px -12px rgba(0, 0, 0, 0.42), var(--glow-halo);
+  --card-shadow-hover: 0 4px 10px rgba(0, 0, 0, 0.3), 0 14px 32px -12px rgba(0, 0, 0, 0.52), var(--glow-halo);
+}
+
+html[data-mode='dark'][data-theme='studio'] {
+  --paper: #211e1a;
+  --surface: #29251f;
+  --ink: #f5ece1;
+  --muted: #bbada0;
+  --rule: #4a4138;
+  --sage: #333e2e;
+  --on-sage: #ccdcbf;
+  --sand: #443826;
+  --on-sand: #ebca8e;
+  --lilac: #40344a;
+  --on-lilac: #e0c9ed;
+  --stage: color-mix(in srgb, #382b25, var(--accent-primary) 7%);
+  --shadow-raised: 0 4px 14px #0003, 0 1px 3px #0002;
+  --shadow-float: 0 21px 55px #0006, 0 4px 14px #0004;
+  --bg-panel-hover: #2f2a23;
+  --border-strong: #5a4f44;
+  --text-muted: #978a7e;
+  --pill-bg: rgba(245, 236, 225, 0.06);
+  --accent-on: #321c15;
+  --panel-base: rgb(41 37 31);
+  --panel-hover-base: rgb(47 42 35);
+  --sidebar-base: rgb(41 37 31);
+  color-scheme: dark;
+}
+/* Keep the Studio navigation chrome for every palette. */
+
+/* Serif voice */
+html:root .orion-display,
+html:root .orion-page-title,
+html:root .orion-section-title,
+html:root .orion-wordmark {
+  font-family: var(--font-display);
+  font-weight: var(--font-display-weight, 400);
+  letter-spacing: -0.012em;
+}
+html:root .orion-page-title {
+  font-size: clamp(3rem, 4.8vw, 4.5rem);
+  line-height: 0.98;
+  letter-spacing: -0.022em;
+}
+html:root .orion-section-title {
+  font-size: 1.6rem;
+  line-height: 1.05;
+}
+html:root .orion-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+/* Main surfaces share the same glass controls. Menus and fields keep solid fills. */
+html:root body.mode-main .glass-panel {
+  background: var(--bg-panel);
+  border-color: var(--rule);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+html:root body.mode-main .glass-panel-hover:hover {
+  background: var(--bg-panel-hover);
+  border-color: var(--border-strong);
+  box-shadow: none;
+  transform: none;
+}
+html:root .orion-wordmark {
+  font-size: 2.15rem;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  background: none;
+  color: var(--ink);
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+/* ---------- Studio-only building blocks (used by the redesigned shell and Home) ---------- */
+
+.st-stage::before,
+.ob-stage::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 3%;
+  width: min(96%, 340px);
+  height: 27%;
+  margin-inline: auto;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--stage-ground);
+}
+.studio-link {
+  color: var(--accent-primary);
+  font-size: 0.85rem;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.studio-link:hover {
+  text-decoration: underline;
+}
+.studio-label {
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+/* Glance tiles (Home + dashboard strip). Default: tinted wash; Studio: paper card, serif figure. */
+
+/* "For you today" rows */
+.orion-foryou-row {
+  background: linear-gradient(var(--dir, 135deg), color-mix(in srgb, var(--tint) 14%, transparent), color-mix(in srgb, var(--tint) 3%, transparent));
+  border: 1px solid color-mix(in srgb, var(--tint) 24%, transparent);
+}
+.orion-foryou-row:enabled:hover {
+  transform: translateY(-1px);
+}
+html:root .orion-foryou-row {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+html:root .orion-foryou-row:last-child {
+  border-bottom: 0;
+}
+html:root .orion-foryou-row:enabled:hover {
+  transform: none;
+  background: var(--pill-bg);
+}
+html:root .orion-foryou-title {
+  color: var(--text-secondary) !important;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+html:root .orion-foryou-title svg {
+  display: none;
+}
+
+/* ---------- Studio shell: top bar ---------- */
+/* Sidebar details as in the concept */
+
+/* ---------- Phone ---------- */
+/* Home on the phone: centred, compact stage as in the concept */
+/* Home on the phone: centred, compact stage as in the concept */
+.model-mode-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: max-content;
+  height: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 100px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.model-mode-switch:hover {
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+}
+.model-mode-switch[data-mode='auto'] > svg:first-child { color: var(--accent-primary); }
+.model-mode-switch[data-mode='local_only'] > svg:first-child { color: var(--on-sage, var(--accent-primary)); }
+.model-mode-switch[data-mode='cloud_only'] > svg:first-child { color: var(--on-lilac, var(--accent-primary)); }
+.model-mode-switch > svg { position: absolute; pointer-events: none; }
+.model-mode-switch > svg:first-child { inset-inline-start: 10px; }
+.model-mode-switch > svg:nth-of-type(2) { inset-inline-end: 9px; opacity: 0.65; }
+.model-mode-switch select {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  height: 100%;
+  padding-inline: 28px 25px;
+  cursor: pointer;
+  outline: none;
+  box-shadow: none;
+}
+.model-mode-switch select option { color: var(--text-primary); background: var(--bg-panel); }
+.model-mode-switch:has(select:focus-visible) {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 22%, transparent);
+}
+.model-mode-switch select:focus,
+.model-mode-switch select:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.model-mode-switch__error {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  padding: 6px 9px;
+  font-size: 11px;
+}

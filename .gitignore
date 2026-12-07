@@ -1,0 +1,31 @@
+node_modules/
+dist/
+dist-electron/
+.DS_Store
+*.log
+public/vad/
+
+# Secrets and local state: never committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.session
+orion-state*.json
+state.json
+.claude/settings.local.json
+
+# Local tooling
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Voice comparison clips (generated locally, never committed)
+docs/voice-samples/
+release/
+
+# Private extensions (see docs/PLUGINS.md): never part of the public source
+electron/personal/
+src/personal/

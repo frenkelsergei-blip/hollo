@@ -1,0 +1,291 @@
+/* Studio — conversations screen. Owned by the conversations redesign; keep rules scoped to this screen's classes.
+   thread list column + open chat (head / timeline / composer).
+   Base rules use fallbacks so older themes still render; Studio tokens take over when present. */
+
+/* ── Thread list ─────────────────────────────────────────────── */
+/* Each conversation gets a small tinted glyph for what it's about (briefings, sport, family…) */
+
+/* ── Shared small pieces ─────────────────────────────────────── */
+.conv-icon-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 9px;
+  color: var(--c-muted);
+  cursor: pointer;
+  transition: background 160ms, color 160ms;
+}
+.conv-icon-btn:hover,
+.conv-icon-btn.is-listening {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+.conv-icon-btn.is-listening {
+  animation: conv-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes conv-pulse {
+  to {
+    box-shadow: 0 0 0 4px var(--c-accent-soft);
+  }
+}
+
+/* ── Open conversation ───────────────────────────────────────── */
+/* The route / model selects: concept select (surface, hairline, 9px radius, 0.875rem) with a drawn chevron */
+
+/* Timeline */
+
+/* Tool results (actions Hollo took + web sources) */
+
+/* Reply actions: Read aloud / Delegate (quiet buttons) */
+
+/* Thinking pill */
+@keyframes conv-thinking {
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* Mission card (multi-agent delegation) */
+
+/* Composer */
+
+/* ── Phone: list and chat are two screens ────────────────────── */
+/* On the phone only the route select shows (concept: 104px, 7px 4px, 0.78rem) — model / effort keep their last choice */
+
+/* ── Confirmation card (PendingActionCards; also shown on Home) ─ */
+.orion-confirm-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.orion-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid var(--rule, var(--border-subtle));
+  border-radius: 12px;
+  background: var(--surface, var(--pill-bg));
+  color: var(--ink, var(--text-primary));
+  text-align: start;
+}
+.orion-confirm__glyph {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--paper, var(--pill-bg));
+  color: var(--muted, var(--text-secondary));
+}
+.orion-confirm__glyph.is-rose {
+  background: var(--accent-soft, var(--accent-glow));
+  color: var(--accent-primary);
+}
+.orion-confirm__glyph.is-sage {
+  background: var(--sage, rgba(52, 211, 153, 0.14));
+  color: var(--on-sage, #6ee7b7);
+}
+.orion-confirm__body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+.orion-confirm__body strong {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.orion-confirm__preview {
+  margin: 4px 0 0;
+  max-height: 10rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.79rem;
+  line-height: 1.35;
+  color: var(--muted, var(--text-secondary));
+}
+.orion-confirm__note {
+  margin-top: 3px;
+  font-size: 0.79rem;
+  line-height: 1.35;
+  color: var(--muted, var(--text-muted));
+}
+.orion-confirm__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+html:root .orion-confirm__buttons .orion-btn {
+  min-height: 33px;
+  padding: 8px 13px;
+  font-size: 0.74rem;
+}
+
+/* ── Source chips (SourceChips; also shown on Home) ─────────── */
+html:root .orion-source {
+  min-height: 28px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 100px;
+  border-color: var(--rule) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  font-size: 0.72rem;
+  font-weight: 600;
+  transition: background 160ms;
+}
+html:root .orion-source:hover {
+  opacity: 1;
+  background: var(--paper) !important;
+}
+
+/* ── Markdown in replies ─────────────────────────────────────── */
+html:root .orion-md__code {
+  background: var(--paper) !important;
+  color: var(--accent-primary) !important;
+  border: 1px solid var(--rule);
+}
+html:root .orion-md__pre {
+  background: var(--paper) !important;
+  border-color: var(--rule) !important;
+  border-radius: 9px;
+}
+html:root .orion-md__h3 {
+  font-size: 0.95rem;
+}
+html:root .orion-md__h4 {
+  font-size: 0.68rem;
+  letter-spacing: 0.13em;
+}
+
+/* The title lines up with its subtitle (and the concept) even when it's Hebrew */
+/* Quiet scrollbars like the concept: hidden until you hover the column */
+/* Desktop: the list column is narrow, so titles may take two lines (the phone keeps one) */
+
+.voice-call.cx-dialog {
+  width: min(calc(100vw - 28px), 430px);
+  border-radius: 24px;
+}
+.voice-call__body {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: clamp(18px, 6vw, 28px);
+  text-align: center;
+}
+.voice-call__avatar {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  margin: 4px 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 23%, transparent);
+  border-radius: 50%;
+  background: var(--accent-soft, var(--pill-bg));
+  color: var(--accent-primary);
+}
+.voice-call__body h2 {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: clamp(1.55rem, 5vw, 2rem);
+  font-weight: 400;
+  line-height: 1.15;
+}
+.voice-call__body h2:focus { outline: none; }
+.voice-call__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 1.35rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.voice-call__status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.voice-call__body:is([data-mode='listening'], [data-mode='speaking']) .voice-call__status {
+  color: var(--accent-primary);
+}
+.voice-call__wave { height: 28px; }
+.voice-call__caption {
+  width: 100%;
+  height: 3.5rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline: 4px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.voice-call__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 332px);
+}
+.voice-call__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 7px 12px;
+  border: 1px solid var(--rule, var(--border-subtle));
+  border-radius: 12px;
+  background: var(--paper, var(--bg-raised));
+  color: var(--ink, var(--text-primary));
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.voice-call__button--turn { grid-column: 1 / -1; grid-row: 1; }
+.voice-call__button svg { flex: none; }
+.voice-call__button:hover:not(:disabled) { background: var(--accent-soft, var(--pill-bg)); }
+.voice-call__button:disabled { opacity: 0.55; cursor: default; }
+.voice-call__button--end { border-color: transparent; background: #a12b38; color: #fff; }
+.voice-call__button--end:hover:not(:disabled) { background: #882331; }
+.voice-call__button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .voice-call.cx-dialog[open] { animation: none; }
+  .voice-call__wave span { transition: none !important; }
+}
+
+.english-tracker { width: min(670px, calc(100vw - 24px)); }
+.english-tracker__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.english-tracker__head h2 { display: flex; align-items: center; gap: 9px; }
+.english-tracker__head h2 svg { color: var(--accent-primary); flex: none; }
+.english-tracker__head p, .english-tracker__history > p { color: var(--muted); font-size: .84rem; margin: 5px 0; }
+.english-tracker__stats {
+  display: flex; flex-wrap: wrap; gap: 7px 16px; padding: 11px; font-size: .83rem;
+  background: var(--accent-soft); border-radius: 10px; margin: 12px 0;
+}
+.english-tracker__stats strong { color: var(--accent-primary); }
+.english-tracker__notes { display: grid; gap: 6px; margin: 14px 0 20px; }
+.english-tracker__notes label { font-size: .85rem; font-weight: 650; }
+.english-tracker__notes textarea {
+  resize: vertical; padding: 9px 11px; min-width: 0; border-radius: 9px;
+  background: var(--paper); border: 1px solid var(--rule); font-size: .88rem;
+}
+.english-tracker__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.english-tracker__actions > span { color: var(--muted); font-size: .8rem; }
+.english-tracker__history h3 { font-family: var(--font-display); font-size: 1.65rem; }
+.english-tracker__history details { border-top: 1px solid var(--rule); }
+.english-tracker__history summary { padding: 10px 0; cursor: pointer; font-size: .87rem; }
+.english-tracker__history summary span { color: var(--muted); margin-inline-start: 8px; font-size: .75rem; }
+.english-tracker__review { padding-bottom: 12px; display: grid; gap: 8px; font-size: .86rem; overflow-wrap: anywhere; }
+.english-tracker__review h4 { font-size: .79rem; font-weight: 700; margin-bottom: 4px; color: var(--accent-primary); }
+.english-tracker__review ul { list-style: disc; padding-inline-start: 1.25em; }
+.english-tracker__review li + li { margin-top: 5px; }
+.english-tracker__review small { display: block; color: var(--muted); }

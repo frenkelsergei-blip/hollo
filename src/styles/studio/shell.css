@@ -1,0 +1,28 @@
+/* Studio — app shell (sidebar, phone tab bar, "Go to" menu, dialogs), measured from the concept's styles.css. */
+
+/* ---------- Sidebar (concept .sidebar / .nav-link / .side-foot) ---------- */
+
+/* ---------- Wordmark: "Hollo." with the accent full stop, like the board's "Studio." ---------- */
+.orion-wordmark__dot { color: var(--accent-primary); }
+
+/* ---------- Phone tab bar (concept .mobile-nav) ---------- */
+
+/* ---------- Dialog (concept .modal) — used by the phone "Go to" menu ---------- */
+@keyframes studio-fade { from { opacity: 0; } }
+@keyframes studio-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* Phone top bar (concept: 52px, 13px sides, 37×38 icon buttons, 28px mark, 1.92rem wordmark) */
+
+/* Top bar (concept .topbar / .icon-btn) */
+
+/* Tab bar basics for every theme (Studio refines it above) */
+
+/* The assistant's name set like the board's wordmarks ("Sela.", "Tavi.") — serif, accent full stop. */
+.studio-name-mark {
+  display: block; font-family: var(--font-display, 'Instrument Serif', Georgia, serif); font-weight: 400;
+  line-height: 0.9; letter-spacing: -0.03em; color: var(--ink, var(--text-primary)); overflow-wrap: anywhere;
+}
+.studio-name-mark > span { color: var(--accent-primary); }
+.studio-name-mark[dir='auto']:dir(rtl), .studio-name-mark:lang(he) { font-family: 'Frank Ruhl Libre Variable', var(--font-display, serif); }
+.ob-name-mark { font-size: clamp(3.2rem, 7vw, 4.6rem); text-align: center; margin: 4px 0 12px; }
+.st-name-mark { flex: 1 0 100%; font-size: clamp(2.8rem, 5vw, 3.6rem); margin: 2px 0 6px; }

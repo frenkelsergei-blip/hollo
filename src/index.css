@@ -1,0 +1,497 @@
+@import "tailwindcss";
+
+/* Tailwind's `font-sans` (and preflight default) follow the user's Appearance font. */
+@theme inline {
+  --font-sans: var(--font-ui);
+}
+
+/* =====================================================================================
+   Colours come from the Studio look (src/styles/studio.css) and the accent set by
+   applyThemeToDocument(); appearance (scale, radius, density, motion) lives in the :root block
+   below and is overridden inline by applyAppearanceToDocument() in src/utils/themeColors.ts.
+   ===================================================================================== */
+
+:root {
+  --accent-primary: #b64232;
+  --accent-secondary: #5f7a52;
+  --accent-glow: rgba(182, 66, 50, 0.24);
+  --bg-ambient-1: transparent;
+  --bg-ambient-2: transparent;
+  --nav-active-bg: var(--accent-soft);
+  --nav-active-border: transparent;
+  --shadow-soft: light-dark(rgba(45, 33, 22, 0.08), rgba(0, 0, 0, 0.28));
+  --shadow-deep: light-dark(rgba(45, 33, 22, 0.16), rgba(0, 0, 0, 0.5));
+  --sheen: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.05));
+  --sheen-edge: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.1));
+}
+
+/* =====================================================================================
+   Appearance defaults (mirrors DEFAULT_APPEARANCE; overridden inline on <html>)
+   ===================================================================================== */
+
+:root {
+  --font-ui: 'Rubik Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --text-scale: 1;
+  --radius-card: 18px;
+  --glass-alpha: 0.78;
+  --glow: 0.6;
+  --density-scale: 1;
+  --density-pad: 1.25rem;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --accent-line: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--accent-primary) 85%, transparent) 35%,
+    color-mix(in srgb, var(--accent-secondary) 75%, transparent) 65%,
+    transparent
+  );
+  /* Accent-tinted glow helpers driven by the Glow slider */
+  --glow-color: color-mix(
+    in srgb,
+    var(--accent-primary) calc(var(--glow) * var(--glow-strength) * 60%),
+    transparent
+  );
+  --glow-color-soft: color-mix(
+    in srgb,
+    var(--accent-primary) calc(var(--glow) * var(--glow-strength) * 28%),
+    transparent
+  );
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: calc(16px * var(--text-scale, 1));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+html:root body.mode-main {
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 42%, var(--bg-ambient-1), transparent 72%),
+    radial-gradient(ellipse 45% 42% at 52% 66%, var(--bg-ambient-2), transparent 68%),
+    var(--bg-root);
+
+  --bg-header: color-mix(in srgb, var(--paper) calc(var(--glass-alpha) * 100%), transparent);
+  --bg-panel: color-mix(in srgb, var(--panel-base) calc(var(--glass-alpha) * 100%), transparent);
+  --bg-panel-hover: color-mix(in srgb, var(--panel-hover-base) calc(var(--glass-alpha) * 100%), transparent);
+  --bg-sidebar: color-mix(in srgb, var(--sidebar-base) calc(var(--glass-alpha) * 100%), transparent);
+  --bg-stage: color-mix(in srgb, var(--stage) calc(var(--glass-alpha) * 100%), transparent);
+}
+
+html:root[data-bg='plain'] body.mode-main {
+  background: var(--paper);
+}
+
+body.mode-widget {
+  background: transparent !important;
+}
+
+/* ---------- Base typography & focus (layered so page utilities still win) ---------- */
+
+@layer base {
+  body {
+    font-variant-numeric: tabular-nums;
+    font-optical-sizing: auto;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.014em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent-primary) 75%, transparent);
+    outline-offset: 2px;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--accent-primary) 55%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--accent-primary) 14%, transparent),
+      0 0 calc(18px * var(--glow)) -4px var(--glow-color);
+  }
+
+  input[type='range']:focus-visible {
+    box-shadow: none;
+  }
+}
+
+.orion-drag {
+  -webkit-app-region: drag;
+}
+
+.orion-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* =====================================================================================
+   Glass panels
+   ===================================================================================== */
+
+/* Unlayered (as before) so the glass surface wins over stray bg utilities. */
+.glass-panel {
+  background:
+    linear-gradient(180deg, var(--sheen) 0%, transparent 42%),
+    var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+}
+
+/* Shadow is layered so explicit shadow-* utilities on a panel still apply. */
+@layer components {
+  .glass-panel {
+    box-shadow:
+      inset 0 1px 0 0 var(--sheen-edge),
+      0 1px 2px var(--shadow-soft),
+      0 14px 36px -22px var(--shadow-deep);
+  }
+}
+
+.glass-panel-hover {
+  transition:
+    background 220ms ease,
+    border-color 220ms ease,
+    box-shadow 320ms var(--ease-out-expo),
+    transform 180ms ease;
+}
+.glass-panel-hover:hover {
+  background:
+    linear-gradient(180deg, var(--sheen) 0%, transparent 42%),
+    var(--bg-panel-hover);
+  border-color: color-mix(in srgb, var(--accent-primary) calc(var(--glow) * 32%), var(--border-strong));
+  box-shadow:
+    inset 0 1px 0 0 var(--sheen-edge),
+    0 0 0 1px color-mix(in srgb, var(--accent-primary) calc(var(--glow) * var(--glow-strength) * 14%), transparent),
+    0 12px 40px -18px var(--glow-color),
+    0 14px 36px -22px var(--shadow-deep);
+}
+
+/* Card roundness (main window only; the widget keeps its own shape). */
+body.mode-main .glass-panel.rounded-2xl {
+  border-radius: var(--radius-card);
+}
+body.mode-main .glass-panel.rounded-xl {
+  border-radius: max(6px, calc(var(--radius-card) - 6px));
+}
+
+/* Density: scale the standard card paddings unless a page sets its own axis padding. */
+body.mode-main
+  .glass-panel:not([class*='px-'], [class*='py-'], [class*='pt-'], [class*='pb-'], [class*='pl-'], [class*='pr-'], [class*='ps-'], [class*='pe-']) {
+  &.p-3 {
+    padding: calc(0.75rem * var(--density-scale));
+  }
+  &.p-4 {
+    padding: calc(1rem * var(--density-scale));
+  }
+  &.p-5 {
+    padding: var(--density-pad);
+  }
+  &.p-6 {
+    padding: calc(1.5rem * var(--density-scale));
+  }
+}
+
+/* =====================================================================================
+   Scrollbars
+   ===================================================================================== */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 0;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text-muted) 22%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+
+.orion-scroll {
+  overflow-x: hidden;
+}
+.orion-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 0;
+}
+.orion-scroll::-webkit-scrollbar-thumb {
+  border-width: 1.5px;
+}
+
+/* =====================================================================================
+   Shared futuristic components (layered: utilities can override)
+   ===================================================================================== */
+
+@layer components {
+  /* Thin luminous divider */
+
+  /* Small uppercase HUD caption */
+  .orion-caption {
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  /* Live status dot with a soft ping */
+
+  /* Selectable option card (settings pickers etc.) */
+
+  /* Range slider with accent fill: set --pct inline (0%–100%) */
+
+  /* Accent swatch */
+
+  /* ---------- Sidebar ---------- */
+  /* The wordmark is the brand, not the theme: always Instrument Serif with the accent full stop
+     (like the naming board's "Sela." / "Tavi."), whatever look or UI font is picked. */
+  .orion-wordmark {
+    font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    font-size: 2.15rem;
+    font-weight: 400;
+    font-style: normal;
+    line-height: 0.9;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+}
+
+/* =====================================================================================
+   Ambient background (AmbientBackground.tsx)
+   ===================================================================================== */
+
+/* The app's own layer, so the ambient background (z-index -1) paints above the page colour.
+   Not left to Tailwind's `isolate` alone: a class glued to a template expression isn't picked up. */
+
+/* Aurora: large soft gradients drifting slowly (transform-only animation) */
+
+/* Grid: blueprint grid + perspective floor scrolling toward the horizon */
+
+/* Stars: a handful of box-shadow layers twinkling via opacity */
+
+/* Pause ambient motion: reduced-motion setting, OS preference, or window unfocused */
+
+/* =====================================================================================
+   Keyframes & animation helpers
+   ===================================================================================== */
+
+@keyframes pulseRing {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.32;
+  }
+}
+
+@keyframes orionFloat {
+  0%, 100% {
+    translate: 0 0px;
+  }
+  50% {
+    translate: 0 -7px;
+  }
+}
+
+@keyframes orionFloatActive {
+  0%, 100% {
+    translate: 0 0px;
+  }
+  50% {
+    translate: 0 -10px;
+  }
+}
+
+@keyframes orionGentleRotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orionSpinSlow {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.04);
+  }
+  to {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes orionPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  80%, 100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes orionEdgeFlow {
+  0% {
+    transform: translate3d(0, -100%, 0);
+  }
+  100% {
+    transform: translate3d(0, 380%, 0);
+  }
+}
+
+@keyframes orionSweep {
+  0% {
+    transform: translate3d(-32vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(100vw, 0, 0);
+  }
+}
+
+@keyframes orionAuroraA {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(14vw, 7vh, 0) rotate(18deg) scale(1.12);
+  }
+  100% {
+    transform: translate3d(4vw, 16vh, 0) rotate(-8deg) scale(0.96);
+  }
+}
+
+@keyframes orionAuroraB {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(-16vw, -9vh, 0) rotate(-16deg) scale(1.1);
+  }
+  100% {
+    transform: translate3d(-6vw, -18vh, 0) rotate(10deg) scale(0.94);
+  }
+}
+
+@keyframes orionAuroraC {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  50% {
+    transform: translate3d(-18vw, -12vh, 0) scale(1.15);
+  }
+  100% {
+    transform: translate3d(10vw, 6vh, 0) scale(1);
+  }
+}
+
+@keyframes orionRibbon {
+  0% {
+    transform: translate3d(-4vw, 0, 0) rotate(-9deg) scaleY(0.8);
+  }
+  50% {
+    transform: translate3d(3vw, 6vh, 0) rotate(-4deg) scaleY(1.15);
+  }
+  100% {
+    transform: translate3d(6vw, -3vh, 0) rotate(-12deg) scaleY(0.9);
+  }
+}
+
+@keyframes orionGridScroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 56px, 0);
+  }
+}
+
+@keyframes orionTwinkle {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes orionStarDrift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-3vw, -2vh, 0);
+  }
+}
+
+/* Reduced motion: stop decorative loops (loading spinners keep turning; ambient is paused above). */
+:root[data-motion='reduced'] *:not(.animate-spin, .orion-ambient, .orion-ambient *),
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin, .orion-ambient, .orion-ambient *),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Dashboard grid (react-grid-layout) — themed placeholder and resize handles */
+
+
+/* Calmer chrome (user feedback): no moving indicators or sweeping lines — they redrew constantly
+   behind text and caused glyph-rendering glitches in Electron. */
+
+/* A voice notice (e.g. "no microphone") pops in each time, so a repeat tap visibly answers */
+@keyframes orionNoticeIn {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  60% { opacity: 1; transform: translateY(0) scale(1.015); }
+  100% { opacity: 1; transform: none; }
+}

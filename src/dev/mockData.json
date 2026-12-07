@@ -1,0 +1,1092 @@
+{
+  "state": {
+    "userName": "Alex Rivera",
+    "theme": "studio",
+    "accent": {
+      "preset": "default",
+      "primaryColor": "#4fd1a5",
+      "secondaryColor": "#f2c078"
+    },
+    "routingPolicy": "balanced",
+    "models": [
+      {
+        "id": "ollama:qwen2.5-coder",
+        "provider": "ollama",
+        "modelName": "qwen2.5-coder:14b",
+        "displayName": "Qwen 2.5 Coder (Local)",
+        "tier": "local",
+        "enabled": true,
+        "contextWindow": 32768,
+        "costPer1kTokens": 0,
+        "strengths": [
+          "coding",
+          "quick_chat",
+          "automation"
+        ]
+      },
+      {
+        "id": "lmstudio:gemma-4-12b",
+        "provider": "lmstudio",
+        "modelName": "google/gemma-4-12b",
+        "displayName": "Gemma 4 12B (LM Studio)",
+        "tier": "local",
+        "enabled": true,
+        "contextWindow": 32768,
+        "costPer1kTokens": 0,
+        "strengths": [
+          "quick_chat",
+          "home_family",
+          "messaging",
+          "creative",
+          "research"
+        ]
+      },
+      {
+        "id": "lmstudio:qwen3.5-9b",
+        "provider": "lmstudio",
+        "modelName": "qwen/qwen3.5-9b",
+        "displayName": "Qwen 3.5 9B (LM Studio)",
+        "tier": "local",
+        "enabled": true,
+        "contextWindow": 32768,
+        "costPer1kTokens": 0,
+        "strengths": [
+          "quick_chat",
+          "automation",
+          "research"
+        ]
+      },
+      {
+        "id": "lmstudio:local",
+        "provider": "lmstudio",
+        "modelName": "local-model",
+        "displayName": "LM Studio Local",
+        "tier": "local",
+        "enabled": true,
+        "contextWindow": 32768,
+        "costPer1kTokens": 0,
+        "strengths": [
+          "quick_chat",
+          "home_family",
+          "coding"
+        ]
+      },
+      {
+        "id": "claude:sonnet",
+        "provider": "claude",
+        "modelName": "claude-sonnet-4-20250514",
+        "displayName": "Claude Sonnet (Anthropic / CLI)",
+        "tier": "frontier",
+        "enabled": true,
+        "useCli": true,
+        "contextWindow": 200000,
+        "costPer1kTokens": 0.003,
+        "strengths": [
+          "architecture",
+          "coding",
+          "creative",
+          "mission_delegation"
+        ]
+      },
+      {
+        "id": "codex:gpt",
+        "provider": "codex",
+        "modelName": "gpt-4.1",
+        "displayName": "Codex / GPT-4.1 (OpenAI / CLI)",
+        "tier": "coding",
+        "enabled": true,
+        "useCli": true,
+        "contextWindow": 128000,
+        "costPer1kTokens": 0.002,
+        "strengths": [
+          "coding",
+          "automation",
+          "architecture"
+        ]
+      },
+      {
+        "id": "gemini:pro",
+        "provider": "gemini",
+        "modelName": "gemini-2.5-pro",
+        "displayName": "Gemini Pro (Antigravity / API)",
+        "tier": "frontier",
+        "enabled": true,
+        "useCli": false,
+        "contextWindow": 1000000,
+        "costPer1kTokens": 0.00125,
+        "strengths": [
+          "research",
+          "mission_delegation",
+          "architecture",
+          "creative"
+        ]
+      },
+      {
+        "id": "gemini:flash",
+        "provider": "gemini",
+        "modelName": "gemini-2.5-flash",
+        "displayName": "Gemini Flash (Fast)",
+        "tier": "fast",
+        "enabled": true,
+        "useCli": false,
+        "contextWindow": 1000000,
+        "costPer1kTokens": 0.00015,
+        "strengths": [
+          "quick_chat",
+          "messaging",
+          "home_family",
+          "automation"
+        ]
+      },
+      {
+        "id": "openrouter:auto",
+        "provider": "openrouter",
+        "modelName": "openrouter/auto",
+        "displayName": "OpenRouter Auto (Smart Gateway)",
+        "tier": "frontier",
+        "enabled": true,
+        "contextWindow": 200000,
+        "costPer1kTokens": 0.0015,
+        "strengths": [
+          "architecture",
+          "coding",
+          "research",
+          "creative",
+          "mission_delegation"
+        ]
+      },
+      {
+        "id": "openrouter:claude-sonnet",
+        "provider": "openrouter",
+        "modelName": "anthropic/claude-sonnet-4",
+        "displayName": "Claude Sonnet (via OpenRouter)",
+        "tier": "frontier",
+        "enabled": true,
+        "contextWindow": 200000,
+        "costPer1kTokens": 0.003,
+        "strengths": [
+          "architecture",
+          "coding",
+          "creative",
+          "mission_delegation"
+        ]
+      },
+      {
+        "id": "openrouter:deepseek-r1",
+        "provider": "openrouter",
+        "modelName": "deepseek/deepseek-r1",
+        "displayName": "DeepSeek R1 (via OpenRouter)",
+        "tier": "coding",
+        "enabled": true,
+        "contextWindow": 128000,
+        "costPer1kTokens": 0.0007,
+        "strengths": [
+          "coding",
+          "architecture",
+          "research"
+        ]
+      },
+      {
+        "id": "openrouter:custom",
+        "provider": "openrouter",
+        "modelName": "google/gemini-2.5-pro",
+        "displayName": "OpenRouter Custom Model",
+        "tier": "frontier",
+        "enabled": true,
+        "contextWindow": 200000,
+        "costPer1kTokens": 0.0015,
+        "strengths": [
+          "research",
+          "coding",
+          "quick_chat",
+          "creative"
+        ]
+      }
+    ],
+    "routingRules": [
+      {
+        "category": "quick_chat",
+        "label": "Quick Chat & Voice",
+        "primaryModelId": "lmstudio:gemma-4-12b",
+        "fallbackModelIds": [
+          "gemini:flash",
+          "lmstudio:local",
+          "claude:sonnet"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "coding",
+        "label": "Code & Debugging",
+        "primaryModelId": "codex:gpt",
+        "fallbackModelIds": [
+          "claude:sonnet",
+          "openrouter:claude-sonnet",
+          "openrouter:deepseek-r1",
+          "ollama:qwen2.5-coder",
+          "gemini:pro"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "architecture",
+        "label": "Architecture & Deep Reasoning",
+        "primaryModelId": "claude:sonnet",
+        "fallbackModelIds": [
+          "openrouter:claude-sonnet",
+          "gemini:pro",
+          "openrouter:auto",
+          "codex:gpt",
+          "ollama:qwen2.5-coder"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "research",
+        "label": "Research & Synthesis",
+        "primaryModelId": "gemini:pro",
+        "fallbackModelIds": [
+          "openrouter:auto",
+          "claude:sonnet",
+          "gemini:flash",
+          "lmstudio:gemma-4-12b"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "home_family",
+        "label": "Calendar, Home & Family",
+        "primaryModelId": "lmstudio:gemma-4-12b",
+        "fallbackModelIds": [
+          "gemini:flash",
+          "lmstudio:local",
+          "claude:sonnet"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "messaging",
+        "label": "Mail, Telegram & WhatsApp",
+        "primaryModelId": "gemini:flash",
+        "fallbackModelIds": [
+          "lmstudio:gemma-4-12b",
+          "claude:sonnet",
+          "codex:gpt"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "automation",
+        "label": "Automations & Workflows",
+        "primaryModelId": "codex:gpt",
+        "fallbackModelIds": [
+          "ollama:qwen2.5-coder",
+          "gemini:flash",
+          "claude:sonnet"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "creative",
+        "label": "Writing & Creative",
+        "primaryModelId": "claude:sonnet",
+        "fallbackModelIds": [
+          "gemini:pro",
+          "lmstudio:gemma-4-12b",
+          "codex:gpt"
+        ],
+        "allowCloud": true
+      },
+      {
+        "category": "mission_delegation",
+        "label": "Multi-Agent Mission Delegation",
+        "primaryModelId": "claude:sonnet",
+        "fallbackModelIds": [
+          "gemini:pro",
+          "codex:gpt",
+          "ollama:qwen2.5-coder"
+        ],
+        "allowCloud": true
+      }
+    ],
+    "credentials": {
+      "ollamaUrl": "http://127.0.0.1:11434",
+      "lmstudioUrl": "http://127.0.0.1:1234",
+      "openrouterApiKey": "",
+      "openrouterCustomModel": "google/gemini-2.5-pro",
+      "anthropicApiKey": "",
+      "claudeCliPath": "/Users/you/.local/bin/claude",
+      "preferClaudeCli": true,
+      "openaiApiKey": "",
+      "codexCliPath": "codex",
+      "preferCodexCli": false,
+      "geminiApiKey": "",
+      "antigravityCliPath": "agy",
+      "preferAntigravityCli": false,
+      "azureSpeechKey": "",
+      "azureSpeechRegion": "",
+      "azureSpeechResource": "",
+      "azureSpeechResourceGroup": "",
+      "elevenLabsApiKey": ""
+    },
+    "voice": {
+      "ttsEnabled": true,
+      "autoSpeakReplies": true,
+      "sttContinuous": false,
+      "voiceName": "",
+      "rate": 1.04,
+      "pitch": 1,
+      "ttsProvider": "auto",
+      "voiceHe": "he-IL-AvriNeural",
+      "voiceEn": "en-GB-RyanNeural",
+      "elevenVoiceId": "onwK4e9ZLuTAKqWW03F9",
+      "elevenModelId": "eleven_v3",
+      "signatureWithEleven": true,
+      "sttLang": "en-US"
+    },
+    "persona": {
+      "style": "jarvis",
+      "addressAsEn": "",
+      "addressAsHe": "",
+      "hebrewAddressForm": "masculine",
+      "humor": "dry",
+      "replyLength": "brief",
+      "greetOnLaunch": true,
+      "thinkingAcks": true
+    },
+    "schemaVersion": 2,
+    "conversations": [
+      {
+        "id": "conv-welcome",
+        "title": "Orion Command Session",
+        "createdAt": 1795941855862,
+        "updatedAt": 1795941855862,
+        "messages": [
+          {
+            "id": "msg-welcome",
+            "role": "assistant",
+            "content": "Good to see you, Alex. Orion is online and synced with your local Mac hub, multi-model router, and extensible connectors.\n\nYou can speak to me with voice, route tasks across **Ollama, LM Studio, Claude, Codex, and Gemini**, or wire new **Telegram, Mail, WhatsApp, and MCP** integrations anytime.",
+            "timestamp": 1795941855862
+          },
+          {
+            "id": "u1",
+            "role": "user",
+            "content": "what is the weather tomorrow in Lisbon?",
+            "timestamp": 1795941795879
+          },
+          {
+            "id": "a1",
+            "role": "assistant",
+            "content": "Tomorrow in Lisbon: clear skies, a high of 23° and a gentle westerly breeze. A rather agreeable day, Alex — no umbrella required.",
+            "timestamp": 1795941800879,
+            "toolTrace": [
+              {
+                "connectorId": "weather",
+                "action": "get_weather",
+                "status": "ok",
+                "summary": "Lisbon: 23°C, clear"
+              }
+            ]
+          },
+          {
+            "id": "u2",
+            "role": "user",
+            "content": "What's on my schedule tomorrow?",
+            "timestamp": 1795941825879
+          },
+          {
+            "id": "a2",
+            "role": "assistant",
+            "content": "Tomorrow you have a team meeting at 9:30, and pickup from practice at 6 PM. Want a reminder half an hour before?",
+            "timestamp": 1795941830879
+          }
+        ]
+      }
+    ],
+    "activeConversationId": "conv-welcome",
+    "missions": [],
+    "memories": [
+      {
+        "id": "mem-1",
+        "title": "Ecosystem Architecture",
+        "content": "Alex runs a home Mac as the local AI hub with Ollama, Tailscale and a few optional plugins.",
+        "tags": [
+          "system"
+        ],
+        "pinned": true,
+        "createdAt": 1795769055862
+      },
+      {
+        "id": "mem-2",
+        "title": "Communication Style",
+        "content": "Prefer concise, high-signal, actionable updates. Speak responses naturally when Voice Mode is enabled.",
+        "tags": [
+          "preferences",
+          "voice"
+        ],
+        "pinned": true,
+        "createdAt": 1795855455862
+      }
+    ],
+    "automations": [
+      {
+        "id": "auto-1",
+        "name": "Morning brief",
+        "description": "Weather, your calendar and what needs you, as a short spoken brief.",
+        "trigger": "schedule",
+        "schedule": "0 8 * * *",
+        "connectorIds": [
+          "calendar",
+          "weather"
+        ],
+        "promptTemplate": "Generate my morning brief from today’s calendar, the weather and anything waiting for me.",
+        "preferredModelId": "lmstudio:gemma-4-12b",
+        "enabled": true
+      },
+      {
+        "id": "auto-2",
+        "name": "Weekend fixtures",
+        "description": "This weekend’s matches for the teams you follow.",
+        "trigger": "schedule",
+        "schedule": "0 9 * * 5",
+        "connectorIds": [
+          "sports"
+        ],
+        "promptTemplate": "Show this weekend’s upcoming matches for the teams I follow, with kickoff times.",
+        "preferredModelId": "lmstudio:gemma-4-12b",
+        "enabled": false
+      }
+    ],
+    "connectorConfigs": {
+      "web_search": {
+        "maxResults": 5
+      },
+      "weather": {
+        "defaultCity": "",
+        "units": "celsius"
+      },
+      "telegram": {
+        "botToken": "",
+        "defaultChatId": ""
+      },
+      "email": {
+        "smtpHost": "",
+        "smtpPort": 587,
+        "smtpUser": "",
+        "smtpPass": "",
+        "fromAddress": "",
+        "imapHost": ""
+      },
+      "whatsapp": {
+        "mode": "webhook",
+        "apiUrl": "",
+        "apiToken": "",
+        "phoneNumberId": "",
+        "defaultRecipient": ""
+      },
+      "mac_system": {
+        "allowAppleScript": true
+      }
+    },
+    "connectorEnabled": {
+      "web_search": true,
+      "weather": true,
+      "telegram": false,
+      "email": false,
+      "whatsapp": false,
+      "mac_system": true
+    },
+    "mcpServers": [
+      {
+        "id": "mcp-filesystem-example",
+        "name": "Local Filesystem MCP (Template)",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "/Users/you/Documents"
+        ],
+        "enabled": false,
+        "status": "disconnected",
+        "tools": []
+      }
+    ],
+    "customConnectors": [],
+    "home": {
+      "hero": "compact",
+      "widgets": [
+        {
+          "id": "w-briefing",
+          "type": "briefing",
+          "size": "l"
+        },
+        {
+          "id": "w-weather",
+          "type": "weather",
+          "size": "s",
+          "config": {
+            "city": ""
+          }
+        },
+        {
+          "id": "w-quick",
+          "type": "quick_actions",
+          "size": "s"
+        },
+        {
+          "id": "w-news",
+          "type": "news",
+          "size": "m",
+          "config": {
+            "topic": "",
+            "lang": "he"
+          }
+        },
+        {
+          "id": "w-sports",
+          "type": "sports",
+          "size": "s",
+          "config": {
+            "team": "Harbor City FC"
+          }
+        },
+        {
+          "id": "w-markets",
+          "type": "markets",
+          "size": "s"
+        },
+        {
+          "id": "w-automations",
+          "type": "automations",
+          "size": "s"
+        },
+        {
+          "id": "w-system",
+          "type": "system",
+          "size": "s"
+        },
+        {
+          "id": "w-conversations",
+          "type": "conversations",
+          "size": "s"
+        }
+      ]
+    }
+  },
+  "connectors": [
+    {
+      "id": "web_search",
+      "name": "Live Web Search",
+      "category": "productivity",
+      "description": "Search the live internet (DuckDuckGo + Wikipedia fallback) and fetch real-time web answers with sources — no API key required.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Live Web Search ready (No API key needed)",
+      "actions": [
+        {
+          "name": "search",
+          "description": "Search the web for real-time information",
+          "paramsSchema": {
+            "query": "string"
+          }
+        },
+        {
+          "name": "fetch_url",
+          "description": "Read text content from a public web URL",
+          "paramsSchema": {
+            "url": "string"
+          }
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "maxResults",
+          "label": "Max Search Results",
+          "type": "number",
+          "placeholder": "5"
+        }
+      ],
+      "config": {
+        "maxResults": 5
+      },
+      "isCustom": false
+    },
+    {
+      "id": "weather",
+      "name": "Live Weather (Open-Meteo)",
+      "category": "productivity",
+      "description": "Real-time local weather, temperature, wind, and 3-day forecast (today + tomorrow) via Open-Meteo — no API key required.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Live Open-Meteo (Auto-location)",
+      "actions": [
+        {
+          "name": "get_weather",
+          "description": "Fetch live current weather, today forecast, and tomorrow forecast",
+          "paramsSchema": {
+            "city": "string?"
+          }
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "defaultCity",
+          "label": "Default City (Optional — auto-detects if blank)",
+          "type": "text",
+          "placeholder": "e.g. Lisbon, Tel Aviv, Haifa"
+        },
+        {
+          "key": "units",
+          "label": "Temperature Units",
+          "type": "select",
+          "options": [
+            "celsius",
+            "fahrenheit"
+          ]
+        }
+      ],
+      "config": {
+        "defaultCity": "",
+        "units": "celsius"
+      },
+      "isCustom": false
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram Bot",
+      "category": "messaging",
+      "description": "Send alerts, daily briefings, and read recent messages via Telegram Bot API.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Disabled",
+      "actions": [
+        {
+          "name": "send_message",
+          "description": "Send a Telegram message to a chat",
+          "paramsSchema": {
+            "chatId": "string?",
+            "text": "string"
+          }
+        },
+        {
+          "name": "get_updates",
+          "description": "Fetch recent incoming Telegram messages"
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "botToken",
+          "label": "Bot Token",
+          "type": "password",
+          "placeholder": "123456:ABC-DEF...",
+          "required": true
+        },
+        {
+          "key": "defaultChatId",
+          "label": "Default Chat ID",
+          "type": "text",
+          "placeholder": "e.g. 987654321"
+        }
+      ],
+      "config": {
+        "botToken": "",
+        "defaultChatId": ""
+      },
+      "isCustom": false
+    },
+    {
+      "id": "email",
+      "name": "Email (SMTP / Mail)",
+      "category": "messaging",
+      "description": "Send emails, meeting summaries, and notifications via SMTP (Gmail App Password, Fastmail, iCloud, or custom SMTP).",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Disabled",
+      "actions": [
+        {
+          "name": "send_email",
+          "description": "Send an email message",
+          "paramsSchema": {
+            "to": "string",
+            "subject": "string",
+            "text": "string"
+          }
+        },
+        {
+          "name": "verify_smtp",
+          "description": "Verify SMTP server authentication"
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "smtpHost",
+          "label": "SMTP Host",
+          "type": "text",
+          "placeholder": "smtp.gmail.com",
+          "required": true
+        },
+        {
+          "key": "smtpPort",
+          "label": "SMTP Port",
+          "type": "number",
+          "placeholder": "587"
+        },
+        {
+          "key": "smtpUser",
+          "label": "Username / Email",
+          "type": "text",
+          "placeholder": "you@gmail.com",
+          "required": true
+        },
+        {
+          "key": "smtpPass",
+          "label": "Password / App Password",
+          "type": "password",
+          "placeholder": "App password",
+          "required": true
+        },
+        {
+          "key": "fromAddress",
+          "label": "From Address",
+          "type": "text",
+          "placeholder": "Orion <you@gmail.com>"
+        }
+      ],
+      "config": {
+        "smtpHost": "",
+        "smtpPort": 587,
+        "smtpUser": "",
+        "smtpPass": "",
+        "fromAddress": "",
+        "imapHost": ""
+      },
+      "isCustom": false
+    },
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp Bridge",
+      "category": "messaging",
+      "description": "Connect via WhatsApp Cloud API or local Evolution/Baileys webhook bridge to send and receive updates.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Disabled",
+      "actions": [
+        {
+          "name": "send_message",
+          "description": "Send a WhatsApp message",
+          "paramsSchema": {
+            "to": "string?",
+            "text": "string"
+          }
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "mode",
+          "label": "Bridge Mode",
+          "type": "select",
+          "options": [
+            "webhook",
+            "cloud_api"
+          ]
+        },
+        {
+          "key": "apiUrl",
+          "label": "API / Bridge Endpoint URL",
+          "type": "url",
+          "placeholder": "https://graph.facebook.com/v20.0 or http://localhost:8080/message/sendText"
+        },
+        {
+          "key": "apiToken",
+          "label": "Bearer / API Key",
+          "type": "password",
+          "placeholder": "Access token"
+        },
+        {
+          "key": "phoneNumberId",
+          "label": "Phone Number ID (Cloud API)",
+          "type": "text",
+          "placeholder": "Optional for webhook mode"
+        },
+        {
+          "key": "defaultRecipient",
+          "label": "Default Phone Number",
+          "type": "text",
+          "placeholder": "+972501234567"
+        }
+      ],
+      "config": {
+        "mode": "webhook",
+        "apiUrl": "",
+        "apiToken": "",
+        "phoneNumberId": "",
+        "defaultRecipient": ""
+      },
+      "isCustom": false
+    },
+    {
+      "id": "mac_system",
+      "name": "Mac Local Hub",
+      "category": "system",
+      "description": "Live macOS CPU/RAM/Disk telemetry, Ollama runtime check, Tailscale IP, and quick macOS app launcher.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Mac (arm64)",
+      "actions": [
+        {
+          "name": "telemetry",
+          "description": "Get live CPU, RAM, Disk, Ollama, and Tailscale status"
+        },
+        {
+          "name": "open_app",
+          "description": "Launch a macOS application by name",
+          "paramsSchema": {
+            "appName": "string"
+          }
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "allowAppleScript",
+          "label": "Allow macOS Quick Launch",
+          "type": "boolean"
+        }
+      ],
+      "config": {
+        "allowAppleScript": true
+      },
+      "isCustom": false
+    }
+  ],
+  "health": {
+    "ollama": {
+      "provider": "ollama",
+      "status": "online",
+      "latencyMs": 15,
+      "discoveredModels": [
+        "qwen2.5-coder:14b",
+        "qwen3-vl:8b"
+      ],
+      "detail": "2 local model(s) ready",
+      "mode": "local"
+    },
+    "lmstudio": {
+      "provider": "lmstudio",
+      "status": "online",
+      "latencyMs": 240,
+      "discoveredModels": [
+        "google/gemma-4-12b",
+        "mimo-v2.6-distill-qwen-9b-optiq",
+        "qwen/qwen3.5-9b",
+        "qwen3-vl-8b",
+        "qwen2.5-coder-14b"
+      ],
+      "detail": "5 model(s) ready on :1235",
+      "mode": "local"
+    },
+    "openrouter": {
+      "provider": "openrouter",
+      "status": "unconfigured",
+      "discoveredModels": [],
+      "detail": "Add OpenRouter API key in System Settings",
+      "mode": "api"
+    },
+    "claude": {
+      "provider": "claude",
+      "status": "online",
+      "latencyMs": 101,
+      "discoveredModels": [
+        "sonnet",
+        "opus",
+        "haiku",
+        "claude-sonnet-4-5",
+        "claude-opus-4-1",
+        "claude-sonnet-4-20250514",
+        "claude-3-5-haiku-latest"
+      ],
+      "detail": "Claude CLI ready (2.1.332 (Claude Code))",
+      "mode": "cli"
+    },
+    "codex": {
+      "provider": "codex",
+      "status": "online",
+      "latencyMs": 70,
+      "discoveredModels": [
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6.1-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "codex-auto-review"
+      ],
+      "detail": "Codex CLI ready (codex-cli 0.171.0-alpha.13.2)",
+      "mode": "cli"
+    },
+    "gemini": {
+      "provider": "gemini",
+      "status": "online",
+      "latencyMs": 592,
+      "discoveredModels": [
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3-pro-preview"
+      ],
+      "detail": "gemini CLI ready (0.71.1)",
+      "mode": "cli"
+    }
+  },
+  "widgets": {
+    "weather:{\"city\":\"\"}": {
+      "ok": true,
+      "data": {
+        "location": "Tel Aviv, Israel",
+        "current": {
+          "temperature": 23.1,
+          "feelsLike": 21.6,
+          "humidity": 50,
+          "windKmh": 14.4,
+          "condition": "Mainly clear"
+        },
+        "daily": [
+          {
+            "date": "2026-11-29",
+            "condition": "Rain showers",
+            "high": 23.2,
+            "low": 15.9,
+            "rainChance": 75
+          },
+          {
+            "date": "2026-11-30",
+            "condition": "Rain showers",
+            "high": 24.5,
+            "low": 13.9,
+            "rainChance": 25
+          },
+          {
+            "date": "2026-12-01",
+            "condition": "Overcast",
+            "high": 20.9,
+            "low": 13.7,
+            "rainChance": 53
+          }
+        ],
+        "unit": "°C"
+      },
+      "at": 1795945722615
+    },
+    "news:{\"topic\":\"\",\"lang\":\"he\"}": {
+      "ok": true,
+      "data": [
+        {
+          "title": "Sample headline 1 (fictional preview data)",
+          "url": "https://example.com/news/1",
+          "source": "Example News",
+          "published": "2026-11-29 08:00"
+        },
+        {
+          "title": "Sample headline 2 (fictional preview data)",
+          "url": "https://example.com/news/2",
+          "source": "Example News",
+          "published": "2026-11-29 08:00"
+        },
+        {
+          "title": "Sample headline 3 (fictional preview data)",
+          "url": "https://example.com/news/3",
+          "source": "Example News",
+          "published": "2026-11-29 08:00"
+        },
+        {
+          "title": "Sample headline 4 (fictional preview data)",
+          "url": "https://example.com/news/4",
+          "source": "Example News",
+          "published": "2026-11-29 08:00"
+        },
+        {
+          "title": "Sample headline 5 (fictional preview data)",
+          "url": "https://example.com/news/5",
+          "source": "Example News",
+          "published": "2026-11-29 08:00"
+        }
+      ],
+      "at": 1795945722899
+    },
+    "sports:{\"team\":\"Harbor City FC\"}": {
+      "ok": true,
+      "data": {
+        "team": "Harbor City FC",
+        "league": "Example League",
+        "next": [
+          {
+            "title": "Harbor City FC vs Riverside United",
+            "when": "2026-12-01T18:00:00",
+            "league": "Example League"
+          }
+        ],
+        "headlines": [
+          {
+            "title": "Harbor City FC win at home (fictional)",
+            "url": "https://example.com/sports/1",
+            "published": "2026-11-29 07:00"
+          }
+        ]
+      },
+      "at": 1795945723919
+    },
+    "markets:{}": {
+      "ok": true,
+      "data": {
+        "rows": [
+          {
+            "label": "USD → ₪",
+            "value": "3.309"
+          },
+          {
+            "label": "EUR → ₪",
+            "value": "3.626"
+          },
+          {
+            "label": "Bitcoin",
+            "value": "$58,471",
+            "change": -1.7413999200988104
+          },
+          {
+            "label": "Ethereum",
+            "value": "$1,617",
+            "change": -1.9624746400256379
+          }
+        ],
+        "fxDate": "2026-11-27"
+      },
+      "at": 1795945724169
+    },
+    "system:{}": {
+      "ok": true,
+      "data": {
+        "hostname": "Mac",
+        "platform": "darwin",
+        "arch": "arm64",
+        "cpuPercent": 100,
+        "ramPercent": 85,
+        "ramUsedGb": 20.4,
+        "ramTotalGb": 24,
+        "diskPercent": 39,
+        "uptimeHours": 33.8,
+        "ollamaRunning": true,
+        "ollamaModels": [
+          "qwen2.5-coder:14b",
+          "qwen3-vl:8b"
+        ],
+        "tailscaleConnected": true,
+        "tailscaleIp": "100.87.215.78"
+      },
+      "at": 1795945724229
+    }
+  }
+}

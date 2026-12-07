@@ -1,0 +1,499 @@
+import { clipboard, Notification, shell } from 'electron';
+import os from 'os';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { ConnectorActionResult, HolloConnector } from '../types';
+import { appleErrorMessage, calendarScript, CalEvent, contactsScript, dayWindow, expandRecurring, formatEvents, mailScript, notesSearchScript, parseScriptJson, remindersScript } from '../../engine/appleData';
+import { SystemTelemetry } from '../../types';
+import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
+import fs from 'fs';
+import path from 'path';
+import { computerName, isMac, isWindows, tailscaleBin } from '../../platform';
+
+const execFileAsync = promisify(execFile);
+const activeTimers = new Map<string, NodeJS.Timeout>();
+
+let prevCpu = os.cpus().map((c) => c.times);
+
+function sampleCpuPercent(): number {
+  const curr = os.cpus().map((c) => c.times);
+  let idleDiff = 0;
+  let totalDiff = 0;
+  for (let i = 0; i < curr.length; i++) {
+    const p = prevCpu[i] || curr[i];
+    const c = curr[i];
+    const pTotal = p.user + p.nice + p.sys + p.idle + p.irq;
+    const cTotal = c.user + c.nice + c.sys + c.idle + c.irq;
+    idleDiff += c.idle - p.idle;
+    totalDiff += cTotal - pTotal;
+  }
+  prevCpu = curr;
+  if (totalDiff <= 0) return Math.min(95, Math.max(4, Math.round(os.loadavg()[0] * 12)));
+  return Math.max(1, Math.min(100, Math.round((1 - idleDiff / totalDiff) * 100)));
+}
+
+async function sampleMacMemory(totalBytes: number): Promise<{ usedBytes: number; percent: number }> {
+  try {
+    const { stdout } = await execFileAsync('vm_stat', [], { timeout: 2000 });
+    const pageSizeMatch = stdout.match(/page size of (\d+) bytes/i);
+    const pageSize = pageSizeMatch ? parseInt(pageSizeMatch[1], 10) : 16384;
+
+    const getPages = (label: string): number => {
+      const m = stdout.match(new RegExp(`${label}:\\s+(\\d+)\\.`));
+      return m ? parseInt(m[1], 10) : 0;
+    };
+
+    const anonymous = getPages('Anonymous pages');
+    const purgeable = getPages('Pages purgeable');
+    const wired = getPages('Pages wired down');
+    const compressed = getPages('Pages occupied by compressor');
+
+    // Matches macOS Activity Monitor "Memory Used" = App Memory + Wired + Compressed
+    const appPages = Math.max(0, anonymous - purgeable);
+    const usedPages = appPages + wired + compressed;
+    if (usedPages > 0) {
+      const usedBytes = Math.min(totalBytes, usedPages * pageSize);
+      const percent = Math.max(1, Math.min(100, Math.round((usedBytes / totalBytes) * 100)));
+      return { usedBytes, percent };
+    }
+  } catch {
+    // fallback below
+  }
+  const usedBytes = totalBytes - os.freemem();
+  return { usedBytes, percent: Math.round((usedBytes / totalBytes) * 100) };
+}
+
+async function sampleDiskPercent(): Promise<number> {
+  // On macOS APFS, / is the sealed read-only OS snapshot (~5%); real user storage is /System/Volumes/Data.
+  // On Windows the drive that holds the user's files.
+  const target = isMac ? '/System/Volumes/Data' : isWindows ? path.parse(os.homedir()).root : '/';
+  try {
+    const st = await fs.promises.statfs(target);
+    const total = st.blocks * st.bsize;
+    const avail = st.bavail * st.bsize;
+    if (total > 0) return Math.max(1, Math.min(100, Math.round(((total - avail) / total) * 100)));
+  } catch {
+    // unknown below
+  }
+  return 0;
+}
+
+export async function collectSystemTelemetry(ollamaUrl = 'http://127.0.0.1:11434'): Promise<SystemTelemetry> {
+  const totalMem = os.totalmem();
+  const [mem, diskPercent] = await Promise.all([
+    isMac
+      ? sampleMacMemory(totalMem)
+      : Promise.resolve({
+          usedBytes: totalMem - os.freemem(),
+          percent: Math.round(((totalMem - os.freemem()) / totalMem) * 100),
+        }),
+    sampleDiskPercent(),
+  ]);
+
+  let ollamaRunning = false;
+  let ollamaModels: string[] = [];
+  try {
+    const res = await fetch(`${ollamaUrl.replace(/\/$/, '')}/api/tags`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { models?: Array<{ name: string }> };
+      ollamaRunning = true;
+      ollamaModels = (data.models || []).map((m) => m.name);
+    }
+  } catch {
+    // Ollama not currently running
+  }
+
+  let tailscaleConnected = false;
+  let tailscaleIp: string | undefined;
+  try {
+    const bin = tailscaleBin();
+    if (!bin) throw new Error('no tailscale');
+    const { stdout } = await execFileAsync(bin, ['ip', '-4'], { timeout: 1500, windowsHide: true });
+    const ip = stdout.trim().split('\n')[0];
+    if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
+      tailscaleConnected = true;
+      tailscaleIp = ip;
+    }
+  } catch {
+    // Tailscale CLI unavailable or logged out
+  }
+
+  return {
+    hostname: os.hostname().replace(/\.local$/, ''),
+    platform: os.platform(),
+    arch: os.arch(),
+    cpuPercent: sampleCpuPercent(),
+    ramPercent: mem.percent,
+    ramUsedGb: Number((mem.usedBytes / 1024 ** 3).toFixed(1)),
+    ramTotalGb: Number((totalMem / 1024 ** 3).toFixed(1)),
+    diskPercent,
+    uptimeHours: Number((os.uptime() / 3600).toFixed(1)),
+    ollamaRunning,
+    ollamaModels,
+    tailscaleConnected,
+    tailscaleIp,
+  };
+}
+
+export const macSystemConnector: HolloConnector = {
+  id: 'mac_system',
+  name: isMac ? 'Mac Control & Hub' : `${computerName === 'PC' ? 'PC' : 'Computer'} Control & Hub`,
+  category: 'system',
+  tier: 'core',
+  description: isMac
+    ? 'Real macOS actions: open apps/URLs, timers, Apple Notes & Reminders, macOS Shortcuts, Spotlight file search, clipboard, volume, and live telemetry.'
+    : 'Actions on this computer: open apps and web pages, timers, file search in your home folder, clipboard, music, and live telemetry.',
+  configSchema: [
+    { key: 'allowAppleScript', label: isMac ? 'Allow macOS App Launch & AppleScript Actions' : 'Allow opening apps on this computer', type: 'boolean' },
+  ],
+  get actions() {
+    return ALL_ACTIONS.filter((a) => isMac || !MAC_ONLY_ACTIONS.has(a.name));
+  },
+  async healthCheck() {
+    return { status: 'online', detail: `${os.hostname().replace(/\.local$/, '')} (${os.arch()})` };
+  },
+  async execute(action, params, config) {
+    if (!isMac && MAC_ONLY_ACTIONS.has(action)) return { ok: false, summary: 'This works on a Mac only.' };
+    return execute(action, params, config);
+  },
+};
+
+/** What needs macOS (AppleScript, Shortcuts, the Apple apps); hidden elsewhere */
+const MAC_ONLY_ACTIONS = new Set(['create_note', 'create_reminder', 'run_shortcut', 'set_volume', 'calendar_events', 'list_reminders', 'search_notes', 'find_contact', 'read_mail']);
+
+const ALL_ACTIONS: HolloConnector['actions'] = [
+    { name: 'telemetry', permission: 'read', description: 'Get live CPU, RAM, Disk, Ollama, and Tailscale status' },
+    { name: 'open_app', permission: 'write', description: 'Launch an application on this computer by name', paramsSchema: { appName: 'string' } },
+    { name: 'open_url', permission: 'write', description: 'Open a web page in the default browser', paramsSchema: { url: 'string' } },
+    { name: 'set_timer', permission: 'write', description: 'Set a countdown timer with a notification when done', paramsSchema: { minutes: 'number', label: 'string?' } },
+    { name: 'create_note', permission: 'write', description: 'Create a new note in Apple Notes', paramsSchema: { title: 'string', body: 'string' } },
+    { name: 'create_reminder', permission: 'write', description: 'Add a reminder to Apple Reminders', paramsSchema: { title: 'string', list: 'string?' } },
+    { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
+    { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name', paramsSchema: { query: 'string' } },
+    { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
+    { name: 'clipboard_write', permission: 'write', description: 'Copy text to the clipboard', paramsSchema: { text: 'string' } },
+    { name: 'play_music', permission: 'write', description: 'Find and play a song/artist (YouTube Music, Spotify or Apple Music)', paramsSchema: { query: 'string', service: 'string?' } },
+    { name: 'media', permission: 'write', description: 'Control playback in YouTube Music/Spotify/Apple Music: play, pause, playpause, next, previous', paramsSchema: { command: 'string' } },
+    { name: 'set_volume', permission: 'write', description: 'Set the Mac output volume (0–100)', paramsSchema: { level: 'number' } },
+    { name: 'calendar_events', permission: 'read', description: 'Read events from Apple Calendar (all calendars synced to this computer, incl. iCloud/Google/Exchange): day "today" or "tomorrow", or days = how many days ahead', paramsSchema: { day: 'string?', days: 'number?' } },
+    { name: 'list_reminders', permission: 'read', description: 'Read open (not completed) Apple Reminders, optionally from one list', paramsSchema: { list: 'string?' } },
+    { name: 'search_notes', permission: 'read', description: 'Search Apple Notes by words in the title or text', paramsSchema: { query: 'string' } },
+    { name: 'find_contact', permission: 'read', description: 'Find a person in Apple Contacts: phone numbers, emails, birthday', paramsSchema: { name: 'string' } },
+    { name: 'read_mail', permission: 'read', description: 'Read the newest messages in the Apple Mail inbox (sender, subject, preview). Private: answered by a local model only', paramsSchema: { count: 'number?', unreadOnly: 'boolean?' } },
+];
+
+async function execute(action: string, params: Record<string, unknown>, config: Record<string, unknown>): Promise<ConnectorActionResult> {
+  if (action === 'telemetry') {
+    const stats = await collectSystemTelemetry();
+    return { ok: true, summary: `CPU ${stats.cpuPercent}% · RAM ${stats.ramPercent}% · Disk ${stats.diskPercent}%`, data: stats };
+  }
+  if (action === 'open_app') {
+    if (config.allowAppleScript === false) {
+      return { ok: false, summary: 'Opening apps is turned off in settings' };
+    }
+    const appName = String(params.appName || '').trim();
+    if (!appName || !/^[\p{L}\p{N} ._()+'-]{1,80}$/u.test(appName)) {
+      return { ok: false, summary: 'Invalid application name' };
+    }
+    try {
+      if (isMac) await execFileAsync('open', ['-a', appName], { timeout: 3000 });
+      // Windows: `start` finds apps registered by name (notepad, chrome, spotify…)
+      else if (isWindows) await execFileAsync('cmd.exe', ['/d', '/s', '/c', `start "" "${appName}"`], { timeout: 5000, windowsHide: true, windowsVerbatimArguments: true });
+      else await execFileAsync(appName.toLowerCase().replace(/\s+/g, '-'), [], { timeout: 3000 });
+      return { ok: true, summary: `Opened ${appName}` };
+    } catch (err) {
+      return { ok: false, summary: `Failed to open ${appName}`, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'open_url') {
+    let url = String(params.url || '').trim();
+    if (url && !/^https?:\/\//i.test(url) && /^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(url)) url = `https://${url}`;
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) return { ok: false, summary: 'A valid web address is required' };
+    await shell.openExternal(url);
+    return { ok: true, summary: `Opened ${url}` };
+  }
+  if (action === 'play_music') {
+    const query = String(params.query || '').trim();
+    if (!query) return { ok: false, summary: 'What should I play?' };
+    if (query.length > 300) return { ok: false, summary: 'Enter a song title, artist, or YouTube link (up to 300 characters).' };
+    const service = String(params.service || config.musicService || 'youtube_music').toLowerCase();
+    return playMusic(query, service);
+  }
+  if (action === 'media') {
+    return mediaCommand(String(params.command || 'playpause').toLowerCase());
+  }
+  if (action === 'set_volume') {
+    const level = Math.max(0, Math.min(100, Math.round(Number(params.level))));
+    if (Number.isNaN(level)) return { ok: false, summary: 'Volume level 0–100 is required' };
+    await execFileAsync('osascript', ['-e', `set volume output volume ${level}`], { timeout: 4000 });
+    return { ok: true, summary: `Volume set to ${level}%` };
+  }
+  const apple = APPLE_READS[action];
+  if (apple) {
+    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
+    return apple(params);
+  }
+  if (action === 'set_timer') {
+    const minutes = Number(params.minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 720) {
+      return { ok: false, summary: 'Timer duration must be between 0.1 and 720 minutes.' };
+    }
+    const label = String(params.label || 'Timer').trim().slice(0, 80);
+    const id = `timer-${Date.now()}`;
+    const ms = Math.round(minutes * 60_000);
+    const handle = setTimeout(() => {
+      activeTimers.delete(id);
+      try {
+        new Notification({ title: 'Hollo Timer', body: `${label} (${minutes} min) is up!`, silent: false }).show();
+      } catch {
+        // ignore notification error
+      }
+      if (isMac) execFile('afplay', ['/System/Library/Sounds/Glass.aiff'], () => undefined);
+      else shell.beep();
+    }, ms);
+    activeTimers.set(id, handle);
+    return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.` };
+  }
+  if (action === 'create_note') {
+    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
+    const title = String(params.title || 'Hollo Note').trim().slice(0, 140);
+    const body = String(params.body || '').trim().slice(0, 4000);
+    if (!body) return { ok: false, summary: 'Note body is required' };
+    try {
+      const html = `<h1>${title.replace(/</g, '&lt;')}</h1><p>${body.replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`;
+      await osa(`tell application "Notes" to make new note at folder "Notes" with properties {body:${asString(html)}}`);
+      return { ok: true, summary: `Created Apple Note “${title}”` };
+    } catch (err) {
+      return { ok: false, summary: 'Could not create Apple Note (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'create_reminder') {
+    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
+    const title = String(params.title || '').trim().slice(0, 200);
+    const list = String(params.list || '').trim().slice(0, 80);
+    if (!title) return { ok: false, summary: 'Reminder title is required' };
+    try {
+      const script = list
+        ? `tell application "Reminders" to tell list ${asString(list)} to make new reminder with properties {name:${asString(title)}}`
+        : `tell application "Reminders" to make new reminder with properties {name:${asString(title)}}`;
+      await osa(script);
+      return { ok: true, summary: `Added Apple Reminder “${title}”${list ? ` to ${list}` : ''}` };
+    } catch (err) {
+      return { ok: false, summary: 'Could not create Apple Reminder (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'run_shortcut') {
+    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS actions are disabled in settings' };
+    const name = String(params.name || '').trim();
+    if (!name || /[;&|`$]/.test(name)) return { ok: false, summary: 'Valid Shortcut name is required' };
+    try {
+      const args = ['run', name];
+      const { stdout } = await execFileAsync('shortcuts', args, { timeout: 15000 });
+      return { ok: true, summary: `Ran macOS Shortcut “${name}”${stdout.trim() ? `: ${stdout.trim().slice(0, 140)}` : ''}`, data: stdout.trim() };
+    } catch (err) {
+      return { ok: false, summary: `Failed to run Shortcut “${name}”`, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'find_files') {
+    const q = String(params.query || '').trim();
+    if (!q || q.length < 2) return { ok: false, summary: 'Provide a filename or search term' };
+    try {
+      const home = os.homedir();
+      let files: string[];
+      if (isMac) {
+        const { stdout } = await execFileAsync('mdfind', ['-onlyin', home, '-name', q], { timeout: 5000 });
+        files = stdout
+          .trim()
+          .split('\n')
+          .map((l) => l.trim())
+          .filter((l) => l && !l.includes('/Library/') && !l.includes('/node_modules/'))
+          .slice(0, 12);
+      } else {
+        files = await walkForName(home, q, 12);
+      }
+      return {
+        ok: true,
+        summary: files.length ? `Found ${files.length} file(s) matching “${q}”` : `No files found matching “${q}”`,
+        data: files,
+      };
+    } catch (err) {
+      return { ok: false, summary: 'File search failed', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'clipboard_read') {
+    const text = clipboard.readText().slice(0, 2000);
+    return { ok: true, summary: text ? `Clipboard (${text.length} chars)` : 'Clipboard is empty', data: { text } };
+  }
+  if (action === 'clipboard_write') {
+    const text = String(params.text || '');
+    if (!text) return { ok: false, summary: 'Text to copy is required' };
+    clipboard.writeText(text);
+    return { ok: true, summary: `Copied ${text.length} characters to clipboard` };
+  }
+  return { ok: false, summary: `Unknown action: ${action}` };
+}
+
+/** File search where there is no Spotlight: a bounded walk of the home folder (skips app data and code deps) */
+async function walkForName(root: string, query: string, limit: number): Promise<string[]> {
+  const needle = query.toLowerCase();
+  const skip = new Set(['node_modules', 'AppData', 'Library', '.git', '.cache', '.npm', '.Trash', '$Recycle.Bin']);
+  const found: string[] = [];
+  const deadline = Date.now() + 4000;
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
+  while (queue.length && found.length < limit && Date.now() < deadline) {
+    const { dir, depth } = queue.shift()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || skip.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.name.toLowerCase().includes(needle)) found.push(full);
+      if (found.length >= limit) break;
+      if (e.isDirectory() && depth < 5) queue.push({ dir: full, depth: depth + 1 });
+    }
+  }
+  return found;
+}
+
+// ---------- Music & media ----------
+
+/** Quote a value for use inside an AppleScript string literal. */
+/** Runs a JavaScript-for-Automation script and returns what it printed. */
+async function jxa(script: string, timeoutMs = 25000): Promise<string> {
+  const { stdout } = await execFileAsync('osascript', ['-l', 'JavaScript', '-e', script], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+  return stdout.trim();
+}
+
+/** Reading Calendar, Reminders, Notes, Contacts and Mail (read-only; the first use asks macOS for permission). */
+const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  async calendar_events(params) {
+    const win = dayWindow(params);
+    try {
+      const raw = parseScriptJson<CalEvent>(await jxa(calendarScript(win.from, win.to), 40000));
+      const events = expandRecurring(raw, win.from, win.to);
+      return { ok: true, summary: events.length ? `${events.length} event${events.length === 1 ? '' : 's'} in Apple Calendar ${win.label}` : `Nothing in Apple Calendar ${win.label}`, data: { window: win.label, events: formatEvents(events) || 'none' } };
+    } catch (err) {
+      return { ok: false, summary: appleErrorMessage('Calendar', err) };
+    }
+  },
+  async list_reminders(params) {
+    const list = String(params.list || '').trim().slice(0, 80);
+    try {
+      const items = parseScriptJson<{ list: string; title: string; due: string; notes: string }>(await jxa(remindersScript(list, 40)));
+      items.sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+      return { ok: true, summary: items.length ? `${items.length} open reminder${items.length === 1 ? '' : 's'}${list ? ` in ${list}` : ''}` : 'No open reminders', data: items };
+    } catch (err) {
+      return { ok: false, summary: appleErrorMessage('Reminders', err) };
+    }
+  },
+  async search_notes(params) {
+    const query = String(params.query || '').trim().slice(0, 100);
+    if (!query) return { ok: false, summary: 'What should I look for in your notes?' };
+    try {
+      const notes = parseScriptJson<{ title: string }>(await jxa(notesSearchScript(query, 8)));
+      return { ok: true, summary: notes.length ? `${notes.length} note${notes.length === 1 ? '' : 's'} mention “${query}”` : `No Apple Note mentions “${query}”`, data: notes };
+    } catch (err) {
+      return { ok: false, summary: appleErrorMessage('Notes', err) };
+    }
+  },
+  async find_contact(params) {
+    const name = String(params.name || '').trim().slice(0, 80);
+    if (!name) return { ok: false, summary: 'Whose details should I look up?' };
+    try {
+      const people = parseScriptJson<{ name: string }>(await jxa(contactsScript(name, 5)));
+      return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
+    } catch (err) {
+      return { ok: false, summary: appleErrorMessage('Contacts', err) };
+    }
+  },
+  async read_mail(params) {
+    const count = Math.max(1, Math.min(20, Math.round(Number(params.count) || 8)));
+    try {
+      const mail = parseScriptJson<{ subject: string }>(await jxa(mailScript(count, params.unreadOnly === true || params.unreadOnly === 'true'), 40000));
+      return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : 'The inbox is empty', data: mail };
+    } catch (err) {
+      return { ok: false, summary: appleErrorMessage('Mail', err) };
+    }
+  },
+};
+
+function asString(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+async function osa(script: string): Promise<string> {
+  const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 8000 });
+  return stdout.trim();
+}
+
+async function isAppRunning(name: string): Promise<boolean> {
+  try {
+    return (await osa(`application ${asString(name)} is running`)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+async function playMusic(query: string, service: string) {
+  try {
+    if (service.includes('spotify')) {
+      await shell.openExternal(`spotify:search:${encodeURIComponent(query)}`);
+      return { ok: true, summary: `Opened Spotify search for "${query}" — press play on the top result` };
+    }
+    if (service.includes('apple') && isMac) {
+      // Play from the user's library when there's a match, otherwise open Apple Music search
+      try {
+        const played = await osa(
+          `tell application "Music"\n set hits to (every track of library playlist 1 whose name contains ${asString(query)} or artist contains ${asString(query)})\n if (count of hits) > 0 then\n play item 1 of hits\n return "ok"\n end if\n return "none"\nend tell`
+        );
+        if (played === 'ok') return { ok: true, summary: `Playing "${query}" from your Apple Music library` };
+      } catch {
+        // fall through to search
+      }
+      await shell.openExternal(`music://music.apple.com/search?term=${encodeURIComponent(query)}`);
+      return { ok: true, summary: `Opened Apple Music search for "${query}"` };
+    }
+    return playYouTubeMusic(query);
+  } catch (err) {
+    return { ok: false, summary: `Couldn't play "${query}"`, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function mediaCommand(command: string) {
+  const verbs: Record<string, string> = {
+    play: 'play',
+    pause: 'pause',
+    playpause: 'playpause',
+    toggle: 'playpause',
+    next: 'next track',
+    previous: 'previous track',
+    back: 'previous track',
+  };
+  const verb = verbs[command];
+  if (!verb) return { ok: false, summary: `Unknown media command "${command}"` };
+  const ytCmd = (command === 'toggle' ? 'playpause' : command === 'back' ? 'previous' : command) as
+    | 'play'
+    | 'pause'
+    | 'playpause'
+    | 'next'
+    | 'previous';
+  const ytRes = await controlYouTubeMusic(ytCmd);
+  if (ytRes) return ytRes;
+  for (const app of isMac ? ['Spotify', 'Music'] : []) {
+    if (await isAppRunning(app)) {
+      try {
+        await osa(`tell application ${asString(app)} to ${verb}`);
+        return { ok: true, summary: `${app}: ${command}` };
+      } catch (err) {
+        return { ok: false, summary: `${app} didn't respond`, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+  }
+  return { ok: false, summary: isMac ? 'No music app is playing (Spotify / Music). Music in the browser can be controlled with the keyboard media keys.' : 'Only YouTube Music in the app’s player can be controlled from here. Use the keyboard media keys for other players.' };
+}
