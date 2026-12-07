@@ -516,7 +516,8 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     camera.aspect = w / h;
     // keep the whole creature, with its hat or ears, in frame at any box shape
     // at night the lantern hangs to the left: frame a little to that side so it isn't cut off
-    const cx = night ? 0.32 : 0;
+    // (the website keeps the body itself centred: <div data-center-body>)
+    const cx = night && !host.hasAttribute('data-center-body') ? 0.32 : 0;
     if (tight) {
       // Companion layout: frame the creature by its real bounds (ears, hat, antennae, feet, lantern),
       // with headroom for a hop and the ear sway, and room under the feet for the contact shadow.
