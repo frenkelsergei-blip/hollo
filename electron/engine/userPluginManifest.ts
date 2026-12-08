@@ -8,7 +8,7 @@
  * connector-only format (no apiVersion) still load.
  */
 import { BUILTIN_PLUGINS, manifestProblem, type PluginManifest } from './plugins';
-import { isPluginIcon } from './pluginIcons';
+import { closestPluginIcon } from './pluginIcons';
 import { parseDataSpec, type PluginData } from './pluginRecords';
 import { parseSpaceViews, SPACE_TEMPLATES, type SpaceView } from './spaceScreen';
 
@@ -122,7 +122,9 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
   for (const key of ['nav', 'widgets', 'phoneMethods'] as const) {
     if (raw[key] !== undefined) ignored.push(`${key} (a plugin you add gets a screen with "screen"; cards and phone methods are for built-in plugins)`);
   }
-  if (raw.icon !== undefined && !isPluginIcon(raw.icon)) ignored.push(`icon "${String(raw.icon).slice(0, 30)}" (not one of Hollo's plugin icons; it shows the puzzle piece, and you can pick one)`);
+  // An icon Hollo doesn't have ("running") becomes the closest one it has (dumbbell)
+  const icon = closestPluginIcon(raw.icon);
+  if (raw.icon !== undefined && !icon) ignored.push(`icon "${String(raw.icon).slice(0, 30)}" (not one of Hollo's plugin icons; it shows the puzzle piece, and you can pick one)`);
 
   let discoverTopics: UserPlugin['discoverTopics'];
   if (raw.discoverTopics !== undefined) {
@@ -227,7 +229,7 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       name: name!,
       description: String(raw.description || '').slice(0, 400),
       version: String(raw.version || '0.0.0'),
-      icon: isPluginIcon(raw.icon) ? raw.icon : undefined,
+      icon,
       // A plugin dropped into the folder never turns itself on
       defaultEnabled: false,
       discoverTopics,

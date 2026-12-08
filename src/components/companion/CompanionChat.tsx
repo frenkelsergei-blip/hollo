@@ -382,8 +382,6 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         <div className="cmp-ask-row">
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
-            {/* a helper that just reported pops up next to Hollo for a moment */}
-            <HelperVisitor messages={all} />
             {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}
             <span className="cmp-nametag" aria-hidden>
               <span className="cmp-nametag__name" dir="auto">{name}</span>
@@ -393,6 +391,8 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
               </svg>
             </span>
           </div>
+          {/* a helper that just reported pops up for a moment: on the right, standing on the text field */}
+          <HelperVisitor messages={all} />
           <form className="cmp-ask" onSubmit={(e) => { e.preventDefault(); void submit(draft); }}>
             <input
               value={draft}

@@ -133,3 +133,18 @@ test('the wizard and the chat know how to make a Space', () => {
   assert.match(SPACE_SYSTEM, /No "http"/);
   assert.match(SPACE_SYSTEM, /"collections"/);
 });
+
+test('an icon Hollo does not have becomes the closest one it has', () => {
+  const { closestPluginIcon } = require('../dist-electron/engine/pluginIcons');
+  assert.equal(closestPluginIcon('running'), 'dumbbell');
+  assert.equal(closestPluginIcon('Running_Shoe'), 'dumbbell');
+  assert.equal(closestPluginIcon('book-open'), 'book');
+  assert.equal(closestPluginIcon('plants'), 'leaf');
+  assert.equal(closestPluginIcon('wallet'), 'wallet');
+  assert.equal(closestPluginIcon('xyzzy'), undefined);
+  const p = parseUserPlugin({ ...space, icon: 'running' }, 'f').plugin;
+  assert.equal(p.icon, 'dumbbell');
+  assert.equal(p.ignored, undefined);
+  assert.match(parseUserPlugin({ ...space, icon: 'xyzzy' }, 'f').plugin.ignored.join(' '), /not one of Hollo's plugin icons/);
+  assert.match(SPACE_SYSTEM, /dumbbell/);
+});

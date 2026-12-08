@@ -9,16 +9,25 @@ import { COMPANION_PRESETS } from './looks';
 
 let cachedPortraits: Record<string, string> | null = null;
 
+/**
+ * The contact shadow under the feet: the same soft pool as Hollo's on the stage (a dark core that melts
+ * away), in the near-black brown Hollo's shadow has at night, so it is never a red smear on any background.
+ */
 function blobTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const x = c.getContext('2d')!;
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(40,24,22,0.45)');
-  g.addColorStop(1, 'rgba(40,24,22,0)');
+  g.addColorStop(0, 'rgba(34,16,10,0.72)');
+  g.addColorStop(0.38, 'rgba(34,16,10,0.52)');
+  g.addColorStop(0.58, 'rgba(34,16,10,0.22)');
+  g.addColorStop(0.8, 'rgba(34,16,10,0.06)');
+  g.addColorStop(1, 'rgba(34,16,10,0)');
   x.fillStyle = g;
   x.fillRect(0, 0, 128, 128);
-  return new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 export function getPresetPortraits(): Record<string, string> {
@@ -28,20 +37,75 @@ export function getPresetPortraits(): Record<string, string> {
   return out;
 }
 
+let centeredPortraits: Record<string, string> | null = null;
+
+/** The preset portraits cut to the character and centred, for the helpers' round faces and pop-ups. */
+export function getCenteredPresetPortraits(): Record<string, string> {
+  if (centeredPortraits) return centeredPortraits;
+  const out = renderPortraits(COMPANION_PRESETS as unknown as Record<string, Record<string, string>>, true);
+  if (Object.keys(out).length) centeredPortraits = out;
+  return out;
+}
+
 const lookCache = new Map<string, string>();
 
 /** A portrait of any look (a helper's own character), cached by its parts. Empty when WebGL is off. */
-export function getLookPortrait(look: Record<string, string | undefined>): string {
+export function getLookPortrait(look: Record<string, string | undefined>, centered = false): string {
   const clean = Object.fromEntries(Object.entries(look).filter(([k, v]) => k !== 'preset' && typeof v === 'string')) as Record<string, string>;
-  const key = JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]));
+  const key = `${centered ? 'c:' : ''}${JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]))}`;
   const hit = lookCache.get(key);
   if (hit) return hit;
-  const url = renderPortraits({ look: clean }).look || '';
+  const url = renderPortraits({ look: clean }, centered).look || '';
   if (url) lookCache.set(key, url);
   return url;
 }
 
-function renderPortraits(looks: Record<string, Record<string, string>>): Record<string, string> {
+/** Where anything is drawn on a canvas (alpha above a threshold), or null when it is empty. */
+function boundsOf(src: HTMLCanvasElement, min: number): { top: number; bottom: number; left: number; right: number } | null {
+  const w = src.width;
+  const h = src.height;
+  const read = document.createElement('canvas');
+  read.width = w;
+  read.height = h;
+  const rx = read.getContext('2d', { willReadFrequently: true });
+  if (!rx) return null;
+  rx.drawImage(src, 0, 0);
+  const px = rx.getImageData(0, 0, w, h).data;
+  let top = h, bottom = -1, left = w, right = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (px[(y * w + x) * 4 + 3] > min) {
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+    }
+  }
+  return bottom < 0 ? null : { top, bottom, left, right };
+}
+
+/**
+ * The character set in the middle of a square with the same margin on every side (tall and short
+ * characters then sit at the same height in a round face), and big enough that its whole soft shadow
+ * fits: nothing is cut off with a straight edge.
+ */
+function centerOnFigure(src: HTMLCanvasElement, figure: { top: number; bottom: number; left: number; right: number } | null): string {
+  const all = boundsOf(src, 1);
+  if (!figure || !all) return src.toDataURL('image/png');
+  const cx = (figure.left + figure.right + 1) / 2;
+  const cy = (figure.top + figure.bottom + 1) / 2;
+  const half = Math.max(
+    Math.max(figure.right - figure.left + 1, figure.bottom - figure.top + 1) * 0.56,
+    cx - all.left + 2, all.right + 1 - cx + 2, cy - all.top + 2, all.bottom + 1 - cy + 2,
+  );
+  const out = document.createElement('canvas');
+  out.width = out.height = src.width;
+  out.getContext('2d')!.drawImage(src, cx - half, cy - half, half * 2, half * 2, 0, 0, src.width, src.width);
+  return out.toDataURL('image/png');
+}
+
+function renderPortraits(looks: Record<string, Record<string, string>>, centered = false): Record<string, string> {
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -57,8 +121,6 @@ function renderPortraits(looks: Record<string, Record<string, string>>): Record<
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -69,29 +131,20 @@ function renderPortraits(looks: Record<string, Record<string, string>>): Record<
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const key = new THREE.DirectionalLight('#fff0db', 2.4);
   key.position.set(2.6, 4.2, 3.4);
-  key.castShadow = true;
-  key.shadow.mapSize.set(512, 512);
-  key.shadow.camera.left = key.shadow.camera.bottom = -2;
-  key.shadow.camera.right = key.shadow.camera.top = 2.5;
-  key.shadow.radius = 6;
-  key.shadow.bias = -0.0006;
   const rim = new THREE.DirectionalLight('#a9c8ff', 1.6);
   rim.position.set(-3, 2.6, -3.2);
   const fill = new THREE.HemisphereLight('#fff7ec', '#d9c2a6', 0.7);
   scene.add(key, rim, fill);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.16 }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
+  // One shadow only, like Hollo's: no cast shadow from the key light (it fell sideways as a second,
+  // upright smear), just the contact pool right under the feet.
   const blobTex = blobTexture();
   const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.2, 1.6),
-    new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })
+    new THREE.PlaneGeometry(2.1, 1.0),
+    new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, toneMapped: false })
   );
   blob.rotation.x = -Math.PI / 2;
-  blob.position.set(0, 0.003, 0.08);
+  blob.position.set(0, 0.003, 0.17); // pooled under the feet, as on the stage
   scene.add(blob);
 
   const buddy = new Companion() as unknown as {
@@ -112,7 +165,17 @@ function renderPortraits(looks: Record<string, Record<string, string>>): Record<
     camera.lookAt(0, tall * 0.43, 0);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
-    out[name] = renderer.domElement.toDataURL('image/png');
+    if (centered) {
+      // where the character itself is (without its shadow), then the picture with the shadow
+      blob.visible = false;
+      renderer.render(scene, camera);
+      const figure = boundsOf(renderer.domElement, 24);
+      blob.visible = true;
+      renderer.render(scene, camera);
+      out[name] = centerOnFigure(renderer.domElement, figure);
+    } else {
+      out[name] = renderer.domElement.toDataURL('image/png');
+    }
   }
 
   scene.traverse((obj) => {

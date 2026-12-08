@@ -40,7 +40,8 @@ export const HelperVisitor: React.FC<{ messages: ChatMessage[] }> = ({ messages 
   const line = visitorLine(r);
   return (
     <div className="hlp-visitor" role="status" aria-label={`${r.name}: ${line}`} onClick={(e) => { e.stopPropagation(); setVisit(null); }}>
-      <span className="hlp-visitor__bubble" dir={he(line) ? 'rtl' : 'ltr'}><b dir="auto">{r.name}</b> {line}</span>
+      {/* Just its name, like Hollo's own label: the report itself is the card in the chat, so nothing here covers it */}
+      <span className="hlp-visitor__tag" dir="auto">{r.name}</span>
       {src
         ? <img className="hlp-visitor__body" data-cut={transparent ? 'true' : undefined} src={src} alt="" draggable={false} />
         : <span className="hlp-visitor__body hlp-visitor__initial">{(r.name.trim()[0] || '?').toUpperCase()}</span>}

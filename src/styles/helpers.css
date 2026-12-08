@@ -3,7 +3,7 @@
 
 .hlp-av { position: relative; flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden;
   background: color-mix(in srgb, var(--hlp-c) 16%, var(--cmp-paper-2, #f5ebdf)); }
-.hlp-av img { width: 128%; height: 128%; object-fit: contain; margin-top: 10%; pointer-events: none; }
+.hlp-av img { width: 112%; height: 112%; object-fit: contain; pointer-events: none; }
 .hlp-av b { font-family: var(--cmp-serif); color: var(--hlp-c); font-weight: 600; }
 
 .hlp-kicker { display: block; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: var(--text-secondary, var(--cmp-muted)); }
@@ -112,22 +112,22 @@
 .hlp-editor__picker { flex: 1; min-width: 0; }
 .cmp-app--phone .hlp-editor { flex-direction: column; align-items: center; }
 
-/* ---- a helper popping up next to Hollo ---- */
-.cmp-buddy > .hlp-visitor { position: absolute; left: 84%; bottom: 4%; width: 40%; z-index: 4; display: flex; flex-direction: column; align-items: center; cursor: pointer;
-  animation: hlpVisitIn 0.55s cubic-bezier(.2, 1.4, .4, 1) both, hlpVisitOut 0.45s ease-in 13.5s forwards; }
-.hlp-visitor__body { width: 100%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(60, 20, 5, 0.25)); animation: hlpBob 2.4s ease-in-out 0.6s infinite; }
+/* ---- a helper popping up ----
+   It stands on the right end of the input, with Hollo (and Hollo's name) untouched on the left, and
+   has one shadow under its feet, like Hollo's (from its portrait). */
+.cmp-ask-row > .hlp-visitor { position: absolute; z-index: 4; right: 9%; bottom: calc(84px - 10px); width: 112px;
+  display: flex; flex-direction: column; align-items: center; cursor: pointer; pointer-events: auto;
+  animation: hlpVisitIn 0.55s cubic-bezier(.2, 1.4, .4, 1) both, hlpVisitOut 0.45s ease-in 13.5s forwards; transform-origin: 50% 100%; }
+.hlp-visitor__body { position: relative; z-index: 1; width: 100%; aspect-ratio: 1; object-fit: contain; animation: hlpBob 2.4s ease-in-out 0.6s infinite; }
 .hlp-visitor__body:not([data-cut]) { border-radius: 50%; width: 70%; }
 .hlp-visitor__initial { display: grid; place-items: center; width: 60%; border-radius: 50%; background: var(--cmp-accent); color: #fff; font-family: var(--cmp-serif); font-size: 40px; }
-.hlp-visitor__bubble b { font-family: var(--cmp-serif); font-style: italic; font-weight: 600; margin-inline-end: 4px; }
-.hlp-visitor__bubble { position: relative; margin-bottom: -6%; max-width: 230px; padding: 8px 13px; border-radius: 16px 16px 16px 4px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  background: var(--glass, rgba(255, 248, 240, 0.95)); color: var(--glass-ink, #4f2312); box-shadow: var(--glass-shadow); }
-.hlp-visitor__name { font-family: var(--cmp-serif); font-style: italic; font-size: 20px; font-weight: 500; transform: rotate(-6deg); margin-top: -4%; color: var(--on-grad, #fff7ef); text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
-.cmp-app[data-night] .hlp-visitor__name { color: #ffd9a8; }
-/* beside the chat (panel open): smaller, up and to the right of Hollo */
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy > .hlp-visitor { left: 62%; bottom: 58%; width: 62%; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .hlp-visitor__bubble { font-size: 12.5px; max-width: 170px; }
-.cmp-app--phone .cmp-buddy > .hlp-visitor { left: 82%; width: 56%; }
-.cmp-app--phone .hlp-visitor__bubble { font-size: 12.5px; max-width: 150px; }
+.cmp-app[data-night] .hlp-visitor__tag { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 19px; font-weight: 500; line-height: 1; white-space: nowrap; margin-bottom: -4%;
+  transform: rotate(-6deg); color: var(--on-grad, #fff7ef); text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
+.cmp-app[data-night] .hlp-visitor__tag { color: #ffd9a8; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask-row > .hlp-visitor { right: 7%; bottom: calc(68px - 8px); width: 86px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .hlp-visitor__tag { font-size: 15px; }
+.cmp-app--phone .cmp-ask-row > .hlp-visitor { right: 4%; bottom: calc(60px - 8px); width: 92px; }
+.cmp-app--phone .hlp-visitor__tag { font-size: 16px; }
 @keyframes hlpVisitIn { from { opacity: 0; transform: translateY(30%) scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes hlpVisitOut { to { opacity: 0; transform: translateY(20%) scale(0.8); } }
 @keyframes hlpBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4%); } }
@@ -172,9 +172,7 @@
 .cmp-app .cmp-subtabs button svg { flex: none; }
 .cmp-app .cmp-subtabs .cmp-subtab--helpers:not([data-on]) { color: var(--cmp-accent); border-color: color-mix(in srgb, var(--cmp-accent) 45%, transparent); background: color-mix(in srgb, var(--cmp-accent) 8%, transparent); }
 .cmp-subtab__faces { display: inline-flex; margin-left: 2px; }
-.cmp-subtab__faces .hlp-av { width: 20px !important; height: 20px !important; margin-left: -6px; box-shadow: 0 0 0 1.5px var(--cmp-paper); }
 .cmp-subtab__faces .hlp-av:first-child { margin-left: 0; }
-.cmp-app--phone .cmp-subtab__faces { display: none; }
 
 /* ---------- Chats a helper reads (phase 2) ---------- */
 .cmp-app .hlp-seg--two button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -196,3 +194,90 @@
 .cmp-app .hlp-seg--two button { flex: 1 1 0; min-width: 0; padding: 8px 6px; }
 .hlp-private { align-items: flex-start; }
 .hlp-private svg { margin-top: 3px; }
+
+/* ---------- A special look: characters that stand, the Helpers tab, the team header ---------- */
+
+/* A character standing on a soft glowing pedestal, a shadow under its feet: no flat circle */
+.hlp-av--stand { overflow: visible; border-radius: 0; isolation: isolate;
+  background: none; }
+.hlp-av--stand img { width: 104%; height: 104%; margin-top: 0; }
+.cmp-app[data-night] 
+/* The Helpers tab: not just another pill. A warm gradient, and the team's faces peeking out of it */
+.cmp-app .cmp-subtabs .cmp-subtab--helpers { position: relative; padding-right: 10px; border: 0 !important; overflow: visible;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--cmp-accent) 14%, var(--cmp-paper, #fff)), color-mix(in srgb, #ffb36b 22%, var(--cmp-paper, #fff)));
+  color: var(--cmp-accent); font-weight: 600; box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--cmp-accent) 55%, transparent); }
+.cmp-app .cmp-subtabs .cmp-subtab--helpers[data-on] {
+  background: linear-gradient(120deg, var(--cmp-accent), color-mix(in srgb, var(--cmp-accent) 62%, #ffb36b));
+  color: #fff; box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--cmp-accent) 80%, transparent); }
+.cmp-app[data-night] .cmp-subtabs .cmp-subtab--helpers[data-on] { color: #1b1210; }
+.cmp-app[data-night] .cmp-subtabs .cmp-subtab--helpers:not([data-on]) { background: linear-gradient(120deg, color-mix(in srgb, var(--cmp-accent) 20%, transparent), color-mix(in srgb, #ffb36b 12%, transparent)); }
+.cmp-app .cmp-subtabs .cmp-subtab--helpers:focus:not(:focus-visible) { outline: none; }
+.cmp-subtab__faces { display: inline-flex; align-items: center; align-self: center; margin: -6px 0 -6px 2px; height: 26px; }
+.cmp-subtab__faces .hlp-av { width: 26px !important; height: 26px !important; margin-left: -9px; transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+.cmp-subtab__faces .hlp-av:first-child { margin-left: 0; }
+.cmp-subtab__faces .hlp-av::before { display: none; }
+.cmp-app .cmp-subtab--helpers:hover .cmp-subtab__faces .hlp-av { transform: translateY(-2px); }
+.cmp-app .cmp-subtab--helpers:hover .cmp-subtab__faces .hlp-av:nth-child(2) { transition-delay: .04s; }
+.cmp-app .cmp-subtab--helpers:hover .cmp-subtab__faces .hlp-av:nth-child(3) { transition-delay: .08s; }
+
+/* The character picker: a row of little characters on pedestals, with their names */
+.cmp-app .hlp-looks { gap: 4px; }
+.cmp-app .hlp-looks > .hlp-pick { width: 72px; height: auto; padding: 6px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  border: 0 !important; border-radius: 18px; box-shadow: none !important; background: none; transition: transform .2s cubic-bezier(.3, 1.5, .5, 1), background .2s; }
+.cmp-app .hlp-looks > .hlp-pick .hlp-av { width: 58px !important; height: 58px !important; transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+.cmp-app .hlp-looks > .hlp-pick:hover { transform: none; }
+.cmp-app .hlp-looks > .hlp-pick:hover .hlp-av { transform: translateY(-3px); }
+.hlp-pick__name { font-size: 11.5px; color: var(--cmp-muted); font-weight: 500; }
+.cmp-app .hlp-looks > .hlp-pick[data-on] { background: color-mix(in srgb, var(--cmp-accent) 10%, transparent); }
+.cmp-app .hlp-looks > .hlp-pick[data-on] .hlp-av { transform: translateY(-4px) scale(1.06); }
+.cmp-app .hlp-looks > .hlp-pick[data-on] .hlp-pick__name { color: var(--cmp-accent); font-weight: 700; }
+.cmp-app .hlp-looks > .hlp-pick:focus:not(:focus-visible) { outline: none; }
+.hlp-pick__initial { --hlp-c: var(--cmp-accent); display: inline-grid; place-items: center; }
+.hlp-pick__initial b { font-family: var(--cmp-serif); font-size: 24px; color: var(--cmp-accent); }
+.cmp-app .hlp-looks > .hlp-looks__make { align-self: center; margin-left: 6px; }
+.cmp-app--phone .hlp-looks { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -4px; padding: 2px 4px 6px; scrollbar-width: none; }
+.cmp-app--phone .hlp-looks::-webkit-scrollbar { display: none; }
+.cmp-app--phone .hlp-looks > * { scroll-snap-align: start; flex: none; }
+
+/* The team header: the title, and your helpers standing together on a warm stage */
+.hlp-hero { position: relative; display: flex; align-items: flex-end; gap: 24px; margin: 4px 0 22px; padding: 26px 28px 22px; border-radius: 28px; overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, #ffb36b 30%, transparent), transparent 60%),
+    radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--cmp-accent) 16%, transparent), transparent 65%),
+    var(--cmp-paper-2, #f6ece2); }
+.cmp-app[data-night] .hlp-hero { background:
+    radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--cmp-accent) 26%, transparent), transparent 60%),
+    radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, #ffb36b 10%, transparent), transparent 65%),
+    color-mix(in srgb, var(--cmp-paper) 88%, #000); }
+.hlp-hero__text { flex: 1 1 260px; min-width: 0; }
+.hlp-hero h1 { font-family: var(--cmp-serif); font-size: 40px; line-height: 1.05; margin: 6px 0 8px; color: var(--cmp-ink); letter-spacing: -0.01em; }
+.hlp-hero p { font-size: 14px; line-height: 1.5; color: var(--cmp-muted); max-width: 46ch; margin: 0 0 16px; }
+.hlp-stage { flex: 0 1 auto; display: flex; align-items: flex-end; gap: 2px; padding: 0 4px 2px; position: relative; }
+.hlp-stage__one { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; color: var(--cmp-ink);
+  animation: hlp-bob 4.2s ease-in-out infinite; animation-delay: calc(var(--i) * -1.1s); }
+.hlp-stage__one[data-paused] { opacity: .55; animation: none; }
+.hlp-stage[data-empty] .hlp-stage__one { opacity: .9; }
+.hlp-stage__one:first-child { order: 0; }
+@keyframes hlp-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .hlp-stage__one { animation: none; } }
+.cmp-app--phone .hlp-hero { flex-direction: column-reverse; align-items: stretch; gap: 10px; padding: 18px 18px 18px; border-radius: 24px; margin-top: 2px; }
+.cmp-app--phone .hlp-stage { justify-content: center; padding-top: 4px; }
+.cmp-app--phone .hlp-hero h1 { font-size: 32px; }
+.cmp-app--phone .hlp-hero p { margin-bottom: 12px; }
+.cmp-app--phone .hlp-hero .hlp-btn--pri { width: 100%; justify-content: center; }
+
+/* Cards: the standing character, a touch more room */
+.hlp-card__top .hlp-av--stand { margin: -6px 0 -4px -4px; }
+
+.cmp-subtab__faces .hlp-av { box-shadow: none !important; }
+.cmp-app--phone .cmp-subtabs { gap: 6px; }
+.cmp-app--phone .cmp-subtabs button { padding: 8px 12px; font-size: 13.5px; gap: 5px; }
+.cmp-app--phone .cmp-subtab__faces .hlp-av { width: 23px !important; height: 23px !important; margin-left: -11px; }
+.cmp-app--phone .cmp-subtab__faces .hlp-av:first-child { margin-left: 0; }
+.cmp-app--phone .hlp-hero__text { flex: none; }
+
+/* A faint warm light behind a standing character, no disc: the only shadow is the one under its feet */
+.hlp-av--stand::before { content: ''; position: absolute; z-index: -2; inset: 4% 0 10%; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hlp-c) 16%, transparent), transparent); }
+.cmp-app[data-night] .hlp-av--stand::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--hlp-c) 10%, transparent), transparent); }
+

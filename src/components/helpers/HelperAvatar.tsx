@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import type { CompanionLook } from '../../types/hollo';
-import { getLookPortrait, getPresetPortraits } from '../avatar/companion/portraits';
+import { getCenteredPresetPortraits, getLookPortrait } from '../avatar/companion/portraits';
 import { COMPANION_PRESETS } from '../avatar/companion/looks';
 
 const PORTRAIT_FILES = import.meta.glob('../../assets/companions/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -27,7 +27,7 @@ export function usePortraits(): { portraits: Record<string, string>; transparent
   useEffect(() => {
     if (live) return;
     const t = window.setTimeout(() => {
-      live = getPresetPortraits();
+      live = getCenteredPresetPortraits();
       if (Object.keys(live).length) setRendered(live);
     }, 60);
     return () => window.clearTimeout(t);
@@ -43,17 +43,21 @@ export function useHelperPortrait(look?: string, lookParts?: CompanionLook): { s
   const [own, setOwn] = useState<string>('');
   useEffect(() => {
     if (!lookParts) return setOwn('');
-    const t = window.setTimeout(() => setOwn(getLookPortrait(lookParts as unknown as Record<string, string>)), 30);
+    const t = window.setTimeout(() => setOwn(getLookPortrait(lookParts as unknown as Record<string, string>, true)), 30);
     return () => window.clearTimeout(t);
   }, [partsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (lookParts) return { src: own || (look ? portraits[look] : undefined), transparent: Boolean(own), color: lookParts.color };
   return { src: look ? portraits[look] : undefined, transparent: transparent && Boolean(look && live?.[look]), color: look ? COMPANION_PRESETS[look]?.color : undefined };
 }
 
-export const HelperAvatar: React.FC<{ look?: string; lookParts?: CompanionLook; name: string; size?: number; className?: string }> = ({ look, lookParts, name, size = 44, className }) => {
+/**
+ * A helper's face. `stand`: the character stands on a soft glowing pedestal with a shadow under it,
+ * instead of sitting in a flat circle (cards, the picker, the team header).
+ */
+export const HelperAvatar: React.FC<{ look?: string; lookParts?: CompanionLook; name: string; size?: number; className?: string; stand?: boolean }> = ({ look, lookParts, name, size = 44, className, stand }) => {
   const { src, color } = useHelperPortrait(look, lookParts);
   return (
-    <span className={`hlp-av ${className || ''}`} style={{ width: size, height: size, '--hlp-c': color || 'var(--cmp-accent)' } as React.CSSProperties} aria-hidden>
+    <span className={`hlp-av${stand ? ' hlp-av--stand' : ''} ${className || ''}`} style={{ width: size, height: size, '--hlp-c': color || 'var(--cmp-accent)' } as React.CSSProperties} aria-hidden>
       {src ? <img src={src} alt="" draggable={false} /> : <b style={{ fontSize: size * 0.42 }}>{(name.trim()[0] || '?').toUpperCase()}</b>}
     </span>
   );

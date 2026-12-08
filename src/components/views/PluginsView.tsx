@@ -115,6 +115,12 @@ const RUNS_TABS = [
   { v: 'watches', label: 'Watches', Icon: Eye },
 ] as const;
 
+const TEAM_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts'>> = [
+  { id: 'p-zip', name: 'Zip', look: 'Zip' },
+  { id: 'p-moss', name: 'Moss', look: 'Moss' },
+  { id: 'p-plum', name: 'Plum', look: 'Plum' },
+];
+
 export const RunsOnItsOwnTabs: React.FC<{ view: NavView; onNavigate: (view: NavView) => void; hidden: NavView[]; helpers?: Helper[] }> = ({ view, onNavigate, hidden, helpers = [] }) =>
   hidden.includes('watches') && hidden.includes('helpers') ? null : (
     <div className="cmp-subtabs" role="tablist">
@@ -123,9 +129,12 @@ export const RunsOnItsOwnTabs: React.FC<{ view: NavView; onNavigate: (view: NavV
           className={v === 'helpers' ? 'cmp-subtab--helpers' : undefined} onClick={() => onNavigate(v)}>
           <Icon size={15} strokeWidth={1.9} />
           {label}
-          {v === 'helpers' && helpers.length > 0 && (
+          {v === 'helpers' && (
             <span className="cmp-subtab__faces" aria-hidden>
-              {helpers.slice(0, 3).map((h) => <HelperAvatar key={h.id} look={h.look} lookParts={h.lookParts} name={h.name} size={20} />)}
+              {/* Your helpers' faces; before you have any, the team you can hire */}
+              {(helpers.length ? helpers.slice(0, 3) : TEAM_PREVIEW).map((h) => (
+                <HelperAvatar key={h.id} look={h.look} lookParts={h.lookParts} name={h.name} size={26} stand />
+              ))}
             </span>
           )}
         </button>

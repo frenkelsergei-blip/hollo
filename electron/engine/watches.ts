@@ -115,6 +115,17 @@ export const PLAN_SYSTEM = [
   'untilHit: false when the user wants every change ("each time", "כל פעם"), else true.',
 ].join('\n');
 
+/** The plan prompt, with the request's language spelled out (small models otherwise follow the app's language). */
+export function planSystem(request: string): string {
+  return `${PLAN_SYSTEM}\nThe request is in ${he(request) ? 'Hebrew' : 'English'}: write title and condition in ${he(request) ? 'Hebrew' : 'English'}.`;
+}
+
+/** The plan's title and condition are in the request's language (a Hebrew title for an English request is a slip). */
+export function planInLanguage(plan: WatchPlan, request: string): boolean {
+  const want = he(request);
+  return he(plan.title) === want && he(plan.condition) === want;
+}
+
 /** The model's plan → a checked WatchPlan, or null if it isn't usable. */
 export function parsePlan(text: string): WatchPlan | null {
   const json = firstJson(text);

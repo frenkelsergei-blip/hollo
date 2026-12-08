@@ -174,3 +174,13 @@ test('"Pixel, fix the login bug in hollo" is a coding job for the helper', () =>
   assert.match(codeReportLine(h, { project: 'hollo', status: 'done', summary: 'Fixed it.', branch: 'orion/fix-1208' }), /Pixel finished on hollo \(branch orion\/fix-1208\)\. Fixed it\./);
   assert.match(codeReportLine(h, { project: 'hollo', status: 'error', summary: '' }), /got stuck/);
 });
+
+test('a watch plan is written in the language of the request', () => {
+  const { planSystem, planInLanguage } = require('../dist-electron/engine/watches');
+  assert.match(planSystem('track flights Tel Aviv to Athens in June under 900 ILS'), /in English: write title and condition in English/);
+  assert.match(planSystem('תעקוב אחרי טיסות לאתונה'), /in Hebrew/);
+  const en = 'track flights Tel Aviv to Athens in June under 900 ILS';
+  assert.equal(planInLanguage({ title: 'טיסות לאתונה ביוני', condition: 'מתחת ל-900 ש״ח', query: 'x' }, en), false);
+  assert.equal(planInLanguage({ title: 'Flights TLV–Athens in June', condition: 'Round trip under 900 ILS', query: 'x' }, en), true);
+  assert.equal(planInLanguage({ title: 'טיסות לאתונה', condition: 'מתחת ל-900 ש״ח', query: 'flights' }, 'תעקוב אחרי טיסות לאתונה'), true);
+});

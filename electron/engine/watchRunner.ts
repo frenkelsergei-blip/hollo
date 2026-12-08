@@ -16,7 +16,7 @@ import { addNote, helperBadge, personaLines, reportLine, shouldReport } from './
 import { readChatsForHelper } from '../private/inbox';
 import { deepResearch, deepResearchAvailable, wantsDeepResearch } from './deepResearch';
 import {
-  PLAN_SYSTEM, alertText, overLimit, applyCheck, expireWatches, fallbackPlan, isDue, judgeInput, judgeSystem, newWatch, parseEvery,
+  planInLanguage, planSystem, alertText, overLimit, applyCheck, expireWatches, fallbackPlan, isDue, judgeInput, judgeSystem, newWatch, parseEvery,
   parsePlan, parseVerdict, type Verdict, type WatchPlan,
 } from './watches';
 
@@ -47,11 +47,15 @@ export function findWatch(idOrTitle: string): Watch | undefined {
 export async function createWatch(request: string, opts: { conversationId?: string; everyMinutes?: number; deep?: boolean; untilHit?: boolean; helperId?: string; chats?: string[] } = {}): Promise<Watch> {
   const state = getStore().getState();
   const chats = opts.chats?.filter(Boolean).slice(0, 5) || [];
-  const accept = (t: string) => parsePlan(t) !== null;
+  const accept = (t: string) => {
+    const p = parsePlan(t);
+    return p !== null && planInLanguage(p, request);
+  };
+  const system = planSystem(request);
   // A job about your chats may name people and groups: it is planned on this computer only
   const raw = await (chats.length
-    ? quickLocalComplete(state, PLAN_SYSTEM, request, 30000).then((t) => (t && accept(t) ? t : null))
-    : quickComplete(state, PLAN_SYSTEM, request, 30000, 'local', accept, { internalContext: true, localTries: 1 })
+    ? quickLocalComplete(state, system, request, 30000).then((t) => (t && accept(t) ? t : null))
+    : quickComplete(state, system, request, 30000, 'local', accept, { internalContext: true, localTries: 1 })
   ).catch(() => null);
   const plan: WatchPlan = (raw && parsePlan(raw)) || fallbackPlan(request);
   // Deep research costs money on every check: only when you ask for it ("לעומק", "deep research")

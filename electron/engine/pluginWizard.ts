@@ -57,8 +57,8 @@ Rules:
 ${SPACE_RULES}`;
 
 export const SPACE_SYSTEM = `You make "Spaces" for Hollo, a personal assistant app: a small tracker or list the user fills in, kept on their computer. Answer with ONE JSON object only (a plugin manifest): no prose, no markdown fences.
-{ "apiVersion": ${PLUGIN_API_VERSION}, "id": "lowercase-with-dashes (2-40 chars, in English)", "name": "Short name (the user's language is fine)", "description": "One sentence", "version": "1.0.0", "icon": "one of: ${PLUGIN_ICON_NAMES.join(', ')} (optional)", "data": { … }, "screen": { "label": "…", "template": "tracker", "views": [ … ] } }
-No "http" and no "discoverTopics".
+{ "apiVersion": ${PLUGIN_API_VERSION}, "id": "lowercase-with-dashes (2-40 chars, in English)", "name": "Short name (the user's language is fine)", "description": "One sentence", "version": "1.0.0", "icon": "exactly one of these names: ${PLUGIN_ICON_NAMES.join(', ')}", "data": { … }, "screen": { "label": "…", "template": "tracker", "views": [ … ] } }
+No "http" and no "discoverTopics". The icon must be one of the names listed (for running or the gym use "dumbbell", for money "wallet", for a list "inbox"); no other icon names exist.
 ${SPACE_RULES}`;
 
 export const pluginWizardUser = (description: string) => `What the user wants:\n${description.trim().slice(0, 1500)}`;

@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Clock, Code2, Cpu, Globe, Loader2, Lock, MessagesSquare, Palette, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import type { CompanionLook, Helper, HolloAppState, ModelConfig, PrivateChatInfo, Watch } from '../../types/hollo';
-import { Page, PageHeader } from '../ui';
+import { Page } from '../ui';
 import { HELPER_LOOKS, HelperAvatar, presetParts } from '../helpers/HelperAvatar';
 import { CompanionPicker } from '../settings/CompanionPicker';
 import '../../styles/helpers.css';
@@ -106,7 +106,7 @@ const HelperCard: React.FC<{ h: Helper; jobs: Watch[]; models: ModelConfig[]; ch
   return (
     <article className="hlp-card" data-status={h.status}>
       <div className="hlp-card__top">
-        <HelperAvatar look={h.look} lookParts={h.lookParts} name={h.name} size={56} />
+        <HelperAvatar look={h.look} lookParts={h.lookParts} name={h.name} size={60} stand />
         <div className="hlp-card__who">
           <h3 dir={rtl(h.name)}>{h.name}</h3>
           <p dir={rtl(h.role)}>{h.role}</p>
@@ -250,17 +250,22 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
           <div className="hlp-looks" role="radiogroup" aria-label="Character">
             {HELPER_LOOKS.map((l) => (
               <button key={l} type="button" role="radio" aria-checked={v.look === l && !v.parts} data-on={v.look === l && !v.parts ? 'true' : undefined} title={l}
-                onClick={() => setV((x) => ({ ...x, look: l, parts: null }))}>
-                <HelperAvatar look={l} name={l} size={44} />
+                className="hlp-pick" onClick={() => setV((x) => ({ ...x, look: l, parts: null }))}>
+                <HelperAvatar look={l} name={l} size={58} stand />
+                <span className="hlp-pick__name">{l}</span>
               </button>
             ))}
             {v.parts && (
-              <button type="button" role="radio" aria-checked data-on="true" title="Its own character" onClick={() => setEditLook(true)}>
-                <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={44} />
+              <button type="button" role="radio" aria-checked data-on="true" title="Its own character" className="hlp-pick" onClick={() => setEditLook(true)}>
+                <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={58} stand />
+                <span className="hlp-pick__name">Its own</span>
               </button>
             )}
-            <button type="button" role="radio" aria-checked={!v.look && !v.parts} data-on={!v.look && !v.parts ? 'true' : undefined} className="hlp-looks__none"
-              onClick={() => setV((x) => ({ ...x, look: '', parts: null }))}>None</button>
+            <button type="button" role="radio" aria-checked={!v.look && !v.parts} data-on={!v.look && !v.parts ? 'true' : undefined} className="hlp-pick hlp-pick--none"
+              onClick={() => setV((x) => ({ ...x, look: '', parts: null }))}>
+              <span className="hlp-av hlp-av--stand hlp-pick__initial" style={{ width: 58, height: 58 }}><b>{(v.name.trim()[0] || 'A').toUpperCase()}</b></span>
+              <span className="hlp-pick__name">Initial</span>
+            </button>
             <button type="button" className="hlp-btn hlp-btn--ghost hlp-looks__make" aria-expanded={editLook}
               onClick={() => { setEditLook(!editLook); if (!v.parts) set('parts', presetParts(v.look || HELPER_LOOKS[0])); }}>
               <Palette size={14} /> {editLook ? 'Done' : 'Make its own'}
@@ -270,7 +275,7 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
       </div>
       {editLook && v.parts && (
         <div className="hlp-editor">
-          <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={96} className="hlp-editor__preview" />
+          <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={104} className="hlp-editor__preview" stand />
           <div className="hlp-editor__picker">
             <CompanionPicker look={v.parts} onChange={(next) => set('parts', next)} />
           </div>
@@ -355,6 +360,13 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
 
 // ---------- The screen ----------
 
+/** Before you have helpers, the header shows who you could hire */
+const HERO_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts' | 'status'>> = [
+  { id: 'p-zip', name: 'Zip', look: 'Zip', status: 'active' },
+  { id: 'p-moss', name: 'Moss', look: 'Moss', status: 'active' },
+  { id: 'p-plum', name: 'Plum', look: 'Plum', status: 'active' },
+];
+
 export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const [form, setForm] = useState<'new' | string | null>(null);
   const helpers = state.helpers || [];
@@ -370,18 +382,23 @@ export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
 
   return (
     <Page>
-      <PageHeader
-        title="Helpers"
-        subtitle={`Little assistants that work in the background and report to ${assistant}. Each one has a name, a job, the model it thinks with, and only the sources you let it read.`}
-      />
-      {form ? (
-        <HelperForm key={form} state={state} editing={editing} onDone={() => setForm(null)} />
-      ) : (
-        <div className="hlp-bar">
-          <span className="hlp-kicker">{helpers.length ? `Your helpers · ${working} working` : 'No helpers yet'}</span>
-          <button type="button" className="hlp-btn hlp-btn--pri" onClick={() => setForm('new')}><Plus size={15} /> New helper</button>
+      <section className="hlp-hero" aria-label="Your helpers">
+        <div className="hlp-hero__text">
+          <span className="hlp-kicker">{helpers.length ? `Your team · ${working} working` : 'Your team'}</span>
+          <h1>Helpers</h1>
+          <p>Little assistants that work in the background and report to {assistant}. Each has a name, a job, the model it thinks with, and only what you let it read.</p>
+          {!form && <button type="button" className="hlp-btn hlp-btn--pri" onClick={() => setForm('new')}><Plus size={15} /> New helper</button>}
         </div>
-      )}
+        <div className="hlp-stage" data-empty={helpers.length ? undefined : 'true'} aria-hidden>
+          {(helpers.length ? helpers.slice(0, 5) : HERO_PREVIEW).map((h, i) => (
+            <span key={h.id} className="hlp-stage__one" style={{ '--i': i } as React.CSSProperties} data-paused={h.status === 'paused' ? 'true' : undefined}>
+              <HelperAvatar look={h.look} lookParts={h.lookParts} name={h.name} size={i === 0 ? 76 : 62} stand />
+              <span dir={rtl(h.name)}>{h.name}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+      {form && <HelperForm key={form} state={state} editing={editing} onDone={() => setForm(null)} />}
       {helpers.length === 0 && !form ? (
         <div className="hlp-empty">
           <p>Make one here, or just say it in the chat:</p>
