@@ -96,8 +96,23 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
   }, []);
 
   const jobs = (state.codingJobs || []).filter(isWorkshopJob);
-  // The build you started here, or else the latest one (you may have left the page while it ran)
-  const job = jobId ? jobs.find((j) => j.id === jobId) : latestWorkshopJob(state.codingJobs);
+  // A new Space starts clean. Besides the build you start here, the page shows only one still
+  // running (you may have left it while the agent worked) or a finished one whose result you
+  // haven't installed yet; a build you already installed stays in its chat card.
+  const latest = latestWorkshopJob(state.codingJobs);
+  const latestRunning = Boolean(latest && (latest.status === 'running' || latest.status === 'starting'));
+  const [waiting, setWaiting] = useState<string | null>(null);
+  useEffect(() => {
+    setWaiting(null);
+    if (jobId || !latest || latestRunning) return;
+    let live = true;
+    void Promise.all([window.hollo?.pluginBuildResults(latest.id), window.hollo?.listPlugins?.()]).then(([r, l]) => {
+      const have = new Set((l?.plugins || []).map((p) => p.id));
+      if (live && (r?.plugins || []).some((p) => !have.has(p.id))) setWaiting(latest.id);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [jobId, latest?.id, latest?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const job = jobId ? jobs.find((j) => j.id === jobId) : latestRunning ? latest : latest && waiting === latest.id ? latest : undefined;
   const running = job && (job.status === 'running' || job.status === 'starting');
   const doneKey = job && !running ? `${job.id}:${job.endedAt}` : '';
   useEffect(() => {
@@ -199,8 +214,8 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       {error && <Note tone="rose">{error}</Note>}
 
       {job && (
-        <Panel title="Building your Space" description="The agent works in a separate folder and never changes Hollo until you install what it made.">
-          <CodingJobCard job={job} />
+        <Panel className="pw-build" title={running ? 'Building your Space' : jobId ? 'Your Space is ready' : 'Waiting for your review'} description={running ? 'It works in a folder of its own and changes nothing until you install what it made.' : 'Look at what it adds, then install it.'}>
+          <CodingJobCard job={job} tidy />
           {/* A plugin it made is reviewed and installed on the job card itself (CodingJobCard) */}
           {results && results.servers.length > 0 && (
             <Rows>

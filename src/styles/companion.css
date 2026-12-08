@@ -1033,3 +1033,95 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cht-done:hover { background: var(--cht-fill); }
 .cht-done[data-on] { background: #3f9a55; color: #fff; }
 .cmp-app--phone .cht-head .cmp-eyebrow { display: none; }
+
+/* ---------- Active tab underline: a little longer than the word on both sides, so it sits balanced
+   under the label (computer: buttons have 8px sides; phone: 4px, so it reaches just past them) ---------- */
+.cmp-app:not(.cmp-app--phone) :is(.cmp-tabs > button, .cmp-more > button)[data-on]::after { left: 1px; right: 1px; }
+.cmp-app--phone :is(.cmp-tabs > button, .cmp-more > button)[data-on]::after { left: -3px; right: -3px; }
+
+/* ---------- Spaces and Plugins pages: a short header (title, one line, one button), soft raised tiles
+   with no frames, a round pin in each tile's corner, and quiet links at the bottom ---------- */
+.cmp-app .cmp-plugins { --tile-bg: color-mix(in srgb, #fff 62%, var(--cmp-paper)); --tile-glow: color-mix(in srgb, var(--cmp-accent) 10%, transparent);
+  --tile-shadow: 0 1px 2px rgba(90, 25, 5, 0.05), 0 22px 44px -30px rgba(90, 25, 5, 0.42); --soft: color-mix(in srgb, var(--cmp-ink) 6%, transparent); padding: 36px 44px 56px; }
+.cmp-app[data-night] .cmp-plugins { --tile-bg: color-mix(in srgb, #fff 3.5%, var(--cmp-paper-2)); --tile-glow: color-mix(in srgb, var(--cmp-accent) 13%, transparent);
+  --tile-shadow: 0 26px 46px -30px rgba(0, 0, 0, 0.85); --soft: color-mix(in srgb, var(--cmp-ink) 7%, transparent); }
+.cmp-app--phone .cmp-plugins { padding: 24px 20px 48px; }
+
+.cmp-app .cmp-plugins__top { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin: 0 0 28px; }
+.cmp-plugins__heading { min-width: 0; }
+.cmp-app .cmp-plugins__heading .cmp-title { margin: 8px 0 8px; }
+.cmp-plugins__lede { margin: 0; font-size: 16px; line-height: 1.45; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-app .cmp-plugins__add { flex: none; margin: 0 0 4px; padding: 11px 20px; gap: 7px; font-size: 14.5px; letter-spacing: 0.005em;
+  box-shadow: 0 12px 24px -14px color-mix(in srgb, var(--cmp-accent) 90%, black); transition: transform 0.15s, filter 0.15s; }
+.cmp-app .cmp-plugins__add:hover { transform: translateY(-1px); }
+.cmp-app[data-night] .cmp-plugins__add { color: #1b1210; }
+.cmp-app--phone .cmp-plugins__top { align-items: flex-start; gap: 12px; margin-bottom: 22px; }
+.cmp-app--phone .cmp-plugins__heading .cmp-title { font-size: 34px; margin: 6px 0 6px; }
+.cmp-app--phone .cmp-plugins__lede { font-size: 14.5px; }
+.cmp-app--phone .cmp-plugins__add { margin-top: 26px; padding: 9px 15px; font-size: 14px; }
+
+/* Installed | Store: one soft segmented control */
+.cmp-app .cmp-plugins .pm-tabs { display: inline-flex; gap: 2px; padding: 4px; margin: 0 0 24px; border-radius: 999px; background: var(--soft); }
+.cmp-app .cmp-plugins .pm-tabs button { border: 0 !important; padding: 8px 20px; font-size: 14px; font-weight: 550; background: transparent; color: var(--text-secondary, var(--cmp-muted)); box-shadow: none; }
+.cmp-app .cmp-plugins .pm-tabs button[data-on] { background: var(--tile-bg) !important; color: var(--text-primary, var(--cmp-ink)) !important; box-shadow: 0 2px 8px -3px rgba(90, 25, 5, 0.25) !important; }
+.cmp-app[data-night] .cmp-plugins .pm-tabs button[data-on] { background: color-mix(in srgb, var(--cmp-accent) 24%, transparent) !important; color: #ffd9b0 !important; box-shadow: none !important; }
+
+/* Tiles */
+.cmp-app .cmp-plugins__grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.cmp-app--phone .cmp-plugins__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cmp-app .cmp-plugins__tile { border: 0; border-radius: 26px; overflow: hidden; box-shadow: var(--tile-shadow);
+  background: radial-gradient(130% 90% at 0% 0%, var(--tile-glow), transparent 58%), var(--tile-bg); transition: transform 0.2s cubic-bezier(.2, .8, .2, 1), box-shadow 0.2s; }
+.cmp-app .cmp-plugins__tile:hover { transform: translateY(-3px); box-shadow: var(--tile-shadow), 0 30px 50px -36px color-mix(in srgb, var(--cmp-accent) 70%, transparent); }
+.cmp-app .cmp-plugins__open { gap: 6px; padding: 22px 22px 22px; min-height: 178px; }
+.cmp-app .cmp-plugins__open b { margin-top: 10px; font-size: 21px; line-height: 1.15; }
+.cmp-app .cmp-plugins__desc { font-size: 13.5px; line-height: 1.45; -webkit-line-clamp: 2; }
+.cmp-app .cmp-plugins__icon { width: 50px; height: 50px; border-radius: 16px; margin: 0; box-shadow: 0 12px 22px -12px var(--cmp-accent), inset 0 1px 0 rgba(255, 255, 255, 0.28); }
+.cmp-plugins__badge { margin-top: auto; padding-top: 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--cmp-accent); }
+.cmp-plugins__badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cmp-plugins__acts { position: absolute; top: 16px; right: 16px; display: flex; gap: 6px; }
+.cmp-app .cmp-plugins__act { width: 34px; height: 34px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: var(--soft); color: var(--text-secondary, var(--cmp-muted)); transition: background 0.15s, color 0.15s, transform 0.15s; }
+.cmp-app .cmp-plugins__act:hover:not(:disabled) { color: var(--text-primary, var(--cmp-ink)); background: color-mix(in srgb, var(--cmp-ink) 11%, transparent); }
+.cmp-app .cmp-plugins__pin[data-on] { background: var(--cmp-accent) !important; color: #fff !important; }
+.cmp-app[data-night] .cmp-plugins__pin[data-on] { color: #1b1210 !important; }
+.cmp-app .cmp-plugins__pin[data-on] svg { transform: rotate(-20deg); }
+.cmp-app--phone .cmp-plugins__open { padding: 16px 16px 18px; min-height: 160px; }
+.cmp-app--phone .cmp-plugins__open b { font-size: 18px; margin-top: 8px; }
+.cmp-app--phone .cmp-plugins__desc { font-size: 12.5px; -webkit-line-clamp: 3; }
+.cmp-app--phone .cmp-plugins__icon { width: 44px; height: 44px; border-radius: 14px; }
+.cmp-app--phone .cmp-plugins__acts { top: 12px; right: 12px; gap: 4px; }
+.cmp-app--phone .cmp-plugins__act { width: 30px; height: 30px; }
+
+/* No Space yet: one inviting tile instead of an empty page */
+.cmp-plugins__start { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; max-width: 520px; padding: 24px; border-radius: 26px; text-align: start;
+  background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--cmp-accent) 18%, transparent), transparent 65%), var(--tile-bg); box-shadow: var(--tile-shadow); }
+.cmp-plugins__start b { margin-top: 10px; font: 600 22px/1.15 var(--cmp-serif); letter-spacing: -0.01em; }
+.cmp-plugins__start > span:last-child { font-size: 14px; line-height: 1.5; color: var(--text-secondary, var(--cmp-muted)); }
+
+/* Quiet links at the bottom: soft pills, no frames */
+.cmp-app .cmp-plugins__more { margin-top: 30px; gap: 8px; }
+.cmp-app .cmp-plugins__more button { border: 0; padding: 10px 16px; font-size: 13.5px; background: var(--soft); }
+.cmp-app .cmp-plugins__more button:hover { background: color-mix(in srgb, var(--cmp-ink) 10%, transparent); }
+.cmp-app .cmp-plugins__note { margin-top: 18px; }
+
+/* Store and the Space maker on these pages: soft surfaces instead of framed boxes */
+.cmp-app .cmp-plugins .s2-panel { border: 0; border-radius: 24px; padding: 22px 24px; background: var(--tile-bg); box-shadow: var(--tile-shadow); }
+.cmp-app--phone .cmp-plugins .s2-panel { padding: 18px 16px; border-radius: 22px; }
+.cmp-app .cmp-plugins .s2-panel + .s2-panel { margin-top: 16px; }
+.cmp-app .cmp-plugins .pw { gap: 18px; }
+.cmp-app .cmp-plugins .pw-steps li { padding: 18px 20px; border-radius: 22px; background: var(--tile-bg); box-shadow: var(--tile-shadow); }
+.cmp-app .cmp-plugins .pw-steps h3 { margin-left: 0 !important; }
+.cmp-app .cmp-plugins .pw-go { padding: 16px 18px; border-radius: 20px; background: var(--soft); }
+.cmp-app--phone .cmp-plugins .pw-steps li { padding: 16px; }
+.cmp-app--phone .cmp-plugins .pw-choices { grid-template-columns: minmax(0, 1fr); }
+.cmp-app .cmp-plugins .pw-build .job-card { border: 0; margin: 0; padding: 14px; border-radius: 18px; background: var(--soft); }
+.cmp-app .cmp-plugins .pw-build .job-card__plugin { border-radius: 16px; }
+.cmp-app .cmp-plugins .pm-quiet { margin-top: 14px; }
+.cmp-plugins__add-short { display: none; }
+.cmp-app--phone .cmp-plugins__add-short { display: inline; }
+.cmp-app--phone .cmp-plugins__add-full { display: none; }
+.cmp-app:not(.cmp-app--phone) .cmp-plugins__top { align-items: flex-start; }
+.cmp-app:not(.cmp-app--phone) .cmp-plugins__add { margin-top: 38px; }
+/* Fields in the Space maker: a soft fill, no frame and no ring when you type */
+.cmp-app .cmp-plugins .pw :is(textarea, input.orion-input, select.orion-input) { border: 0 !important; outline: none !important; box-shadow: none !important; border-radius: 16px; background: var(--soft) !important; }
+.cmp-app .cmp-plugins .pw :is(textarea, input.orion-input):focus { background: color-mix(in srgb, var(--cmp-ink) 9%, transparent) !important; }
