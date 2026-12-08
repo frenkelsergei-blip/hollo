@@ -13,7 +13,8 @@ import readline from 'readline';
 import { promisify } from 'util';
 import { getStore } from '../store';
 import type { ChatMessage, CodingJob, CodingJobStep, HolloAppState, ProjectInfo } from '../types';
-import { buildExecEnv, resolveCliBinary } from './providers';
+import { absorbUsage, buildExecEnv, resolveCliBinary, type TokenMeter } from './providers';
+import { recordModelCall } from './usageLog';
 import { normalizeRemote } from './projectNames';
 import {
   AgentEvent, CodingTool, CODING_TOOLS, ProjectRef, TOOL_BINARIES, TOOL_LABEL,
@@ -410,8 +411,25 @@ function runTurn(jobId: string, prompt: string): void {
   let doneEvent: Extract<AgentEvent, { kind: 'done' }> | null = null;
   let stderr = '';
   const timer = setTimeout(() => stopJob(jobId, 'It ran for an hour, so I stopped it.'), JOB_TIMEOUT_MS);
+  // Usage log: the agent's own token counts from its closing line (Claude "result", Codex "turn.completed")
+  const turnStarted = Date.now();
+  const meter: TokenMeter = {};
+  let noted = false;
+  const noteUsage = (ok: boolean, error?: string) => {
+    if (noted) return;
+    noted = true;
+    recordModelCall({
+      provider: job.tool === 'local' ? 'local' : job.tool === 'antigravity' ? 'gemini' : job.tool,
+      model: job.tool === 'claude' ? 'claude-cli' : job.tool === 'codex' ? 'codex-cli' : job.tool === 'antigravity' ? 'antigravity-cli' : 'local-model',
+      kind: 'agent', feature: job.helperId ? 'helpers' : 'coding', inputText: prompt, outputText: lastText, usage: meter,
+      latencyMs: Date.now() - turnStarted, ok, error, viaPlan: job.tool !== 'local',
+    });
+  };
 
   readline.createInterface({ input: child.stdout! }).on('line', (line) => {
+    if (/"type":"(result|turn\.completed)"/.test(line)) {
+      try { absorbUsage(meter, JSON.parse(line)); } catch { /* not JSON */ }
+    }
     const events = parseAgentLine(tool, line);
     if (!events.length) return;
     updateJob(jobId, (j) => {
@@ -442,11 +460,13 @@ function runTurn(jobId: string, prompt: string): void {
     running.delete(jobId);
     const current = (getStore().getState().codingJobs || []).find((j) => j.id === jobId);
     if (current?.status === 'stopped') {
+      noteUsage(false, 'stopped');
       void finish(jobId, { stopped: true });
       return;
     }
     const d = doneEvent as Extract<AgentEvent, { kind: 'done' }> | null;
     const error = d?.error || (code !== 0 ? (stderr.trim().split('\n').slice(-3).join(' ') || `exited with ${signal || code}`) : undefined);
+    noteUsage(!error, error);
     void finish(jobId, { summary: d?.text || lastText, error });
   });
 }

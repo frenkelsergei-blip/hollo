@@ -2,7 +2,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { HolloAppState } from '../types';
-import { resolveCliBinary, resolveLiveLmStudio, runCli, stripThinking } from './providers';
+import { absorbUsage, resolveCliBinary, resolveLiveLmStudio, runCli, stripThinking, type TokenMeter } from './providers';
+import { recordModelCall } from './usageLog';
 import { hasLocalModelEndpoint } from './modelMode';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
 import { buildPersonaPrompt } from './persona';
@@ -155,13 +156,15 @@ function defaultQuestion(prompt: string): string {
   return prompt.trim() || 'What is in this picture? Describe what matters in it briefly.';
 }
 
-async function postJson(url: string, body: unknown, headers: Record<string, string>, timeoutMs: number): Promise<unknown> {
+async function postJson(url: string, body: unknown, headers: Record<string, string>, timeoutMs: number, meter?: TokenMeter): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
-    return await res.json();
+    const json = await res.json();
+    if (meter) absorbUsage(meter, json);
+    return json;
   } finally {
     clearTimeout(timer);
   }
@@ -194,14 +197,14 @@ function writeTemp(images: ChatImageInput[]): { files: string[]; cleanup: () => 
   return { files, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-async function askTarget(t: VisionTarget, state: HolloAppState, system: string, history: Turn[], prompt: string, images: ChatImageInput[]): Promise<string> {
+async function askTarget(t: VisionTarget, state: HolloAppState, system: string, history: Turn[], prompt: string, images: ChatImageInput[], meter: TokenMeter = {}): Promise<string> {
   const c = state.credentials;
   const question = defaultQuestion(prompt);
   switch (t.kind) {
     case 'lmstudio': {
       const data = (await postJson(`${t.baseUrl}/v1/chat/completions`, {
         model: t.model, messages: openAiMessages(system, history, prompt, images), temperature: 0.4, reasoning_effort: 'none',
-      }, {}, 180_000)) as { choices?: Array<{ message?: { content?: string } }> };
+      }, {}, 180_000, meter)) as { choices?: Array<{ message?: { content?: string } }> };
       return stripThinking(data.choices?.[0]?.message?.content || '');
     }
     case 'ollama': {
@@ -209,7 +212,7 @@ async function askTarget(t: VisionTarget, state: HolloAppState, system: string, 
         model: t.model, stream: false, keep_alive: '30m', think: false,
         messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: question, images: images.map((i) => i.data) }],
         options: { num_ctx: 16384 },
-      }, {}, 180_000)) as { message?: { content?: string } };
+      }, {}, 180_000, meter)) as { message?: { content?: string } };
       return stripThinking(data.message?.content || '');
     }
     case 'openai':
@@ -218,7 +221,7 @@ async function askTarget(t: VisionTarget, state: HolloAppState, system: string, 
       const key = t.kind === 'openai' ? c.openaiApiKey : c.openrouterApiKey;
       const data = (await postJson(url, { model: t.model, messages: openAiMessages(system, history, prompt, images), temperature: 0.4 }, {
         Authorization: `Bearer ${key}`, ...(t.kind === 'openrouter' ? { 'X-Title': 'Hollo Personal Assistant' } : {}),
-      }, 90_000)) as { choices?: Array<{ message?: { content?: string } }> };
+      }, 90_000, meter)) as { choices?: Array<{ message?: { content?: string } }> };
       return stripThinking(data.choices?.[0]?.message?.content || '');
     }
     case 'gemini': {
@@ -230,7 +233,7 @@ async function askTarget(t: VisionTarget, state: HolloAppState, system: string, 
             ...history.map((h) => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] })),
             { role: 'user', parts: [{ text: question }, ...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } }))] },
           ],
-        }, {}, 90_000)) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        }, {}, 90_000, meter)) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
       return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('\n');
     }
     case 'claude': {
@@ -240,7 +243,7 @@ async function askTarget(t: VisionTarget, state: HolloAppState, system: string, 
           ...history,
           { role: 'user', content: [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text: question }] },
         ],
-      }, { 'x-api-key': c.anthropicApiKey, 'anthropic-version': '2023-06-01' }, 90_000)) as { content?: Array<{ type: string; text?: string }> };
+      }, { 'x-api-key': c.anthropicApiKey, 'anthropic-version': '2023-06-01' }, 90_000, meter)) as { content?: Array<{ type: string; text?: string }> };
       return (data.content || []).filter((b) => b.type === 'text').map((b) => b.text || '').join('\n');
     }
     case 'claude-cli':
@@ -275,12 +278,24 @@ export async function answerAboutImages(
   if (!targets.length) return { text: '', error: 'none' };
   const system = systemFor(state);
   const errors: string[] = [];
+  const PROVIDER: Record<VisionTarget['kind'], string> = { lmstudio: 'lmstudio', ollama: 'ollama', openai: 'codex', openrouter: 'openrouter', gemini: 'gemini', claude: 'claude', 'claude-cli': 'claude', 'codex-cli': 'codex' };
+  const turns = history.slice(-6);
+  // for the usage log: the words sent, plus ~1,000 tokens a picture when the model doesn't say
+  const inputText = [system, ...turns.map((h) => h.content), prompt].join('\n');
   for (const t of targets) {
+    const meter: TokenMeter = {};
+    const started = Date.now();
+    const note = (outputText: string, error?: string) => {
+      recordModelCall({ provider: PROVIDER[t.kind], model: t.model, kind: 'vision', feature: 'vision', inputText, outputText, usage: meter,
+        latencyMs: Date.now() - started, ok: !error, error, viaPlan: t.kind.endsWith('-cli'), estimatedExtraIn: images.length * 1000 });
+    };
     try {
-      const text = (await askTarget(t, state, system, history.slice(-6), prompt, images)).trim();
+      const text = (await askTarget(t, state, system, turns, prompt, images, meter)).trim();
+      note(text, text ? undefined : 'empty answer');
       if (text) return { text, model: t.model, label: t.label, local: t.local };
       errors.push(`${t.label}: empty answer`);
     } catch (err) {
+      note('', err instanceof Error ? err.message : String(err));
       errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200));
     }
   }

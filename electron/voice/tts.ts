@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { recordUsage } from '../engine/usageLog';
 import { execCli, executableNames, findExecutable } from '../platform';
 import fs from 'fs';
 import os from 'os';
@@ -356,8 +357,12 @@ export async function synthesizeSpeech(state: HolloAppState, rawText: string, op
       continue;
     }
     try {
+      const t0 = Date.now();
       const { audio, voice, mime } = await runProvider(state, provider, text, lang);
       if (audio.length === 0) throw new Error('returned no audio');
+      // usage log: which voice engine and how many characters, never the words
+      recordUsage({ at: Date.now(), provider, model: voice || provider, kind: 'tts', feature: 'tts', tokensIn: 0, tokensOut: 0, latencyMs: Date.now() - t0, ok: true, chars: text.length,
+        viaPlan: provider === 'elevenlabs' || undefined });
       providerCooldown.delete(provider);
       if (opts.cache) writeCache(keyOf(provider), audio);
       return { ok: true, audio: new Uint8Array(audio), mime: mime || MP3, lang, provider, voice };

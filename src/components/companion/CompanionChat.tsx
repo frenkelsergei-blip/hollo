@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet } from 'lucide-react';
+import { ArrowUp, ChevronsRight, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet } from 'lucide-react';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
 import { PendingActionCards } from '../PendingActionCards';
@@ -39,6 +39,10 @@ export interface CompanionChatProps {
   sendError?: string;
   night: boolean;
   panelOpen: boolean;
+  /** The panel takes nearly the whole window: the chat folds into a slim rail with the companion in it */
+  folded?: boolean;
+  /** Back from the rail to the chat beside the panel */
+  onUnfold?: () => void;
   onSend: (text: string, images?: ChatImagePayload[], files?: ChatFilePayload[]) => Promise<void>;
   onCancel: () => void;
   onToggleListen: () => void;
@@ -89,7 +93,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
  */
 export const CompanionChat: React.FC<CompanionChatProps> = ({
   state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
-  sttError, notice, sendError, night, panelOpen, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, sheetNames = 'Today · Discover · Routines',
+  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, sheetNames = 'Today · Discover · Routines',
 }) => {
   const [draft, setDraft] = useState('');
   // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
@@ -248,6 +252,29 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   }, [busy]);
 
   const firstName = (state.userName || '').trim().split(/\s+/)[0];
+
+  // While folded, a new answer (or a helper's report) puts a small dot on the companion, so nothing is missed
+  const foldedAt = useRef(0);
+  useEffect(() => { if (folded) foldedAt.current = Date.now(); }, [folded]);
+  const unseen = folded && Boolean(last && last.role === 'assistant' && last.timestamp > foldedAt.current && foldedAt.current > 0);
+
+  if (folded) {
+    return (
+      <section className="cmp-talk cmp-rail" aria-label={`Conversation with ${name} (folded)`}>
+        <button type="button" className="cmp-rail__mark" onClick={onUnfold} aria-label="Back to the chat" title="Back to the chat">
+          <HolloMark size={28} color="currentColor" />
+        </button>
+        <button type="button" className="cmp-rail__back" onClick={onUnfold} title="Back to the chat">
+          <ChevronsRight size={20} strokeWidth={1.9} />
+          <span>Chat</span>
+        </button>
+        <div className="cmp-rail__buddy" title={`Back to ${name}`}>
+          {unseen && <i className="cmp-rail__dot" aria-label={`${name} said something new`} />}
+          <Character status={orbStatus} audioLevel={audioLevel} onClick={() => onUnfold?.()} className="w-full h-full" />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="cmp-talk" aria-label={`Conversation with ${name}`} data-drop={dragging ? 'true' : undefined}

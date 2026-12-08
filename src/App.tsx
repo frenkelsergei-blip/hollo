@@ -46,16 +46,17 @@ import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
 import { WatchesView } from './components/views/WatchesView';
 import { HelpersView } from './components/views/HelpersView';
+import { UsageView } from './components/views/UsageView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
 import { EnglishTracker } from './components/views/EnglishTracker';
 import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
 import { CompanionChat } from './components/companion/CompanionChat';
-import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PHONE_PIN_LIMIT, PIN_LIMIT, PLUGIN_ICONS, type PluginScreen } from './components/companion/CompanionPanel';
+import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PHONE_PIN_LIMIT, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
 import { PluginsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
-import { paletteStyle } from './components/companion/palettes';
+import { paletteOf, paletteStyle } from './components/companion/palettes';
 
 const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -193,6 +194,13 @@ export const App: React.FC = () => {
   // Phone layout (Hollo opened from the phone, or a very narrow window)
   // 'auto' = show setup only on first run; 'force' = opened again from the menu; 'done' = finished this session
   const [setupMode, setSetupMode] = useState<'auto' | 'force' | 'done'>('auto');
+  // How wide the panel is on the computer: half (beside the chat), wide, or full (the chat folds into a slim rail).
+  // Half and wide are remembered; full is for a moment, so the next panel opens beside the chat again.
+  const [panelSize, setPanelSizeState] = useState<PanelSize>(() => (typeof localStorage !== 'undefined' && localStorage.getItem('hollo.panelSize') === 'wide' ? 'wide' : 'half'));
+  const setPanelSize = useCallback((size: PanelSize) => {
+    setPanelSizeState(size);
+    try { localStorage.setItem('hollo.panelSize', size === 'full' ? 'half' : size); } catch { /* private mode */ }
+  }, []);
   const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 760px)');
@@ -242,6 +250,7 @@ export const App: React.FC = () => {
   // name so the next launch's splash already matches
   const stateReady = Boolean(state);
   const appearanceMode = state?.appearance?.mode;
+  const appearanceCanvas = state?.appearance?.canvas;
   useEffect(() => {
     if (!stateReady) return;
     const raf = requestAnimationFrame(() => {
@@ -251,13 +260,16 @@ export const App: React.FC = () => {
         // The setting itself, so the next splash resolves 'auto' / 'system' the way the app will
         if (appearanceMode) localStorage.setItem('orion.bootPref', appearanceMode);
         localStorage.setItem('orion.bootName', assistantName);
+        // The chosen background, so the next splash is painted in it
+        const pal = paletteOf(appearanceCanvas);
+        localStorage.setItem('orion.bootCanvas', JSON.stringify({ day: pal.stops, night: pal.night }));
       } catch {
         /* storage is a nicety */
       }
       window.__orionBootDone?.();
     });
     return () => cancelAnimationFrame(raf);
-  }, [stateReady, appearanceMode, assistantName]);
+  }, [stateReady, appearanceMode, appearanceCanvas, assistantName]);
   const voice = useVoice(
     voiceSettings,
     (transcript) => {
@@ -914,6 +926,7 @@ export const App: React.FC = () => {
             <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
+          {activeView === 'usage' && <UsageView />}
           {activeView === 'help' && (
             <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
               onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
@@ -947,7 +960,8 @@ export const App: React.FC = () => {
     const chatConv = activeConv && activeConv.id !== 'conv-briefings' ? activeConv : undefined;
     return (
       <AssistantNameContext.Provider value={assistantName}>
-        <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined} data-night={nightMode ? 'true' : undefined}
+        <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined}
+          data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined} data-night={nightMode ? 'true' : undefined}
           style={paletteStyle(state.appearance.canvas, nightMode)}>
           <CompanionChat
             state={state}
@@ -967,6 +981,8 @@ export const App: React.FC = () => {
             sendError={homeSendError?.id === chatConv?.id ? homeSendError?.message : undefined}
             night={nightMode}
             panelOpen={Boolean(panelView)}
+            folded={Boolean(panelView) && !isPhone && panelSize === 'full'}
+            onUnfold={() => setPanelSize('half')}
             onSend={(text, images, files) => handleSendPrompt(text, { ...(chatConv ? { conversationId: chatConv.id } : { fromHome: true }), images, files })}
             onCancel={() => cancelReplyRef.current()}
             onToggleListen={handleOrbTap}
@@ -976,7 +992,8 @@ export const App: React.FC = () => {
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
-              onNavigate={navigate} onClose={() => navigate('home')}>
+              size={panelSize} onSize={setPanelSize}
+              onNavigate={navigate} onClose={() => { if (panelSize === 'full') setPanelSize('half'); navigate('home'); }}>
               {panelView === 'conversations'
                 ? <ConversationPicker conversations={state.conversations} activeId={chatConv?.id}
                     onPick={(id) => { void openConversation(id); if (isPhone) navigate('home'); }}

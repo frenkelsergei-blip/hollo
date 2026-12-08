@@ -543,7 +543,8 @@ function serveIndex(res: http.ServerResponse): void {
   html = html
     .replace(/<meta name="viewport"[^>]*>/i, '')
     .replace('<head>', `<head>${HEAD_META}`)
-    .replace(/<script type="module"/i, '<script src="/orion-remote.js"></script><script type="module"');
+    // the bridge must run before the app: the built page preloads its entry and starts it from the splash
+    .replace(/<link rel="modulepreload"|<script type="module"/i, (tag) => `<script src="/orion-remote.js"></script>${tag}`);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(html);
 }

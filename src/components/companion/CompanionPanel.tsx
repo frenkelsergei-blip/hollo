@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
+import { BarChart3, Brain, ChevronDown, ChevronsLeft, ChevronsRight, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
 import type { Conversation, NavView } from '../../types/hollo';
 
 /** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
@@ -20,6 +20,7 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
   { label: 'History', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
+  { label: 'Usage', view: 'usage', icon: BarChart3 },
   { label: 'Help', view: 'help', icon: LifeBuoy },
   { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
 ];
@@ -50,6 +51,12 @@ export const PANEL_DESTINATIONS: Array<{ id: NavView; label: string }> = [
   ...MORE.filter((m) => m.view !== 'system' && m.view !== 'plugins').map((m) => ({ id: m.view, label: m.label })),
 ];
 
+/** The panel's widths on the computer: beside the chat, wide, or nearly all of the window (the chat folds into a rail). */
+export type PanelSize = 'half' | 'wide' | 'full';
+export const PANEL_SIZES: PanelSize[] = ['half', 'wide', 'full'];
+/** The panel's share of the window at each size (full leaves the chat's rail, see --rail-w in companion.css) */
+const SIZE_SHARE: Record<PanelSize, (win: number) => number> = { half: () => 0.555, wide: () => 0.72, full: (win) => 1 - 104 / win };
+
 interface CompanionPanelProps {
   view: NavView;
   phone: boolean;
@@ -57,6 +64,9 @@ interface CompanionPanelProps {
   needsCount: number;
   /** Plugin screens: all of them are on the Plugins screen; these are the ones pinned as tabs */
   pinned?: PluginScreen[];
+  /** How wide the panel is on the computer (the phone's sheet has its own half and full) */
+  size?: PanelSize;
+  onSize?: (size: PanelSize) => void;
   onNavigate: (view: NavView) => void;
   onClose: () => void;
   children: React.ReactNode;
@@ -70,7 +80,7 @@ interface CompanionPanelProps {
 export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = []) =>
   [...PANEL_TABS, ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
-export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], onNavigate, onClose, children }) => {
+export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], size = 'half', onSize, onNavigate, onClose, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
   const pinKey = pinned.map((x) => x.view).join();
@@ -141,9 +151,45 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
     setDrag(0);
   };
 
+  // The computer: drag the panel's left edge to any of the three widths (it snaps to the nearest),
+  // or step with the arrows in the corner.
+  const step = PANEL_SIZES.indexOf(size);
+  const [edge, setEdge] = useState<number | null>(null);
+  const edgeStart = useRef<{ x: number; w: number; win: number } | null>(null);
+  const onEdgeDown = (e: React.PointerEvent) => {
+    if (phone || !onSize) return;
+    const panel = (e.currentTarget as HTMLElement).parentElement;
+    const app = panel?.parentElement;
+    if (!panel || !app) return;
+    edgeStart.current = { x: e.clientX, w: panel.getBoundingClientRect().width, win: app.getBoundingClientRect().width };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onEdgeMove = (e: React.PointerEvent) => {
+    const s = edgeStart.current;
+    if (!s) return;
+    setEdge(Math.max(s.win * 0.4, Math.min(s.win - 96, s.w + s.x - e.clientX)));
+  };
+  const onEdgeUp = () => {
+    const s = edgeStart.current;
+    edgeStart.current = null;
+    if (!s || edge === null || !onSize) { setEdge(null); return; }
+    const share = edge / s.win;
+    // the nearest width, by the share of the window it takes
+    const near = PANEL_SIZES.reduce((best, k) => (Math.abs(SIZE_SHARE[k](s.win) - share) < Math.abs(SIZE_SHARE[best](s.win) - share) ? k : best), size);
+    setEdge(null);
+    onSize(near);
+  };
+
   return (
-    <aside className="cmp-panel" aria-label="Panel" data-full={phone && full ? 'true' : undefined} data-dragging={drag ? 'true' : undefined}
-      style={drag > 0 ? ({ '--drag': `${drag}px` } as React.CSSProperties) : drag < 0 && !full ? ({ '--sheet-h': `calc(76dvh + ${-drag}px)` } as React.CSSProperties) : undefined}>
+    <aside className="cmp-panel" aria-label="Panel" data-full={phone && full ? 'true' : undefined} data-dragging={drag || edge !== null ? 'true' : undefined}
+      style={edge !== null ? ({ width: `${edge}px` } as React.CSSProperties) : drag > 0 ? ({ '--drag': `${drag}px` } as React.CSSProperties) : drag < 0 && !full ? ({ '--sheet-h': `calc(76dvh + ${-drag}px)` } as React.CSSProperties) : undefined}>
+      {!phone && onSize && (
+        <div className="cmp-panel__edge" role="separator" aria-orientation="vertical" aria-label="Drag to make the panel wider or narrower"
+          title="Drag to resize · double-click to switch" onPointerDown={onEdgeDown} onPointerMove={onEdgeMove} onPointerUp={onEdgeUp} onPointerCancel={onEdgeUp}
+          onDoubleClick={() => onSize(size === 'half' ? 'wide' : 'half')}>
+          <span />
+        </div>
+      )}
       <div className="cmp-panel__grab" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <span />
       </div>
@@ -181,6 +227,24 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
             )}
           </div>
         </nav>
+        {!phone && onSize && (
+          <div className="cmp-size" role="group" aria-label="Panel width">
+            <button type="button" onClick={() => onSize(PANEL_SIZES[step - 1])} disabled={step <= 0}
+              aria-label="Narrower: more room for the chat" title="Narrower: more room for the chat">
+              <ChevronsRight size={19} strokeWidth={1.8} />
+            </button>
+            <span className="cmp-size__dots">
+              {PANEL_SIZES.map((k) => (
+                <button key={k} type="button" data-on={k === size ? 'true' : undefined} onClick={() => onSize(k)}
+                  aria-label={k === 'half' ? 'Beside the chat' : k === 'wide' ? 'Wide' : 'Full'} title={k === 'half' ? 'Beside the chat' : k === 'wide' ? 'Wide' : 'Full'}><i /></button>
+              ))}
+            </span>
+            <button type="button" onClick={() => onSize(PANEL_SIZES[step + 1])} disabled={step >= PANEL_SIZES.length - 1}
+              aria-label="Wider: see more here" title="Wider: see more here">
+              <ChevronsLeft size={19} strokeWidth={1.8} />
+            </button>
+          </div>
+        )}
         <button type="button" className="cmp-panel__close" onClick={onClose} aria-label="Close panel">
           <X size={20} strokeWidth={1.7} />
         </button>

@@ -5,6 +5,7 @@
  *
  * One check at a time, so watches never pile up searches and model calls in the background.
  */
+import { withUsage } from './usageLog';
 import { getStore } from '../store';
 import type { ChatMessage, Helper, HelperReport, HolloAppState, Watch, WatchCheck } from '../types';
 import { executeConnectorAction } from '../connectors/registry';
@@ -136,6 +137,12 @@ async function gather(state: HolloAppState, w: Watch): Promise<Gathered | { erro
 
 /** Check one watch now. Returns the check (and whether it alerted). */
 export async function checkWatch(id: string): Promise<{ ok: boolean; check?: WatchCheck; alerted?: boolean; error?: string }> {
+  // usage log: a helper's watch counts as the helper's work
+  const owner = watchesOf(getStore().getState()).find((w) => w.id === id);
+  return withUsage({ feature: owner?.helperId ? 'helpers' : 'watches' }, () => checkWatchNow(id));
+}
+
+async function checkWatchNow(id: string): Promise<{ ok: boolean; check?: WatchCheck; alerted?: boolean; error?: string }> {
   if (checking === id) return { ok: false, error: 'Already checking this watch.' };
   const start = watchesOf(getStore().getState()).find((w) => w.id === id);
   if (!start) return { ok: false, error: 'Watch not found' };

@@ -190,6 +190,9 @@ const holloApi = {
   platform: process.platform,
   invokeExtension: (name: string, ...args: unknown[]) => ipcRenderer.invoke(`orion:ext:${name}`, ...args),
 
+  // Usage screen (electron/engine/usageLog.ts)
+  usageReport: (opts: { range: string; offset?: number; weekStart?: number; locale?: string }) => ipcRenderer.invoke('orion:usage:report', opts),
+  usageCsv: () => ipcRenderer.invoke('orion:usage:csv'),
   // Meetings plugin (electron/engine/meetings.ts)
   meetingsList: () => ipcRenderer.invoke('orion:meetings:list'),
   meetingsGet: (id: string) => ipcRenderer.invoke('orion:meetings:get', id),

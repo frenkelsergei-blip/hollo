@@ -23,6 +23,8 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'morningBrief', 'markBriefSpoken', 'inboxScan', 'inboxAction', 'updateMessagePreferences', 'packagesRefresh', 'packageAdd', 'packageRemove', 'unfollowSource',
   // Brain: read it, and your own notes
   'brainPage', 'brainGraph', 'brainPortrait', 'brainTend', 'brainSync', 'brainSaveFacts', 'updateMemory', 'addMemory', 'togglePinMemory', 'deleteMemory',
+  // Usage: the report and its CSV (read-only)
+  'usageReport', 'usageCsv',
   // Meetings: read the notes, and send a recording from the phone (it is transcribed on the computer)
   'meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish', 'onMeetingsChanged',
   // English practice

@@ -7,6 +7,7 @@ import { execCli, executableNames, extraBinDirs, findExecutable, isMac, isWindow
 import { ModelConfig, HolloAppState, ProviderCredentials, ProviderHealth, ProviderId, ReasoningEffort } from '../types';
 import { hasLocalModelEndpoint } from './modelMode';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
+import { recordModelCall } from './usageLog';
 
 const execFileAsync = promisify(execFile);
 
@@ -518,7 +519,7 @@ export async function checkProviderHealth(
  * text piece to onDelta and returning the full text.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (json: any) => string | undefined, onDelta: (d: string) => void): Promise<string> {
+async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (json: any) => string | undefined, onDelta: (d: string) => void, meter?: TokenMeter): Promise<string> {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -533,7 +534,9 @@ async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (js
       if (line === '[DONE]') return;
     }
     try {
-      const piece = pick(JSON.parse(line));
+      const json = JSON.parse(line);
+      if (meter) absorbUsage(meter, json);
+      const piece = pick(json);
       if (piece) {
         full += piece;
         onDelta(piece);
@@ -554,15 +557,91 @@ async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (js
   return full;
 }
 
+/** Tokens a provider reported for one call (filled while the reply is read). */
+export interface TokenMeter { in?: number; out?: number }
+
+/**
+ * Take the token counts out of any provider's reply (or stream chunk): Ollama (prompt_eval_count),
+ * OpenAI-style (usage.prompt_tokens), Anthropic (usage.input_tokens, message_start / message_delta)
+ * and Gemini (usageMetadata). Later chunks overwrite earlier ones. Returns the JSON unchanged.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function absorbUsage<T>(meter: TokenMeter, json: T): T {
+  const j = json as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!j || typeof j !== 'object') return json;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+  if (num(j.prompt_eval_count) !== undefined || num(j.eval_count) !== undefined) {
+    meter.in = num(j.prompt_eval_count) ?? meter.in;
+    meter.out = num(j.eval_count) ?? meter.out;
+  }
+  const u = j.usage || j.message?.usage;
+  if (u && typeof u === 'object') {
+    const cached = (num(u.cache_read_input_tokens) || 0) + (num(u.cache_creation_input_tokens) || 0);
+    const inTok = num(u.prompt_tokens) ?? (num(u.input_tokens) !== undefined ? (num(u.input_tokens) as number) + cached : undefined);
+    const outTok = num(u.completion_tokens) ?? num(u.output_tokens);
+    if (inTok !== undefined && (inTok > 0 || meter.in === undefined)) meter.in = inTok;
+    if (outTok !== undefined) meter.out = outTok;
+  }
+  const g = j.usageMetadata;
+  if (g && typeof g === 'object') {
+    meter.in = num(g.promptTokenCount) ?? meter.in;
+    const out = (num(g.candidatesTokenCount) || 0) + (num(g.thoughtsTokenCount) || 0);
+    if (out) meter.out = out;
+  }
+  return json;
+}
+
+/** The CLIs you sign in to (Claude Code, Codex, Gemini): your plan pays, not the API. */
+function ranViaCli(model: ModelConfig, creds: ProviderCredentials): boolean {
+  if (model.provider === 'claude') return !creds.anthropicApiKey || Boolean(creds.preferClaudeCli);
+  if (model.provider === 'codex') return !creds.openaiApiKey || Boolean(creds.preferCodexCli);
+  if (model.provider === 'gemini') return !creds.geminiApiKey || Boolean(creds.preferAntigravityCli);
+  return false;
+}
+
+/**
+ * Ask one model. Every call (and every failure) is noted in the local usage log: which model,
+ * tokens in/out, time and cost, never the text.
+ */
 export async function invokeModel(
   model: ModelConfig,
   messages: ProviderMessage[],
   creds: ProviderCredentials,
   discoveredOllamaModels?: string[],
   reasoningEffort: ReasoningEffort = 'medium',
-  /** When given, the reply is streamed and each new piece of text is passed here. */
   onDelta?: (delta: string) => void,
   options?: { lowLatency?: boolean; jsonOutput?: boolean },
+): Promise<ProviderInvokeResult> {
+  const meter: TokenMeter = {};
+  const started = Date.now();
+  const inputText = messages.map((m) => m.content).join('\n');
+  try {
+    const result = await invokeModelInner(model, messages, creds, discoveredOllamaModels, reasoningEffort, onDelta, options, meter);
+    recordModelCall({
+      provider: model.provider, model: result.modelUsed || model.modelName, inputText, outputText: result.text, usage: meter,
+      latencyMs: result.latencyMs, ok: Boolean(result.text), error: result.text ? undefined : 'empty answer', viaPlan: ranViaCli(model, creds),
+    });
+    return result;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // a model that isn't there at all (not installed, no key) didn't really get a call
+    if (!/not installed|not configured|not reachable|free models only/i.test(message)) {
+      recordModelCall({ provider: model.provider, model: model.modelName, inputText, outputText: '', usage: meter, latencyMs: Date.now() - started, ok: false, error: message, viaPlan: ranViaCli(model, creds) });
+    }
+    throw err;
+  }
+}
+
+async function invokeModelInner(
+  model: ModelConfig,
+  messages: ProviderMessage[],
+  creds: ProviderCredentials,
+  discoveredOllamaModels: string[] | undefined,
+  reasoningEffort: ReasoningEffort,
+  /** When given, the reply is streamed and each new piece of text is passed here. */
+  onDelta: ((delta: string) => void) | undefined,
+  options: { lowLatency?: boolean; jsonOutput?: boolean } | undefined,
+  meter: TokenMeter,
 ): Promise<ProviderInvokeResult> {
   const started = Date.now();
   const streaming = Boolean(onDelta);
@@ -608,10 +687,10 @@ export async function invokeModel(
       throw new Error(`Ollama HTTP ${res.status}: ${errText.slice(0, 140)}`);
     }
     if (ollamaStreaming) {
-      const text = await readStreamText(res, 'ndjson', (j) => j?.message?.content, (delta) => onDelta?.(delta));
+      const text = await readStreamText(res, 'ndjson', (j) => j?.message?.content, (delta) => onDelta?.(delta), meter);
       return { text: stripThinking(text), modelUsed: chosenModel, latencyMs: Date.now() - started };
     }
-    const data = (await res.json()) as { message?: { content?: string } };
+    const data = absorbUsage(meter, await res.json()) as { message?: { content?: string } };
     return {
       text: stripThinking(data.message?.content || ''),
       modelUsed: chosenModel,
@@ -637,6 +716,7 @@ export async function invokeModel(
           messages,
           temperature: 0.7,
           stream: streaming,
+          ...(streaming ? { stream_options: { include_usage: true } } : {}),
           // Gemma 4 / Qwen 3.5 are thinking models: without this they can spend the whole budget
           // "thinking" and return an empty answer. Only allow thinking for high-effort tasks.
           ...(reasoningEffort === 'high' ? {} : { reasoning_effort: 'none' }),
@@ -649,10 +729,10 @@ export async function invokeModel(
       throw new Error(`LM Studio HTTP ${res.status}: ${body.slice(0, 140)}`);
     }
     if (onDelta) {
-      const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta);
+      const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta, meter);
       return { text: stripThinking(text), modelUsed: chosenModel, latencyMs: Date.now() - started };
     }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const data = absorbUsage(meter, await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     return {
       text: stripThinking(data.choices?.[0]?.message?.content || ''),
       modelUsed: chosenModel,
@@ -688,6 +768,7 @@ export async function invokeModel(
           messages,
           temperature: 0.6,
           stream: streaming,
+          ...(streaming ? { stream_options: { include_usage: true } } : {}),
         }),
       },
       60000
@@ -697,10 +778,10 @@ export async function invokeModel(
       throw new Error(`OpenRouter HTTP ${res.status}: ${body.slice(0, 140)}`);
     }
     if (onDelta) {
-      const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta);
+      const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta, meter);
       return { text: stripThinking(text).trim(), modelUsed: targetModel, latencyMs: Date.now() - started };
     }
-    const data = (await res.json()) as {
+    const data = absorbUsage(meter, await res.json()) as {
       model?: string;
       choices?: Array<{ message?: { content?: string } }>;
     };
@@ -745,11 +826,11 @@ export async function invokeModel(
           res,
           'sse',
           (j) => (j?.type === 'content_block_delta' ? j?.delta?.text : undefined),
-          onDelta
+          onDelta, meter
         );
         return { text: text.trim(), modelUsed: model.modelName, latencyMs: Date.now() - started };
       }
-      const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
+      const data = absorbUsage(meter, await res.json()) as { content?: Array<{ type: string; text?: string }> };
       const text = (data.content || [])
         .filter((c) => c.type === 'text')
         .map((c) => c.text || '')
@@ -792,6 +873,7 @@ export async function invokeModel(
             messages,
             temperature: 0.5,
             stream: streaming,
+            ...(streaming ? { stream_options: { include_usage: true } } : {}),
           }),
         },
         60000
@@ -801,10 +883,10 @@ export async function invokeModel(
         throw new Error(`OpenAI API HTTP ${res.status}: ${body.slice(0, 140)}`);
       }
       if (onDelta) {
-        const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta);
+        const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta, meter);
         return { text: text.trim(), modelUsed: model.modelName, latencyMs: Date.now() - started };
       }
-      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const data = absorbUsage(meter, await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       return {
         text: data.choices?.[0]?.message?.content?.trim() || '',
         modelUsed: model.modelName,
@@ -870,11 +952,11 @@ export async function invokeModel(
           res,
           'sse',
           (j) => (j?.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || '').join(''),
-          onDelta
+          onDelta, meter
         );
         return { text: text.trim(), modelUsed: model.modelName, latencyMs: Date.now() - started };
       }
-      const data = (await res.json()) as {
+      const data = absorbUsage(meter, await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
       const text = (data.candidates?.[0]?.content?.parts || [])

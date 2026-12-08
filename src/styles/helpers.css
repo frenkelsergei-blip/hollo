@@ -114,20 +114,33 @@
 
 /* ---- a helper popping up ----
    It stands on the right end of the input, with Hollo (and Hollo's name) untouched on the left, and
-   has one shadow under its feet, like Hollo's (from its portrait). */
+   has one shadow under its feet, like Hollo's (from its portrait). Its name is handwritten above it
+   with the same little arrow as Hollo's, mirrored. While it is there the suggestions and the chat
+   step up to make room, so it never stands on anything. */
 .cmp-ask-row > .hlp-visitor { position: absolute; z-index: 4; right: 9%; bottom: calc(84px - 10px); width: 112px;
   display: flex; flex-direction: column; align-items: center; cursor: pointer; pointer-events: auto;
   animation: hlpVisitIn 0.55s cubic-bezier(.2, 1.4, .4, 1) both, hlpVisitOut 0.45s ease-in 13.5s forwards; transform-origin: 50% 100%; }
 .hlp-visitor__body { position: relative; z-index: 1; width: 100%; aspect-ratio: 1; object-fit: contain; animation: hlpBob 2.4s ease-in-out 0.6s infinite; }
 .hlp-visitor__body:not([data-cut]) { border-radius: 50%; width: 70%; }
 .hlp-visitor__initial { display: grid; place-items: center; width: 60%; border-radius: 50%; background: var(--cmp-accent); color: #fff; font-family: var(--cmp-serif); font-size: 40px; }
-.cmp-app[data-night] .hlp-visitor__tag { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 19px; font-weight: 500; line-height: 1; white-space: nowrap; margin-bottom: -4%;
-  transform: rotate(-6deg); color: var(--on-grad, #fff7ef); text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
+/* name up and to the left, arrow curling down to the helper's head */
+.hlp-visitor__tag { position: absolute; z-index: 2; right: 64%; bottom: 66%; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none;
+  color: var(--on-grad, #fff7ef); }
+.hlp-visitor__name { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 22px; font-weight: 500; line-height: 1; white-space: nowrap;
+  transform: rotate(-6deg); margin-right: 22px; text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
+.hlp-visitor__arrow { width: 40px; height: 30px; margin-top: 2px; opacity: 0.9; transform: scaleX(-1); }
 .cmp-app[data-night] .hlp-visitor__tag { color: #ffd9a8; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask-row > .hlp-visitor { right: 7%; bottom: calc(68px - 8px); width: 86px; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .hlp-visitor__tag { font-size: 15px; }
-.cmp-app--phone .cmp-ask-row > .hlp-visitor { right: 4%; bottom: calc(60px - 8px); width: 92px; }
-.cmp-app--phone .hlp-visitor__tag { font-size: 16px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask-row > .hlp-visitor { right: 6%; bottom: calc(68px - 8px); width: 86px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .hlp-visitor__name { font-size: 19px; margin-right: 18px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .hlp-visitor__arrow { width: 32px; height: 24px; }
+/* beside the panel the chips sit right above the input: they step up while the helper visits */
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask-row { transition: margin-top 0.45s cubic-bezier(.2, .8, .2, 1); }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask-row:has(> .hlp-visitor) { margin-top: 104px; }
+/* the phone: on the right end of the input, its name above it so it never reaches into Hollo */
+.cmp-app--phone .cmp-ask-row > .hlp-visitor { right: 3%; bottom: calc(60px - 8px); width: 84px; }
+.cmp-app--phone .hlp-visitor__tag { right: 30%; bottom: 84%; }
+.cmp-app--phone .hlp-visitor__name { font-size: 18px; margin-right: 16px; }
+.cmp-app--phone .hlp-visitor__arrow { width: 28px; height: 22px; }
 @keyframes hlpVisitIn { from { opacity: 0; transform: translateY(30%) scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes hlpVisitOut { to { opacity: 0; transform: translateY(20%) scale(0.8); } }
 @keyframes hlpBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4%); } }

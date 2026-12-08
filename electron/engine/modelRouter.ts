@@ -11,6 +11,7 @@ import { connectedSourcesNote } from './connectedSources';
 import { scanPromptPrivacy } from './privacyGuard';
 import { classifyTask } from './taskClassifier';
 import { checkProviderHealth, invokeModel, ProviderMessage } from './providers';
+import { currentUsageTag, withUsage, type UsageTag } from './usageLog';
 import { buildPersonaPrompt } from './persona';
 import { pageExcerpt, recallMemories } from './brain';
 import { canUseModel, hasLocalModelEndpoint, isLocalProvider, isOllamaCloudTag } from './modelMode';
@@ -396,6 +397,12 @@ export async function routeAndExecute(
     ...decision.candidateChain.filter((id) => !coolingDown(id)),
     ...decision.candidateChain.filter(coolingDown),
   ];
+  // Usage log: the rule category, and "voice chat" when the reply is spoken (unless a feature already said what this is)
+  const usageTag: UsageTag = {
+    route: decision.classification?.category,
+    feature: currentUsageTag().feature ?? (options?.voiceMode ? 'voice' : undefined),
+  };
+  let tried = 0;
   for (const modelId of chain) {
     let model = byId.get(modelId);
     if (!model && modelId.includes(':')) {
@@ -418,7 +425,7 @@ export async function routeAndExecute(
       if (model.provider === 'ollama' && (requiresLocal || state.modelRoutingMode === 'local_only') && !allowedOllamaModels?.length) {
         throw new Error('No installed local Ollama model was found');
       }
-      const result = await invokeModel(
+      const result = await withUsage({ ...usageTag, step: tried > 0 ? 'fallback' : 'main' }, () => invokeModel(
         model,
         messages,
         state.credentials,
@@ -426,7 +433,7 @@ export async function routeAndExecute(
         decision.reasoningEffort || 'medium',
         options?.onDelta,
         options,
-      );
+      ));
       if (result.text) {
         recentFailures.delete(model.id);
         noteProviderResult(model.provider);
@@ -449,7 +456,7 @@ export async function routeAndExecute(
               if (model.provider === 'ollama' && (requiresLocal || state.modelRoutingMode === 'local_only') && !localNames?.length) {
                 throw new Error('No installed local Ollama model was found');
               }
-              const again = await invokeModel(model, retryMessages, state.credentials, localNames, decision.reasoningEffort || 'medium', options?.onDelta, options);
+              const again = await withUsage({ ...usageTag, step: 'retry' }, () => invokeModel(model, retryMessages, state.credentials, localNames, decision.reasoningEffort || 'medium', options?.onDelta, options));
               if (again.text && !weakAnswerReason(again.text, prompt)) {
                 return {
                   text: again.text,
@@ -473,7 +480,7 @@ export async function routeAndExecute(
         if (weak && backup) {
           options?.onStreamReset?.();
           try {
-            const better = await invokeModel(
+            const better = await withUsage({ ...usageTag, step: 'escalation' }, () => invokeModel(
               backup,
               messages,
               state.credentials,
@@ -481,7 +488,7 @@ export async function routeAndExecute(
               decision.reasoningEffort || 'medium',
               options?.onDelta,
               options,
-            );
+            ));
             if (better.text && !weakAnswerReason(better.text, prompt)) {
               return {
                 text: better.text,
@@ -515,8 +522,10 @@ export async function routeAndExecute(
         };
       }
       fallbacksAttempted.push({ modelId: model.id, error: 'Empty response returned' });
+      tried++;
       options?.onStreamReset?.();
     } catch (err) {
+      tried++;
       options?.onStreamReset?.();
       recentFailures.set(model.id, Date.now() + FAILURE_COOLDOWN_MS);
       noteProviderResult(model.provider, err instanceof Error ? err.message : String(err));

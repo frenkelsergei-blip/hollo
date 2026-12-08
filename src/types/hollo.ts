@@ -38,6 +38,7 @@ export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delega
 export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { WorkshopResults } from '../../electron/engine/pluginWorkshop';
+import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
 
 export type NavView =
   | 'home'
@@ -65,6 +66,8 @@ export type NavView =
   | 'system'
   /** Settings → Messages (WhatsApp & Telegram) */
   | 'messages_settings'
+  /** Usage: calls, tokens and cost of every model, by day / week / month */
+  | 'usage'
   /** Help: what Hollo can do, every plugin and how to connect it, and the helper */
   | 'help'
   /** A Settings section opened from Help ("settings:plugins") */
@@ -1322,6 +1325,11 @@ export interface HolloBridge {
   platform?: string;
   /** Calls a handler that an extension registered (electron/extensions.ts) */
   invokeExtension: (name: string, ...args: unknown[]) => Promise<unknown>;
+
+  // Usage: calls, tokens, time and cost of every model (electron/engine/usageLog.ts)
+  usageReport: (opts: { range: UsageRange; offset?: number; weekStart?: number; locale?: string }) => Promise<UsageReport>;
+  /** Every logged call as CSV text */
+  usageCsv: () => Promise<string>;
 
   // Meetings plugin
   meetingsList: () => Promise<MeetingRecord[]>;

@@ -5,6 +5,14 @@ import { pickAzure, speakingLanguage, type SttPrior } from '../engine/sttPrior';
 import path from 'path';
 import { HolloAppState } from '../types';
 import { transcribeLocal } from './localWhisper';
+import { recordUsage } from '../engine/usageLog';
+
+/** Usage log: one line per piece of audio heard (seconds, engine, time), never the words. */
+function noteSpeechHeard(wav: Buffer, engine: string, ms: number, ok: boolean, error?: string, feature?: 'stt' | 'meetings'): void {
+  const provider = engine === 'local Whisper' ? 'whisper' : engine === 'your speech server' ? 'server' : engine === 'Azure Speech' ? 'azure' : engine === 'OpenAI' ? 'openai' : engine;
+  recordUsage({ at: Date.now(), provider, model: provider, kind: 'stt', feature: feature ?? 'stt', tokensIn: 0, tokensOut: 0, latencyMs: ms, ok, error,
+    audioSec: Math.max(0, (wav.length - 44) / 32000) });
+}
 
 export interface SttResult {
   ok: boolean;
@@ -68,6 +76,7 @@ async function transcribeAzure(state: HolloAppState, wav: Buffer, prior: SttPrio
 
 /** Per-utterance diagnostics on this computer only: voice.log in the app's logs folder */
 function logUtterance(wav: Buffer, engine: string, ms: number, res: SttResult, note = ''): void {
+  noteSpeechHeard(wav, engine, ms, res.ok || res.error === 'no-speech', res.ok || res.error === 'no-speech' ? undefined : res.error);
   try {
     const pcm = new Int16Array(wav.buffer, wav.byteOffset + 44, Math.floor((wav.length - 44) / 2));
     const secs = pcm.length / 16000;
@@ -175,6 +184,13 @@ async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: s
  * not a question to Hollo.
  */
 export async function transcribeMeetingAudio(state: HolloAppState, wav: Buffer, allowCloud: boolean, prior: '' | 'he' | 'en' = ''): Promise<SttResult & { engine?: string }> {
+  const t0 = Date.now();
+  const res = await transcribeMeetingAudioInner(state, wav, allowCloud, prior);
+  if (res.engine) noteSpeechHeard(wav, res.engine, Date.now() - t0, res.ok || res.error === 'no-speech', res.ok || res.error === 'no-speech' ? undefined : res.error, 'meetings');
+  return res;
+}
+
+async function transcribeMeetingAudioInner(state: HolloAppState, wav: Buffer, allowCloud: boolean, prior: '' | 'he' | 'en' = ''): Promise<SttResult & { engine?: string }> {
   const mode = state.voice.sttLang || 'auto';
   const tried: string[] = [];
   const local = await transcribeLocal(wav, mode, prior, 90000);

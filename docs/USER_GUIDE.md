@@ -84,6 +84,15 @@ or **Cloud only**. Local only is the switch to flip when you want nothing to lea
 The **privacy guard** checks every request before it is sent. If it finds a key, password, token
 or other secret, the request is answered locally, whatever the mode.
 
+**Usage** (More → Usage) shows how you use all of this: every call to every model, local and cloud,
+by day, week or month. You see calls, tokens in and out, the average answer time, what you paid,
+how much ran on this computer (and roughly what that saved), which features use which models,
+the most common routes, and how often the router retried, escalated or fell back. Costs use list
+prices: local and free models count as $0, and Claude Code, Codex and Gemini CLI runs are paid by
+your plan (shown as what the API would have cost). The log keeps only the model, feature, tokens,
+time and cost, never what you asked or the answer, and stays on this computer. **Export CSV**
+downloads every call.
+
 ## 3. The home screen
 
 The chat is always on screen, with your companion beside the input. Everything else opens as a

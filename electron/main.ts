@@ -1,4 +1,5 @@
 // Must run before anything reads the data folder
+import { connectedProviders, flushUsageLog, initUsageLog, usageCsvAll, usageReport } from './engine/usageLog';
 import { holloNotification, initNotifications } from './notify';
 import './appPaths';
 // After going back to an earlier version: its settings are put back before anything reads them
@@ -1049,6 +1050,18 @@ function registerIpcHandlers(): void {
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
+  // ---------- Usage (every model call: tokens, time, cost) ----------
+  handleIpc('orion:usage:report', (_e, opts: { range?: string; offset?: number; weekStart?: number; locale?: string }) => {
+    const range = (['day', 'week', 'month'] as const).find((r) => r === opts?.range) || 'week';
+    return usageReport({
+      range,
+      offset: Math.max(0, Math.min(120, Math.floor(Number(opts?.offset) || 0))),
+      weekStart: Number(opts?.weekStart) === 1 ? 1 : 0,
+      locale: typeof opts?.locale === 'string' ? opts.locale.slice(0, 20) : undefined,
+      connected: connectedProviders(getStore().getState()),
+    });
+  });
+  handleIpc('orion:usage:csv', () => usageCsvAll());
   // ---------- Meetings plugin ----------
   handleIpc('orion:meetings:list', () => listMeetings());
   handleIpc('orion:meetings:get', (_e, id: string) => getMeeting(String(id)));
@@ -2696,6 +2709,7 @@ function retireTopicPacks(): void {
 }
 
 app.whenReady().then(async () => {
+  initUsageLog(path.join(app.getPath('userData'), 'usage'));
   initNotifications();
   // keys saved before the rename open after macOS asks: refresh the windows then
   onKeysUnlocked(() => broadcastState());
@@ -2891,6 +2905,7 @@ app.on('before-quit', () => {
   stopLocalWhisper();
   stopMeetingWatchers();
   mcpBridge.disposeAll();
+  flushUsageLog();
 });
 
 app.on('will-quit', () => {

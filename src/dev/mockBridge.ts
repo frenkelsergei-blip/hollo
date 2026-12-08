@@ -13,6 +13,8 @@ import type { AutomationRule, AutomationSettings } from '../types/hollo';
  * no real keys, conversations or services. Never loaded in the packaged app.
  */
 import publicMock from './mockData.json';
+import { sampleUsageEvents } from './sampleUsage';
+import { buildUsageReport, usageCsv } from '../../electron/engine/usageStats';
 
 // This build's own sample data, when a personal folder is here
 const personalMock = Object.values(import.meta.glob('../personal/mockData.json', { eager: true, import: 'default' }))[0] as
@@ -674,6 +676,10 @@ export function installMockBridge(): void {
       emit();
       return home;
     },
+    // Usage screen: made-up calls (?usage=empty shows the first-run state)
+    usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
+      buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
+    usageCsv: async () => usageCsv(sampleUsageEvents()),
     // Meetings plugin: fictional sample meetings
     platform: 'darwin',
     meetingsList: async () => MOCK_MEETINGS,
