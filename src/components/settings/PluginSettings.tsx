@@ -263,8 +263,10 @@ export function openPluginsPage(onNavigate: ((v: NavView) => void) | undefined, 
   } catch {
     // private mode: opens on its first tab
   }
-  if (onNavigate) onNavigate('plugins');
-  else void window.hollo?.openMainWindow('plugins');
+  // Making your own lives under Spaces: everything you make for yourself is a Space
+  const view = part === 'own' ? 'spaces' : 'plugins';
+  if (onNavigate) onNavigate(view);
+  else void window.hollo?.openMainWindow(view);
 }
 
 /**
@@ -364,7 +366,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
       {only !== 'store' && only !== 'own' && (
         <p className="pm-core">
           <b>Always there:</b> {CORE.join(' · ')}. <b>Plugins</b> add the rest: a screen, a Today card, topics in Discover, or things Hollo can do in chat.
-          {only === 'installed' && <> <button type="button" className="pm-link" onClick={() => openPluginsPage(onNavigate, 'store')}>Get more plugins, or make your own, on the Plugins page</button></>}
+          {only === 'installed' && <> <button type="button" className="pm-link" onClick={() => openPluginsPage(onNavigate, 'store')}>Get more plugins in the Store (things you make yourself are under Spaces)</button></>}
         </p>
       )}
       {!only && <div className="cmp-subtabs pm-tabs" role="tablist" aria-label="Plugins">
@@ -442,6 +444,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
             </div>
           )}
           <p className="pm-foot">More plugins come from the community: anyone can add one to the Store with a pull request.</p>
+          {!phone && <div className="pm-quiet"><PluginFromFile onInstalled={installed_} /></div>}
         </Panel>
       )}
 
@@ -450,14 +453,13 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
           {review && review.from !== 'catalog' ? (
             <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />
           ) : (
-            <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is installed; it shows under Plugins → Yours.">
+            <Panel title="Make a Space" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is added; it then shows under Spaces.">
               <PluginWizard state={state} phone={phone} onInstalled={installed_} onNavigate={onNavigate} />
             </Panel>
           )}
           {!phone && (
             <div className="pm-quiet">
-              <PluginFromFile onInstalled={installed_} />
-              <button type="button" className="pm-link" onClick={() => void window.hollo?.openPluginsFolder()}><FolderOpen {...ICs} /> Plugins folder</button>
+              <button type="button" className="pm-link" onClick={() => void window.hollo?.openPluginsFolder()}><FolderOpen {...ICs} /> Open the folder your Spaces are kept in</button>
             </div>
           )}
         </>

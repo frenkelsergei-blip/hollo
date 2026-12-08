@@ -113,6 +113,7 @@ export function installMockBridge(): void {
     if (mode === 'dark' || mode === 'light') state.appearance = { ...state.appearance, mode };
     if (q.get('sample') === 'plugin') state.plugins = { ...(state.plugins || {}), 'league-table': true };
     if (q.get('sample') === 'space') state.plugins = { ...(state.plugins || {}), 'half-marathon': true };
+    if (q.get('sample') === 'spaces') state.plugins = { ...(state.plugins || {}), 'league-table': true, 'half-marathon': true };
   }
   // A finished plugin build, with its card in chat (?build=done), for the install-from-chat screenshots
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('build') === 'done') {
@@ -243,8 +244,8 @@ export function installMockBridge(): void {
     // Settings → Plugins: no list from disk here (the page falls back to the plugins it knows), and the topics Discover follows
     listPlugins: async () => {
       const which = new URLSearchParams(location.search).get('sample');
-      const sample = which === 'plugin' ? samplePlugin() : which === 'space' ? sampleSpace() : null;
-      return { plugins: sample ? pluginStatuses(state, [...BUILTIN_PLUGINS, ...extensionPlugins(), sample]) : undefined, errors: [], folder: '~/.hollo/plugins', discoverTopics: ['Sports', 'AI', 'Tech', 'Claude', 'Coding', 'World news'] };
+      const samples = which === 'plugin' ? [samplePlugin()] : which === 'space' ? [sampleSpace()] : which === 'spaces' ? [samplePlugin(), sampleSpace()] : [];
+      return { plugins: samples.length ? pluginStatuses(state, [...BUILTIN_PLUGINS, ...extensionPlugins(), ...samples.filter((x): x is NonNullable<typeof x> => Boolean(x))]) : undefined, errors: [], folder: '~/.hollo/plugins', discoverTopics: ['Sports', 'AI', 'Tech', 'Claude', 'Coding', 'World news'] };
     },
     pluginScreen: async (id: string) => {
       if (id === SAMPLE_MANIFEST.id) return SAMPLE_SCREEN;

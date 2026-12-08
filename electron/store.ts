@@ -550,6 +550,8 @@ function migrateState(state: HolloAppState): HolloAppState {
     // A name the user chose themselves (anything but the old default) stays.
     state.assistantName = 'Hollo';
   }
+  // Watches, Helpers and Spaces are part of Hollo (core): always on, never a switch in Connections
+  for (const id of ['watches', 'helpers', 'spaces']) state.connectorEnabled[id] = true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }

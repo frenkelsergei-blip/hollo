@@ -9,14 +9,14 @@ There are four ways to add to Hollo, from the lightest to the most powerful:
 | Way | You write | Good for | Runs code? |
 |---|---|---|---|
 | [A plugin manifest](#1-plugin-manifests) | One `plugin.json` (and an optional `screen.html`) | Discover topics; actions on web APIs; records of its own (a Space); a screen of its own | No (a screen runs sandboxed) |
-| [The Make your own wizard](#2-the-make-your-own-wizard) | Three answers | The same, written for you; a coding agent builds the ones that need a screen or code | No, or an MCP server it builds |
+| [Make a Space](#2-make-a-space) | Three answers | The same, written for you; a coding agent builds the ones that need a screen or code | No, or an MCP server it builds |
 | [An MCP server](#3-mcp-servers) | Nothing (use an existing server) or a server in any language | Tools from the MCP ecosystem: GitHub, files, databases, browsers | Yes, as its own process |
 | [An extension](#4-extensions-for-your-own-build) | TypeScript and React inside your fork | Screens, dashboard cards, background work, your own connector | Yes, inside the app |
 
 **Contents**
 
 1. [Plugin manifests](#1-plugin-manifests)
-2. [The Make your own wizard](#2-the-make-your-own-wizard)
+2. [Make a Space](#2-make-a-space)
 3. [MCP servers](#3-mcp-servers)
 4. [Extensions for your own build](#4-extensions-for-your-own-build)
 5. [How plugins appear and hide](#5-how-plugins-appear-and-hide)
@@ -105,7 +105,7 @@ front page?". Hollo shows the call it wants to make and waits for your OK.
 
 A Space is a plugin that keeps your own records: a half-marathon tracker, a reading list, a
 shopping list. Ask in chat ("build me a tracker for my half-marathon training") and Hollo makes one
-in a few seconds, turns it on and opens it; or choose **My own records** in Plugins → Make your own.
+in a few seconds, turns it on and opens it; or choose **My own records** in Spaces → Make a Space.
 After that you can just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the entry, or ask
 ("how far did I run this month?") and it answers from the records. The records stay in
 `<app home>/plugin-data/<id>.records.json` on your computer.
@@ -182,13 +182,13 @@ no `apiVersion`) still loads.
 
 ### Sharing a plugin
 
-Send the `plugin.json`. The receiver uses Plugins → Make your own → **From a file**, which
+Send the `plugin.json`, or use **Share as plugin** on a Space (one file with its screen). The receiver uses Plugins → Store → **Add a plugin from a file**, which
 shows the same review as the wizard. Ready-made plugins can also go in the plugin store
 (`electron/engine/pluginCatalog.ts`, with `suggestFor` topics or connectors for suggestions): open a pull request.
 
-## 2. The Make your own wizard
+## 2. Make a Space
 
-Plugins → **Make your own** (or Help → Build a plugin):
+More → Spaces → **Make a Space** (or Help → Make a Space). Anything you make is a Space; share it as a plugin when it's ready for others:
 
 1. Answer three questions: what it should do ("show Premier League results", "look up words in the
    Free Dictionary API"), what it connects to (a site or API, or nothing), and whether it gets a
@@ -201,7 +201,7 @@ Plugins → **Make your own** (or Help → Build a plugin):
 
 The **Plugins** page (More → Plugins) has the wizard's tab next to **Yours** (the screens your
 plugins add, which you can open or pin as tabs) and **Store** (ready-made plugins you haven't
-installed). On the phone, Make your own works too: the build runs on the computer.
+installed). On the phone, Make a Space works too: the build runs on the computer.
 
 ### Built by a coding agent
 
@@ -215,7 +215,7 @@ added under Connections → MCP servers, run by the Node.js inside Hollo (so not
 installing, on macOS or Windows). Keys it needs are filled in there.
 
 You don't have to wait on the page. When the job ends, Hollo shows a notification, and the job's
-card (in the chat and on Make your own) shows what the plugin adds and which sites it calls, with
+card (in the chat and on Spaces) shows what the plugin adds and which sites it calls, with
 **Install and open**: it installs the plugin, turns it on and opens its screen.
 
 ## 3. MCP servers

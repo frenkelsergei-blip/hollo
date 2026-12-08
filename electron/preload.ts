@@ -51,6 +51,7 @@ const holloApi = {
   draftPlugin: (description: string): Promise<{ ok: boolean; json?: string; error?: string }> => ipcRenderer.invoke('orion:draftPlugin', description),
   installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string }): Promise<{ ok: boolean; id?: string; error?: string }> => ipcRenderer.invoke('orion:installPlugin', json, opts),
   pluginFile: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginFile', id),
+  sharePlugin: (id: string) => ipcRenderer.invoke('orion:sharePlugin', id),
   uninstallPlugin: (id: string, deleteData?: boolean): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('orion:uninstallPlugin', id, deleteData),
   helpInfo: () => ipcRenderer.invoke('orion:helpInfo'),
   helpAsk: (question: string, history?: unknown[], connectors?: unknown[]) => ipcRenderer.invoke('orion:helpAsk', question, history, connectors),

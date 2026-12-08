@@ -12,7 +12,7 @@ works on macOS and Windows. Where something differs between them, the guide says
 5. [Voice](#5-voice)
 6. [The Brain](#6-the-brain)
 7. [Today, Discover and Routines](#7-today-discover-and-routines)
-8. [Plugins](#8-plugins)
+8. [Plugins and Spaces](#8-plugins-and-spaces)
 9. [Connections and MCP](#9-connections-and-mcp)
 10. [Hollo on your phone (Wi-Fi and Tailscale)](#10-hollo-on-your-phone)
 11. [Telegram: a private line to Hollo](#11-telegram-a-private-line-to-hollo)
@@ -157,7 +157,7 @@ Type or talk. Some things it can do in chat:
   budget cap). It needs the `claude` command-line tool, and is never used in Local only mode or
   for private conversations.
 - **Coding jobs** (with the Projects plugin): "add a dark mode toggle in my-app with Claude Code".
-  See [Plugins](#8-plugins).
+  See [Plugins and Spaces](#8-plugins-and-spaces).
 - **Pictures and files**: press the paperclip next to the microphone, paste a picture, or drop
   pictures and files on the chat, then ask about them ("what's wrong with this plant?", "total the
   second column"). Pictures go to a model on this computer that can see (a vision model in LM
@@ -313,34 +313,56 @@ chat in its name. You choose how often it checks, how it reports (**Only when it
 something**, **Every time**, or quietly **In the morning brief**), which model it uses, and where it
 looks (**The web** or **Your chats**; a coding job uses a project).
 
-## 8. Plugins
+## 8. Plugins and Spaces
 
-Hollo has a small **core** that is always there: Today, Discover (and its topics), Routines &
-Watches, Chats, Memory, Help and Connections (add any connection or MCP server there).
-Everything else is a **plugin**, and all plugins are one kind. The **Plugins** page (More →
-Plugins) is their home, in three tabs:
+Everything in Hollo is one of four kinds:
 
-- **Yours**: every screen your plugins add, as tiles. Open one, or pin it to the tabs on top.
+| Kind | What it is | Where | Status |
+|---|---|---|---|
+| **Core** | Part of Hollo, always there: chat, Today, Discover, Routines (with Watches and Helpers), Chats, Memory, Usage, Help | The tabs and More | None: it's simply there |
+| **Connection** | An account or source Hollo reads from or acts in: Google, WhatsApp, Telegram, email, web search, an MCP server | More → Connections | Connected, Off, or what it still needs |
+| **Plugin** | A ready-made package someone made: a screen, actions in chat, a Today card, anything. You install it, or remove it | More → Plugins | On or Off |
+| **Space** | Something you make for yourself: a tracker, a log, a list, or a screen of your own | More → Spaces | Yours |
+
+A plugin or a Space can use a connection (a Meetings plugin can use your calendar), and a Space you're proud of can be
+shared as a plugin.
+
+### Plugins
+
+The **Plugins** page (More → Plugins) has two tabs:
+
+- **Installed**: every screen your plugins add, as tiles. Open one, or pin it to the tabs on top.
 - **Store**: what you haven't installed, with search and suggestions first ("Because you follow AI
-  in Discover"). An installed plugin is never listed here. More arrive from the community.
-- **Make your own**: three questions: what it should do, what it connects to, and whether it gets a
-  screen of its own (and how it looks). The AI on this computer writes simple ones; a coding agent
-  (Claude Code, Codex) builds ones that need code or a screen, in a few minutes. You can leave the
-  page meanwhile: when it's done, a notification and a card in the chat show what it built, which
-  sites it calls, and **Install and open**. The card stays on the Make your own tab too.
+  in Discover"). An installed plugin is never listed here. More arrive from the community. **Add a
+  plugin from a file** takes one someone shared with you.
 
-**Spaces** are plugins that keep your own records: a training tracker, a reading list, a shopping
-list. Ask in chat, for example "build me a tracker for my half-marathon training": Hollo makes it
-in under a minute and opens its screen (a few numbers with goals, a chart and the list, with a form
-to add an entry). From then on just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the
-entry; ask "how far did I run this month?" and it answers from your records. To change one, say so
-("add heart rate to my runs", "make the weekly goal 30 km"): Hollo updates it and keeps your records.
-On its screen, tap an entry to change it. A Space named in Hebrew shows its screen right to left. You can also make one
-in Make your own → **My own records**. Spaces live under Yours like any plugin, open on the phone
-too, and keep their records on your computer.
+Plugins can also live in a folder on your computer (`~/.hollo/extensions`): that's how features that
+are yours alone, like a family calendar of your own, stay installed through updates. See [PLUGINS.md](PLUGINS.md).
+
+### Spaces
+
+A **Space** is anything you make for yourself. Make one in two ways:
+
+- **Ask in chat**, for example "build me a tracker for my half-marathon training": Hollo makes it in
+  under a minute and opens its screen (a few numbers with goals, a chart and the list, with a form to
+  add an entry). From then on just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the
+  entry; ask "how far did I run this month?" and it answers from your records.
+- **More → Spaces → Make a Space**: three questions: what it should do, what it connects to, and
+  whether it gets a screen of its own (and how it looks). The AI on this computer writes simple ones;
+  a coding agent (Claude Code, Codex) builds ones that need code or a custom screen (a football table,
+  say) in a few minutes. You can leave the page meanwhile: when it's done, a notification and a card in
+  the chat show what it built, which sites it calls, and **Install and open**.
+
+To change a Space, say so ("add heart rate to my runs", "make the weekly goal 30 km"): Hollo updates
+it and keeps your records. On its screen, tap an entry to change it. A Space named in Hebrew shows its
+screen right to left. Spaces open on the phone too and keep their records on your computer.
+
+**Share as plugin** (on a Space's tile, on the computer) saves it as one file, its screen included but
+not your entries. Anyone can add it with Plugins → Store → **Add a plugin from a file**. To put it in
+the Store for everyone, open a pull request (see [PLUGINS.md](PLUGINS.md)).
 
 **Settings → Plugins** keeps the settings of the plugins you have: on or off, the icon (tap it to
-pick another), Suggest in chat, edit, and uninstall. Your own plugins are grouped under **Personal**.
+pick another), Suggest in chat, edit, and uninstall. Your Spaces and personal plugins are grouped under **Personal**.
 Plugins that come with Hollo can be removed: they go back to the Store.
 
 | Plugin | What it adds | Shows when |
@@ -398,10 +420,8 @@ touched and nothing is pushed. You see each step live, and at the end the list o
   for the notes are used only if you turn them on in the Meetings settings. The audio is deleted
   once the text is written, unless you choose to keep it.
 
-**Make your own**: **Describe it** asks what you want in words, has your AI write it, and shows a
-review before anything is installed. **From a file** takes a `plugin.json`. Plugins you add
-are kept in `~/.hollo/plugins` and start turned off. How to write one by hand is in
-[PLUGINS.md](PLUGINS.md).
+**Making a Space** always shows a review before anything is added. Spaces and plugins added from a
+file are kept in `~/.hollo/plugins`. How to write a plugin by hand is in [PLUGINS.md](PLUGINS.md).
 
 ## 9. Connections and MCP
 
@@ -493,7 +513,7 @@ your computer is opened to the internet.
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
 | **Navigation** | Which screens are tabs, on the computer and on the phone; **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
-| **Plugins** | Installed (each on or off, with its icon), Plugin store, Make your own (describe it or from a file) |
+| **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |

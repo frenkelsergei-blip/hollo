@@ -13,6 +13,7 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   watches: { label: 'Open Watches', view: 'watches' },
   helpers: { label: 'Open Helpers', view: 'helpers' },
   plugins: { label: 'Open Plugins', view: 'plugins' },
+  spaces: { label: 'Open Spaces', view: 'spaces' },
   usage: { label: 'Open Usage', view: 'usage' },
   needs: { label: 'Open Needs you', view: 'needs' },
   projects: { label: 'Open Projects', view: 'projects' },
@@ -182,12 +183,12 @@ export const HELP_FEATURES: HelpFeature[] = [
   {
     id: 'spaces',
     title: 'Keep your own records',
-    summary: 'A Space is a small plugin with records of its own and a ready-made screen: a training log, a reading list, a shopping list. Tell Hollo what to add and ask about it later.',
+    summary: 'A Space is anything you make for yourself: a training log, a reading list, or a screen of your own. Tell Hollo what to add and ask about it later.',
     tryIt: ['Build me a tracker for my half-marathon training', 'I ran 8 km today in 46 minutes', 'How far did I run this month?'],
-    place: 'plugins',
-    howTo: 'Ask for one in chat, or Plugins → Make your own → My own records. Change it by asking (“add heart rate to my runs”); your records are kept. Its screen is under Plugins, also on the phone.',
+    place: 'spaces',
+    howTo: 'Ask for one in chat, or More → Spaces → Make a Space. Change it by asking (“add heart rate to my runs”); your records are kept. It is under More → Spaces, also on the phone. Share as plugin saves it as a file others can add.',
     keywords: ['space', 'spaces', 'tracker', 'records', 'reading list', 'shopping list', 'habit', 'רשימה', 'רשימת קניות', 'יומן אימונים', 'רישום'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'research',
@@ -219,7 +220,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Turn on WhatsApp (macOS) or Telegram in Settings → Messages privacy, and choose whose messages Hollo may read.',
     needs: [{ plugin: 'needs-you' }],
     keywords: ['whatsapp', 'telegram', 'reply', 'messages', 'waiting', 'groups', 'וואטסאפ', 'ווטסאפ', 'טלגרם', 'הודעות', 'מחכה', 'קבוצות', 'לענות'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'coding',
@@ -230,7 +231,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Set your projects folder in Settings → Brain & learning, and install Claude Code or Codex. Their paths can be set in Settings → AI models.',
     needs: [{ plugin: 'projects' }],
     keywords: ['code', 'coding', 'project', 'claude code', 'codex', 'branch', 'git', 'github', 'job', 'קוד', 'פרויקט', 'סוכן', 'בראנץ׳', 'גיט'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'meetings',
@@ -241,7 +242,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Open Meetings and press Start recording, or drop a recording there. On a Mac, allow Hollo under Privacy & Security → Screen & System Audio Recording to include the other side of a call. Phone calls: record them in the iPhone’s Phone app (Notes → Call Recordings) or the Android recorder, and share the file to the watched folder.',
     needs: [{ plugin: 'meetings' }],
     keywords: ['meeting', 'meetings', 'record', 'recording', 'transcript', 'transcribe', 'minutes', 'call notes', 'zoom', 'teams', 'action items', 'פגישה', 'פגישות', 'הקלטה', 'להקליט', 'תמלול', 'סיכום', 'סיכומי', 'שיחת טלפון', 'זום'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'mac-apps',
@@ -253,7 +254,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     needs: [{ plugin: 'mac-apps' }],
     platforms: ['darwin'],
     keywords: ['calendar', 'reminders', 'notes', 'contacts', 'mail', 'יומן', 'תזכורות', 'פתקים', 'אנשי קשר'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'telegram',
@@ -282,9 +283,9 @@ export const HELP_FEATURES: HelpFeature[] = [
     summary: 'Plugins add features: ready-made ones from the catalog, ones you describe in a sentence, MCP servers, or plugins a coding agent builds for you.',
     tryIt: ['Make me a plugin that shows Premier League results in Discover'],
     place: 'plugins',
-    howTo: 'More → Plugins has three tabs: Yours (open or pin a plugin’s screen), Store (install a ready-made one) and Make your own (describe it in three questions; the AI here or a coding agent builds it, and you review it before installing). Settings → Plugins turns each one on or off.',
+    howTo: 'Plugins are ready-made: More → Plugins has Installed (open or pin a plugin’s screen) and Store (install one, or add one from a file). What you make yourself is a Space: More → Spaces → Make a Space (three questions; the AI here or a coding agent builds it, and you review it first). Settings → Plugins turns each one on or off.',
     keywords: ['plugin', 'extension', 'mcp', 'install', 'connect', 'add', 'integration', 'api', 'פלאגין', 'תוסף', 'להתקין', 'לחבר', 'חיבור', 'אינטגרציה'],
-    guide: '8. Plugins',
+    guide: '8. Plugins and Spaces',
   },
   {
     id: 'usage',

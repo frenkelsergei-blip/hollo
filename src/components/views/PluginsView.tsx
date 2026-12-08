@@ -1,18 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Pin, PinOff, Plus, Repeat, Settings2, Sparkles } from 'lucide-react';
+import { Eye, Pin, PinOff, Plus, Repeat, Settings2, Share2, Sparkles } from 'lucide-react';
 import type { Helper, HolloAppState, NavView } from '../../types/hollo';
 import { HelperAvatar } from '../helpers/HelperAvatar';
 import { PHONE_PIN_LIMIT, PIN_LIMIT, type PluginScreen } from '../companion/CompanionPanel';
 import { PluginSettings, PLUGINS_PAGE_TAB_KEY } from '../settings/PluginSettings';
 import { latestWorkshopJob } from '../settings/PluginWizard';
 
-type PageTab = 'yours' | 'store' | 'own';
+type PageTab = 'yours' | 'store';
 
 function openingTab(): PageTab {
   try {
     const t = sessionStorage.getItem(PLUGINS_PAGE_TAB_KEY);
     sessionStorage.removeItem(PLUGINS_PAGE_TAB_KEY);
-    return t === 'store' || t === 'own' ? t : 'yours';
+    return t === 'store' ? t : 'yours';
   } catch {
     return 'yours';
   }
@@ -30,11 +30,11 @@ interface Props {
 }
 
 /**
- * Plugins: the home of plugins, in three tabs.
- * - Yours: every screen a plugin adds, as a grid of tiles. Open one, or pin up to PIN_LIMIT to the
- *   panel's tabs. New plugins land here, never in the tab bar, so the bar and More stay the same size.
- * - Store: plugins to add. - Make your own: the wizard, a file someone sent, and the build in progress.
- * Settings → Plugins keeps only the settings of what you have (on or off, icon, uninstall).
+ * Plugins: what you installed (with Hollo, from the Store, or from your extensions folder), in two tabs.
+ * - Yours: every screen those plugins add, as tiles. Open one, or pin up to PIN_LIMIT to the panel's tabs.
+ * - Store: plugins to add.
+ * What you make yourself is not here but under Spaces (SpacesView). Settings → Plugins keeps the
+ * settings of what you have (on or off, icon, uninstall).
  */
 export const PluginsView: React.FC<Props> = ({ state, phone, screens, pinned, needsCount, onOpen, onPin }) => {
   const [tab, setTab] = useState<PageTab>(openingTab);
@@ -43,7 +43,6 @@ export const PluginsView: React.FC<Props> = ({ state, phone, screens, pinned, ne
     const t = openingTab();
     if (t !== 'yours') setTab(t);
   });
-  const building = latestWorkshopJob(state.codingJobs);
   const full = pinned.length >= PIN_LIMIT;
   const toggle = (view: NavView) => {
     if (pinned.includes(view)) onPin(pinned.filter((v) => v !== view));
@@ -57,24 +56,34 @@ export const PluginsView: React.FC<Props> = ({ state, phone, screens, pinned, ne
           <h2 className="cmp-title">Plugins</h2>
         </div>
         {!phone && tab === 'yours' && (
-          <button type="button" className="cmp-plugins__add" onClick={() => setTab('own')}><Plus size={16} strokeWidth={2} /> Add a plugin</button>
+          <button type="button" className="cmp-plugins__add" onClick={() => setTab('store')}><Plus size={16} strokeWidth={2} /> Add a plugin</button>
         )}
       </div>
       <div className="cmp-subtabs pm-tabs" role="tablist" aria-label="Plugins">
-        {([['yours', 'Yours'], ['store', 'Store'], ['own', 'Make your own']] as const).map(([id, label]) => (
+        {([['yours', 'Installed'], ['store', 'Store']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} data-on={tab === id ? 'true' : undefined} onClick={() => setTab(id)}>
             {label}
-            {id === 'own' && building && (building.status === 'running' || building.status === 'starting') ? <span className="pm-tabs__n">…</span> : null}
           </button>
         ))}
       </div>
       {tab === 'store' && <PluginSettings state={state} phone={phone} onNavigate={onOpen} only="store" />}
-      {tab === 'own' && <PluginSettings state={state} phone={phone} onNavigate={onOpen} only="own" />}
       {tab === 'yours' && <>
-      <p className="cmp-lede">Everything your plugins add, in one place. Pin the ones you use every day to the tabs on top (up to {PIN_LIMIT}; the bar shows the first {PHONE_PIN_LIMIT} on the phone and 3 on the computer, the rest are at the top of More).</p>
+      <p className="cmp-lede">Ready-made plugins you installed: from Hollo, the Store, or your own extensions folder. What you make yourself is under <button type="button" className="pm-link" onClick={() => onOpen('spaces')}>Spaces</button>. Pin the ones you use every day to the tabs on top.</p>
       {screens.length === 0 ? (
-        <p className="cmp-plugins__empty">No plugin with a screen is on yet.</p>
+        <p className="cmp-plugins__empty">No installed plugin with a screen is on yet.</p>
       ) : (
+        <ScreenTiles screens={screens} pinned={pinned} needsCount={needsCount} onOpen={onOpen} toggle={toggle} full={full} />
+      )}
+      <div className="cmp-plugins__more">
+        <button type="button" onClick={() => onOpen('settings:plugins' as NavView)}><Settings2 size={17} strokeWidth={1.8} /> Turn plugins on or off, and their settings</button>
+      </div>
+      </>}
+    </div>
+  );
+};
+
+/** Screens as tiles: open one, or pin it to the panel's tabs. */
+const ScreenTiles: React.FC<{ screens: PluginScreen[]; pinned: NavView[]; needsCount: number; onOpen: (v: NavView) => void; toggle: (v: NavView) => void; full: boolean; /** Spaces: save one as a plugin file to share */ onShare?: (v: NavView) => void }> = ({ screens, pinned, needsCount, onOpen, toggle, full, onShare }) => (
         <ul className="cmp-plugins__grid">
           {screens.map((s) => {
             const Icon = s.icon;
@@ -94,15 +103,74 @@ export const PluginsView: React.FC<Props> = ({ state, phone, screens, pinned, ne
                   {on ? <PinOff size={15} strokeWidth={1.8} /> : <Pin size={15} strokeWidth={1.8} />}
                   {on ? 'Pinned' : 'Pin'}
                 </button>
+                {onShare && s.view.startsWith('plugin:') && (
+                  <button type="button" className="cmp-plugins__pin cmp-plugins__share" onClick={() => onShare(s.view)} title="Save it as a plugin file that anyone can add to their Hollo">
+                    <Share2 size={15} strokeWidth={1.8} /> Share as plugin
+                  </button>
+                )}
               </li>
             );
           })}
         </ul>
-      )}
-      <div className="cmp-plugins__more">
-        <button type="button" onClick={() => onOpen('settings:plugins' as NavView)}><Settings2 size={17} strokeWidth={1.8} /> Turn plugins on or off, and their settings</button>
+);
+
+interface SpacesProps {
+  state: HolloAppState;
+  phone?: boolean;
+  /** Screens of the Spaces you made, while they are on */
+  screens: PluginScreen[];
+  pinned: NavView[];
+  onOpen: (view: NavView) => void;
+  onPin: (next: NavView[]) => void;
+}
+
+/**
+ * Spaces: everything you make for yourself, whether from the chat ("make me a running log") or here:
+ * a tracker with its own records, or your own screen that a coding agent builds (a football table…).
+ * Under the hood a Space is a plugin you made (~/.hollo/plugins); the Store and your installed
+ * plugins are under Plugins.
+ */
+export const SpacesView: React.FC<SpacesProps> = ({ state, phone, screens, pinned, onOpen, onPin }) => {
+  const [making, setMaking] = useState(false);
+  const [note, setNote] = useState('');
+  const share = async (view: NavView) => {
+    const id = view.slice('plugin:'.length);
+    const res: { ok: boolean; path?: string; error?: string; canceled?: boolean } | undefined = await window.hollo?.sharePlugin?.(id).catch((e) => ({ ok: false, error: String(e) }));
+    if (res?.ok) setNote(`Saved as ${res.path}. Anyone can add it to their Hollo: Plugins → Store → Add a plugin from a file. Your own entries stay here.`);
+    else if (res && !res.canceled) setNote(res.error || 'It could not be saved.');
+  };
+  const building = latestWorkshopJob(state.codingJobs);
+  const busy = Boolean(building && (building.status === 'running' || building.status === 'starting'));
+  const full = pinned.length >= PIN_LIMIT;
+  const toggle = (view: NavView) => {
+    if (pinned.includes(view)) onPin(pinned.filter((v) => v !== view));
+    else if (!full) onPin([...pinned, view]);
+  };
+  const show = making || busy;
+  return (
+    <div className="cmp-plugins">
+      <div className="cmp-plugins__top">
+        <div>
+          <p className="cmp-eyebrow">Made by you</p>
+          <h2 className="cmp-title">Spaces</h2>
+        </div>
+        {!show && (
+          <button type="button" className="cmp-plugins__add" onClick={() => setMaking(true)}><Plus size={16} strokeWidth={2} /> Make a Space</button>
+        )}
       </div>
-      </>}
+      <p className="cmp-lede">A Space is something you make for yourself: a log or a tracker with its own records, or a screen of your own. Make one here, or just ask in the chat (&ldquo;make me a running log&rdquo;). Pin the ones you use every day to the tabs on top.</p>
+      {show && (
+        <>
+          <PluginSettings state={state} phone={phone} onNavigate={onOpen} only="own" />
+          {!busy && <div className="cmp-plugins__more"><button type="button" onClick={() => setMaking(false)}>Back to your Spaces</button></div>}
+        </>
+      )}
+      {!show && (screens.length === 0 ? (
+        <p className="cmp-plugins__empty">You haven&rsquo;t made a Space yet.</p>
+      ) : (
+        <ScreenTiles screens={screens} pinned={pinned} needsCount={0} onOpen={onOpen} toggle={toggle} full={full} onShare={phone ? undefined : (v) => void share(v)} />
+      ))}
+      {note && <p className="cmp-plugins__note" role="status">{note}</p>}
     </div>
   );
 };

@@ -523,6 +523,8 @@ html[data-host='linux'] .cmp-panel__top { margin-top: 18px; }
 .cmp-plugins__pin:hover:not(:disabled) { color: var(--text-primary, var(--cmp-ink)); background: var(--bg-panel-hover, var(--cmp-paper)); }
 .cmp-plugins__pin[data-on] { color: var(--cmp-accent); border-color: var(--cmp-accent); }
 .cmp-plugins__pin:disabled { opacity: .45; cursor: default; }
+.cmp-plugins__share { margin-top: -8px; }
+.cmp-plugins__note { margin: 14px 2px 0; font-size: 13.5px; color: var(--text-secondary, var(--cmp-muted)); }
 .cmp-plugins__top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .cmp-app .cmp-plugins__add, .cmp-plugins__add { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; margin-bottom: 6px; border-radius: 999px; font-size: 14px; font-weight: 600; background: var(--cmp-accent); color: #fff; white-space: nowrap; }
 .cmp-plugins__add:hover { filter: brightness(1.06); }

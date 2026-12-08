@@ -695,6 +695,21 @@ function registerIpcHandlers(): void {
     }
     return installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
   });
+  // Share a Space as a plugin: its manifest and its screen in one file anyone can add (Plugins → Store →
+  // from a file). Its records and keys stay here.
+  handleIpc('orion:sharePlugin', async (_e, id: string) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p) return { ok: false, error: 'Only Spaces you made can be shared.' };
+    const plugin = JSON.parse(fs.readFileSync(p.file, 'utf-8')) as { screen?: { file?: string } };
+    let screen: string | undefined;
+    const screenFile = plugin.screen?.file ? path.resolve(path.dirname(p.file), plugin.screen.file) : '';
+    if (screenFile && screenFile.startsWith(path.dirname(p.file) + path.sep) && fs.existsSync(screenFile)) screen = fs.readFileSync(screenFile, 'utf-8');
+    const res = await dialog.showSaveDialog({ title: 'Share as a plugin', defaultPath: path.join(app.getPath('downloads'), `${id}.hollo-plugin.json`), filters: [{ name: 'Hollo plugin', extensions: ['json'] }] });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify({ holloPlugin: 1, plugin, ...(screen ? { screen } : {}) }, null, 2));
+    shell.showItemInFolder(res.filePath);
+    return { ok: true, path: res.filePath };
+  });
   handleIpc('orion:pluginFile', (_e, id: string) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     return p ? fs.readFileSync(p.file, 'utf-8') : null;

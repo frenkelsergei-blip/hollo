@@ -121,7 +121,7 @@ export const HelpView: React.FC<{
           options={[
             { id: 'features', label: 'What it can do' },
             { id: 'plugins', label: 'Plugins & connections' },
-            { id: 'build', label: 'Build a plugin' },
+            { id: 'build', label: 'Make a Space' },
           ]}
         />
         {tab !== 'build' && (
@@ -194,7 +194,7 @@ export const HelpView: React.FC<{
                 <Button size="sm" variant="ghost" onClick={() => onNavigate('connections')}>Add one</Button>
               </Row>
               <Row icon={<Wand2 {...IC} />} title="Describe it, or have an agent build it" hint="Say what you want in a sentence. Hollo writes a plugin, or a coding agent builds one with code.">
-                <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Build a plugin</Button>
+                <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Make a Space</Button>
               </Row>
               <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Plugins → Make your own → From a file shows the same review first.">
                 <Button size="sm" variant="ghost" onClick={() => openPluginsPage(onNavigate, 'own')}>Open Plugins</Button>

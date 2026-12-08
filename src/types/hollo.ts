@@ -42,6 +42,8 @@ import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
 
 export type NavView =
   | 'home'
+  /** Spaces: everything you made for yourself (records, trackers, your own screens) */
+  | 'spaces'
   /** "Needs you": the private inbox as its own screen */
   | 'needs'
   | 'dashboard'
@@ -1258,6 +1260,8 @@ export interface HolloBridge {
   draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
   installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
+  /** Save a Space as a plugin file to share (asks where) */
+  sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
   uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
   /** Help: this computer's platform and the coding agents installed */
   helpInfo: () => Promise<{ platform: string; codingAgents: string[]; workshop: string }>;

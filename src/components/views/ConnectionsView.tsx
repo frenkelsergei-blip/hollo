@@ -165,8 +165,10 @@ const lookOf = (c: ConnectorSummary) =>
       : { icon: <Plug {...ICON} />, tone: '' as CxTone });
 
 const CORE_ORDER = ['web_search', 'weather', 'mac_system'];
-/** Parts of Hollo itself that show up as connections: always there, never "installed" */
+/** Parts of Hollo itself (core): always on, so not listed here. Connections are accounts and sources. */
 const BUILT_IN_FEATURES = ['watches', 'helpers', 'spaces'];
+/** A Space's own records (data-<id>) live in Hollo: nothing to connect */
+const isSpaceRecords = (id: string) => id.startsWith('data-');
 const OFFICIAL_ORDER = ['music', 'feeds', 'google_workspace', 'home_assistant', 'whatsapp', 'telegram', 'email'];
 const MCP_ROW = '__mcp';
 
@@ -320,9 +322,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
   // ----- groups: Apps and services, Built into Hollo, From your plugins -----
   const byId = (id: string) => connectors.find((c) => c.id === id);
-  const coreList = [...CORE_ORDER, ...BUILT_IN_FEATURES].map(byId).filter(Boolean) as ConnectorSummary[];
+  const coreList = CORE_ORDER.map(byId).filter(Boolean) as ConnectorSummary[];
   const officialList = OFFICIAL_ORDER.map(byId).filter(Boolean) as ConnectorSummary[];
-  const optionalList = connectors.filter((c) => !CORE_ORDER.includes(c.id) && !BUILT_IN_FEATURES.includes(c.id) && !OFFICIAL_ORDER.includes(c.id));
+  const optionalList = connectors.filter((c) => !CORE_ORDER.includes(c.id) && !BUILT_IN_FEATURES.includes(c.id) && !OFFICIAL_ORDER.includes(c.id) && !isSpaceRecords(c.id));
   // Rows that reach something outside Hollo say Connected; Hollo's own parts say On
   const outside = (c: ConnectorSummary) => OFFICIAL_ORDER.includes(c.id) || Boolean(c.isCustom) || Boolean(extensionLook(c.id)) || c.id.startsWith('mcp');
 
@@ -924,8 +926,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       <div className="cx-columns">
         {panel('Apps and services', officialList.map(renderConnector), 'Connect only what you use. Off means Hollo doesn’t look at it.')}
         <div className="cx-col-stack">
-          {panel('Built into Hollo', [...coreList.map(renderConnector), mcpRow], 'Part of Hollo, nothing to install. On means it’s working.')}
-          {optionalList.length > 0 && panel('From your plugins', optionalList.map(renderConnector), 'What your plugins connect to. Add, remove or turn off plugins in Plugins.')}
+          {panel('Built-in sources', [...coreList.map(renderConnector), mcpRow], 'Come with Hollo, nothing to install. On means it’s working.')}
+          {optionalList.length > 0 && panel('Used by your plugins and Spaces', optionalList.map(renderConnector), 'The accounts and sites your plugins and Spaces reach. Add or remove them in Plugins and Spaces.')}
         </div>
       </div>
 

@@ -139,7 +139,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       <ol className="pw-steps">
         <li>
           <h3><span>1</span> What should it do?</h3>
-          <TextArea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="In any language, e.g. show Premier League results and the table" aria-label="What the plugin should do" dir="auto" />
+          <TextArea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="In any language, e.g. show Premier League results and the table" aria-label="What the Space should do" dir="auto" />
           <div className="pw-examples">
             {EXAMPLES.map((x) => <button key={x} type="button" onClick={() => setWhat(x)}>{x}</button>)}
           </div>
@@ -163,7 +163,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
             { id: 'yes', title: 'A design of its own', hint: 'A coding agent draws it to your words' },
           ] : [
             { id: 'no', title: 'No', hint: 'The chat and Discover are enough' },
-            { id: 'yes', title: 'Yes, a screen of its own', hint: 'In Plugins, and you can pin it to the tabs' },
+            { id: 'yes', title: 'Yes, a screen of its own', hint: 'Under Spaces, and you can pin it to the tabs' },
           ]} />
           {screen === 'yes' && (
             <TextArea rows={3} value={look} onChange={(e) => setLook(e.target.value)} placeholder="How should it look? e.g. a table of the league on top, the next match as a big card, results below" aria-label="How the screen should look" dir="auto" />
@@ -199,7 +199,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       {error && <Note tone="rose">{error}</Note>}
 
       {job && (
-        <Panel title="Building your plugin" description="The agent works in a separate folder and never changes Hollo until you install what it made.">
+        <Panel title="Building your Space" description="The agent works in a separate folder and never changes Hollo until you install what it made.">
           <CodingJobCard job={job} />
           {/* A plugin it made is reviewed and installed on the job card itself (CodingJobCard) */}
           {results && results.servers.length > 0 && (
@@ -212,7 +212,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
             </Rows>
           )}
           {results && !results.plugins.length && !results.servers.length && !running && (
-            <Note tone="sand">The agent didn’t leave a plugin this time. Add more detail above and build again.</Note>
+            <Note tone="sand">The agent didn’t leave a Space this time. Add more detail above and build again.</Note>
           )}
           {results?.problems.map((p) => <Note key={p} tone="rose">{p}</Note>)}
           {serverNote && <Note tone="sage">{serverNote}{onNavigate && <> <button type="button" className="pm-link" onClick={() => onNavigate('connections')}>Open Connections</button></>}</Note>}
@@ -224,14 +224,27 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
   );
 }
 
-/** "From a file": a plugin.json someone shared, with the same review. */
+/** A shared plugin: a plain plugin.json, or a Space shared as a plugin (its manifest and its screen in one file). */
+export function sharedFile(text: string): Editor {
+  try {
+    const v = JSON.parse(text) as { holloPlugin?: number; plugin?: unknown; screen?: unknown };
+    if (v && v.holloPlugin === 1 && v.plugin && typeof v.plugin === 'object') {
+      return { from: 'file', json: JSON.stringify(v.plugin, null, 2), screen: typeof v.screen === 'string' ? v.screen : undefined };
+    }
+  } catch {
+    // not JSON: the review says what is wrong with it
+  }
+  return { from: 'file', json: text };
+}
+
+/** "From a file": a plugin someone shared, with the same review. */
 export function PluginFromFile({ onInstalled }: { onInstalled: (msg: string) => void }) {
   const [editor, setEditor] = useState<Editor>(null);
   const ref = React.useRef<HTMLInputElement>(null);
   return (
     <>
       <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add a plugin file someone shared</button>
-      <input ref={ref} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then((json) => setEditor({ from: 'file', json })); }} />
+      <input ref={ref} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then((json) => setEditor(sharedFile(json))); }} />
       {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
     </>
   );

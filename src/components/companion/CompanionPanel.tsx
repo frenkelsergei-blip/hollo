@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import { BarChart3, Blocks, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, splitBar } from './tabBar';
 
@@ -18,6 +18,7 @@ export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 
 /** The More menu: always this short list. Every plugin screen lives under Plugins. */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
+  { label: 'Spaces', view: 'spaces', icon: Blocks },
   { label: 'Plugins', view: 'plugins', icon: LayoutGrid },
   { label: 'Chats', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
@@ -28,7 +29,7 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
 ];
 
 /** A plugin's screen: opened from the Plugins grid or pinned as a tab. */
-export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean }
+export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean; /** One you made yourself (a Space), not a plugin you installed */ space?: boolean }
 
 /** Icons for the built-in plugins' screens (extension screens bring their own). */
 export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic };
@@ -106,7 +107,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   // A plugin screen that isn't pinned shows as "Plugins" being open
   const onTab = tabs.find((t) => t.view === view || t.also?.includes(view));
   const inMore = onTab ? undefined : more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')))
-    ?? (view === 'needs' || view === 'projects' || view.startsWith('ext:') ? MORE[0] : undefined);
+    ?? (view === 'needs' || view === 'projects' || view.startsWith('ext:') ? MORE.find((m) => m.view === 'plugins') : undefined);
   const needsBadge = needsCount > 0 && !tabs.some((t) => t.view === 'needs');
 
   const [drag, setDrag] = useState(0);

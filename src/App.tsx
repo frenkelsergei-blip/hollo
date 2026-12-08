@@ -60,7 +60,7 @@ import { CompanionChat } from './components/companion/CompanionChat';
 import { ChatsScreen } from './components/companion/ChatsScreen';
 import { barItems } from './components/companion/tabBar';
 import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
-import { PluginsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
+import { PluginsView, RunsOnItsOwnTabs, SpacesView } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
 
@@ -826,6 +826,8 @@ export const App: React.FC = () => {
     ...userScreens.filter((p) => p.active && p.screenView).map((p) => ({
       view: p.screenView as NavView, label: p.screens?.[0] || p.name, description: p.description,
       icon: pluginIconDrawing(isPluginIcon(state.pluginIcons?.[p.id]) ? state.pluginIcons?.[p.id] : p.icon),
+      // Made by you (not from the Store): a Space
+      space: p.personal,
     })),
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
@@ -930,7 +932,11 @@ export const App: React.FC = () => {
           {activeView === 'watches' && <WatchesView state={state} />}
           {activeView === 'helpers' && <HelpersView state={state} />}
           {activeView === 'plugins' && (
-            <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
+            <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => !x.space)} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
+              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
+          )}
+          {activeView === 'spaces' && (
+            <SpacesView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => x.space)} pinned={pinned.map((x) => x.view)} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
           {activeView === 'usage' && <UsageView />}
