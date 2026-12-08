@@ -155,11 +155,12 @@
   .scene.dark .notice .acts span:first-child { background: var(--acc-night); color: #1d120a; }
   .notice .price { font: 600 2rem/1 var(--serif); letter-spacing: -.02em; margin-top: 8px; }
   .notice .price small { font: 500 .85rem var(--sans); opacity: .6; margin-left: 8px; letter-spacing: 0; }
-  .scene .steps-dots { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 8px; }
-  .scene .steps-dots i { width: 7px; height: 7px; border-radius: 999px; background: rgba(var(--shade), .25); transition: width .4s var(--ease), background .4s; }
-  .scene.dark .steps-dots i { background: rgba(255, 240, 220, .25); }
-  .scene .steps-dots i.on { width: 26px; background: var(--acc-day); }
-  .scene.dark .steps-dots i.on { background: var(--acc-night); }
+  .scene .steps-dots { position: absolute; left: 0; right: 0; bottom: 22px; z-index: 3; display: flex; justify-content: center; gap: 2px; }
+  .scene .steps-dots button { appearance: none; border: 0; padding: 8px 4px; background: none; cursor: pointer; }
+  .scene .steps-dots button::before { content: ''; display: block; width: 7px; height: 7px; border-radius: 999px; background: rgba(var(--shade), .25); transition: width .4s var(--ease), background .4s; }
+  .scene.dark .steps-dots button::before { background: rgba(255, 240, 220, .25); }
+  .scene .steps-dots button.on::before { width: 26px; background: var(--acc-day); }
+  .scene.dark .steps-dots button.on::before { background: var(--acc-night); }
   .beats { list-style: none; margin: 0; padding: 0; }
   .beat { min-height: 560px; display: flex; flex-direction: column; justify-content: center; padding: 30px 0; opacity: .32; transition: opacity .5s; }
   .beat.on { opacity: 1; }
@@ -410,7 +411,7 @@
   .crew { position: relative; height: 430px; margin-top: 64px; border-radius: 34px; overflow: hidden; isolation: isolate;
     box-shadow: 0 50px 100px -50px rgba(var(--shade), .75), 0 0 0 1px rgba(255, 255, 255, .22); }
   .crew-sky { position: absolute; inset: 0; background: linear-gradient(180deg, var(--g4) 0%, color-mix(in srgb, var(--g4) 45%, var(--g5)) 55%, var(--g5) 100%); }
-  .cloud { position: absolute; top: var(--t); left: var(--l); width: var(--w); height: calc(var(--w) * .28); border-radius: 999px; background: rgba(255, 252, 247, .72); box-shadow: 0 10px 18px -12px rgba(var(--shade), .35); animation: drift var(--d, 46s) ease-in-out infinite alternate; }
+  .cloud { z-index: 1; position: absolute; top: var(--t); left: var(--l); width: var(--w); height: calc(var(--w) * .28); border-radius: 999px; background: rgba(255, 252, 247, .72); box-shadow: 0 10px 18px -12px rgba(var(--shade), .35); animation: drift var(--d, 46s) ease-in-out infinite alternate; }
   .cloud::before, .cloud::after { content: ''; position: absolute; bottom: 30%; border-radius: 50%; background: inherit; }
   .cloud::before { left: 16%; width: 38%; height: 150%; } .cloud::after { left: 44%; width: 46%; height: 210%; }
   [data-theme='night'] .cloud { background: rgba(255, 235, 215, .06); box-shadow: none; }
@@ -429,42 +430,75 @@
   [data-theme='night'] .crew-hill.back path { fill: color-mix(in srgb, var(--n3) 55%, var(--nglow)); filter: none; }
   [data-theme='night'] .crew-hill.front path { fill: color-mix(in srgb, var(--n3) 75%, var(--nglow)); filter: drop-shadow(0 -6px 14px rgba(0, 0, 0, .45)); }
 
-  .actor { position: absolute; left: var(--x); bottom: 13%; width: 170px; margin-left: -85px; display: flex; flex-direction: column; align-items: center; color: var(--ink); --hop: 0px; }
-  .actor .body { position: relative; z-index: 2; width: 170px; height: 170px; }
+  /* scenery: a paper sun (a moon at night), a far hill, birds by day and fireflies by night */
+  .crew-sun { position: absolute; left: 80%; top: 13%; width: 74px; height: 74px; border-radius: 50%; z-index: 0;
+    background: radial-gradient(circle at 38% 36%, #fff6dc, #ffd889 58%, #ffc061); box-shadow: 0 0 0 14px rgba(255, 226, 160, .28), 0 0 0 34px rgba(255, 226, 160, .14), 0 0 80px 30px rgba(255, 214, 140, .35); }
+  .crew-sun i { position: absolute; inset: -46px; border-radius: 50%; opacity: .45; animation: spin 60s linear infinite;
+    background: repeating-conic-gradient(from 0deg, rgba(255, 236, 190, .8) 0 4deg, transparent 4deg 22deg);
+    -webkit-mask: radial-gradient(circle, transparent 50px, #000 52px, transparent 82px); mask: radial-gradient(circle, transparent 50px, #000 52px, transparent 82px); }
+  [data-theme='night'] .crew-sun { width: 52px; height: 52px; background: #fff1d8; box-shadow: inset -14px -6px 0 0 #e9cfa6, 0 0 60px 18px rgba(255, 220, 170, .22); }
+  [data-theme='night'] .crew-sun i { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .bird { position: absolute; z-index: 0; left: 0; top: var(--y); width: calc(26px * var(--s)); fill: none; stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 2.2; stroke-linecap: round;
+    animation: fly var(--d) linear infinite, flap .5s ease-in-out infinite alternate; animation-delay: var(--dl, 0s), 0s; }
+  [data-theme='night'] .bird { display: none; }
+  @keyframes fly { from { translate: -40px 0; } 50% { translate: 55cqw 18px; } to { translate: 110cqw -6px; } }
+  @keyframes flap { to { scale: 1 .55; } }
+  .crew { container-type: inline-size; }
+  .flies { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: none; }
+  [data-theme='night'] .flies { display: block; }
+  .flies i { position: absolute; left: var(--l); top: var(--t); width: 5px; height: 5px; border-radius: 50%; background: #ffe6a0; box-shadow: 0 0 10px 3px rgba(255, 214, 120, .55); animation: fly2 6s ease-in-out infinite alternate; animation-delay: var(--dl, 0s); }
+  @keyframes fly2 { 0% { transform: translate(0, 0); opacity: .2; } 50% { opacity: 1; } 100% { transform: translate(26px, -22px); opacity: .3; } }
+  .crew-hill.far { height: 58%; }
+  .crew-hill.far path { fill: color-mix(in srgb, var(--g4) 50%, #fffaf2); opacity: .75; }
+  [data-theme='night'] .crew-hill.far path { fill: color-mix(in srgb, var(--n2) 70%, var(--nglow)); opacity: .7; }
+
+  /* each character: a stand with its body, one shadow under its feet, and its name handwritten with an arrow */
+  .actor { position: absolute; z-index: 2; left: var(--x); bottom: 17%; width: 170px; margin-left: -85px; color: var(--ink); }
+  .actor .stand { position: relative; width: 100%; aspect-ratio: 1; }
+  .actor .body { position: relative; z-index: 2; width: 100%; height: 100%; transform-origin: 50% 95%; }
   .actor .body img { width: 100%; height: 100%; object-fit: contain; animation: idle 4.8s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -1.1s); }
-  .actor.lead { width: 214px; margin-left: -107px; bottom: 12%; }
-  .actor.lead .body { width: 214px; height: 214px; }
-  /* a shadow on the ground that shrinks while the character is in the air */
-  .actor .shd { position: absolute; z-index: 1; left: 50%; bottom: 26px; width: 58%; height: 16px; transform: translateX(-50%); border-radius: 50%;
-    background: radial-gradient(closest-side, rgba(var(--shade), .42), rgba(var(--shade), .14) 60%, transparent); }
-  [data-theme='night'] .actor .shd { background: radial-gradient(closest-side, rgba(0, 0, 0, .6), rgba(0, 0, 0, .2) 60%, transparent); }
-  .actor .nm { position: relative; z-index: 2; margin-top: -8px; font-family: var(--serif); font-weight: 600; font-size: 1.15rem; font-variation-settings: 'SOFT' 100, 'WONK' 1; white-space: nowrap; transition: opacity .5s var(--ease), transform .5s var(--ease); }
-  .actor .nm small { display: block; font-family: var(--sans); font-weight: 500; font-size: .72rem; letter-spacing: .04em; opacity: .7; margin-top: -2px; text-align: center; }
-  [data-theme='night'] .actor .nm { color: #f3e7da; }
-  .actor .bub { position: absolute; z-index: 4; bottom: calc(100% - 8px); left: 50%; width: max-content; max-width: 230px; padding: 10px 14px; border-radius: 16px 16px 16px 5px; font-size: .9rem; line-height: 1.35;
+  .actor.lead { width: 214px; margin-left: -107px; bottom: 16%; }
+  /* the feet sit at 95% of the picture: the shadow is centred right there, and shrinks whenever the body rises */
+  .actor .shd { position: absolute; z-index: 1; left: 50%; top: 95%; width: 62%; height: 9%; margin: -4.5% 0 0 -31%; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(var(--shade), .38), rgba(var(--shade), .12) 65%, transparent);
+    animation: idleshd 4.8s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -1.1s); }
+  [data-theme='night'] .actor .shd { background: radial-gradient(closest-side, rgba(0, 0, 0, .55), rgba(0, 0, 0, .18) 65%, transparent); }
+  .actor .ntag { position: absolute; z-index: 3; left: 58%; top: 84%; display: flex; align-items: flex-start; gap: 1px; pointer-events: none; transition: opacity .5s var(--ease), transform .5s var(--ease); }
+  .actor .arr { flex: none; width: 30px; height: 26px; margin-top: -6px; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+  .actor .nm { display: flex; flex-direction: column; margin-top: 8px; font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 1.3rem; line-height: 1; white-space: nowrap; transform: rotate(-6deg); transform-origin: 0 50%; }
+  .actor .nm small { font-family: var(--sans); font-style: normal; font-weight: 500; font-size: .7rem; letter-spacing: .04em; opacity: .7; margin: 5px 0 0 4px; }
+  .actor.lead .nm { font-size: 1.55rem; }
+  .actor.lead .ntag { left: 62%; top: 82%; }
+  [data-theme='night'] .actor .ntag { color: #ffd9a8; }
+
+  .actor .bub { position: absolute; z-index: 5; bottom: calc(100% - 8px); left: 50%; width: max-content; max-width: 230px; padding: 10px 14px; border-radius: 16px 16px 16px 5px; font-size: .9rem; line-height: 1.35;
     background: rgba(255, 251, 246, .97); color: #3a2116; box-shadow: 0 14px 30px -14px rgba(var(--shade), .6); opacity: 0; transform: translate(-22%, 10px) scale(.9); transform-origin: 10% 100%; transition: opacity .4s var(--ease), transform .45s var(--ease); pointer-events: none; }
   .actor.r .bub { transform: translate(-78%, 10px) scale(.9); transform-origin: 90% 100%; border-radius: 16px 16px 5px 16px; }
   [data-theme='night'] .actor .bub { background: color-mix(in srgb, var(--n3) 75%, #43312a); color: #f6eadc; box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .8); }
   .actor.talk .bub { opacity: 1; transform: translate(-22%, 0) scale(1); }
   .actor.r.talk .bub { transform: translate(-78%, 0) scale(1); }
-  .actor.lead .bub { bottom: calc(100% - 14px); max-width: 260px; }
+  .actor.lead .bub { bottom: calc(100% + 2px); max-width: 260px; }
   .actor.lead .bub::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dot-paper); margin-right: 7px; vertical-align: 1px; }
 
   /* coming in: each helper walks in from the right with little hops */
   .js .crew .actor.h { opacity: 0; }
   .crew.play .actor.h { animation: walkin 1.7s cubic-bezier(.3, .7, .3, 1) both; animation-delay: calc(.35s + var(--i) * .55s); }
   .crew.play .actor.h .body { animation: hops .425s ease-in-out 4 both; animation-delay: calc(.35s + var(--i) * .55s); }
-  .crew.play .actor.h .shd { animation: shadowhop .425s ease-in-out 4 both; animation-delay: calc(.35s + var(--i) * .55s); }
-  .js .crew .actor.h .nm { opacity: 0; transform: translateY(6px); }
-  .crew.play .actor.h .nm { opacity: 1; transform: none; transition-delay: calc(1.9s + var(--i) * .55s); }
+  .crew.play .actor.h .shd { animation: shadowhop .425s ease-in-out 4 both, idleshd 4.8s ease-in-out infinite; animation-delay: calc(.35s + var(--i) * .55s), calc(var(--i, 0) * -1.1s); }
+  .js .crew .actor.h .ntag { opacity: 0; transform: translateY(6px); }
+  .crew.play .actor.h .ntag { opacity: 1; transform: none; transition-delay: calc(1.9s + var(--i) * .55s); }
   /* reporting: one happy hop */
   .crew .actor.talk .body { animation: hop1 .55s cubic-bezier(.3, .7, .3, 1) both; }
-  .crew .actor.talk .shd { animation: shadowhop .55s cubic-bezier(.3, .7, .3, 1) both; }
+  .crew .actor.talk .shd { animation: shadowhop .55s cubic-bezier(.3, .7, .3, 1) both, idleshd 4.8s ease-in-out infinite; animation-delay: 0s, calc(var(--i, 0) * -1.1s); }
   @keyframes walkin { 0% { opacity: 0; transform: translateX(min(60vw, 700px)); } 12% { opacity: 1; } 100% { opacity: 1; transform: none; } }
-  @keyframes hops { 0%, 100% { transform: translateY(0) scale(1, 1); } 45% { transform: translateY(-34px) scale(.97, 1.04); } 92% { transform: translateY(0) scale(1.06, .94); } }
-  @keyframes hop1 { 0%, 100% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.06, .93); } 50% { transform: translateY(-40px) rotate(-4deg) scale(.97, 1.04); } 85% { transform: translateY(0) scale(1.05, .95); } }
-  @keyframes shadowhop { 0%, 100% { transform: translateX(-50%) scale(1); opacity: 1; } 50% { transform: translateX(-50%) scale(.55); opacity: .45; } }
-  @keyframes idle { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+  @keyframes hops { 0%, 100% { transform: translateY(0) scale(1, 1); } 45% { transform: translateY(-20%) scale(.97, 1.04); } 92% { transform: translateY(0) scale(1.06, .94); } }
+  @keyframes hop1 { 0%, 100% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.06, .93); } 50% { transform: translateY(-23%) rotate(-4deg) scale(.97, 1.04); } 85% { transform: translateY(0) scale(1.05, .95); } }
+  @keyframes shadowhop { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.5); opacity: .4; } }
+  @keyframes idle { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3%; } }
+  @keyframes idleshd { 0%, 100% { scale: 1; } 50% { scale: .86; } }
+  @media (prefers-reduced-motion: reduce) { .bird, .flies i, .crew-sun i { animation: none; } .bird { display: none; } }
+
 
   .helper-shots { position: relative; padding-bottom: 70px; }
   .helper-shots .form { position: absolute; right: -24px; bottom: 0; width: 56%; border-radius: 18px; }
@@ -508,38 +542,60 @@
   .jump a { text-decoration: none; font-size: .9rem; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); transition: border-color .2s, color .2s, transform .2s var(--ease); }
   .jump a:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-2px); }
 
+  .wide-only { display: inline; }
+  html { overflow-x: clip; }
   @media (max-width: 980px) {
     .scenarios { grid-template-columns: 1fr; }
-    .crew { height: 380px; }
-    .actor, .actor .body { width: 116px; } .actor { margin-left: -58px; } .actor .body { height: 116px; }
-    .actor.lead, .actor.lead .body { width: 150px; } .actor.lead { margin-left: -75px; } .actor.lead .body { height: 150px; }
+    .crew { height: 390px; }
+    .actor { width: 116px; margin-left: -58px; }
+    .actor.lead { width: 150px; margin-left: -75px; }
+    .actor .nm { font-size: 1.1rem; } .actor.lead .nm { font-size: 1.3rem; }
+    .actor .arr { width: 24px; height: 21px; }
     .actor .bub { font-size: .82rem; max-width: 190px; }
     .xpanel .scene-col { display: block; }
     .xpanel .scene { height: 440px; }
     .xpanel .beat .tag { display: inline-flex; }
+    /* one moment at a time under the picture; the dots (or waiting) move to the next */
+    .xpanel .beat:not(.on) { display: none; }
+    .xpanel .beats { margin-top: 14px; }
     .helper-shots .form { right: 0; width: 64%; }
   }
   @media (max-width: 620px) {
-    .crew { height: 330px; margin-top: 44px; border-radius: 26px; }
+    .crew { height: 300px; margin-top: 44px; border-radius: 26px; }
     .cloud { scale: .55; transform-origin: 0 0; }
-    .actor, .actor .body { width: 76px; } .actor { margin-left: -38px; bottom: 16%; } .actor .body { height: 76px; }
-    .actor.lead, .actor.lead .body { width: 104px; } .actor.lead { margin-left: -52px; } .actor.lead .body { height: 104px; }
-    .actor .nm { font-size: .9rem; margin-top: -4px; } .actor .nm small { display: none; }
-    .actor .shd { bottom: 18px; height: 10px; }
-    .actor .bub { font-size: .76rem; max-width: 150px; padding: 8px 11px; }
-    .actor.lead .bub { max-width: 200px; }
-    .crew { --lead-x: 16%; }
-    .actor[style*="--x:40%"] { left: 42% !important; }
-    .xnav-wrap { top: 56px; justify-content: flex-start; padding: 0; margin-inline: -24px; }
-    .xnav { border-radius: 0; border-left: 0; border-right: 0; width: 100%; padding: 6px 12px; }
-    .xpanel { padding-top: 36px; }
-    .xpanel .scene { height: 420px; }
+    .crew-sun { width: 44px; height: 44px; left: 82%; top: 9%; } .crew-sun i { inset: -30px; -webkit-mask: radial-gradient(circle, transparent 30px, #000 32px, transparent 52px); mask: radial-gradient(circle, transparent 30px, #000 32px, transparent 52px); }
+    [data-theme='night'] .crew-sun { width: 34px; height: 34px; box-shadow: inset -9px -4px 0 0 #e9cfa6, 0 0 40px 12px rgba(255, 220, 170, .22); }
+      .actor { width: 64px; margin-left: -32px; bottom: 21%; }
+    .actor.lead { width: 92px; margin-left: -46px; bottom: 20%; }
+    .crew .actor.lead { left: 13% !important; }
+    .crew .actor[style*="--x:40%"] { left: 35% !important; } .crew .actor[style*="--x:57%"] { left: 54% !important; }
+    .crew .actor[style*="--x:73%"] { left: 72.5% !important; } .crew .actor[style*="--x:88%"] { left: 90% !important; }
+    /* the name goes right under the feet, with a small arrow up to the character */
+    .actor .ntag, .actor.lead .ntag { left: 22%; top: 92%; }
+    .crew .actor.r .ntag { left: auto; right: 34%; }
+    .actor .arr { width: 15px; height: 14px; margin-top: -5px; }
+    .actor .nm { font-size: .95rem; margin-top: 4px; } .actor.lead .nm { font-size: 1.1rem; }
+    .actor .nm small { display: none; }
+    .actor .bub, .actor.r .bub { font-size: .76rem; max-width: 150px; padding: 8px 11px; border-radius: 14px; }
+    .actor.h .bub { transform: translate(-70%, 10px) scale(.9); transform-origin: 70% 100%; }
+    .actor.h.talk .bub { transform: translate(-70%, 0) scale(1); }
+    .actor.h.r .bub { transform: translate(-88%, 10px) scale(.9); }
+    .actor.h.r.talk .bub { transform: translate(-88%, 0) scale(1); }
+    .actor.lead .bub { max-width: 190px; transform: translate(-24%, 10px) scale(.9); }
+    .actor.lead.talk .bub { transform: translate(-24%, 0) scale(1); }
+    /* the Explore tabs: two neat rows that fit the screen, nothing running off the edge */
+    .xnav-wrap { position: static; margin: 30px 0 0; padding: 0; }
+    .xnav { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; border-radius: 22px; gap: 4px; overflow: visible; }
+    .xnav a { padding: 9px 4px; text-align: center; font-size: .86rem; }
+    .wide-only { display: none; }
+    .xpanel { padding-top: 30px; }
+    .xpanel .scene { height: 400px; }
     .helper-shots { padding-bottom: 50px; }
     .helper-shots .form { width: 78%; right: -6px; }
     .jump span { width: 100%; text-align: center; margin: 0 0 4px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .js .crew .actor.h, .js .crew .actor.h .nm { opacity: 1; transform: none; }
+    .js .crew .actor.h, .js .crew .actor.h .ntag { opacity: 1; transform: none; }
   }
 </style>
 </head>
@@ -645,18 +701,21 @@
       <div class="crew-sky"></div>
       <div class="crew-stars"><i style="left:8%;top:14%"></i><i style="left:22%;top:30%;animation-delay:-1s"></i><i style="left:38%;top:10%;animation-delay:-2s"></i><i style="left:61%;top:22%;animation-delay:-3s"></i><i style="left:78%;top:12%;animation-delay:-.5s"></i><i style="left:92%;top:28%;animation-delay:-2.5s"></i></div>
       <div class="cloud" style="--t:14%;--l:22%;--w:120px"></div><div class="cloud" style="--t:26%;--l:62%;--w:90px;--d:38s"></div><div class="cloud" style="--t:9%;--l:82%;--w:70px;--d:52s"></div>
+      <div class="crew-sun"><i></i></div>
       <div class="crew-glow"></div>
+      <svg class="bird" style="--y:22%;--d:19s;--s:1" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg><svg class="bird" style="--y:30%;--d:24s;--s:.7;--dl:-9s" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg>
+      <div class="flies"><i style="--l:30%;--t:58%"></i><i style="--l:48%;--t:50%;--dl:-2s"></i><i style="--l:66%;--t:60%;--dl:-4s"></i><i style="--l:82%;--t:52%;--dl:-1s"></i><i style="--l:8%;--t:46%;--dl:-3s"></i></div>
+      <svg class="crew-hill far" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V70C120 40 250 30 380 52S600 96 760 60 1050 20 1200 46V200Z"/></svg>
       <svg class="crew-hill back" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V92C160 54 330 50 520 78S860 120 1040 84 1170 64 1200 70V200Z"/></svg>
       <svg class="crew-hill front" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V124C220 98 430 104 650 116S1010 136 1200 112V200Z"/></svg>
       <div class="actor lead" style="--x:15%">
         <div class="bub" id="crew-lead"></div>
-        <div class="body"><img src="images/team/hollo.png" alt=""></div><i class="shd"></i>
-        <span class="nm">Hollo</span>
+        <div class="stand"><i class="shd"></i><div class="body"><img src="images/team/hollo.png" alt=""></div><span class="ntag"><svg class="arr" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path d="M37 30C26 31 14 24 9 9"/><path d="M3 15l6-7 8 3"/></svg><span class="nm">Hollo</span></span></div>
       </div>
-      <div class="actor h" style="--x:40%;--i:0" data-line="Found it: <b>$236</b> to Athens, under your $250." data-relay="Zip found a flight to Athens for $236. Want the link?"><div class="bub"></div><div class="body"><img src="images/team/zip.png" alt=""></div><i class="shd"></i><span class="nm">Zip <small>flight hunter</small></span></div>
-      <div class="actor h" style="--x:57%;--i:1" data-line="No school on the 24th." data-relay="Moss says there's no school on the 24th."><div class="bub"></div><div class="body"><img src="images/team/moss.png" alt=""></div><i class="shd"></i><span class="nm">Moss <small>school news</small></span></div>
-      <div class="actor h" style="--x:73%;--i:2" data-line="Trip on Thursday: bring a hat." data-relay="From the class group: a trip on Thursday. Bring a hat."><div class="bub"></div><div class="body"><img src="images/team/nori.png" alt=""></div><i class="shd"></i><span class="nm">Nori <small>class group</small></span></div>
-      <div class="actor h r" style="--x:88%;--i:3" data-line="Tests pass again, on a new branch." data-relay="Pixel fixed the tests in my-app, on its own branch."><div class="bub"></div><div class="body"><img src="images/team/pixel.png" alt=""></div><i class="shd"></i><span class="nm">Pixel <small>coding jobs</small></span></div>
+      <div class="actor h" style="--x:40%;--i:0" data-line="Found it: <b>$236</b> to Athens, under your $250." data-relay="Zip found a flight to Athens for $236. Want the link?"><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/zip.png" alt=""></div><span class="ntag"><svg class="arr" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path d="M37 30C26 31 14 24 9 9"/><path d="M3 15l6-7 8 3"/></svg><span class="nm">Zip<small>flight hunter</small></span></span></div></div>
+      <div class="actor h" style="--x:57%;--i:1" data-line="No school on the 24th." data-relay="Moss says there's no school on the 24th."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/moss.png" alt=""></div><span class="ntag"><svg class="arr" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path d="M37 30C26 31 14 24 9 9"/><path d="M3 15l6-7 8 3"/></svg><span class="nm">Moss<small>school news</small></span></span></div></div>
+      <div class="actor h" style="--x:73%;--i:2" data-line="Trip on Thursday: bring a hat." data-relay="From the class group: a trip on Thursday. Bring a hat."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/nori.png" alt=""></div><span class="ntag"><svg class="arr" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path d="M37 30C26 31 14 24 9 9"/><path d="M3 15l6-7 8 3"/></svg><span class="nm">Nori<small>class group</small></span></span></div></div>
+      <div class="actor h r" style="--x:88%;--i:3" data-line="Tests pass again, on a new branch." data-relay="Pixel fixed the tests in my-app, on its own branch."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/pixel.png" alt=""></div><span class="ntag"><svg class="arr" viewBox="0 0 40 34" fill="none" aria-hidden="true"><path d="M37 30C26 31 14 24 9 9"/><path d="M3 15l6-7 8 3"/></svg><span class="nm">Pixel<small>coding jobs</small></span></span></div></div>
     </div>
 
     <div class="helpers-body">
@@ -724,7 +783,7 @@
     <h2 class="words">Everything else, <span class="soft">one tap away.</span></h2>
     <p class="lede rv" style="margin-inline:auto">Pick what you want to see. Nothing here is required reading.</p>
   </div>
-  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-day" href="#day" aria-controls="day" aria-selected="true">A day</a><a role="tab" id="tab-features" href="#features" aria-controls="features" aria-selected="false">Features</a><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="false">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-new" href="#new" aria-controls="new" aria-selected="false">What's new</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone & colours</a></nav></div>
+  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-day" href="#day" aria-controls="day" aria-selected="true">A day</a><a role="tab" id="tab-features" href="#features" aria-controls="features" aria-selected="false">Features</a><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="false">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-new" href="#new" aria-controls="new" aria-selected="false">What's new</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> & colours</span></a></nav></div>
 <div class="xpanel" id="day" role="tabpanel" aria-labelledby="tab-day">
   
   <div class="wrap">
@@ -753,7 +812,7 @@
             <div class="notice"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Tomorrow</div><h4>All done for today.</h4>
               <ul><li>Dentist<i>9:00</i></li><li>Reminder set<i>8:15</i></li></ul><p>Sleep well.</p></div>
           </div>
-          <div class="steps-dots"><i class="on"></i><i></i><i></i><i></i></div>
+          <div class="steps-dots"><button type="button" class="on" aria-label="Morning"></button><button type="button" aria-label="Midday"></button><button type="button" aria-label="Evening"></button><button type="button" aria-label="Night"></button></div>
         </div>
       </div>
       <ol class="beats">
@@ -1104,7 +1163,7 @@ npm start</pre>
     var beats = Array.prototype.slice.call(document.querySelectorAll('.beat'));
     var clock = document.getElementById('clock'), clockT = document.getElementById('clock-t'), clockL = document.getElementById('clock-l');
     var glow = scene.querySelector('.glow');
-    var notices = scene.querySelectorAll('.notice'), dots = scene.querySelectorAll('.steps-dots i');
+    var notices = scene.querySelectorAll('.notice'), dots = scene.querySelectorAll('.steps-dots button');
     var h1 = scene.querySelector('.hill.h1'), h2 = scene.querySelector('.hill.h2');
     var current = 0;
     var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
@@ -1150,6 +1209,7 @@ npm start</pre>
       el.addEventListener('click', go);
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     });
+    Array.prototype.forEach.call(dots, function (d, i) { d.addEventListener('click', function () { held = Date.now(); setBeat(i); }); });
     setBeat(0);
     if (!reduced) setInterval(function () {
       var panel = document.getElementById('day');
@@ -1170,7 +1230,7 @@ npm start</pre>
       on.querySelectorAll('.rv, .rv-scale, .words, .scribble, [data-reveal]').forEach(function (el) { el.classList.add('in'); });
       if (id === 'day') setBeat(current);
       var tab = xtabs[panelIds.indexOf(id)];
-      if (tab.scrollIntoView) tab.parentNode.scrollTo({ left: tab.offsetLeft - 40, behavior: 'smooth' });
+      if (tab.scrollIntoView) tab.parentNode.scrollTo({ left: tab.offsetLeft - 12, behavior: 'smooth' });
       if (scroll) document.querySelector('.xnav-wrap').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
       return true;
     }
