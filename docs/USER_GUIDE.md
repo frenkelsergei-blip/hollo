@@ -33,8 +33,17 @@ npm install
 npm start
 ```
 
-To make an installer instead, run `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS
-installer). It is written to `release/`.
+**From an installer**: download the DMG (macOS) or the Setup .exe (Windows) from
+[Releases](https://github.com/frenkelsergei-blip/hollo/releases). To make one yourself, run
+`npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
+
+**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → Updates).
+On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
+signed by Apple, macOS doesn't let an app replace itself, so Hollo downloads the new DMG, checks it
+and opens it for you to drag to Applications. Your settings are copied to a backup before every
+update, and **Go back** reinstalls the version before, with the settings you had then. If a new
+version fails to start twice in a row, Hollo offers to go back by itself. A copy run from source
+updates with `git pull`, `npm install` and `npm start`.
 
 The first launch opens a short setup:
 
@@ -218,25 +227,48 @@ own schedule and alerts you once, in the app and on Telegram if it's connected. 
 every time it runs; a watch only speaks up when the condition is met. See and manage them in
 More → Watches, or ask "what are you watching?".
 
+**Helpers** are little assistants with a name, a job and a character of their own, that work in the
+background and report to Hollo. Say "make me a helper that hunts cheap flights to Rome" (or use
+the Helpers tab next to Routines and Watches): it gets a name ("Zip, the flight hunter"), keeps
+checking with its own model and web search, and Hollo passes on what it found in the chat. A
+helper can read WhatsApp or Telegram chats you pick instead of the web (read on this computer, by
+local models only), take on a coding job ("Pixel, fix the failing tests in my-app": its own branch,
+nothing pushed), or run a routine for you. Ask "Zip, what did you find?", or pause, change and
+delete helpers from their cards.
+
 ## 8. Plugins
 
 Hollo has a small **core** that is always there: Today, Discover (and its topics), Routines &
 Watches, History, Memory, Help and Connections (add any connection or MCP server there).
-Everything else is a **plugin**, and all plugins are one kind. Settings → Plugins has three parts:
+Everything else is a **plugin**, and all plugins are one kind. The **Plugins** page (More →
+Plugins) is their home, in three tabs:
 
-- **Installed**: every plugin you have, each with an on/off switch and its own icon (tap the icon to
-  pick another). Your own plugins (made by you, added from a file) are grouped under **Personal**.
-  Plugins that come with Hollo can be removed: they go back to the Store.
+- **Yours**: every screen your plugins add, as tiles. Open one, or pin it to the tabs on top.
 - **Store**: what you haven't installed, with search and suggestions first ("Because you follow AI
   in Discover"). An installed plugin is never listed here. More arrive from the community.
 - **Make your own**: three questions: what it should do, what it connects to, and whether it gets a
   screen of its own (and how it looks). The AI on this computer writes simple ones; a coding agent
-  (Claude Code, Codex) builds ones that need code or a screen. You review it before it's installed.
+  (Claude Code, Codex) builds ones that need code or a screen, in a few minutes. You can leave the
+  page meanwhile: when it's done, a notification and a card in the chat show what it built, which
+  sites it calls, and **Install and open**. The card stays on the Make your own tab too.
+
+**Spaces** are plugins that keep your own records: a training tracker, a reading list, a shopping
+list. Ask in chat, for example "build me a tracker for my half-marathon training": Hollo makes it
+in a few seconds and opens its screen (a few numbers with goals, a chart and the list, with a form
+to add an entry). From then on just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the
+entry; ask "how far did I run this month?" and it answers from your records. You can also make one
+in Make your own → **My own records**. Spaces live under Yours like any plugin, open on the phone
+too, and keep their records on your computer.
+
+**Settings → Plugins** keeps the settings of the plugins you have: on or off, the icon (tap it to
+pick another), Suggest in chat, edit, and uninstall. Your own plugins are grouped under **Personal**.
+Plugins that come with Hollo can be removed: they go back to the Store.
 
 | Plugin | What it adds | Shows when |
 |---|---|---|
 | **Needs you** | Who is waiting for your reply, what came up in groups you follow, picks from channels | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
 | **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
+| **Meetings** | Records meetings and calls (or takes a recording), transcribes them on this computer, writes notes and action items | Always |
 | **Computer apps** | Reading the calendar, reminders, contacts and mail when you ask (Apple's apps on a Mac, Outlook on Windows) | With Computer Control on |
 | **Hacker News, Wikipedia** | Search from chat | Installed from the plugin store |
 
@@ -251,6 +283,41 @@ the people you choose (Settings → Messages privacy), never everyone by default
 project (a git worktree under `~/.hollo/worktrees`) on a new branch. Your working folder is never
 touched and nothing is pushed. You see each step live, and at the end the list of changes.
 **Continue** gives the job another instruction.
+
+**Meetings** (More → Plugins → Meetings) turns a meeting or a call into notes:
+
+- **Record**: give it a title if you like and press **Start recording**. Hollo records your
+  microphone and, on the computer, its own sound (the other people in a Zoom, Meet or Teams call).
+  A red **REC** dot stays at the top of every screen until you stop, and the menu bar (macOS) shows
+  ● REC. The first time, Hollo asks you to confirm you'll tell the people you record: recording
+  without telling them is illegal in many places. You can also say "Hollo, record this meeting".
+- **The computer's sound**: on macOS 13 or later, macOS asks once to allow Hollo under *Privacy &
+  Security → Screen & System Audio Recording* (the sound comes through screen capture; Hollo drops
+  the picture). On Windows it works without a prompt. Use headphones for the cleanest text.
+- **While it records**, every ~25 seconds a piece is turned into text by local Whisper, so a long
+  meeting is ready minutes after it ends. If Hollo closes mid-meeting, it finishes from what was
+  saved when it starts again.
+- **The notes**: a local model writes a summary, decisions, action items and names. They are saved
+  as a note in your Brain folder under `Meetings/` (with the full transcript), and the lasting
+  facts go into the Brain's pages, so you can ask "what did we decide about the launch?". On macOS,
+  tick action items and press **Add to Reminders**; elsewhere **Copy the list**.
+- **Import**: drop a recording on the screen or press **Choose file** (m4a, mp3, wav, ogg and
+  more). A **watched folder** (Settings on the Meetings screen) imports new recordings by itself:
+  point it at an iCloud Drive or Dropbox folder your phone saves to.
+- **Phone calls**: no app may record a call in the background on iPhone or most Android phones,
+  and Hollo doesn't try. On an iPhone with iOS 18.1 or later, record the call in the Phone app
+  (both sides hear it announced); the recording lands in Notes → Call Recordings. On a Mac, turn on
+  **Calls recorded on your iPhone** and Hollo makes notes from Apple's transcript. Apple doesn't
+  transcribe every language (Hebrew, for one): then share the recording from Notes to your watched
+  folder and Hollo transcribes it. On Android, use the phone's own recorder where the law allows it
+  and sync its folder. Or put the call on speaker next to the computer and record it there.
+- **On the phone**, Meetings shows your notes, imports a recording from the phone and records an
+  in-person meeting with the phone's microphone (keep the screen on; recording needs Hollo's
+  https address).
+- **Private by default**: speech recognition is local Whisper on macOS, or a speech server you run
+  (Settings → Voice), the usual route on Windows. Cloud recognition (Azure, OpenAI) and cloud models
+  for the notes are used only if you turn them on in the Meetings settings. The audio is deleted
+  once the text is written, unless you choose to keep it.
 
 **Make your own**: **Describe it** asks what you want in words, has your AI write it, and shows a
 review before anything is installed. **From a file** takes a `plugin.json`. Plugins you add
@@ -276,6 +343,7 @@ and an on/off switch.
 | WhatsApp Bridge | Send messages through the WhatsApp Cloud API or a webhook bridge |
 | WhatsApp: chat with Hollo (macOS) | Talk to Hollo in your own "Message yourself" chat: start a message with its name |
 | Projects | The Projects plugin's actions |
+| Meetings | Search your meeting notes from chat; start or stop a recording |
 
 **MCP servers** (Model Context Protocol): press **Add MCP server**, choose *stdio* (a command,
 such as `npx -y @modelcontextprotocol/server-github`) or *HTTP* (a URL), add environment variables
@@ -349,6 +417,7 @@ your computer is opened to the internet.
 | **Plugins** | Installed (each on or off, with its icon), Plugin store, Make your own (describe it or from a file) |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
+| **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
 | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
 
 ## 13. Your data and privacy
@@ -358,6 +427,7 @@ your computer is opened to the internet.
 | Settings, chats, keys | The app's data folder: `~/Library/Application Support/Hollo` (macOS), `%APPDATA%\Hollo` (Windows). Settings → This computer opens it. |
 | The Brain | The folder you chose (default `Documents/Hollo Brain`) |
 | Your plugins, coding-job worktrees, local Whisper | `~/.hollo` |
+| Meetings: transcripts (and audio, while it is needed or if you keep it) | `~/.hollo/meetings`; the notes are in the Brain folder under `Meetings/` |
 
 - Nothing is sent anywhere except to the models and services you connect.
 - Private messages and private conversations are handled by local models only.

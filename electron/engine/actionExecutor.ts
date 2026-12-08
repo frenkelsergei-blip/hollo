@@ -311,6 +311,10 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
         preview: [`Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n'),
       };
     }
+    case 'helpers.create_helper':
+      return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };
+    case 'helpers.give_code_task':
+      return { label: `Helper works on ${str(p.project)}`, preview: [`Project: ${str(p.project)}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n') };
     case 'messages.follow_chat': {
       const prep = prepareFollowChat(getStore().getState(), p);
       return prep.ok ? { label: prep.label, preview: prep.preview } : { label: 'Follow a chat', preview: prep.error };

@@ -17,13 +17,16 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs",
+    "test:meetings": "npm run build:electron && node --test scripts/test-meetings.cjs",
     "test:voice": "npm run build:electron && node --test scripts/test-local-voice.cjs scripts/test-speech-stream.cjs",
-    "test:help": "npm run build:electron && node --test scripts/test-help-center.cjs",
-    "test:coding": "npm run build:electron && node --test scripts/test-coding-agents.cjs scripts/test-coding-jobs.cjs scripts/test-telegram-chat.cjs scripts/test-deep-research.cjs scripts/test-whatsapp-self.cjs scripts/test-watches.cjs scripts/test-outlook.cjs",
+    "test:help": "npm run build:electron && node --test scripts/test-help-center.cjs scripts/test-plugin-sites.cjs scripts/test-spaces.cjs",
+    "test:coding": "npm run build:electron && node --test scripts/test-coding-agents.cjs scripts/test-coding-jobs.cjs scripts/test-telegram-chat.cjs scripts/test-deep-research.cjs scripts/test-whatsapp-self.cjs scripts/test-watches.cjs scripts/test-helpers.cjs scripts/test-outlook.cjs scripts/test-relevance.cjs scripts/test-event-dates.cjs scripts/test-vision.cjs",
     "app:mac": "npm run build && (pkill -TERM -f \"Electron.app/Contents/MacOS/Electron $PWD\" || true) && sleep 1.5 && open -n node_modules/electron/dist/Electron.app --args \"$PWD\"",
     "dist": "npm run build && electron-builder",
     "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win",
+    "test:update": "npm run build:electron && node --test scripts/test-app-update.cjs",
+    "release": "npm run build && electron-builder --publish always"
   },
   "dependencies": {
     "@fontsource-variable/assistant": "^5.3.0",
@@ -47,7 +50,10 @@
     "@fontsource/suez-one": "^5.3.0",
     "@ricky0123/vad-web": "^0.0.31",
     "3d-force-graph": "^1.80.3",
+    "electron-updater": "^6.8.11",
+    "exceljs": "^4.4.0",
     "lucide-react": "^0.511.0",
+    "mammoth": "^1.13.1",
     "msedge-tts": "^2.1.1",
     "nodemailer": "^7.0.3",
     "qrcode": "^1.5.4",
@@ -56,7 +62,8 @@
     "react-grid-layout": "^2.3.0",
     "sherpa-onnx-node": "1.13.8",
     "telegram": "^2.26.22",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "unpdf": "^3.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.6",
@@ -101,11 +108,14 @@
       "category": "public.app-category.productivity",
       "icon": "resources/icon.png",
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Hollo listens when you talk to it.",
-        "NSAppleEventsUsageDescription": "Hollo can read Calendar, Reminders, Notes, Contacts and Mail when you ask."
+        "NSAppleEventsUsageDescription": "Hollo can read Calendar, Reminders, Notes, Contacts and Mail when you ask.",
+        "NSAudioCaptureUsageDescription": "Hollo records the computer's sound only while you record a meeting, so the other side of a call is in the notes.",
+        "NSScreenCaptureUsageDescription": "macOS shares the computer's sound through screen capture. Hollo keeps only the sound, and only while you record a meeting."
       }
     },
     "win": {
@@ -125,7 +135,15 @@
       ],
       "category": "Utility"
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "frenkelsergei-blip",
+        "repo": "hollo",
+        "releaseType": "draft"
+      }
+    ]
   },
   "homepage": "https://frenkelsergei-blip.github.io/hollo/",
   "repository": {

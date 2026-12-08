@@ -86,6 +86,18 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
   },
   {
     apiVersion: 1,
+    id: 'meetings',
+    name: 'Meetings',
+    icon: 'mic',
+    description: 'Records a meeting on this computer (your microphone and the call’s sound), or takes a recording you import, turns it into text with local Whisper, and writes the notes: summary, decisions and action items, into the Brain. Ask about any meeting in chat. Nothing leaves this computer unless you allow it.',
+    version: '1.0.0',
+    defaultEnabled: true,
+    nav: [{ view: 'meetings', label: 'Meetings' }],
+    connectors: ['meetings'],
+    phoneMethods: ['meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish'],
+  },
+  {
+    apiVersion: 1,
     id: 'mac-apps',
     name: 'Computer apps',
     description: 'Lets Hollo read the calendar, reminders, contacts and mail on this computer when you ask (“what’s on tomorrow?”): Apple’s apps on a Mac (and Notes), the Outlook app on Windows. Mail is answered by local models only. Nothing is changed.',

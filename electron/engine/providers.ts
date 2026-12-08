@@ -53,7 +53,7 @@ async function detectLmStudioPortFromCli(): Promise<number | null> {
 
 let lmStudioCache: { at: number; configuredUrl?: string; value: { baseUrl: string; models: string[] } } | null = null;
 
-async function resolveLiveLmStudio(
+export async function resolveLiveLmStudio(
   configuredUrl?: string
 ): Promise<{ baseUrl: string; models: string[] } | null> {
   // Avoid spawning `lms status` + probing ports on every single message
@@ -163,7 +163,7 @@ function geminiCliSignedIn(): boolean {
 }
 
 /** Run a CLI with stdin closed (some CLIs wait for piped input otherwise). */
-async function runCli(bin: string, args: string[], timeoutMs = 90000): Promise<string> {
+export async function runCli(bin: string, args: string[], timeoutMs = 90000): Promise<string> {
   const p = execCli(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: buildExecEnv() });
   p.child.stdin?.end();
   const { stdout } = await p;

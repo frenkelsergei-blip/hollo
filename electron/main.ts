@@ -1,14 +1,22 @@
 // Must run before anything reads the data folder
+import { holloNotification, initNotifications } from './notify';
 import './appPaths';
+// After going back to an earlier version: its settings are put back before anything reads them
+import './updateRestore';
+import { checkForUpdates, downloadUpdate, getUpdateStatus, installUpdate, markLaunchHealthy, openBackupsFolder, rollback, setUpdatePrefs, startUpdater } from './appUpdater';
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
 import { execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses } from './engine/plugins';
-import { allPlugins, loadUserPlugins, LOCAL_PLUGINS_DIR, reloadUserPlugins } from './connectors/localPlugins';
+import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
+import { pluginRecordsFile } from './engine/pluginRecordsStore';
+import { spaceScreenHtml } from './engine/spaceScreen';
 import { PLUGIN_CATALOG, RETIRED_TOPIC_PACKS } from './engine/pluginCatalog';
 import { isPluginIcon } from './engine/pluginIcons';
+import { pluginStorageFile, pluginStorageOp } from './engine/pluginStorage';
+import { isPast } from './engine/relevance';
 import { writeTtsSamples } from './voice/ttsSamples';
 import { chatOpenUrl } from './engine/replyRules';
 import path from 'path';
@@ -28,7 +36,14 @@ import {
   screen,
   session,
   Tray,
+  desktopCapturer,
 } from 'electron';
+import {
+  addActionItems, addMeetingAudio, allowFile, beginMeeting, currentSettings as meetingSettingsNow, deleteMeeting, finishMeeting, getMeeting,
+  listMeetings, pendingFiles as meetingPendingFiles, readRecording, renameMeeting, setMeetingsCommandSink, setMeetingsFilesListener,
+  setMeetingsListener, skipFile as skipMeetingFile, startMeetingWatchers, stopMeetingWatchers, summarizeMeeting, updateMeetingSettings,
+} from './engine/meetings';
+import { AUDIO_EXTENSIONS } from './engine/meetingNotes';
 import { getStore, onKeysUnlocked } from './store';
 import {
   AutomationSettings,
@@ -56,16 +71,19 @@ import {
   RoutingRule,
   ThemeAccentConfig,
   VoiceSettings,
+  Watch,
 } from './types';
 import { tagTopics } from './engine/topics';
 import { getAllProviderHealth, getRoutingProviderHealth, planRoute, planWebSearch, quickComplete, routeAndExecute } from './engine/modelRouter';
 import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engine/pluginWizard';
 import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
-import { isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
+import { isLocalProvider, isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
+import { answerAboutImages, cleanImages, type ChatImageInput } from './engine/vision';
+import { cleanFiles, filesContext, readFiles, type ReadFile } from './engine/attachments';
 import { scanPromptPrivacy } from './engine/privacyGuard';
 import { buildExecEnv, startLmStudioServer } from './engine/providers';
 import { CodingTool, matchProject, parseCodingIntent, TOOL_LABEL } from './engine/codingAgents';
-import { availableTools, defaultTool, listLocalProjects, markInterruptedJobs, setCodingJobsListener, startJob } from './engine/codingJobs';
+import { availableTools, defaultTool, listLocalProjects, markInterruptedJobs, onJobFinished, setCodingJobsListener, startJob, stopAllJobs } from './engine/codingJobs';
 import { GuideSection, HELP_FEATURES, helpSystem, helpUser, HelpTurn, parseHelpAnswer, pickSections, splitGuide, statusBlock } from './engine/helpCenter';
 import { copyServer, ensureWorkshop, readWorkshopResults, workshopTask } from './engine/pluginWorkshop';
 import { syncTelegramChat } from './engine/telegramChat';
@@ -96,6 +114,8 @@ import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBr
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
+import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
+import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
 import { notifyOwner } from './engine/telegramChat';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
@@ -123,6 +143,7 @@ import {
   runParsedActions,
   type ParsedOrionAction,
 } from './engine/actionExecutor';
+/** Plugin screens' own settings (hollo.storage) */
 
 let mainWindow: BrowserWindow | null = null;
 let widgetWindow: BrowserWindow | null = null;
@@ -285,6 +306,8 @@ function createMainWindow(): BrowserWindow {
 
   win.loadURL(getWindowUrl('main'));
   win.once('ready-to-show', () => win.show());
+  // A start that gets this far (and stays up a little) is not a failed start after an update
+  win.webContents.once('did-finish-load', () => markLaunchHealthy());
 
   win.on('close', (e) => {
     // Closing the window keeps the app (and the phone link) running in the menu bar / tray; Quit is in its menu
@@ -513,6 +536,14 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
 }
 
 function registerIpcHandlers(): void {
+  // Settings → Updates (this computer only, never from a paired phone)
+  ipcMain.handle('orion:updates:status', () => getUpdateStatus());
+  ipcMain.handle('orion:updates:check', () => checkForUpdates());
+  ipcMain.handle('orion:updates:download', () => downloadUpdate());
+  ipcMain.handle('orion:updates:install', () => installUpdate());
+  ipcMain.handle('orion:updates:rollback', () => rollback());
+  ipcMain.handle('orion:updates:setPrefs', (_e, patch: { auto?: boolean; channel?: 'stable' | 'beta' }) => setUpdatePrefs(patch || {}));
+  ipcMain.handle('orion:updates:openBackups', () => openBackupsFolder());
   handleIpc('orion:remoteStatus', () => remoteStatusNow());
   handleIpc('orion:updateRemote', async (_e, patch: Partial<HolloAppState['remote']>) => {
     getStore().updateState((d) => {
@@ -587,6 +618,9 @@ function registerIpcHandlers(): void {
   handleIpc('orion:pluginScreen', (_e, id: string) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p?.screen) return null;
+    // A Space's ready-made screen is drawn from its views; any other screen is its own page
+    if (p.screen.template && p.data) return spaceScreenHtml({ name: p.name, description: p.description, data: p.data, views: p.screen.views || [] }, assistantNameOf(getStore().getState()));
+    if (!p.screen.file) return null;
     const page = path.join(path.dirname(p.file), p.screen.file);
     try {
       return fs.readFileSync(page, 'utf-8');
@@ -602,6 +636,20 @@ function registerIpcHandlers(): void {
     if (!spec || (spec.method || 'POST') !== 'GET') return { ok: false, summary: `A screen can only read: "${String(action).slice(0, 40)}" is not one of ${p.name}'s GET actions.` };
     const safe = params && typeof params === 'object' && !Array.isArray(params) ? params : {};
     return executeConnectorAction(pluginConnectorId(id), action, safe);
+  });
+
+  // A plugin screen's own settings (hollo.storage in the page): only for an installed plugin that is on
+  handleIpc('orion:pluginStorage', (_e, id: string, request: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    return pluginStorageOp(PLUGIN_DATA_DIR, id, request);
+  });
+  // A Space's records (hollo.data in its screen): list, add, change, delete; only while the plugin is on
+  handleIpc('orion:pluginRecords', (_e, id: string, request: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.data || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    const r = runPluginRecords(p, request);
+    return r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error };
   });
 
   // Settings → Plugins: built-in ones, the ones you added, and the ones that couldn't load
@@ -634,31 +682,7 @@ function registerIpcHandlers(): void {
     } catch {
       return { ok: false, error: 'That isn’t valid JSON.' };
     }
-    const parsed = parseUserPlugin(raw, '');
-    if ('error' in parsed) return { ok: false, error: parsed.error };
-    const id = parsed.plugin.id;
-    const existing = loadUserPlugins().plugins.find((p) => p.id === id);
-    let file = path.join(LOCAL_PLUGINS_DIR, id, 'plugin.json');
-    if (existing && opts.replace) file = existing.file;
-    else if (existing || fs.existsSync(path.dirname(file)) || allPlugins().some((p) => p.id === id)) {
-      return { ok: false, error: `A plugin with the id "${id}" is already installed. Change the id, or uninstall the old one first.` };
-    }
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
-    // Its screen page (from the workshop), next to plugin.json
-    if (parsed.plugin.screen && typeof opts.screenHtml === 'string' && opts.screenHtml.length < 500_000) {
-      fs.writeFileSync(path.join(path.dirname(file), parsed.plugin.screen.file), opts.screenHtml);
-    }
-    reloadUserPlugins();
-    // A new install starts off unless you asked for it on (a switch kept from an earlier install
-    // of the same id doesn't count); editing one keeps its switch as it was
-    if (opts.enable || !existing) {
-      getStore().updateState((d) => {
-        d.plugins = { ...(d.plugins || {}), [id]: Boolean(opts.enable) };
-      });
-    }
-    broadcastState();
-    return { ok: true, id };
+    return installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
   });
   handleIpc('orion:pluginFile', (_e, id: string) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
@@ -672,6 +696,10 @@ function registerIpcHandlers(): void {
     const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
     await shell.trashItem(target);
     if (deleteData) {
+      const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
+      if (stored) fs.rmSync(stored, { force: true });
+      const records = pluginRecordsFile(PLUGIN_DATA_DIR, id);
+      if (records) fs.rmSync(records, { force: true });
       const cid = pluginConnectorId(id);
       getStore().updateState((d) => {
         if (d.plugins) delete d.plugins[id];
@@ -905,6 +933,7 @@ function registerIpcHandlers(): void {
     }
     if (action === 'calendar') {
       if (!item.event) return { ok: false, summary: 'Nothing to add to the calendar' };
+      if (isPast(item.event.date, item.event.time)) return { ok: false, summary: 'That already happened' };
       const target = calendarTarget();
       if (!target) return { ok: false, summary: 'No calendar is connected' };
       const res = await target.add({
@@ -1020,6 +1049,68 @@ function registerIpcHandlers(): void {
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
+  // ---------- Meetings plugin ----------
+  handleIpc('orion:meetings:list', () => listMeetings());
+  handleIpc('orion:meetings:get', (_e, id: string) => getMeeting(String(id)));
+  handleIpc('orion:meetings:begin', (_e, opts: { title?: string; source?: string; file?: string; startedAt?: number }) => {
+    const source = (['live', 'import', 'folder', 'phone'] as const).find((s) => s === opts?.source) || 'import';
+    return beginMeeting({ title: typeof opts?.title === 'string' ? opts.title : undefined, source, file: typeof opts?.file === 'string' ? opts.file : undefined, startedAt: Number(opts?.startedAt) || undefined });
+  });
+  handleIpc('orion:meetings:audio', (_e, id: string, pcm: Uint8Array, at: number) => {
+    if (!(pcm instanceof Uint8Array) || pcm.byteLength > 8 * 1024 * 1024) throw new Error('Bad audio');
+    return addMeetingAudio(String(id), pcm, Number(at) || 0);
+  });
+  handleIpc('orion:meetings:finish', (_e, id: string, duration?: number) => {
+    // Answer at once; the notes are written in the background and arrive as a change
+    void finishMeeting(String(id), Number(duration) || undefined).catch((err) => console.error('[meetings] finish', err));
+    return true;
+  });
+  handleIpc('orion:meetings:summarize', (_e, id: string) => {
+    void summarizeMeeting(String(id)).catch((err) => console.error('[meetings] summarize', err));
+    return true;
+  });
+  handleIpc('orion:meetings:rename', (_e, id: string, title: string) => renameMeeting(String(id), String(title || '')));
+  handleIpc('orion:meetings:delete', (_e, id: string, withNote?: boolean) => deleteMeeting(String(id), Boolean(withNote)));
+  handleIpc('orion:meetings:addTasks', (_e, id: string, indexes: number[]) => addActionItems(String(id), Array.isArray(indexes) ? indexes.map(Number) : []));
+  handleIpc('orion:meetings:settings', (_e, patch?: Record<string, unknown>) => (patch && typeof patch === 'object' ? updateMeetingSettings(patch) : meetingSettingsNow()));
+  handleIpc('orion:meetings:pickFiles', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Import a recording',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Recordings', extensions: AUDIO_EXTENSIONS.map((x) => x.slice(1)) }],
+    });
+    if (res.canceled) return [];
+    return res.filePaths.map((f) => {
+      allowFile(f);
+      return { path: f, name: path.basename(f), size: fs.statSync(f).size };
+    });
+  });
+  handleIpc('orion:meetings:pickFolder', async () => {
+    const res = await dialog.showOpenDialog({ title: 'A folder for new recordings', properties: ['openDirectory', 'createDirectory'] });
+    if (res.canceled || !res.filePaths[0]) return meetingSettingsNow();
+    return updateMeetingSettings({ watchFolder: res.filePaths[0] });
+  });
+  handleIpc('orion:meetings:pendingFiles', () => meetingPendingFiles());
+  handleIpc('orion:meetings:readFile', (_e, file: string) => readRecording(String(file)));
+  handleIpc('orion:meetings:skipFile', (_e, file: string) => {
+    skipMeetingFile(String(file));
+    return true;
+  });
+  handleIpc('orion:meetings:showNote', (_e, id: string) => {
+    const m = getMeeting(String(id))?.meeting;
+    if (m?.notePath && fs.existsSync(m.notePath)) shell.showItemInFolder(m.notePath);
+    return Boolean(m?.notePath);
+  });
+  // What recording the computer's sound needs: macOS asks for Screen Recording (ScreenCaptureKit)
+  handleIpc('orion:meetings:captureStatus', () => ({
+    platform: process.platform,
+    microphone: isMac || isWindows ? systemPreferences.getMediaAccessStatus('microphone') : 'granted',
+    screen: isMac ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
+  }));
+  handleIpc('orion:meetings:openCaptureSettings', () =>
+    shell.openExternal(isWindows ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
+  );
+
   handleIpc('orion:openMicSettings', () =>
     shell.openExternal(isWindows ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone')
   );
@@ -1233,6 +1324,123 @@ function registerIpcHandlers(): void {
     return getStore().getState();
   });
 
+  // ── Pictures in the chat ──
+  const chatImagesDir = () => path.join(app.getPath('userData'), 'chat-images');
+  const saveChatImage = (img: ChatImageInput): string => {
+    const id = `img-${crypto.randomUUID()}.${img.mime.split('/')[1].replace('jpeg', 'jpg')}`;
+    try {
+      fs.mkdirSync(chatImagesDir(), { recursive: true });
+      fs.writeFileSync(path.join(chatImagesDir(), id), Buffer.from(img.data, 'base64'));
+    } catch (err) {
+      console.warn('[Hollo] could not keep the picture', err);
+    }
+    return id;
+  };
+  const loadChatImages = (ids: string[]): ChatImageInput[] => ids.flatMap((id) => {
+    if (!/^img-[a-f0-9-]{36}\.(jpg|png|webp|gif)$/.test(id)) return [];
+    try {
+      const ext = id.split('.').pop()!;
+      return [{ mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, data: fs.readFileSync(path.join(chatImagesDir(), id)).toString('base64') }];
+    } catch {
+      return [];
+    }
+  });
+  const chatFilesDir = () => path.join(app.getPath('userData'), 'chat-files');
+  /** Keep what was read from a file, so follow-up questions can use it without reading it again */
+  const saveChatFile = (r: Awaited<ReturnType<typeof readFiles>>[number]): { id: string; name: string; kind: string; error?: string } => {
+    const id = `file-${crypto.randomUUID()}.txt`;
+    if ('error' in r) return { id: '', name: r.name, kind: 'error', error: r.error };
+    try {
+      fs.mkdirSync(chatFilesDir(), { recursive: true });
+      fs.writeFileSync(path.join(chatFilesDir(), id), JSON.stringify(r));
+    } catch (err) {
+      console.warn('[Hollo] could not keep the file text', err);
+    }
+    return { id, name: r.name, kind: r.kind };
+  };
+  const loadChatFiles = (ids: string[]): ReadFile[] => ids.flatMap((id) => {
+    if (!/^file-[a-f0-9-]{36}\.txt$/.test(id)) return [];
+    try {
+      return [JSON.parse(fs.readFileSync(path.join(chatFilesDir(), id), 'utf8')) as ReadFile];
+    } catch {
+      return [];
+    }
+  });
+  /**
+   * A message with pictures or files (or a follow-up about the ones just discussed). Pictures go to a
+   * model that can see; file text is read here and answered by a local model when there is one.
+   */
+  const answerAttachmentTurn = async (
+    convId: string, userMsg: ChatMessage,
+    att: { images: ChatImageInput[]; imageIds: string[]; files: Array<ReadFile | { name: string; error: string }>; fileIds: string[] },
+    history: Array<{ role: ChatMessage['role']; content: string }>,
+  ): Promise<ChatMessage> => {
+    const store = getStore();
+    const conv = store.getState().conversations.find((c) => c.id === convId);
+    const he = /[֐-׿]/.test(userMsg.content) || (!userMsg.content && Boolean(conv?.messages.slice(-4).some((m) => /[֐-׿]/.test(m.content))));
+    const isPrivate = Boolean(conv?.private);
+    const mode = store.getState().modelRoutingMode;
+    const turns = history.filter((m): m is { role: 'user' | 'assistant'; content: string } => m.role === 'user' || m.role === 'assistant');
+    const context = att.files.length ? filesContext(att.files) : '';
+    const question = userMsg.content || (att.images.length ? '' : 'Summarize this briefly: what it is and what matters in it.');
+    const reply: ChatMessage = { id: `msg-a-${Date.now()}`, role: 'assistant', timestamp: Date.now(), content: '' };
+    const done = (text: string, seen?: { label: string; local: boolean }) => {
+      reply.content = text;
+      if (seen) reply.vision = { ...seen, imageIds: att.imageIds, ...(att.fileIds.length ? { fileIds: att.fileIds } : {}) };
+      store.updateState((d) => {
+        const target = d.conversations.find((c) => c.id === convId);
+        if (target) {
+          target.messages.push(reply);
+          target.updatedAt = Date.now();
+        }
+      });
+      broadcastState();
+      return reply;
+    };
+
+    if (att.images.length) {
+      const prompt = context ? `${context}\n\n${question || 'What is in this picture?'}` : question;
+      const res = await answerAboutImages(store.getState(), prompt, att.images, turns, { privateOnly: isPrivate });
+      if (!('error' in res)) return done(res.text, { label: res.label, local: res.local });
+      return done(res.error === 'none'
+        ? isPrivate || mode === 'local_only'
+          ? he ? 'אין לי כרגע מודל מקומי שיודע לראות תמונות, והשיחה הזאת נשארת על המחשב. אפשר לטעון ב-LM Studio מודל עם ראייה (למשל Gemma 4) ולנסות שוב.'
+            : "There's no local model that can see pictures right now, and this conversation stays on this computer. Load a vision model in LM Studio (Gemma 4, for example) and try again."
+          : he ? 'אין לי כרגע מודל שיודע לראות תמונות. אפשר לטעון ב-LM Studio מודל עם ראייה (למשל Gemma 4), או לחבר מפתח של Gemini, Claude או OpenAI בהגדרות → מודלים.'
+            : "I don't have a model that can see pictures yet. Load a vision model in LM Studio (Gemma 4, for example), or add a Gemini, Claude or OpenAI key in Settings → Models."
+        : he ? `לא הצלחתי לקרוא את התמונה כרגע. ${res.detail || ''}`.trim() : `I couldn't read the picture right now. ${res.detail || ''}`.trim());
+    }
+
+    const readable = att.files.filter((f): f is ReadFile => !('error' in f));
+    if (!readable.length) {
+      const why = att.files.map((f) => ('error' in f ? `${f.name}: ${f.error}` : f.name)).join('; ');
+      return done(he ? `לא הצלחתי לקרוא את הקובץ. ${why}` : `I couldn't read the file. ${why}`);
+    }
+    const prompt = [
+      'The user attached the files below. They were read on this computer; answer from them. Quote numbers and names exactly as they appear, and say when something is not in the file.',
+      context,
+      `User question: ${question}`,
+    ].join('\n\n');
+    // Files often hold personal data: a local model reads them first. Only when there is none, and the
+    // chat is not private or "local only", a cloud model may answer (and the answer says so).
+    let res: Awaited<ReturnType<typeof routeAndExecute>> | null = null;
+    try {
+      res = await routeAndExecute(prompt, turns, store.getState(), { privateData: true });
+    } catch {
+      res = null;
+    }
+    if ((!res || !res.text.trim()) && !isPrivate && mode !== 'local_only') {
+      res = await routeAndExecute(prompt, turns, store.getState(), {}).catch(() => null);
+    }
+    if (!res || !res.text.trim()) {
+      return done(he ? 'קראתי את הקובץ, אבל אין לי כרגע מודל זמין שיענה עליו. בדוק ש-LM Studio פתוח עם מודל טעון.'
+        : 'I read the file, but no model is available to answer right now. Check that LM Studio is open with a model loaded.');
+    }
+    const used = res.routing.selectedModel;
+    const local = used ? isLocalProvider(used.provider) : true;
+    return done(res.text.trim(), { label: used?.modelName || used?.id || 'local model', local });
+  };
+
   handleIpc(
     'orion:sendMessage',
     async (
@@ -1248,6 +1456,10 @@ function registerIpcHandlers(): void {
         voiceMode?: boolean;
         requestId?: string;
         liveCall?: boolean;
+        /** Pictures attached to this message: the full one (scaled to ~1600 px) and a small preview */
+        images?: Array<{ mime: string; data: string; thumb?: string }>;
+        /** Files to read: PDF, Excel, Word, CSV, text */
+        files?: Array<{ name: string; mime: string; data: string }>;
       }
     ) => {
       const store = getStore();
@@ -1258,24 +1470,46 @@ function registerIpcHandlers(): void {
       const previous = conv.messages.at(-1);
       const history = conv.messages.slice(-10).map(({ role, content }) => ({ role, content }));
 
+      const images = cleanImages(payload.images);
+      const thumbs = Array.isArray(payload.images) ? payload.images.map((x) => (typeof x?.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(x.thumb) && x.thumb.length < 200_000 ? x.thumb : '')) : [];
+      const imageRefs = images.map((img, i) => ({ id: saveChatImage(img), thumb: thumbs[i] || '' }));
+      // Files (PDF, Excel, Word, CSV, text) are read into text right here, on this computer
+      const readFilesResult = await readFiles(cleanFiles(payload.files));
+      const fileRefs = readFilesResult.map(saveChatFile);
       const userMsg: ChatMessage = {
         id: `msg-u-${crypto.randomUUID()}`,
         role: 'user',
-        content: payload.prompt.trim(),
+        content: String(payload.prompt || '').trim(),
         timestamp: Date.now(),
+        ...(imageRefs.length ? { images: imageRefs } : {}),
+        ...(fileRefs.length ? { files: fileRefs } : {}),
       };
 
       store.updateState((d) => {
         const target = d.conversations.find((c) => c.id === conv.id);
         if (target) {
           if ((target.title === 'New Conversation' || target.title === 'Hollo Command Session') && !target.messages.some((m) => m.role === 'user')) {
-            target.title = userMsg.content.replace(/\s+/g, ' ').slice(0, 64);
+            target.title = userMsg.content.replace(/\s+/g, ' ').slice(0, 64) || (userMsg.images?.length ? 'Picture' : userMsg.files?.[0]?.name || target.title);
           }
           target.messages.push(userMsg);
           target.updatedAt = Date.now();
         }
       });
       broadcastState();
+
+      // A picture (or a follow-up question about the one just discussed): a model that can see answers it
+      const followUp = !images.length && !fileRefs.length && previous?.vision && Date.now() - previous.timestamp < 30 * 60_000
+        && !/^(?:new topic|נושא חדש)/i.test(userMsg.content) ? previous.vision : undefined;
+      if (images.length || fileRefs.length || followUp) {
+        const imageIds = followUp ? followUp.imageIds : imageRefs.map((r) => r.id);
+        const fileIds = followUp ? followUp.fileIds || [] : fileRefs.map((r) => r.id).filter(Boolean);
+        return answerAttachmentTurn(conv.id, userMsg, {
+          images: followUp ? loadChatImages(imageIds) : images,
+          imageIds,
+          files: followUp ? loadChatFiles(fileIds) : readFilesResult,
+          fileIds,
+        }, history);
+      }
 
       const mode = parseModelModeCommand(userMsg.content, state.assistantName);
       if (mode) {
@@ -1500,6 +1734,63 @@ function registerIpcHandlers(): void {
       const privateQuestion = isPrivateQuery(store.getState(), userMsg.content);
       const isPrivate = privateQuestion || scanPromptPrivacy(userMsg.content, false).forceLocal ||
         Boolean(store.getState().conversations.find((c) => c.id === conv.id)?.private);
+
+      // Helpers: "create a helper called Zip to hunt flights to Athens", "show my helpers", "Zip, what did you find?"
+      // Also when the job is about your chats ("read the kindergarten group"): a helper that reads chats
+      // is planned and run on this computer only (helperRunner)
+      const helpersOn = !(isPrivate && !privateQuestion) && !payload.forceDelegate && store.getState().connectorEnabled.helpers !== false;
+      const helperIntent = helpersOn ? parseHelperIntent(userMsg.content, state.assistantName) : null;
+      const askedHelper = helpersOn && !helperIntent ? addressedHelper(userMsg.content, store.getState().helpers || []) : null;
+      if ((helperIntent && (helperIntent.action === 'list' || helperIntent.job)) || askedHelper) {
+        const he = detectSpeechLang(userMsg.content) === 'he';
+        let content: string;
+        let pendingActions: PendingAction[] | undefined;
+        let helperReport: ChatMessage['helperReport'];
+        const codeTask = askedHelper && !isPrivate
+          ? parseCodeTask(userMsg.content, askedHelper.name, listLocalProjects().flatMap((p) => [p.title || '', p.folder]).filter(Boolean))
+          : null;
+        if (askedHelper && codeTask) {
+          // "Pixel, fix the login bug in hollo": a coding job in its own branch; it reports when done
+          if (e?.remote) {
+            const act = { connector: 'helpers', action: 'give_code_task', params: { id: askedHelper.id, project: codeTask.project, task: codeTask.task, conversationId: conv.id } };
+            pendingActions = [{ id: `act-helper-code-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
+            content = he ? `לתת ל${askedHelper.name} לעבוד על ${codeTask.project}? הוא יעבוד בענף נפרד וידווח לי כשיסיים.` : `Let ${askedHelper.name} work on ${codeTask.project}? It works on its own branch and reports to me when done.`;
+          } else {
+            const r = await giveCodeTask(askedHelper.id, codeTask.project, codeTask.task, { conversationId: conv.id });
+            content = r.ok
+              ? (he ? `${askedHelper.name} התחיל לעבוד על ${codeTask.project}. הוא עובד בענף נפרד, לא דוחף כלום, וידווח לי כשיסיים.` : `${askedHelper.name} started on ${codeTask.project}. It works on its own branch, pushes nothing, and reports to me when done.`)
+              : r.summary;
+            helperReport = { at: Date.now(), summary: r.ok ? (he ? 'התחלתי לעבוד.' : 'On it.') : r.summary, ...helperBadge(askedHelper), status: 'checked' };
+          }
+        } else if (askedHelper) {
+          const answer = await askHelper(askedHelper, userMsg.content, isPrivate);
+          content = answer;
+          helperReport = { at: Date.now(), summary: answer, ...helperBadge(askedHelper), status: 'checked' };
+        } else if (helperIntent?.action === 'list') {
+          content = helpersListText(store.getState().helpers || [], he, true);
+        } else if (helperIntent?.action === 'create' && e?.remote) {
+          // From the phone, a new helper waits for your OK, like every other change
+          const act = { connector: 'helpers', action: 'create_helper', params: { job: helperIntent.job, name: helperIntent.name, conversationId: conv.id } };
+          pendingActions = [{ id: `act-helper-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
+          content = he ? `ליצור עוזר${helperIntent.name ? ` בשם ${helperIntent.name}` : ''} שיעשה את זה ברקע וידווח לי?` : `Make a helper${helperIntent.name ? ` called ${helperIntent.name}` : ''} that does this in the background and reports to me?`;
+        } else {
+          const { helper, watch } = await createHelper({ job: helperIntent!.action === 'create' ? helperIntent!.job : '', name: helperIntent!.action === 'create' ? helperIntent!.name : undefined, conversationId: conv.id });
+          const every = everyText(watch.everyMinutes, he);
+          content = he
+            ? `הכנתי את **${helper.name}** (${helper.role}). הוא יבדוק ${every}: ${watch.condition}${chatsLine(watch, true)}\nכשהוא ימצא משהו הוא ידווח לי, ואני אגיד לך. אפשר לשנות לו דמות, מודל ותדירות במסך **עוזרים**.`
+            : `Meet **${helper.name}** (${helper.role}). It checks ${every}: ${watch.condition}${chatsLine(watch, false)}\nWhen it finds something it reports to me and I tell you. Change its character, model and timing in **Helpers**.`;
+          helperReport = { at: Date.now(), summary: he ? 'מתחיל לעבוד. הבדיקה הראשונה רצה עכשיו.' : 'Starting now. The first check is running.', ...helperBadge(helper), status: 'checked' };
+        }
+        const reply: ChatMessage = { id: `msg-helper-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, helperReport };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
 
       // "Tell me when flights to Rome drop under $300": a watch that keeps checking in the background
       const watchIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.watches !== false &&
@@ -2355,6 +2646,9 @@ function registerIpcHandlers(): void {
 // Draw page content (text) on the CPU: Chromium's GPU rasterizer occasionally corrupted glyphs
 // ("Voic_", "AI ModeJs") over animated glass layers. WebGL (the 3D orb) still uses the GPU.
 app.commandLine.appendSwitch('disable-gpu-rasterization');
+// Meetings: the computer's own sound (the other side of a video call) in a capture request.
+// macOS 13+ through ScreenCaptureKit; Windows has it built in (WASAPI loopback).
+if (isMac) app.commandLine.appendSwitch('enable-features', 'MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
 
 // Only one Hollo at a time: several copies would overwrite each other's settings,
 // run automations twice and fight over the global shortcut.
@@ -2401,12 +2695,31 @@ function retireTopicPacks(): void {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  initNotifications();
   // keys saved before the rename open after macOS asks: refresh the windows then
   onKeysUnlocked(() => broadcastState());
   retireTopicPacks();
   // Coding jobs report progress to every window; jobs cut off by the last quit are marked stopped
   setCodingJobsListener(broadcastState);
+  // Spaces: an open screen redraws when its records change (from chat or another device), and a
+  // Space made from chat opens on the screens that are showing Hollo
+  onPluginDataChanged((id) => broadcast('orion:pluginDataChanged', id));
+  onPluginInstalled((id, open) => {
+    broadcastState();
+    if (open) broadcast('orion:navigate', `plugin:${id}`);
+  });
+  // A plugin build finished: say so, because you may have left the page while the agent worked
+  onJobFinished((job) => {
+    if (job.project !== 'Plugin workshop') return;
+    const built = job.status === 'done' && fs.existsSync(job.workdir) ? readWorkshopResults(job.workdir) : null;
+    const ok = Boolean(built && (built.plugins.length || built.servers.length));
+    holloNotification({
+      title: ok ? 'Your plugin is ready' : 'The plugin build stopped',
+      body: ok ? 'Install it from its card in the chat, or in Plugins → Make your own.' : 'Open Plugins → Make your own to see what happened.',
+      onClick: () => openMainWindow('plugins'),
+    });
+  });
   markInterruptedJobs();
   // Developer check: write a voice comparison (every engine that is set up) and carry on
   if (process.env.ORION_TTS_SAMPLES_DIR) {
@@ -2426,6 +2739,40 @@ app.whenReady().then(() => {
       callback(false);
     }
   });
+
+  // Meetings: a capture request from Hollo's own pages gets the screen (the interface drops the
+  // picture at once) with the computer's sound. Nothing else may capture the screen.
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const from = request.frame?.url || request.securityOrigin || '';
+    const ours = from.startsWith('file:') || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(from);
+    if (!ours) return callback({});
+    desktopCapturer
+      .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+      .then((sources) => callback(sources[0] ? { video: sources[0], audio: 'loopback' } : {}))
+      .catch(() => callback({}));
+  });
+
+  // Meetings: changes reach every window (and the phone); the tray shows that a recording runs
+  let meetingTimer: NodeJS.Timeout | null = null;
+  setMeetingsListener(() => {
+    if (meetingTimer) return;
+    meetingTimer = setTimeout(() => {
+      meetingTimer = null;
+      broadcast('orion:meetingsChanged', null);
+      const recording = listMeetings(5).some((m) => m.status === 'recording');
+      if (tray && !tray.isDestroyed()) {
+        if (isMac) tray.setTitle(recording ? ' ● REC' : '');
+        tray.setToolTip(recording ? 'Hollo — recording a meeting' : `Hollo — Your Personal AI (${isMac ? 'Cmd' : 'Ctrl'}+Shift+Space)`);
+      }
+    }, 250);
+  });
+  setMeetingsCommandSink((cmd) => {
+    openMainWindow('meetings');
+    // Give the window a moment to load if it was closed
+    setTimeout(() => mainWindow?.webContents.send('orion:meetingsCommand', cmd), 600);
+  });
+  setMeetingsFilesListener(() => broadcast('orion:meetingsFiles', null));
+  startMeetingWatchers();
 
   // Links (e.g. answer sources) open in the user's browser, never inside Hollo
   app.on('web-contents-created', (_e, contents) => {
@@ -2458,11 +2805,7 @@ app.whenReady().then(() => {
     if (!isMorningBriefRule(rule) && p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
     // Spoken aloud only if you're at the Mac (no talking to an empty room)
     broadcast('orion:automationResult', { ruleId: rule.id, name: rule.name, output, isBrief: isMorningBriefRule(rule), idleSeconds: powerMonitor.getSystemIdleTime() });
-    if (Notification.isSupported()) {
-      const n = new Notification({ title: `Hollo · ${rule.name}`, body: output.replace(/[*#_`]/g, '').slice(0, 220) });
-      n.on('click', () => openMainWindow('conversations'));
-      n.show();
-    }
+    holloNotification({ title: rule.name, body: output.replace(/[*#_`]/g, '').slice(0, 220), onClick: () => openMainWindow('conversations') });
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
@@ -2471,10 +2814,7 @@ app.whenReady().then(() => {
     ext.start?.({
       notify: (n) => {
         broadcast('orion:notice', n);
-        if (!Notification.isSupported()) return;
-        const note = new Notification({ title: `${assistantNameOf(getStore().getState())} · ${n.title}`, body: n.body });
-        note.on('click', () => openMainWindow('home'));
-        note.show();
+        holloNotification({ title: n.title, from: assistantNameOf(getStore().getState()), body: n.body, onClick: () => openMainWindow('home') });
       },
       broadcastState,
       broadcast,
@@ -2493,12 +2833,25 @@ app.whenReady().then(() => {
       broadcast('orion:notice', { title: watch.title, body: text, kind: 'watch' });
       const p = getStore().getState().privacy;
       if (p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
+      holloNotification({ title: watch.title, from: assistantNameOf(getStore().getState()), body: text.replace(/^🔔 .+\n/, '').slice(0, 220), onClick: () => openMainWindow('watches') });
+    },
+    // A helper reported: Hollo passes it on (the message is already in the chat); a notification only when it found something
+    onHelperReport: (helper, watch, text, alerted) => {
+      const name = assistantNameOf(getStore().getState());
+      broadcast('orion:notice', { title: `${name} · ${helper.name}`, body: text, kind: 'helper' });
+      if (!alerted) return;
+      // What a helper read in your chats never leaves this computer: Telegram only hears that it found something
+      void notifyOwner(watch?.chats?.length ? privateReportLine(helper) : `${helper.name} · ${text}`).catch((err) => console.warn('[Hollo helpers] telegram:', err));
+      const p = getStore().getState().privacy;
+      if (p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
       if (!Notification.isSupported()) return;
-      const n = new Notification({ title: `${assistantNameOf(getStore().getState())} · ${watch.title}`, body: text.replace(/^🔔 .+\n/, '').slice(0, 220) });
-      n.on('click', () => openMainWindow('watches'));
+      const n = new Notification({ title: `${name} · ${helper.name}`, body: text.slice(0, 220) });
+      n.on('click', () => openMainWindow('home'));
       n.show();
     },
   });
+  setHelpersChanged(broadcastState);
+  startHelperCodeReports();
   // "For you today" suggestions stay fresh in the background
   startRecommendationRefresher((set) => broadcast('orion:recommendations', set));
   if (process.platform === 'darwin') {
@@ -2506,6 +2859,13 @@ app.whenReady().then(() => {
     if (!dockIcon.isEmpty()) app.dock?.setIcon(dockIcon);
   }
   setupTray();
+  // Updates: counts this start (offers to go back after two failed starts of a new version) and
+  // checks GitHub Releases in the background
+  try {
+    await startUpdater({ onStatus: (s) => broadcast('orion:updateStatus', s) });
+  } catch (err) {
+    console.warn('[Hollo updates] could not start:', err);
+  }
   mainWindow = createMainWindow();
   widgetWindow = createWidgetWindow();
 
@@ -2526,11 +2886,21 @@ app.on('before-quit', () => {
   stopPrivateInbox();
   stopPackageTracker();
   stopWatches();
+  stopAllJobs();
   stopRemoteServer();
   stopLocalWhisper();
+  stopMeetingWatchers();
   mcpBridge.disposeAll();
 });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
 });
+
+/** "It reads: Parents 2B (WhatsApp). Only on this computer." */
+function chatsLine(watch: Watch, he: boolean): string {
+  if (!watch.chats?.length) return '';
+  const names = new Map(getStore().getState().inbox.chats.map((c) => [c.id, c.name]));
+  const list = watch.chats.map((id) => names.get(id) || id).join(', ');
+  return he ? `\nהוא קורא את: ${list}. רק כאן במחשב, עם מודל מקומי.` : `\nIt reads: ${list}. Only on this computer, with a local model.`;
+}

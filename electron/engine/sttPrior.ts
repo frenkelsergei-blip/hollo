@@ -23,3 +23,59 @@ export function recentUserTexts(conversations: Array<{ messages: Array<{ role: s
     .sort((a, b) => a.timestamp - b.timestamp)
     .map((m) => m.content);
 }
+
+type Msg = { role: string; content: string; timestamp: number };
+
+/** The language of a piece of text: Hebrew letters make it Hebrew, Latin letters alone English. */
+export function textLanguage(text: string): SttPrior {
+  const he = (text.match(/[֐-׿]/g) || []).length;
+  const en = (text.match(/[a-z]/gi) || []).length;
+  if (he === 0 && en === 0) return '';
+  return he >= en * 0.3 ? 'he' : 'en';
+}
+
+/**
+ * What you are most likely speaking right now. When Hollo has just spoken (its reply is the latest
+ * message, a few minutes old at most), you are answering it, so its language comes first: an English
+ * brief gets an English answer, even if you wrote in Hebrew earlier. Otherwise your own recent messages.
+ */
+export function speakingLanguage(conversations: Array<{ messages: Msg[] }>, now: number, replyWindowMs = 3 * 60_000): SttPrior {
+  let last: Msg | undefined;
+  for (const c of conversations) for (const m of c.messages) if (!last || m.timestamp > last.timestamp) last = m;
+  if (last && last.role === 'assistant' && now - last.timestamp < replyWindowMs) {
+    const lang = textLanguage(last.content);
+    if (lang) return lang;
+  }
+  return recentLanguage(recentUserTexts(conversations, now));
+}
+
+/** One recognizer's answer (Azure's Hebrew or English one) */
+export interface RecognizerResult {
+  ok: boolean;
+  text?: string;
+  confidence?: number;
+  error?: string;
+}
+
+
+/**
+ * Auto mode with Azure: Hebrew and English recognizers run in parallel. Their confidence scores are
+ * NOT comparable — the English recognizer happily returns confident gibberish for Hebrew speech —
+ * so the Hebrew result wins whenever it has real Hebrew words, unless English is clearly better.
+ */
+export function pickAzure<R extends RecognizerResult>(he: R, en: R, prior: SttPrior = ''): R | { ok: false; error: string } {
+  const heOk = he.ok && Boolean(he.text);
+  const enOk = en.ok && Boolean(en.text);
+  if (heOk && !enOk) return he;
+  if (enOk && !heOk) return en;
+  if (!heOk && !enOk) return he.error === 'no-speech' || en.error === 'no-speech' ? { ok: false, error: 'no-speech' } : he.ok ? en : he;
+  const heWords = (he.text!.match(/[\u0590-\u05FF]+/g) || []).length;
+  const totalWords = he.text!.split(/\s+/).filter(Boolean).length || 1;
+  const mostlyHebrew = heWords / totalWords >= 0.5;
+  // The Hebrew recognizer also writes English speech out in Hebrew letters ("רי מיינדנטר לי…"), so
+  // Hebrew's head start depends on what you're speaking, and turns into a handicap while the talk is in English
+  const edge = prior === 'en' ? -0.25 : 0.25;
+  if (mostlyHebrew) return (he.confidence || 0) + edge > (en.confidence || 0) ? he : en;
+  return (en.confidence || 0) >= (he.confidence || 0) ? en : he;
+}
+

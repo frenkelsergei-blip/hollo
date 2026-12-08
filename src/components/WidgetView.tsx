@@ -94,8 +94,10 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
   // Hollo's own suggestions, the same ones (and the same pacing log) as the main window's chat
   const suggestionsOn = state.appearance.widget?.suggestions !== false;
   const shortcutsChosen = state.appearance.widget?.shortcuts;
-  const nudges = useNudges(state, !suggestionsOn || busy || isListening || Boolean(input.trim()), (prompt) => void onSendPrompt(prompt));
   const lastAt = recentMessages.length ? recentMessages[recentMessages.length - 1].timestamp : 0;
+  // the talk going on now (last 20 minutes): suggestions then stay on its topic, as in the main window
+  const talk = lastAt && Date.now() - lastAt < 20 * 60_000 ? recentMessages.slice(-2).map((m) => m.content).join('\n') : '';
+  const nudges = useNudges(state, !suggestionsOn || busy || isListening || Boolean(input.trim()), (prompt) => void onSendPrompt(prompt), talk);
   const shownNudges = suggestionsOn ? nudges.shown.filter((x) => x.at >= lastAt || !recentMessages.length) : [];
 
   useEffect(() => {
@@ -274,9 +276,9 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             {nudges.chips.map((n) => {
               const Icon = NUDGE_ICON[n.icon];
               return (
-                <button key={n.key} type="button" dir="auto" onClick={() => void nudges.run(n, n.actions[0])}>
+                <button key={n.key} type="button" dir="auto" title={n.chipSub ? `${n.chip} · ${n.chipSub}` : n.chip} onClick={() => nudges.reveal(n.key)}>
                   <Icon size={14} strokeWidth={1.8} />
-                  <span>{n.chip}</span>
+                  <span>{n.chip}{n.chipSub && <small> · {n.chipSub}</small>}</span>
                 </button>
               );
             })}

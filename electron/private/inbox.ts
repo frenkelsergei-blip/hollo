@@ -8,6 +8,7 @@
  * Everything here runs on this computer. Message text is only ever given to LOCAL models
  * (quickLocalComplete / routeAndExecute with privateData). Nothing is sent anywhere.
  */
+import { holloNotification } from '../notify';
 import { Notification } from 'electron';
 import { getStore } from '../store';
 import { InboxItem, HolloAppState, PrivateChatInfo } from '../types';
@@ -17,6 +18,8 @@ import { whatsappSource } from './whatsapp';
 import { telegramSource } from './telegram';
 import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
 import { fitBatch } from '../engine/inboxBatch';
+import { isRelevant } from '../engine/relevance';
+import { eventDay } from '../engine/eventDates';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -75,12 +78,13 @@ export function inQuietHours(from: string, to: string, now = new Date()): boolea
   return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
 }
 
-function formatForModel(msgs: WaMessage[]): string {
+function formatForModel(msgs: WaMessage[], numbered = false): string {
   return msgs
-    .map((m) => {
+    .map((m, i) => {
       const d = new Date(m.at);
-      const stamp = d.toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      return `[${stamp}] ${m.sender}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`;
+      // the full date, with the year: relative words in a message count from the day it was sent
+      const stamp = `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${localIso(d)} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+      return `${numbered ? `#${i + 1} ` : ''}[${stamp}] ${m.sender}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`;
     })
     .join('\n');
 }
@@ -99,11 +103,6 @@ function calendarTable(today: Date): string {
 
 function localIso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function shiftDays(iso: string, days: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return localIso(new Date(y, m - 1, d + days));
 }
 
 /**
@@ -206,7 +205,7 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
 // ---------- Watched groups ----------
 
 interface Extracted {
-  items?: Array<{ type?: string; title?: string; date?: string; time?: string; detail?: string }>;
+  items?: Array<{ type?: string; title?: string; date?: string; time?: string; detail?: string; msg?: number; said?: string }>;
 }
 
 async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
@@ -224,11 +223,13 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       '- requests to the parents or to everyone (bring something, pay, sign, reply, volunteer)',
       '- deadlines and changes to the usual schedule',
       'Ignore greetings, thanks, chit-chat, photos and anything already over.',
-      `Dates: "Friday" or "this Friday" means the NEXT Friday on or after the day the message was sent — never an earlier one. Use this calendar:\n${calendarTable(today)}`,
-      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"short line in Hebrew","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","detail":"one short sentence in Hebrew"}]}',
+      'Dates: each message starts with the day it was SENT. "Tomorrow", "today", "tonight" and weekdays count from THAT day, not from today: "מחר" in a message sent on Monday means Tuesday, even if you read it on Tuesday.',
+      `"Friday" or "this Friday" means the next Friday on or after the day the message was sent. Calendar (today is the first line):\n${calendarTable(today)}`,
+      'For each item also give "msg": the number (#) of the message the day comes from, and "said": the exact words in that message that give the day and time, copied as written (e.g. "מחר ב-16:00", "ביום שישי", "12.12"). If a later message changes the day or time, use the later message.',
+      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"short line in Hebrew","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","detail":"one short sentence in Hebrew"}]}',
       'If there is nothing important, reply {"items":[]}.',
     ].join('\n'),
-    formatForModel(msgs),
+    formatForModel(msgs, true),
     120000
   );
   let raw = await ask();
@@ -246,12 +247,16 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   for (const it of parsed.items || []) {
     const title = String(it.title || '').trim().slice(0, 140);
     if (!title) continue;
-    let date = /^\d{4}-\d{2}-\d{2}$/.test(String(it.date || '')) ? String(it.date) : undefined;
-    // An event can't be before the message announcing it (the model picked last week's Friday): move it on a week
-    const sentDay = localIso(new Date(msgs[0].at));
-    while (date && date < sentDay) date = shiftDays(date, 7);
+    // The day, worked out from the words the message used and the day THAT message was sent (not from
+    // the model's own date: small models count "tomorrow" from today). No usable day → no date at all.
+    const src = Number.isInteger(it.msg) && it.msg! >= 1 && it.msg! <= msgs.length ? msgs[it.msg! - 1] : undefined;
+    const said = String(it.said || '').trim().slice(0, 120) || undefined;
+    const sentAt = src?.at ?? msgs[msgs.length - 1].at;
+    const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
+    let date = day?.date;
+    if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] date', { title, said, msg: it.msg, model: it.date, sent: new Date(sentAt).toString(), date, how: day?.how });
     // Already over — nothing to do about it
-    if (it.type === 'event' && date && date < localIso(new Date())) continue;
+    if (date && date < localIso(new Date())) continue;
     const time = /^\d{1,2}:\d{2}$/.test(String(it.time || '')) ? String(it.time) : undefined;
     const key = `${chat.id}|${title}|${date || ''}`;
     if (seen.has(key)) continue;
@@ -266,7 +271,8 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       title,
       detail: String(it.detail || '').trim().slice(0, 300) || undefined,
       at: cursor,
-      event: isEvent ? { title, date, time } : undefined,
+      event: isEvent ? { title, date, time, said, sentAt } : undefined,
+      due: !isEvent ? date : undefined,
       status: 'new',
       createdAt: now,
     });
@@ -380,13 +386,12 @@ function notifyNew(state: HolloAppState, items: InboxItem[]): void {
   const shown = items.filter((i) => i.status === 'new');
   if (!p.notify || shown.length === 0 || !Notification.isSupported() || inQuietHours(p.quietFrom, p.quietTo)) return;
   const first = shown[0];
-  const n = new Notification({
-    title: shown.length === 1 ? (first.kind === 'reply_nudge' ? `Hollo · ${SOURCE_NAME[first.source]}` : first.kind === 'pick' ? 'Hollo · Found for you' : `Hollo · ${first.chatName}`) : `Hollo · ${shown.length} things for you`,
+  holloNotification({
+    title: shown.length === 1 ? (first.kind === 'reply_nudge' ? SOURCE_NAME[first.source] : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
     body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),
     silent: false,
+    onClick: () => onOpen?.(),
   });
-  n.on('click', () => onOpen?.());
-  n.show();
 }
 
 async function scanInner(opts: { notify: boolean }): Promise<void> {
@@ -561,7 +566,7 @@ export async function privateContextFor(state: HolloAppState, prompt: string): P
   }
   const chats = state.inbox.chats.filter(readable(state));
   if (chats.length === 0) return lines.join('\n');
-  const waiting = state.inbox.items.filter((i) => i.kind === 'reply_nudge' && i.status === 'new');
+  const waiting = state.inbox.items.filter((i) => i.kind === 'reply_nudge' && isRelevant(i, now));
   lines.push('', 'Waiting for your reply:', ...(waiting.length ? waiting.map((i) => `- ${i.chatName} (${SOURCE_NAME[i.source]}): last message ${ago(i.at)}`) : ['- nobody']));
   const recent = chats.filter((c) => now - c.lastAt < 2 * DAY).slice(0, 25);
   lines.push(
@@ -569,7 +574,8 @@ export async function privateContextFor(state: HolloAppState, prompt: string): P
     'Recent chats (newest first):',
     ...recent.map((c) => `- ${c.name} (${SOURCE_NAME[c.source || 'whatsapp']}${c.isChannel ? ' channel' : c.isGroup ? ' group' : ''}): ${c.unread ? `${c.unread} unread, ` : ''}last message ${ago(c.lastAt)} from ${c.lastFromMe ? 'you' : 'them'}`)
   );
-  const groupItems = state.inbox.items.filter((i) => i.kind !== 'reply_nudge' && i.status === 'new').slice(0, 15);
+  // Only what still matters: an event that already happened is not "noted" any more
+  const groupItems = state.inbox.items.filter((i) => i.kind !== 'reply_nudge' && isRelevant(i, now)).slice(0, 15);
   if (groupItems.length) {
     lines.push('', 'Noted from the groups and channels you follow:', ...groupItems.map((i) => `- ${i.chatName}: ${i.title}${i.event?.date ? ` (${i.event.date}${i.event.time ? ' ' + i.event.time : ''})` : ''}${i.detail ? ` — ${i.detail}` : ''}`));
   }
@@ -582,4 +588,57 @@ export async function privateContextFor(state: HolloAppState, prompt: string): P
     }
   }
   return lines.join('\n');
+}
+
+// ---------- Helpers that read chats you picked ----------
+
+export interface ChatRead {
+  /** The new messages, formatted for a LOCAL model (empty when nothing new) */
+  material: string;
+  count: number;
+  /** Where each chat's next read starts */
+  cursors: Record<string, number>;
+  /** Chats that could not be read (source off, chat turned Off, needs access…) */
+  skipped: string[];
+}
+
+/**
+ * New messages from other people in the chats a helper reads, since its cursors. The text is
+ * private: only ever give it to a local model. A first read starts a day back, so a new helper
+ * doesn't dig through months of a group.
+ */
+export async function readChatsForHelper(state: HolloAppState, chatIds: string[], cursors: Record<string, number> = {}, budget = 9000): Promise<ChatRead> {
+  const off = new Set(state.privacy.offChats || []);
+  const enabled = { whatsapp: Boolean(state.privacy.whatsappEnabled), telegram: Boolean(state.privacy.telegramEnabled) };
+  const names = new Map(state.inbox.chats.map((c) => [c.id, c.name]));
+  const out: ChatRead = { material: '', count: 0, cursors: {}, skipped: [] };
+  const parts: string[] = [];
+  let left = budget;
+  for (const id of chatIds) {
+    if (off.has(id) || (!testSources && !enabled[sourceOf(id)])) {
+      out.skipped.push(id);
+      continue;
+    }
+    const since = cursors[id] ?? Date.now() - DAY;
+    let read: SourceMessage[];
+    try {
+      read = await readMessages(id, { sinceMs: since, limit: 200, fromSince: true });
+    } catch {
+      out.skipped.push(id);
+      continue;
+    }
+    const theirs = read.filter((m) => !m.fromMe && m.text.trim());
+    if (theirs.length === 0 || left < 200) {
+      out.cursors[id] = theirs.length === 0 && read.length ? read[read.length - 1].at : since;
+      continue;
+    }
+    const fit = fitBatch(theirs, read, since, (m) => formatForModel([m]).length, left);
+    out.cursors[id] = fit.cursor;
+    const text = formatForModel(fit.batch);
+    left -= text.length;
+    out.count += fit.batch.length;
+    parts.push(`## ${names.get(id) || id}\n${text}`);
+  }
+  out.material = parts.join('\n\n');
+  return out;
 }

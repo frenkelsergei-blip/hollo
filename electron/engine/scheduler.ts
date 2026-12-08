@@ -8,6 +8,7 @@ import { getTodayBrief } from './morning';
 import { clearWidgetCache, getWidgetData } from './widgetData';
 import { fetchFeedsDigest, readXProfile } from '../connectors/builtin/feeds';
 import { lastDue, recordRun } from './automationSchedule';
+import { addNote, helperBadge } from './helpers';
 
 /** The morning brief automation: delivered from today's brief (one brief a day, one voice). */
 export function isMorningBriefRule(rule: AutomationRule): boolean {
@@ -131,7 +132,7 @@ async function checkXProfile(rule: AutomationRule, profile: NonNullable<Automati
   }
 }
 
-function saveBriefing(draft: HolloAppState, name: string, output: string, timestamp: number, details: Pick<ChatMessage, 'routing' | 'sources'>) {
+function saveBriefing(draft: HolloAppState, name: string, output: string, timestamp: number, details: Pick<ChatMessage, 'routing' | 'sources' | 'helperReport'>) {
   let conv = draft.conversations.find((c) => c.id === BRIEFINGS_ID);
   if (!conv) {
     conv = { id: BRIEFINGS_ID, title: 'Briefings & automations', createdAt: timestamp, updatedAt: timestamp, messages: [] };
@@ -202,7 +203,16 @@ export async function runAutomationRule(ruleId: string, opts: { manual?: boolean
     r.lastError = undefined;
     const model = routing?.selectedModel;
     recordRun(r, { at: r.lastRunAt, ok: true, output, model: model ? model.displayName || model.modelName : undefined, manual: opts.manual });
-    saveBriefing(d, rule.name, output, Date.now(), { routing });
+    // A routine a helper runs (Pixel's morning AI news) is its report: in its name, and in its notebook
+    const helper = rule.helperId ? (d.helpers || []).find((h) => h.id === rule.helperId) : undefined;
+    let helperReport: ChatMessage['helperReport'];
+    if (helper) {
+      const at = Date.now();
+      helper.lastReport = { at, jobId: rule.id, jobTitle: rule.name, summary: output.slice(0, 600) };
+      addNote(helper, output.split('\n').find((l) => l.trim())?.slice(0, 200), at);
+      helperReport = { ...helper.lastReport, ...helperBadge(helper), status: 'reported' };
+    }
+    saveBriefing(d, helper ? `${helper.name} · ${rule.name}` : rule.name, output, Date.now(), { routing, helperReport });
   });
   return { ok: !usedOfflineFallback, output, rule, error: usedOfflineFallback ? output : undefined };
 }

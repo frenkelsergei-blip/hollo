@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Plug, Search, Settings, X } from 'lucide-react';
+import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
 import type { Conversation, NavView } from '../../types/hollo';
 
 /** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
@@ -7,7 +7,7 @@ import type { Conversation, NavView } from '../../types/hollo';
 export const PANEL_TABS: Array<{ label: string; view: NavView; also?: NavView[] }> = [
   { label: 'Today', view: 'dashboard' },
   { label: 'Discover', view: 'discover' },
-  { label: 'Routines', view: 'automations', also: ['watches'] },
+  { label: 'Routines', view: 'automations', also: ['watches', 'helpers'] },
 ];
 /** How many plugin screens can be pinned next to the fixed tabs */
 /** Pinned plugin tabs: up to 5 on the computer; the phone's bar shows up to 3, and what doesn't fit goes into More. */
@@ -28,7 +28,7 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
 export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean }
 
 /** Icons for the built-in plugins' screens (extension screens bring their own). */
-export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2 };
+export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic };
 
 /** The pinned plugin screens, in order: your choice, or the plugins' own default until you choose. */
 export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true) => {
@@ -46,6 +46,7 @@ export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undef
 export const PANEL_DESTINATIONS: Array<{ id: NavView; label: string }> = [
   ...PANEL_TABS.map((t) => ({ id: t.view, label: t.label })),
   { id: 'watches', label: 'Watches' },
+  { id: 'helpers', label: 'Helpers' },
   ...MORE.filter((m) => m.view !== 'system' && m.view !== 'plugins').map((m) => ({ id: m.view, label: m.label })),
 ];
 

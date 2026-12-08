@@ -23,6 +23,25 @@ function blobTexture(): THREE.CanvasTexture {
 
 export function getPresetPortraits(): Record<string, string> {
   if (cachedPortraits) return cachedPortraits;
+  const out = renderPortraits(COMPANION_PRESETS as unknown as Record<string, Record<string, string>>);
+  if (Object.keys(out).length) cachedPortraits = out;
+  return out;
+}
+
+const lookCache = new Map<string, string>();
+
+/** A portrait of any look (a helper's own character), cached by its parts. Empty when WebGL is off. */
+export function getLookPortrait(look: Record<string, string | undefined>): string {
+  const clean = Object.fromEntries(Object.entries(look).filter(([k, v]) => k !== 'preset' && typeof v === 'string')) as Record<string, string>;
+  const key = JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]));
+  const hit = lookCache.get(key);
+  if (hit) return hit;
+  const url = renderPortraits({ look: clean }).look || '';
+  if (url) lookCache.set(key, url);
+  return url;
+}
+
+function renderPortraits(looks: Record<string, Record<string, string>>): Record<string, string> {
 
   let renderer: THREE.WebGLRenderer;
   try {
@@ -84,7 +103,7 @@ export function getPresetPortraits(): Record<string, string> {
   scene.add(buddy.root);
 
   const out: Record<string, string> = {};
-  for (const [name, preset] of Object.entries(COMPANION_PRESETS)) {
+  for (const [name, preset] of Object.entries(looks)) {
     buddy.configure(preset);
     buddy.pose(0);
     const tall = buddy.shape.H + 0.6;
@@ -107,6 +126,5 @@ export function getPresetPortraits(): Record<string, string> {
   pmrem.dispose();
   renderer.dispose();
 
-  cachedPortraits = out;
   return out;
 }

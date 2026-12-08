@@ -3,10 +3,11 @@ import { CalendarPlus, Check, ChevronRight, ExternalLink, Inbox, Lock, Megaphone
 import { InboxItem, InboxKind, HolloAppState } from '../types/hollo';
 import { assistantNameOf } from '../utils/assistantName';
 import { chatOpenUrl } from '../../electron/engine/replyRules';
+import { isRelevant } from '../../electron/engine/relevance';
+import { extensionCalendarEvents } from '../extensions';
 
 export const isHebrewText = (s?: string): boolean => Boolean(s && /[\u0590-\u05FF]/.test(s));
 
-const PICK_MAX_AGE_MS = 48 * 3600_000;
 const KIND_PRIORITY: Record<InboxKind, number> = {
   reply_nudge: 0,
   group_event: 1,
@@ -60,16 +61,19 @@ export const INBOX_KIND: Record<InboxKind, { icon: GlyphIcon; tone: 'sage' | 'li
 
 export const inboxEnabled = (state: HolloAppState) => Boolean(state.privacy?.whatsappEnabled || state.privacy?.telegramEnabled);
 
-/** New items ordered by priority (replies → group updates → deals), expiring deals older than 48h. */
-export const pendingInbox = (state: HolloAppState, hidden?: Set<string>) => {
-  const now = Date.now();
+/**
+ * New items that still matter, ordered by priority (replies → group updates → deals). What no longer
+ * matters drops out here, for every place that shows them: an event whose day has passed, one already
+ * on the calendar, stale notes, deals older than two days (electron/engine/relevance.ts).
+ */
+export const pendingInbox = (state: HolloAppState, hidden?: Set<string>, now = Date.now()) => {
+  const calendar = extensionCalendarEvents(state);
   return (state.inbox?.items || [])
     .filter((i) => {
       if (i.status !== 'new' || hidden?.has(i.id)) return false;
       // A source you turned off shows nothing, not even what it found earlier (kept, not deleted)
       if ((i.source || 'whatsapp') === 'whatsapp' ? !state.privacy?.whatsappEnabled : !state.privacy?.telegramEnabled) return false;
-      if (i.kind === 'pick' && now - (i.at || i.createdAt) > PICK_MAX_AGE_MS) return false;
-      return true;
+      return isRelevant(i, now, calendar);
     })
     .sort((a, b) => {
       const pa = KIND_PRIORITY[a.kind] ?? 3;

@@ -23,7 +23,7 @@ import { reviewPlugin } from '../../../electron/engine/pluginWizard';
 import { PLUGIN_CATALOG, type CatalogEntry } from '../../../electron/engine/pluginCatalog';
 import { Chip, IC, ICs, Note, Panel, Toggle } from './SettingsKit';
 import { PLUGIN_ICON_DRAWINGS, pluginIconDrawing } from './pluginIcons';
-import { PluginFromFile, PluginWizard } from './PluginWizard';
+import { latestWorkshopJob, PluginFromFile, PluginWizard } from './PluginWizard';
 
 const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and houseplant tips to Discover', 'Let me search Hacker News from chat'];
 
@@ -253,14 +253,41 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
 }
 
 type Tab = 'installed' | 'store' | 'own';
+export type PluginPart = Tab;
 
-export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppState; phone?: boolean; onNavigate?: (v: NavView) => void }) {
+/** The Plugins page opens on this part next time (set when Settings or a notice sends you there) */
+export const PLUGINS_PAGE_TAB_KEY = 'hollo-plugins-page-tab';
+export function openPluginsPage(onNavigate: ((v: NavView) => void) | undefined, part: 'store' | 'own' | 'yours'): void {
+  try {
+    sessionStorage.setItem(PLUGINS_PAGE_TAB_KEY, part);
+  } catch {
+    // private mode: opens on its first tab
+  }
+  if (onNavigate) onNavigate('plugins');
+  else void window.hollo?.openMainWindow('plugins');
+}
+
+/**
+ * Plugins, in two places:
+ * - Settings → Plugins (`only` = 'installed'): what you have; on or off, icon, Suggest in chat, uninstall.
+ * - the Plugins page (`only` = 'store' or 'own'): getting more, from the Store or by making your own.
+ */
+export function PluginSettings({ state, phone, onNavigate, only }: { state: HolloAppState; phone?: boolean; onNavigate?: (v: NavView) => void; only?: Tab }) {
   // The Mac reads ~/.hollo/plugins; until it answers, the built-in list is known here
   const [list, setList] = useState<PluginList | null>(null);
-  const [tab, setTab] = useState<Tab>('installed');
+  const [tabState, setTab] = useState<Tab>(only || 'installed');
+  const tab = only || tabState;
   const [review, setReview] = useState<Editor>(null);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
+  // A plugin an agent built that you haven't installed yet: offered at the top of Installed
+  const built = latestWorkshopJob(state.codingJobs);
+  const [readyIds, setReadyIds] = useState<string[]>([]);
+  useEffect(() => {
+    setReadyIds([]);
+    if (!built || built.status !== 'done') return;
+    void window.hollo?.pluginBuildResults(built.id).then((r) => setReadyIds((r?.plugins || []).map((p) => p.id))).catch(() => undefined);
+  }, [built?.id, built?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = useCallback(() => {
     void window.hollo?.listPlugins?.().then(setList).catch(() => undefined);
   }, []);
@@ -294,7 +321,7 @@ export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppSt
   const edit = async (id: string) => {
     const json = await window.hollo?.pluginFile(id);
     if (json) {
-      setTab('own');
+      if (!only) setTab('own');
       setReview({ from: 'edit', json, replace: true });
     }
   };
@@ -311,7 +338,7 @@ export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppSt
   const installed_ = (msg: string) => {
     setReview(null);
     setMessage(msg);
-    setTab('installed');
+    if (!only) setTab('installed');
     void window.hollo?.reloadPlugins().then(refresh);
   };
   const row = (p: PluginStatus) => (
@@ -327,27 +354,37 @@ export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppSt
   const storeRow = ({ e, why }: { e: CatalogEntry; why: string }) => {
     const m = e.manifest as unknown as PluginManifest & { http?: unknown };
     return (
-      <StoreItem key={String(m.id)} icon={m.icon} name={String(m.name)} why={why} description={String(m.description)} where={landsIn(m)} phone={phone}
+      <StoreItem key={String(m.id)} icon={m.icon} name={String(m.name)} why={why} description={String(m.description)} where={landsIn(m)}
         onInstall={() => setReview({ from: 'catalog', json: JSON.stringify(e.manifest, null, 2) })} />
     );
   };
 
   return (
     <>
-      <p className="pm-core">
-        <b>Always there:</b> {CORE.join(' · ')}. <b>Plugins</b> add the rest: a screen, a Today card, topics in Discover, or things Hollo can do in chat.
-      </p>
-      <div className="cmp-subtabs pm-tabs" role="tablist" aria-label="Plugins">
+      {only !== 'store' && only !== 'own' && (
+        <p className="pm-core">
+          <b>Always there:</b> {CORE.join(' · ')}. <b>Plugins</b> add the rest: a screen, a Today card, topics in Discover, or things Hollo can do in chat.
+          {only === 'installed' && <> <button type="button" className="pm-link" onClick={() => openPluginsPage(onNavigate, 'store')}>Get more plugins, or make your own, on the Plugins page</button></>}
+        </p>
+      )}
+      {!only && <div className="cmp-subtabs pm-tabs" role="tablist" aria-label="Plugins">
         {([['installed', 'Installed', all.length], ['store', 'Store', storeCount], ['own', 'Make your own', 0]] as const).map(([id, label, n]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} data-on={tab === id ? 'true' : undefined} onClick={() => { setTab(id); setMessage(''); }}>
             {label}{n ? <span className="pm-tabs__n">{n}</span> : null}
           </button>
         ))}
-      </div>
+      </div>}
       {message && <Note>{message}</Note>}
 
       {tab === 'installed' && (
         <>
+          {only && review?.from === 'edit' && <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />}
+          {readyIds.filter((id) => !installed.has(id)).length > 0 && (
+            <Note tone="sage">
+              <Sparkles {...ICs} /> The plugin you asked for is built and waiting for you to review it.{' '}
+              <button type="button" className="pm-link" onClick={() => (only ? openPluginsPage(onNavigate, 'own') : setTab('own'))}>Review &amp; install</button>
+            </Note>
+          )}
           <Panel title="Installed" description="On or off, any time: off hides it and deletes nothing. Tap an icon to choose another.">
             <div className="pm-list">{shared.map(row)}</div>
           </Panel>
@@ -398,7 +435,7 @@ export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppSt
               {removedShown.length > 0 && <p className="pm-sub">Comes with Hollo</p>}
               {removedShown.map((m) => (
                 <StoreItem key={m.id} icon={m.icon} name={m.name} description={m.description} where={landsIn(m)} phone={phone}
-                  onInstall={() => { void window.hollo?.setBuiltinInstalled(m.id, true).then(() => { setMessage(`${m.name} is installed again and on.`); setTab('installed'); refresh(); }); }} />
+                  onInstall={() => { void window.hollo?.setBuiltinInstalled(m.id, true).then(() => { setMessage(`${m.name} is installed again and on.`); if (!only) setTab('installed'); refresh(); }); }} />
               ))}
               {rest.length > 0 && <p className="pm-sub">{suggested.length || removedShown.length ? 'More plugins' : 'Plugins'}</p>}
               {rest.map(storeRow)}
@@ -413,7 +450,7 @@ export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppSt
           {review && review.from !== 'catalog' ? (
             <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />
           ) : (
-            <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is installed; it shows under Installed → Personal.">
+            <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is installed; it shows under Plugins → Yours.">
               <PluginWizard state={state} phone={phone} onInstalled={installed_} onNavigate={onNavigate} />
             </Panel>
           )}

@@ -19,13 +19,20 @@ asks for one. Each job works on its own branch. Hollo reads two kinds of results
 ## 1. A plugin manifest (prefer this)
 
 \`plugins/<id>/plugin.json\`: one JSON object, no code. It can add Discover topics and actions on
-one web API. The full format is in HOLLO_PLUGINS.md (section "Plugin manifests"). Rules:
+one web API (plus up to 3 extra sites when one isn't enough). The full format is in HOLLO_PLUGINS.md (section "Plugin manifests"). Rules:
 
 - \`apiVersion\` 1, \`id\` lowercase letters, digits and dashes (2 to 41 characters).
-- \`http.baseUrl\` is the only site it may call; action paths start with \`/\`.
+- \`http.baseUrl\` is its main site; action paths start with \`/\`. A \`{name}\` in a path is filled
+  from the parameter of that name (\`"/teams/{team}/schedule"\` with \`{ "team": "por" }\`).
+- If the data really needs more than one site (for example one API is out of date for one league),
+  name up to 3 more in \`"http": { "sites": { "short_name": "https://…" } }\` and put
+  \`"site": "short_name"\` on the actions that use it. Prefer one site when one is good enough.
+- At most 20 actions: prefer a few general actions with parameters over one action per team or league.
 - Never put keys, tokens or passwords in it. If the API needs a key, Hollo asks the user for it
   (sent as \`Authorization: Bearer <key>\`).
-- Only use real, documented APIs. Check the API answers the way you expect (WebFetch or curl it) and that its data is current; say in the description if it is not live.
+- Only use real, documented APIs. Check the API answers the way you expect (WebFetch or curl it) and
+  that its data is current for what the user asked about (look at the dates). If one source is stale
+  for part of the request, find another for that part rather than shipping old data.
 
 ### A screen of its own
 
@@ -53,6 +60,23 @@ HTML page (inline CSS and JS, no external files, fonts or scripts). Hollo shows 
     \`--hollo-accent\`, \`--hollo-on-accent\`, \`--hollo-rule\`, \`--hollo-tint\`, \`--hollo-font\`, \`--hollo-serif\`.
   Keep it calm: generous spacing, rounded cards, no borders around chosen items, no other fonts.
 - It must work from 360px (a phone) to 1000px wide. Show a friendly line while loading and when a call fails.
+- \`localStorage\` and cookies don't work in the sandbox. To remember the user's choices (the teams
+  they follow, a city, a filter), use \`await hollo.storage.get("key")\` (null when unset),
+  \`await hollo.storage.set("key", value)\` (any JSON, 64 KB in all), \`hollo.storage.remove(key)\`.
+
+### Records of its own (a Space)
+
+When the user wants to keep track of something of their own (runs, expenses, books, a shopping
+list), give the plugin \`"data": { "collections": [ { "name", "label", "fields": [ { "name", "type",
+"label"?, "unit"?, "default"?, "required"?, "options"? } ] } ] }\` (types: text, number, date, bool,
+choice). Hollo keeps the records on the user's computer and the chat can add and read them by itself.
+If a ready-made screen is enough, use \`"screen": { "label": "…", "template": "tracker", "views": [ … ] }\`
+(views: stat, chart, table, checklist; see HOLLO_PLUGINS.md) and write no HTML. For a screen of
+your own, read and write the records in screen.html with:
+\`await hollo.data.list("runs", { from: "YYYY-MM-DD"?, to?, limit? })\` → \`{ entries, total, stats }\`
+(newest first; stats = sum/avg/min/max of number fields), \`hollo.data.add("runs", { km: 8 })\`,
+\`hollo.data.update("runs", id, { km: 9 })\`, \`hollo.data.remove("runs", id)\`, and redraw on
+\`hollo.onChange(load)\`, which fires when the chat or the phone changes them.
 
 ## 2. An MCP server (when it needs code)
 

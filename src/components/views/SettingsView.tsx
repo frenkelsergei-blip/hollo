@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
+import { Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, RefreshCw, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
 import { NavView, HolloAppState, ProviderHealth, ProviderId, SystemTelemetry } from '../../types/hollo';
 import { ModelRouterView } from './ModelRouterView';
 import { VoicePersonaSettings } from '../VoicePersonaSettings';
@@ -12,13 +12,14 @@ import { PersonalitySettings } from '../settings/PersonalitySettings';
 import { PhoneSettings } from '../settings/PhoneSettings';
 import { PrivateSettings } from '../settings/PrivateSettings';
 import { PluginSettings } from '../settings/PluginSettings';
+import { UpdateSettings } from '../settings/UpdateSettings';
 import { Page, PageHeader } from '../ui';
 import { PANEL_DESTINATIONS } from '../companion/CompanionPanel';
 import { Panel, Row, Rows, Toggle } from '../settings/SettingsKit';
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
-export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins';
+export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
 
 interface SettingsViewProps {
   state: HolloAppState;
@@ -45,14 +46,15 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'routing', label: 'Routing', icon: Route, title: 'Routing', description: 'Which model handles which kind of request, with privacy rules and fallbacks.' },
   { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'The look of Hollo, your companion, and the finer details of type and layout.' },
   { id: 'navigation', label: 'Navigation', icon: PanelLeft, title: 'Navigation', description: 'Choose shortcuts for the sidebar and phone tabs.' },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'Features not everyone uses, like Family hub and Needs you. Turn them on or off; each shows only when its source is connected.' },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'The plugins you have: turn them on or off, pick their icons, or remove them. Get more on the Plugins page.' },
   { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
   { id: 'phone', label: 'Phone pairing', icon: Smartphone, title: 'Phone pairing', description: 'Use Hollo from your phone — at home or anywhere — as a private app served by this computer.' },
   { id: 'device', label: 'This computer', icon: Monitor, title: 'This computer', description: 'Live status of your computer, local AI, permissions and Hollo’s data.' },
+  { id: 'updates', label: 'Updates', icon: RefreshCw, title: 'Updates', description: 'New versions of Hollo, and going back to the one before.' },
 ];
 
 /** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
-const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device'];
+const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device', 'updates'];
 const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS;
 const firstTab = (t?: SettingsTab): SettingsTab => (t && MENU.some((m) => m.id === t) ? t : 'general');
@@ -107,7 +109,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             );
           })}
         </nav>
-        {ON_PHONE && <p className="st-phone-note">AI models, Routing, Messages privacy and This computer: change these on your computer.</p>}
+        {ON_PHONE && <p className="st-phone-note">AI models, Routing, Messages privacy, This computer and Updates: change these on your computer.</p>}
 
         <div className="st-content" key={tab}>
           {tab === 'routing' && <ModelRouterView state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} embedded />}
@@ -127,7 +129,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
           {tab === 'navigation' && <NavigationSettings state={state} />}
           {tab === 'appearance' && <AppearanceSettings state={state} />}
-          {tab === 'plugins' && <PluginSettings state={state} onNavigate={onNavigate} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
+          {tab === 'updates' && <UpdateSettings />}
+          {tab === 'plugins' && <PluginSettings state={state} onNavigate={onNavigate} only="installed" phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
         </div>
       </div>
     </Page>

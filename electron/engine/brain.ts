@@ -204,7 +204,7 @@ async function findDuplicate(state: HolloAppState, fact: NewFact): Promise<Memor
   }
 }
 
-const AUTO_SOURCES = new Set(['conversation', 'chatgpt', 'projects', 'interview', 'import', 'extension']);
+const AUTO_SOURCES = new Set(['conversation', 'chatgpt', 'projects', 'interview', 'import', 'extension', 'meetings']);
 
 export async function saveFacts(facts: NewFact[], source: MemoryItem['source'], pinned = false): Promise<{ added: number; updated: number }> {
   // Learned knowledge goes into the maintained wiki pages; only notes you add yourself stay separate

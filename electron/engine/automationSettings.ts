@@ -24,6 +24,7 @@ export function applyAutomationSettings(settings: AutomationSettings, existing?:
   // "When something happens" isn't implemented: only rules that already have it may keep it
   if (settings.trigger === 'event' && existing?.trigger !== 'event') throw new Error('Choose a supported trigger.');
   const preferredModelId = settings.preferredModelId === undefined ? existing?.preferredModelId : settings.preferredModelId.trim() || undefined;
+  const helperId = settings.helperId === undefined ? existing?.helperId : settings.helperId.trim() || undefined;
   if (existing?.xProfile && !xHandle) throw new Error('Enter an X profile for this rule.');
   const promptTemplate = xHandle ? `https://x.com/${xHandle}` : settings.promptTemplate?.trim();
   if (!promptTemplate) throw new Error('Describe what this rule should do.');
@@ -43,6 +44,7 @@ export function applyAutomationSettings(settings: AutomationSettings, existing?:
     startsAt,
     connectorIds: xHandle ? ['feeds'] : [...new Set(settings.connectorIds)],
     preferredModelId,
+    helperId: xHandle ? undefined : helperId,
     runs: changedTarget ? undefined : existing?.runs,
     lastRunAt: changedTarget ? undefined : existing?.lastRunAt,
     lastResult: changedTarget ? undefined : existing?.lastResult,

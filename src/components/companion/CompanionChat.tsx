@@ -1,18 +1,23 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User } from 'lucide-react';
+import { ArrowUp, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet } from 'lucide-react';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
 import { PendingActionCards } from '../PendingActionCards';
+import { HelperReportCard } from '../helpers/HelperReportCard';
+import { HelperVisitor } from '../helpers/HelperVisitor';
 import { MicErrorText } from '../MicErrorText';
 import { HolloMark } from '../HolloMark';
 import { stamp } from '../../utils/stamp';
 import { NUDGE_ICON, NudgeLine, useNudges } from './Nudges';
 import { quickActionsOf } from '../../utils/quickActions';
 import { isBriefRequest, playTodayBrief } from '../../utils/brief';
-import type { ChatMessage, Conversation, OrbStatus, HolloAppState } from '../../types/hollo';
+import type { ChatFilePayload, ChatMessage, ChatImagePayload, Conversation, OrbStatus, HolloAppState } from '../../types/hollo';
+import { FILE_ACCEPT, MAX_FILES, MAX_PICTURES, isReadableFile, readDocument, readPicture } from '../../utils/pictures';
 
 /** How many turns stay fully visible; older ones fade back (they are still there when you scroll up). */
 const FRESH_MESSAGES = 2;
+/** a conversation counts as going on this long after its last message (suggestions then stay on its topic) */
+const TALK_MS = 20 * 60_000;
 /** How much history the always-on chat keeps on screen. */
 const SHOWN_MESSAGES = 24;
 
@@ -34,7 +39,7 @@ export interface CompanionChatProps {
   sendError?: string;
   night: boolean;
   panelOpen: boolean;
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string, images?: ChatImagePayload[], files?: ChatFilePayload[]) => Promise<void>;
   onCancel: () => void;
   onToggleListen: () => void;
   onNewChat: () => void;
@@ -63,7 +68,16 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
     <div className="cmp-msg__body" dir="auto">
       <MarkdownText content={msg?.content ?? text ?? ''} />
       {/* no sources or tool names under answers: the chat is questions and answers (ask for the source if you want it) */}
+      {msg?.helperReport && <HelperReportCard report={msg.helperReport} live={!old} />}
       {msg && conversationId && <PendingActionCards message={msg} conversationId={conversationId} />}
+      {/* a picture answer says who looked at it, so you always know if it left this computer */}
+      {msg?.vision && (
+        <span className="cmp-seen" data-cloud={msg.vision.local ? undefined : 'true'} dir={RTL.test(msg.content) ? 'rtl' : 'ltr'}>
+          {RTL.test(msg.content)
+            ? msg.vision.local ? `נקרא על המחשב הזה · ${msg.vision.label}` : `נשלח לענן · ${msg.vision.label}`
+            : msg.vision.local ? `Read on this computer · ${msg.vision.label}` : `Sent to the cloud · ${msg.vision.label}`}
+        </span>
+      )}
       {msg?.timestamp ? <time className="cmp-time" dateTime={new Date(msg.timestamp).toISOString()}>{stamp(msg.timestamp, RTL.test(msg.content))}</time> : null}
     </div>
   </div>
@@ -78,6 +92,33 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   sttError, notice, sendError, night, panelOpen, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, sheetNames = 'Today · Discover · Routines',
 }) => {
   const [draft, setDraft] = useState('');
+  // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
+  const [pics, setPics] = useState<ChatImagePayload[]>([]);
+  const [docs, setDocs] = useState<ChatFilePayload[]>([]);
+  const [picNote, setPicNote] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const addPictures = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+    const others = files.filter((f) => !images.includes(f));
+    setPicNote(null);
+    if (others.length) {
+      const ok = others.filter(isReadableFile);
+      if (ok.length < others.length) setPicNote('I can read pictures, PDF, Excel, Word, CSV and text files.');
+      const room = MAX_FILES - docs.length;
+      const read = await Promise.all(ok.slice(0, Math.max(0, room)).map((f) => readDocument(f).catch((err: Error) => { setPicNote(err.message); return null; })));
+      if (ok.length > room) setPicNote(`Up to ${MAX_FILES} files in one message.`);
+      setDocs((cur) => [...cur, ...read.filter((x): x is ChatFilePayload => Boolean(x))].slice(0, MAX_FILES));
+    }
+    if (!images.length) return;
+    const room = MAX_PICTURES - pics.length;
+    if (room <= 0) { setPicNote(`Up to ${MAX_PICTURES} pictures in one message.`); return; }
+    const read = await Promise.all(images.slice(0, room).map((f) => readPicture(f).catch(() => null)));
+    const ok = read.filter((x): x is ChatImagePayload => Boolean(x));
+    if (ok.length < Math.min(images.length, room)) setPicNote("Couldn't open that picture. Try a JPG or PNG.");
+    else if (images.length > room) setPicNote(`Up to ${MAX_PICTURES} pictures in one message.`);
+    setPics((cur) => [...cur, ...ok].slice(0, MAX_PICTURES));
+  };
   const threadRef = useRef<HTMLDivElement>(null);
   // History → a topic: show the chat from that moment on (it can be far back) and bring it into view
   const [jumpId, setJumpId] = useState<string | null>(null);
@@ -152,27 +193,39 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
 
   const submit = async (text: string) => {
     const clean = text.trim();
-    if (!clean || busy) return;
+    const withPics = pics;
+    const withDocs = docs;
+    if ((!clean && !withPics.length && !withDocs.length) || busy) return;
     setDraft('');
+    setPics([]);
+    setDocs([]);
+    setPicNote(null);
     try {
-      await onSend(clean);
+      await onSend(clean, withPics.length ? withPics : undefined, withDocs.length ? withDocs : undefined);
     } catch {
       setDraft((current) => current || clean);
+      setPics((current) => (current.length ? current : withPics));
+      setDocs((current) => (current.length ? current : withDocs));
     }
   };
 
   // Hollo's own suggestions during the day: in the chat as lines with buttons, the next ones as chips
-  const nudges = useNudges(state, busy || isListening || Boolean(draft.trim()), (prompt) => void submit(prompt));
+  // The talk going on right now: the last exchange, if it was in the last 20 minutes
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  const talk = last && Date.now() - last.timestamp < TALK_MS ? [lastUser?.content, last.role === 'assistant' ? last.content : ''].filter(Boolean).join('\n') : '';
+  const nudges = useNudges(state, busy || isListening || Boolean(draft.trim()), (prompt) => void submit(prompt), talk);
   // a new suggestion (or its result) comes into view like a new message, unless you are reading back
   useLayoutEffect(() => {
     const el = threadRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [nudges.shown.length, Object.keys(nudges.done).length]);
-  const nudgeChips = nudges.chips.map((n) => {
-    const a = n.actions[0];
-    return { label: n.chip, icon: NUDGE_ICON[n.icon], run: () => void nudges.run(n, a) };
-  });
-  const chips = [...nudgeChips, ...quickActionsOf(state).map((q) => ({
+  // A chip says what it is and when/where from; a tap brings the whole card into the chat, it never acts blind
+  const nudgeChips = nudges.chips.map((n) => ({
+    label: n.chip, sub: n.chipSub, icon: NUDGE_ICON[n.icon], run: () => { stick.current = true; nudges.reveal(n.key); },
+  }));
+  // Your own shortcuts are for starting something, not for the middle of a conversation
+  const chips = [...nudgeChips, ...(talk ? [] : quickActionsOf(state)).map((q) => ({
+    sub: undefined as string | undefined,
     label: q.label,
     icon: isBriefRequest(q.prompt) ? Sun : /today|week|plan|schedule|היום|שבוע/i.test(`${q.label} ${q.prompt}`) ? CalendarDays : Sparkles,
     run: () => (isBriefRequest(q.prompt) ? playTodayBrief() : void submit(q.prompt)),
@@ -197,7 +250,12 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   const firstName = (state.userName || '').trim().split(/\s+/)[0];
 
   return (
-    <section className="cmp-talk" aria-label={`Conversation with ${name}`}>
+    <section className="cmp-talk" aria-label={`Conversation with ${name}`} data-drop={dragging ? 'true' : undefined}
+      // drop a picture anywhere on the chat (desktop)
+      onDragOver={(e) => { if (Array.from(e.dataTransfer.items || []).some((i) => i.kind === 'file')) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); void addPictures(Array.from(e.dataTransfer.files || [])); }}>
+      {dragging && <div className="cmp-drop" aria-hidden><ImagePlus size={34} strokeWidth={1.5} /><span>Drop a picture or file to ask about it</span></div>}
       <header className="cmp-top">
         <div className="cmp-brand">
           <HolloMark size={30} color="currentColor" />
@@ -243,7 +301,18 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             <div className="cmp-msg cmp-msg--you" data-old={old ? 'true' : undefined} data-mid-id={m.id}
               dir={/^[^A-Za-z\u0590-\u05FF\u0600-\u06FF]*[\u0590-\u05FF\u0600-\u06FF]/.test(m.content) ? 'rtl' : 'ltr'}>
               <span className="cmp-msg__you" aria-hidden><User size={18} strokeWidth={1.7} /></span>
-              <p dir="auto">{m.content}<time className="cmp-time" dateTime={new Date(m.timestamp).toISOString()}>{stamp(m.timestamp, RTL.test(m.content))}</time></p>
+              <p dir="auto">{m.images?.length ? (
+                <span className="cmp-msg__pics">{m.images.map((img) => img.thumb
+                  ? <img key={img.id} src={img.thumb} alt="Attached picture" />
+                  : <span key={img.id} className="cmp-msg__pic-missing"><ImagePlus size={18} /></span>)}</span>
+              ) : null}{m.files?.length ? (
+                <span className="cmp-msg__files">{m.files.map((f, j) => (
+                  <span key={f.id || j} className="cmp-file" data-bad={f.error ? 'true' : undefined} title={f.error || f.name}>
+                    {f.kind === 'sheet' ? <FileSpreadsheet size={17} strokeWidth={1.7} /> : <FileText size={17} strokeWidth={1.7} />}
+                    <span dir="auto">{f.name}</span>
+                  </span>
+                ))}</span>
+              ) : null}{m.content}<time className="cmp-time" dateTime={new Date(m.timestamp).toISOString()}>{stamp(m.timestamp, RTL.test(m.content))}</time></p>
             </div>
             {after}
             </React.Fragment>
@@ -258,6 +327,24 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
       </div>
 
       <div className="cmp-dock">
+        {(pics.length > 0 || docs.length > 0 || picNote) && (
+          <div className="cmp-pics" aria-label="Pictures to send">
+            {pics.map((p, i) => (
+              <span key={i} className="cmp-pics__item">
+                <img src={p.thumb} alt={`Picture ${i + 1}`} />
+                <button type="button" aria-label="Remove picture" onClick={() => setPics((cur) => cur.filter((_, j) => j !== i))}><X size={14} strokeWidth={2.4} /></button>
+              </span>
+            ))}
+            {docs.map((d, i) => (
+              <span key={`d${i}`} className="cmp-file cmp-file--draft">
+                {/\.(xlsx|xlsm|csv|tsv)$/i.test(d.name) ? <FileSpreadsheet size={18} strokeWidth={1.7} /> : <FileText size={18} strokeWidth={1.7} />}
+                <span dir="auto">{d.name}</span>
+                <button type="button" aria-label="Remove file" onClick={() => setDocs((cur) => cur.filter((_, j) => j !== i))}><X size={13} strokeWidth={2.4} /></button>
+              </span>
+            ))}
+            {picNote && <span className="cmp-pics__note" role="alert">{picNote}</span>}
+          </div>
+        )}
         {(notice || (sttError && !isListening) || sendError) && (
           <p className="cmp-notice" role="alert" dir="auto">
             {sttError && !isListening ? <MicErrorText error={sttError} /> : notice || sendError}
@@ -275,14 +362,17 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             )}
           </div>
         ) : (
-          !last || last.role === 'assistant' ? (
+          (!last || last.role === 'assistant') && !pics.length && !docs.length ? (
             <div className="cmp-suggest" dir={last && RTL.test(last.content) ? 'rtl' : 'ltr'}>
               {chips.map((c) => {
                 const Icon = c.icon;
                 return (
-                  <button key={c.label} type="button" className="cmp-chip" dir={RTL.test(c.label) ? 'rtl' : 'ltr'} onClick={c.run}>
+                  <button key={c.label} type="button" className="cmp-chip" data-two={c.sub ? 'true' : undefined} dir={RTL.test(c.label) ? 'rtl' : 'ltr'} onClick={c.run}
+                    title={c.sub ? `${c.label} · ${c.sub}` : c.label}>
                     <Icon size={17} strokeWidth={1.7} />
-                    <span dir="auto">{c.label}</span>
+                    {c.sub ? (
+                      <span className="cmp-chip__two"><span dir="auto">{c.label}</span><small dir="auto">{c.sub}</small></span>
+                    ) : <span dir="auto">{c.label}</span>}
                   </button>
                 );
               })}
@@ -292,6 +382,8 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         <div className="cmp-ask-row">
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
+            {/* a helper that just reported pops up next to Hollo for a moment */}
+            <HelperVisitor messages={all} />
             {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}
             <span className="cmp-nametag" aria-hidden>
               <span className="cmp-nametag__name" dir="auto">{name}</span>
@@ -305,17 +397,29 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Talk to ${name}…`}
+              // paste a screenshot or a copied picture straight into the chat
+              onPaste={(e) => {
+                const files = Array.from(e.clipboardData?.files || []);
+                if (files.length) { e.preventDefault(); void addPictures(files); }
+              }}
+              placeholder={pics.length ? 'Ask about the picture…' : docs.length ? 'Ask about the file…' : `Talk to ${name}…`}
               aria-label={`Talk to ${name}`}
               autoComplete="off"
               dir="auto"
             />
+            {/* Attach a picture: on the phone this offers the camera and the photo library */}
+            <input ref={fileRef} type="file" accept={`image/*,${FILE_ACCEPT}`} multiple hidden
+              onChange={(e) => { void addPictures(Array.from(e.target.files || [])); e.target.value = ''; }} />
+            <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
+              aria-label="Add a picture or file" title="Add a picture or a file: PDF, Excel, Word… (you can also paste or drop one)">
+              <Paperclip size={22} strokeWidth={1.7} />
+            </button>
             {/* While Hollo listens, talks or is in a call this is a Stop button, like in other chat apps */}
             <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} data-stop={voiceActive || isListening ? 'true' : undefined}
               onClick={onToggleListen} aria-label={voiceActive || isListening ? 'Stop' : `Talk to ${name}`} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
               {voiceActive || isListening ? <Square size={20} fill="currentColor" strokeWidth={0} /> : <Mic size={27} strokeWidth={1.6} />}
             </button>
-            {draft.trim() && (
+            {(draft.trim() || pics.length > 0 || docs.length > 0) && (
               <button type="submit" className="cmp-ask__send" disabled={busy} aria-label="Send">
                 <ArrowUp size={21} strokeWidth={2} />
               </button>

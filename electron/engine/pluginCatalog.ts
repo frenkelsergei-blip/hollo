@@ -1,5 +1,5 @@
 /**
- * The plugin store: ready-made plugins you can add (Settings → Plugins → Plugin store). Installing
+ * The plugin store: ready-made plugins you can add (Plugins → Store). Installing
  * one writes it to ~/.hollo/plugins like any plugin you add, so it can be turned off or uninstalled.
  * More come as pull requests: add an entry here (docs/PLUGINS.md). Pure data, shared by the Mac and
  * the windows; every entry is checked by the tests.

@@ -6,6 +6,7 @@
  * to Israel Post and other local carriers). Free, no account. AliExpress ORDER numbers can't be
  * tracked without signing in — the tracking number is on the order page ("Track order").
  */
+import { holloNotification } from '../notify';
 import { Notification } from 'electron';
 import { getStore } from '../store';
 import { TrackedPackage } from '../types';
@@ -76,12 +77,11 @@ function notifyMoves(moved: TrackedPackage[]): void {
   const b = mins(quiet.quietTo);
   if (a <= b ? h >= a && h < b : h >= a || h < b) return;
   const p = moved[0];
-  const n = new Notification({
-    title: moved.length === 1 ? `Hollo · ${p.label || 'Your package'}` : `Hollo · ${moved.length} packages moved`,
+  holloNotification({
+    title: moved.length === 1 ? p.label || 'Your package' : `${moved.length} packages moved`,
     body: moved.length === 1 ? p.status : moved.map((m) => `${m.label || m.number}: ${m.status}`).join('\n'),
+    onClick: () => onOpen?.(),
   });
-  n.on('click', () => onOpen?.());
-  n.show();
 }
 
 /** Refresh the given (or all undelivered) packages. */

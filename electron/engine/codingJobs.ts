@@ -294,6 +294,7 @@ function notifySoon(): void {
 function jobHeadline(job: CodingJob): string {
   const he = /[֐-׿]/.test(job.task);
   const who = TOOL_LABEL[job.tool === 'local' ? 'codex' : job.tool] + (job.tool === 'local' ? (he ? ' (מודל מקומי)' : ' (local model)') : '');
+  if (job.status === 'done' && job.project === 'Plugin workshop') return he ? `${who} סיים לבנות את הפלאגין. אפשר להתקין אותו כאן למטה.` : `${who} built your plugin. Install it right here below.`;
   if (job.status === 'done') return he ? `${who} סיים לעבוד על ${job.project}.` : `${who} finished working on ${job.project}.`;
   if (job.status === 'error') return he ? `${who} נעצר עם שגיאה ב-${job.project}.` : `${who} stopped with an error on ${job.project}.`;
   if (job.status === 'stopped') return he ? `עצרתי את ${who} ב-${job.project}.` : `I stopped ${who} on ${job.project}.`;
@@ -319,6 +320,8 @@ export interface StartJobInput {
   inPlace?: boolean;
   /** A folder outside the projects folder (Help's plugin workshop); used instead of `project` */
   ref?: ProjectRef;
+  /** The helper that runs it (it reports when the job ends) */
+  helperId?: string;
 }
 
 async function prepareWorkdir(ref: ProjectRef, task: string): Promise<{ workdir: string; branch?: string; baseCommit?: string; notGit: boolean }> {
@@ -517,6 +520,7 @@ export async function startJob(input: StartJobInput): Promise<{ ok: boolean; sum
     updatedAt: now,
     steps: [{ at: now, kind: 'info', text: wd.branch ? `Working on branch ${wd.branch}` : 'Working in the project folder (not a git repository)' }],
     turns: 1,
+    ...(input.helperId ? { helperId: input.helperId } : {}),
   };
   const convId = input.conversationId && state.conversations.some((c) => c.id === input.conversationId) ? input.conversationId : state.activeConversationId;
   const msg: ChatMessage = { id: `msg-job-${now}`, role: 'assistant', timestamp: now, content: jobHeadline(job), codingJob: job };
@@ -570,6 +574,28 @@ export function stopJob(jobId: string, note?: string): { ok: boolean; summary: s
     if (running.get(jobId) === child) child.kill('SIGTERM');
   }, 6000);
   return { ok: true, summary: 'Stopping…' };
+}
+
+/**
+ * Hollo is quitting: stop every running job, so no agent keeps working where Hollo can't follow it
+ * (and two copies never work on the same build after a restart). Continue picks it up later.
+ */
+export function stopAllJobs(): void {
+  for (const [jobId, child] of running) {
+    updateJob(jobId, (j) => {
+      if (j.status === 'running' || j.status === 'starting') {
+        j.status = 'stopped';
+        j.endedAt = Date.now();
+      }
+      step(j, 'info', 'Hollo was closed while this ran. Continue it to pick up where it stopped.');
+    });
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // already gone
+    }
+  }
+  running.clear();
 }
 
 /** Remove a finished job's worktree (its branch stays, so nothing it made is lost). */

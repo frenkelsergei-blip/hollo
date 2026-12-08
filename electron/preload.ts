@@ -41,6 +41,8 @@ const holloApi = {
   setBuiltinInstalled: (id: string, installed: boolean): Promise<HolloAppState> => ipcRenderer.invoke('orion:setBuiltinInstalled', id, installed),
   pluginScreen: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginScreen', id),
   runPluginAction: (id: string, action: string, params?: Record<string, unknown>) => ipcRenderer.invoke('orion:runPluginAction', id, action, params),
+  pluginStorage: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginStorage', id, request),
+  pluginRecords: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginRecords', id, request),
   listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
   reloadPlugins: (): Promise<boolean> => ipcRenderer.invoke('orion:reloadPlugins'),
   openPluginsFolder: (): Promise<string> => ipcRenderer.invoke('orion:openPluginsFolder'),
@@ -177,6 +179,8 @@ const holloApi = {
     voiceMode?: boolean;
     requestId?: string;
     liveCall?: boolean;
+    images?: Array<{ mime: string; data: string; thumb?: string }>;
+    files?: Array<{ name: string; mime: string; data: string }>;
   }) => ipcRenderer.invoke('orion:sendMessage', payload),
 
   resolveAction: (conversationId: string, messageId: string, actionId: string, approve: boolean) =>
@@ -185,6 +189,41 @@ const holloApi = {
   /** The operating system (process.platform), for window chrome and platform words */
   platform: process.platform,
   invokeExtension: (name: string, ...args: unknown[]) => ipcRenderer.invoke(`orion:ext:${name}`, ...args),
+
+  // Meetings plugin (electron/engine/meetings.ts)
+  meetingsList: () => ipcRenderer.invoke('orion:meetings:list'),
+  meetingsGet: (id: string) => ipcRenderer.invoke('orion:meetings:get', id),
+  meetingsBegin: (opts: { title?: string; source: string; file?: string; startedAt?: number }) => ipcRenderer.invoke('orion:meetings:begin', opts),
+  meetingsAudio: (id: string, pcm: Uint8Array, at: number) => ipcRenderer.invoke('orion:meetings:audio', id, pcm, at),
+  meetingsFinish: (id: string, duration?: number) => ipcRenderer.invoke('orion:meetings:finish', id, duration),
+  meetingsSummarize: (id: string) => ipcRenderer.invoke('orion:meetings:summarize', id),
+  meetingsRename: (id: string, title: string) => ipcRenderer.invoke('orion:meetings:rename', id, title),
+  meetingsDelete: (id: string, withNote?: boolean) => ipcRenderer.invoke('orion:meetings:delete', id, withNote),
+  meetingsAddTasks: (id: string, indexes: number[]) => ipcRenderer.invoke('orion:meetings:addTasks', id, indexes),
+  meetingsSettings: (patch?: Record<string, unknown>) => ipcRenderer.invoke('orion:meetings:settings', patch),
+  meetingsPickFiles: () => ipcRenderer.invoke('orion:meetings:pickFiles'),
+  meetingsPickFolder: () => ipcRenderer.invoke('orion:meetings:pickFolder'),
+  meetingsPendingFiles: () => ipcRenderer.invoke('orion:meetings:pendingFiles'),
+  meetingsReadFile: (file: string) => ipcRenderer.invoke('orion:meetings:readFile', file),
+  meetingsSkipFile: (file: string) => ipcRenderer.invoke('orion:meetings:skipFile', file),
+  meetingsShowNote: (id: string) => ipcRenderer.invoke('orion:meetings:showNote', id),
+  meetingsCaptureStatus: () => ipcRenderer.invoke('orion:meetings:captureStatus'),
+  meetingsOpenCaptureSettings: () => ipcRenderer.invoke('orion:meetings:openCaptureSettings'),
+  onMeetingsChanged: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on('orion:meetingsChanged', handler);
+    return () => ipcRenderer.removeListener('orion:meetingsChanged', handler);
+  },
+  onMeetingsCommand: (cb: (cmd: { action: 'start' | 'stop'; title?: string }) => void) => {
+    const handler = (_e: unknown, cmd: { action: 'start' | 'stop'; title?: string }) => cb(cmd);
+    ipcRenderer.on('orion:meetingsCommand', handler);
+    return () => ipcRenderer.removeListener('orion:meetingsCommand', handler);
+  },
+  onMeetingsFiles: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on('orion:meetingsFiles', handler);
+    return () => ipcRenderer.removeListener('orion:meetingsFiles', handler);
+  },
 
   listConnectors: () => ipcRenderer.invoke('orion:listConnectors'),
   updateConnector: (connectorId: string, enabled: boolean, config: Record<string, unknown>) =>
@@ -217,6 +256,22 @@ const holloApi = {
   isWidgetPinned: (): Promise<boolean> => ipcRenderer.invoke('orion:isWidgetPinned'),
   openMainWindow: (view?: string) => ipcRenderer.invoke('orion:openMainWindow', view),
 
+  /** Settings → Updates (engine/appUpdate.ts) */
+  updates: {
+    status: () => ipcRenderer.invoke('orion:updates:status'),
+    check: () => ipcRenderer.invoke('orion:updates:check'),
+    download: () => ipcRenderer.invoke('orion:updates:download'),
+    install: () => ipcRenderer.invoke('orion:updates:install'),
+    rollback: () => ipcRenderer.invoke('orion:updates:rollback'),
+    setPrefs: (patch: { auto?: boolean; channel?: 'stable' | 'beta' }) => ipcRenderer.invoke('orion:updates:setPrefs', patch),
+    openBackups: () => ipcRenderer.invoke('orion:updates:openBackups'),
+    onStatus: (cb: (status: unknown) => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, s: unknown) => cb(s);
+      ipcRenderer.on('orion:updateStatus', handler);
+      return () => ipcRenderer.removeListener('orion:updateStatus', handler);
+    },
+  },
+
   onStateChanged: (cb: (state: HolloAppState) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, state: HolloAppState) => cb(state);
     ipcRenderer.on('orion:stateChanged', handler);
@@ -246,6 +301,11 @@ const holloApi = {
     const handler = (_e: Electron.IpcRendererEvent, set: unknown) => cb(set);
     ipcRenderer.on('orion:recommendations', handler);
     return () => ipcRenderer.removeListener('orion:recommendations', handler);
+  },
+  onPluginDataChanged: (cb: (id: string) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, id: string) => cb(id);
+    ipcRenderer.on('orion:pluginDataChanged', handler);
+    return () => ipcRenderer.removeListener('orion:pluginDataChanged', handler);
   },
   onNavigate: (cb: (view: string) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, view: string) => cb(view);

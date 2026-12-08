@@ -6,6 +6,28 @@
  */
 import { PLUGIN_API_VERSION } from './plugins';
 import type { UserPlugin } from './userPluginManifest';
+import { PLUGIN_ICON_NAMES } from './pluginIcons';
+
+const HOLLO_NAME = 'Hollo';
+
+/** A Space: a plugin that keeps the user's own records, with a ready-made screen. Shared by the
+ *  wizard and by "build me a … tracker" in chat. */
+export const SPACE_RULES = `
+When the user wants to keep track of something of their own (a tracker, a log, a list, a goal: runs, expenses, books, habits, shopping), give the plugin records and a ready-made screen instead of http:
+  "data": { "collections": [ { "name": "runs", "label": "Runs", "fields": [
+    { "name": "date", "type": "date", "default": "today" },
+    { "name": "km", "type": "number", "unit": "km", "required": true },
+    { "name": "minutes", "type": "number", "unit": "min" },
+    { "name": "feeling", "type": "choice", "options": ["great", "ok", "hard"] },
+    { "name": "notes", "type": "text" } ] } ] },
+  "screen": { "label": "Half marathon", "template": "tracker", "views": [
+    { "type": "stat", "collection": "runs", "field": "km", "agg": "max", "goal": 21.1, "label": "Longest run" },
+    { "type": "stat", "collection": "runs", "field": "km", "agg": "sum", "period": "week", "label": "Distance" },
+    { "type": "chart", "collection": "runs", "field": "km", "agg": "sum", "by": "week", "label": "Km per week" },
+    { "type": "table", "collection": "runs", "label": "Runs" } ] }
+- Field types: text, number, date, bool, choice (with "options"). Names are lowercase_with_underscores. Give a date field "default": "today" when entries happen on a day. Units go in "unit".
+- Views: "stat" (a number: agg sum, count, avg, max, min or last; optional "goal" draws a progress bar; optional "period" week or month), "chart" (bars by day, week or month), "table" (entries with an add form), "checklist" (a collection with a text field and a bool field, like a to-do or shopping list). Put the 1 to 3 most useful stats first, then a chart if numbers change over time, then the table.
+- Up to 6 collections and 20 fields each; usually one collection is enough. Labels and option values may be in the user's language.`;
 
 export const PLUGIN_WIZARD_SYSTEM = `You write plugins for Hollo, a personal assistant app. A plugin is ONE JSON object (a manifest), no code.
 Answer with the JSON object only: no prose, no markdown fences.
@@ -31,7 +53,13 @@ Rules:
 - Use "http" only for a real, public, documented API you are sure exists and that needs no key, or one the user named. All actions must be on that one baseUrl; paths start with "/". GET parameters go in paramsSchema.
 - Never put keys, tokens or passwords in the manifest. If the API needs a key, the user adds it later in Hollo's settings.
 - Leave out "http" entirely when only Discover topics are needed. Leave out anything you are unsure of.
-- Write names and descriptions in English; topics may use the user's language.`;
+- Write names and descriptions in English; topics may use the user's language.
+${SPACE_RULES}`;
+
+export const SPACE_SYSTEM = `You make "Spaces" for Hollo, a personal assistant app: a small tracker or list the user fills in, kept on their computer. Answer with ONE JSON object only (a plugin manifest): no prose, no markdown fences.
+{ "apiVersion": ${PLUGIN_API_VERSION}, "id": "lowercase-with-dashes (2-40 chars, in English)", "name": "Short name (the user's language is fine)", "description": "One sentence", "version": "1.0.0", "icon": "one of: ${PLUGIN_ICON_NAMES.join(', ')} (optional)", "data": { … }, "screen": { "label": "…", "template": "tracker", "views": [ … ] } }
+No "http" and no "discoverTopics".
+${SPACE_RULES}`;
 
 export const pluginWizardUser = (description: string) => `What the user wants:\n${description.trim().slice(0, 1500)}`;
 
@@ -77,16 +105,19 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
   const access: string[] = [];
   const topics = (p.discoverTopics || []).map((t) => (typeof t === 'string' ? t : t.label));
   if (topics.length) adds.push(`Discover topics: ${topics.join(', ')}`);
-  if (p.screen) adds.push(`A screen of its own, “${p.screen.label}” (in Plugins; you can pin it)`);
+  if (p.data) adds.push(`Records of your own, kept on this computer: ${p.data.collections.map((c) => `${c.label} (${c.fields.map((f) => f.label).join(', ')})`).join('; ')}. ${HOLLO_NAME} can add, read and change them from chat`);
+  if (p.screen) adds.push(p.screen.template ? `A ready-made screen, “${p.screen.label}” (${p.screen.views?.map((v) => v.label).join(', ')}; in Plugins, and you can pin it)` : `A screen of its own, “${p.screen.label}” (in Plugins; you can pin it)`);
   if (p.http) {
     for (const a of p.http.actions) adds.push(`Chat action "${a.name}": ${a.description}`);
-    const site = p.http.baseUrl ? new URL(p.http.baseUrl).host : 'an address you set in Connections';
+    const hosts = [...(p.http.baseUrl ? [new URL(p.http.baseUrl).host] : p.http.actions.some((a) => !a.site) ? ['an address you set in Connections'] : []), ...Object.values(p.http.sites || {}).map((u) => new URL(u).host)];
+    const site = hosts.length > 1 ? `${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}` : hosts[0];
     access.push(`Calls ${site} only, and only with the ${p.http.actions.length === 1 ? 'action' : `${p.http.actions.length} actions`} above (${p.http.actions.map((a) => `${a.method || 'POST'} ${a.path || '/'}`).join(', ')}).`);
     access.push(p.screen ? 'From chat, each call waits for your OK. Its screen can only read (GET actions), through Hollo.' : 'Each call waits for your OK in chat.');
   } else {
-    access.push(p.screen ? 'Calls nothing.' : 'Calls nothing: it only adds topics to Discover.');
+    access.push(p.screen || p.data ? 'Calls nothing on the internet.' : 'Calls nothing: it only adds topics to Discover.');
   }
-  if (p.screen) access.push('Its screen runs closed off: no internet of its own and no access to the rest of Hollo.');
+  if (p.data) access.push('Its records stay in a file on this computer; deleting an entry from chat waits for your OK. Uninstalling with “Also delete its data” removes them.');
+  if (p.screen) access.push('Its screen runs closed off: no internet of its own and no access to the rest of Hollo. It can keep its own settings (up to 64 KB), which are deleted when you uninstall it.');
   access.push('Installed turned off; you turn it on in Settings → Plugins.');
   if (p.ignored?.length) access.push(`Left out: ${p.ignored.join('; ')}.`);
   return { title: `${p.name} ${p.version}`, adds, access };

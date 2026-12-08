@@ -1,7 +1,7 @@
 import { extensions } from '../extensions';
 import { app } from 'electron';
 import fs from 'fs';
-import { recentLanguage, recentUserTexts } from '../engine/sttPrior';
+import { pickAzure, speakingLanguage, type SttPrior } from '../engine/sttPrior';
 import path from 'path';
 import { HolloAppState } from '../types';
 import { transcribeLocal } from './localWhisper';
@@ -56,34 +56,14 @@ async function recognizeAzure(state: HolloAppState, wav: Buffer, lang: 'he-IL' |
   return { ok: true, lang, text, confidence: best?.Confidence ?? 0 };
 }
 
-const HEBREW = /[\u0590-\u05FF]/;
-
-/**
- * Auto mode with Azure: Hebrew and English recognizers run in parallel. Their confidence scores are
- * NOT comparable — the English recognizer happily returns confident gibberish for Hebrew speech —
- * so the Hebrew result wins whenever it has real Hebrew words, unless English is clearly better.
- */
-function pickAzure(he: SttResult, en: SttResult): SttResult {
-  const heOk = he.ok && Boolean(he.text);
-  const enOk = en.ok && Boolean(en.text);
-  if (heOk && !enOk) return he;
-  if (enOk && !heOk) return en;
-  if (!heOk && !enOk) return he.error === 'no-speech' || en.error === 'no-speech' ? { ok: false, error: 'no-speech' } : he.ok ? en : he;
-  const heWords = (he.text!.match(/[\u0590-\u05FF]+/g) || []).length;
-  const totalWords = he.text!.split(/\s+/).filter(Boolean).length || 1;
-  const mostlyHebrew = heWords / totalWords >= 0.5;
-  if (mostlyHebrew && (en.confidence || 0) < (he.confidence || 0) + 0.25) return he;
-  return (en.confidence || 0) >= (he.confidence || 0) ? en : he;
-}
-
-async function transcribeAzure(state: HolloAppState, wav: Buffer): Promise<SttResult> {
+async function transcribeAzure(state: HolloAppState, wav: Buffer, prior: SttPrior = ''): Promise<SttResult> {
   if (!state.credentials.azureSpeechKey || !state.credentials.azureSpeechRegion) {
     return { ok: false, error: 'Voice input needs Azure Speech — connect it in Settings → Voice.' };
   }
   const mode = state.voice.sttLang || 'auto';
   if (mode !== 'auto') return recognizeAzure(state, wav, mode);
   const [he, en] = await Promise.all([recognizeAzure(state, wav, 'he-IL'), recognizeAzure(state, wav, 'en-US')]);
-  return pickAzure(he, en);
+  return pickAzure(he, en, prior);
 }
 
 /** Per-utterance diagnostics on this computer only: voice.log in the app's logs folder */
@@ -125,8 +105,9 @@ function logUtterance(wav: Buffer, engine: string, ms: number, res: SttResult, n
 export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promise<SttResult> {
   const mode = state.voice.sttLang || 'auto';
   const t0 = Date.now();
-  // The language you've been speaking lately: English audio in the recording mustn't flip a Hebrew talk
-  const prior = mode === 'auto' ? recentLanguage(recentUserTexts(state.conversations || [], Date.now())) : '';
+  // The language you're speaking: the one Hollo just answered in, else yours lately. English audio in
+  // the recording mustn't flip a Hebrew talk, and an English answer mustn't come out in Hebrew letters
+  const prior = mode === 'auto' ? speakingLanguage(state.conversations || [], Date.now()) : '';
   const local = await transcribeLocal(wav, mode, prior);
   if (local.ok) {
     const res: SttResult = local.text
@@ -151,8 +132,8 @@ export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promi
   const openaiKey = state.credentials.openaiApiKey?.trim();
   if (azureReady || !openaiKey) {
     try {
-      const res = await transcribeAzure(state, wav);
-      logUtterance(wav, 'azure', Date.now() - t1, res, tried.join('; '));
+      const res = await transcribeAzure(state, wav, prior);
+      logUtterance(wav, 'azure', Date.now() - t1, res, [`prior=${prior || '-'}`, ...tried].join('; '));
       if (res.ok || !openaiKey) return res;
       tried.push(`azure: ${res.error}`);
     } catch (err) {
@@ -167,7 +148,7 @@ export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promi
 }
 
 /** POST /v1/audio/transcriptions (OpenAI, or a local server with the same API) */
-async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: string, wav: Buffer, mode: 'auto' | 'he-IL' | 'en-US'): Promise<SttResult> {
+async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: string, wav: Buffer, mode: 'auto' | 'he-IL' | 'en-US', timeoutMs = 30000): Promise<SttResult> {
   try {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
@@ -175,7 +156,7 @@ async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: s
     form.append('response_format', 'json');
     if (mode !== 'auto') form.append('language', mode.slice(0, 2));
     const url = `${baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/transcriptions`;
-    const res = await fetch(url, { method: 'POST', body: form, headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(30000) });
+    const res = await fetch(url, { method: 'POST', body: form, headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { ok: false, error: `Speech recognition failed (HTTP ${res.status})` };
     const data = (await res.json()) as { text?: string; language?: string };
     const text = (data.text || '').trim();
@@ -185,4 +166,45 @@ async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: s
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/**
+ * Speech recognition for a piece of a meeting (up to ~30 s). Private by default: local Whisper,
+ * then a speech server you run yourself. The audio goes to a cloud recognizer (Azure Speech, then
+ * OpenAI) only when you allowed it for meetings. No name fixes and no voice.log line: a meeting is
+ * not a question to Hollo.
+ */
+export async function transcribeMeetingAudio(state: HolloAppState, wav: Buffer, allowCloud: boolean, prior: '' | 'he' | 'en' = ''): Promise<SttResult & { engine?: string }> {
+  const mode = state.voice.sttLang || 'auto';
+  const tried: string[] = [];
+  const local = await transcribeLocal(wav, mode, prior, 90000);
+  if (local.ok) return local.text ? { ok: true, text: local.text, lang: local.lang, confidence: 1, engine: 'local Whisper' } : { ok: false, error: 'no-speech', engine: 'local Whisper' };
+  tried.push(`local Whisper: ${local.error}`);
+  const server = state.voice.sttServerUrl?.trim();
+  if (server) {
+    const res = await transcribeOpenAiCompatible(server, '', state.voice.sttServerModel?.trim() || 'whisper-1', wav, mode, 120000);
+    if (res.ok || res.error === 'no-speech') return { ...res, engine: 'your speech server' };
+    tried.push(`your speech server: ${res.error}`);
+  }
+  if (allowCloud) {
+    if (state.credentials.azureSpeechKey && state.credentials.azureSpeechRegion) {
+      try {
+        const res = await transcribeAzure(state, wav);
+        if (res.ok || res.error === 'no-speech') return { ...res, engine: 'Azure Speech' };
+        tried.push(`Azure: ${res.error}`);
+      } catch (err) {
+        tried.push(`Azure: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    const openaiKey = state.credentials.openaiApiKey?.trim();
+    if (openaiKey) {
+      const res = await transcribeOpenAiCompatible('https://api.openai.com', openaiKey, 'gpt-4o-mini-transcribe', wav, mode, 120000);
+      if (res.ok || res.error === 'no-speech') return { ...res, engine: 'OpenAI' };
+      tried.push(`OpenAI: ${res.error}`);
+    }
+  }
+  return {
+    ok: false,
+    error: `No speech recognition for meetings. ${tried.join('; ')}.${allowCloud ? '' : ' Install local Whisper (macOS), add your own speech server in Settings → Voice, or allow cloud recognition for meetings.'}`,
+  };
 }

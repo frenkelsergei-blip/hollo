@@ -175,6 +175,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const [xHandle, setXHandle] = useState('');
   const [connectorIds, setConnectorIds] = useState<string[]>([]);
   const [modelId, setModelId] = useState('');
+  const [helperId, setHelperId] = useState('');
   const [runningId, setRunningId] = useState<string | null>(null);
   const [editing, setEditing] = useState<AutomationRule>();
   const [creating, setCreating] = useState(false);
@@ -196,6 +197,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
     setPromptTemplate(rule?.promptTemplate || '');
     setConnectorIds(rule?.connectorIds || []);
     setModelId(rule?.preferredModelId || '');
+    setHelperId(rule?.helperId || '');
     setSchedule(timing);
     setWhen(!timing ? MANUAL : PRESETS.some((item) => item.cron === timing) ? timing : CUSTOM);
     setStartsAt(asLocalInput(rule?.startsAt));
@@ -238,6 +240,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
       enabled,
       xHandle: xWatch ? xHandle.trim() : undefined,
       preferredModelId: xWatch ? undefined : modelId,
+      helperId: xWatch ? undefined : helperId,
     };
     setFormError('');
     setSaving(true);
@@ -686,6 +689,14 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                           ))}
                         </select>
                       </Field>
+                      {(state.helpers || []).length > 0 && (
+                        <Field label="Run by a helper" hint={helperId ? 'Its result comes as this helper’s report, and goes into its notebook.' : `${assistant} runs it itself.`}>
+                          <select className="auto-select" value={helperId} onChange={(e) => setHelperId(e.target.value)}>
+                            <option value="">No helper</option>
+                            {(state.helpers || []).map((h) => <option key={h.id} value={h.id}>{h.name} · {h.role}</option>)}
+                          </select>
+                        </Field>
+                      )}
                       <fieldset className="auto-source-options">
                         <legend>Data sources</legend>
                         {[...new Set([...DATA_SOURCES, ...connectorIds])].map((id) => (

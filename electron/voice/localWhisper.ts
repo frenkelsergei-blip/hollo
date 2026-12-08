@@ -143,7 +143,7 @@ export interface LocalSttResult {
 }
 
 /** Transcribe a 16 kHz mono WAV. lang: 'auto' detects Hebrew vs English. */
-export async function transcribeLocal(wav: Buffer, lang: 'auto' | 'he-IL' | 'en-US', prior: '' | 'he' | 'en' = ''): Promise<LocalSttResult> {
+export async function transcribeLocal(wav: Buffer, lang: 'auto' | 'he-IL' | 'en-US', prior: '' | 'he' | 'en' = '', timeoutMs = 30000): Promise<LocalSttResult> {
   if (!ready && !(await startLocalWhisper())) return { ok: false, error: 'Local Whisper is not available' };
   const q = lang === 'he-IL' ? 'he' : lang === 'en-US' ? 'en' : 'auto';
   try {
@@ -151,7 +151,7 @@ export async function transcribeLocal(wav: Buffer, lang: 'auto' | 'he-IL' | 'en-
       method: 'POST',
       headers: { 'Content-Type': 'audio/wav' },
       body: new Uint8Array(wav),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const data = (await res.json()) as { ok: boolean; text?: string; lang?: string; ms?: number; error?: string; pEnglish?: number; decodes?: number };
     if (!data.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };

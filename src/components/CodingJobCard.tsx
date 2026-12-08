@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Check, AlertCircle, Square, Loader2, GitBranch, CornerDownLeft, FolderMinus, PauseCircle } from 'lucide-react';
+import { Check, AlertCircle, Square, Loader2, GitBranch, CornerDownLeft, FolderMinus, PauseCircle, Package } from 'lucide-react';
+import { parseUserPlugin, pluginScreenView } from '../../electron/engine/userPluginManifest';
+import { reviewPlugin } from '../../electron/engine/pluginWizard';
+import type { WorkshopPlugin } from '../../electron/engine/pluginWorkshop';
 import type { CodingJob } from '../types/hollo';
 import { MarkdownText } from './MarkdownText';
 import { Button } from './ui';
@@ -91,6 +94,7 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
         <div className="job-card__summary" dir="auto"><MarkdownText content={job.summary} /></div>
       )}
       {job.changes && !live && <pre className="job-card__changes orion-scroll">{job.changes}</pre>}
+      {job.project === 'Plugin workshop' && job.status === 'done' && <BuiltPlugins jobId={job.id} />}
       {canContinue && (
         <form className="job-card__reply" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) void run('continue_job', { jobId: job.id, message: reply }); }}>
           <input dir="auto" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Tell it what to do next…" aria-label="Next instruction" />
@@ -104,6 +108,92 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
           )}
         </form>
       )}
+      {note && <p className="job-card__note" role="alert">{note}</p>}
+    </div>
+  );
+};
+
+/**
+ * What a plugin build made, right on its card (in the chat and on the Make your own page): what it
+ * adds and which sites it calls, and one button that installs it, turns it on and opens it.
+ */
+const BuiltPlugins: React.FC<{ jobId: string }> = ({ jobId }) => {
+  const [plugins, setPlugins] = useState<WorkshopPlugin[] | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [installed, setInstalled] = useState<string[]>([]);
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const [shown, setShown] = useState('');
+  useEffect(() => {
+    void window.hollo?.pluginBuildResults(jobId).then((r) => {
+      setPlugins(r?.plugins || []);
+      setProblems(r?.problems || []);
+    }).catch(() => setPlugins([]));
+    void window.hollo?.listPlugins?.().then((l) => setInstalled((l?.plugins || []).map((p) => p.id))).catch(() => undefined);
+  }, [jobId]);
+  if (!plugins) return null;
+  if (!plugins.length) return problems.length ? <p className="job-card__note">{problems[0]}</p> : null;
+
+  const install = async (p: WorkshopPlugin, view?: string) => {
+    setBusy(p.id);
+    setNote('');
+    const r = await window.hollo?.installPlugin(p.json, { enable: true, screenHtml: p.screen }).catch(() => null);
+    setBusy('');
+    if (!r?.ok) {
+      setNote(r?.error || 'Could not install it.');
+      return;
+    }
+    setInstalled((ids) => [...ids, p.id]);
+    await window.hollo?.reloadPlugins?.();
+    // On the phone there's no Mac window to open: move this app instead
+    if ((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__) window.dispatchEvent(new CustomEvent('orion:navigate', { detail: view || 'plugins' }));
+    else void window.hollo?.openMainWindow(view || 'plugins');
+  };
+
+  return (
+    <div className="job-card__built">
+      {plugins.map((p) => {
+        let parsed: ReturnType<typeof parseUserPlugin> | null = null;
+        try {
+          parsed = parseUserPlugin(JSON.parse(p.json), '');
+        } catch {
+          parsed = { error: 'Its plugin.json is not valid JSON.' };
+        }
+        if ('error' in parsed) {
+          return <p key={p.id} className="job-card__note" role="alert">{p.id}: can’t be installed yet. {parsed.error}</p>;
+        }
+        const plugin = parsed.plugin;
+        const review = reviewPlugin(plugin);
+        const view = plugin.screen ? pluginScreenView(plugin.id) : undefined;
+        const done = installed.includes(plugin.id);
+        return (
+          <div key={p.id} className="job-card__plugin">
+            <div className="job-card__plugin-head">
+              <Package size={15} strokeWidth={1.8} aria-hidden />
+              <strong>{review.title}</strong>
+              {done && <span className="job-card__plugin-tag">Installed</span>}
+            </div>
+            {plugin.description && <p dir="auto">{plugin.description}</p>}
+            <ul>
+              {review.adds.filter((a) => !a.startsWith('Chat action')).slice(0, 3).map((a) => <li key={a}>{a}</li>)}
+              {plugin.http && <li>{plugin.http.actions.length} chat {plugin.http.actions.length === 1 ? 'action' : 'actions'}</li>}
+              <li>{review.access[0]}</li>
+            </ul>
+            <div className="job-card__plugin-actions">
+              {done ? (
+                <Button size="sm" variant="primary" onClick={() => void window.hollo?.openMainWindow(view || 'plugins')}>{view ? 'Open it' : 'See it in Plugins'}</Button>
+              ) : (
+                <Button size="sm" variant="primary" disabled={busy !== ''} icon={busy === p.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} onClick={() => void install(p, view)}>
+                  {view ? 'Install and open' : 'Install and turn on'}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setShown(shown === p.id ? '' : p.id)}>{shown === p.id ? 'Hide the file' : 'Show the file'}</Button>
+            </div>
+            {shown === p.id && <pre className="job-card__changes orion-scroll">{p.json}</pre>}
+            {!done && <p className="job-card__plugin-fine">{review.access.slice(1).filter((l) => !/Installed turned off/.test(l)).join(' ')}</p>}
+          </div>
+        );
+      })}
       {note && <p className="job-card__note" role="alert">{note}</p>}
     </div>
   );

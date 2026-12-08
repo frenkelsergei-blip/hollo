@@ -23,6 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run test:update
       - run: npm run test:model-routing
       - run: npm run test:coding
       - run: npm run test:help

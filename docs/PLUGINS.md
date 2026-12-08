@@ -97,21 +97,68 @@ front page?". Hollo shows the call it wants to make and waits for your OK.
 | `version` | | Your plugin's own version |
 | `icon` | | Its icon, one of the names in `electron/engine/pluginIcons.ts` (`"leaf"`, `"music"`, `"trophy"`…). Users can pick another after installing. |
 | `discoverTopics` | one of these | Up to 12 topics for Discover: a known topic name (`"Startups"`, `"Tech"`) or `{ "label", "query", "terms" }` with a search of its own. `terms` are words that mark a story as on-topic. |
-| `http` | one of these | Actions on one web API (below) |
-| `screen` | one of these | A screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` . Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
+| `http` | one of these | Actions on a web API (below): one main site, and up to 3 more if it needs them |
+| `data` | one of these | Records of its own, which makes the plugin a **Space** (below) |
+| `screen` | one of these | A ready-made screen for a Space (`"template": "tracker"`, below), or a screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` and keeps its own settings (up to 64 KB, deleted on uninstall) with `await hollo.storage.get(key)`, `hollo.storage.set(key, value)`, `hollo.storage.remove(key)` and `hollo.storage.keys()`; `localStorage` doesn't work in the sandbox. Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
+
+### Spaces: records of its own
+
+A Space is a plugin that keeps your own records: a half-marathon tracker, a reading list, a
+shopping list. Ask in chat ("build me a tracker for my half-marathon training") and Hollo makes one
+in a few seconds, turns it on and opens it; or choose **My own records** in Plugins → Make your own.
+After that you can just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the entry, or ask
+("how far did I run this month?") and it answers from the records. The records stay in
+`<app home>/plugin-data/<id>.records.json` on your computer.
+
+```json
+{
+  "apiVersion": 1, "id": "half-marathon", "name": "Half marathon", "icon": "trophy",
+  "data": { "collections": [ { "name": "runs", "label": "Runs", "fields": [
+    { "name": "date", "type": "date", "default": "today" },
+    { "name": "km", "type": "number", "unit": "km", "required": true },
+    { "name": "minutes", "type": "number", "unit": "min" },
+    { "name": "feeling", "type": "choice", "options": ["great", "ok", "hard"] }
+  ] } ] },
+  "screen": { "label": "Half marathon", "template": "tracker", "views": [
+    { "type": "stat", "collection": "runs", "field": "km", "agg": "max", "goal": 21.1, "label": "Longest run" },
+    { "type": "stat", "collection": "runs", "field": "km", "agg": "sum", "period": "week", "label": "Distance" },
+    { "type": "chart", "collection": "runs", "field": "km", "agg": "sum", "by": "week" },
+    { "type": "table", "collection": "runs" }
+  ] }
+}
+```
+
+| Field | What it is |
+|---|---|
+| `data.collections[]` | Up to 6 collections, each `{ "name", "label", "fields" }` |
+| `…fields[]` | Up to 20: `name` (lowercase and `_`), `type` (`text`, `number`, `date`, `bool`, `choice`), and optionally `label`, `unit`, `required`, `default` (`"today"` for a date), `options` (for a choice) |
+| `screen.template` | `"tracker"`: Hollo draws the screen from `views`, so no HTML and no coding agent |
+| `screen.views[]` | Up to 12. `stat`: one number (`agg` sum, count, avg, max, min or last; `goal` adds a progress bar; `period` week or month). `chart`: bars by `day`, `week` or `month`. `table`: the entries, newest first, with a form to add one. `checklist`: a collection with a text and a bool field, ticked off in place. Left out: a table for each collection. |
+
+In chat, a Space brings the actions `list_entries` (read), `add_entry` and `update_entry` (ordinary
+writes: from the phone they wait for your OK) and `delete_entry` (always waits for your OK). It calls
+nothing on the internet, so a Space made from chat is installed turned on.
+
+A screen of your own (`"file": "screen.html"`) can use the records too: `await
+hollo.data.list("runs", { from, to, limit })` returns `{ entries, total, stats }`, and
+`hollo.data.add(collection, values)`, `hollo.data.update(collection, id, values)` and
+`hollo.data.remove(collection, id)` change them. `hollo.onChange(fn)` calls `fn` when they change
+from chat or another device. Space screens also open on the phone.
 
 ### HTTP actions
 
 | Field | What it is |
 |---|---|
-| `http.baseUrl` | The one site the plugin may call (`https://…` or `http://…`). Leave it out for a service whose address differs per user (for example one on your own network); the user then enters the address in Connections. |
+| `http.baseUrl` | The plugin's main site (`https://…` or `http://…`). Leave it out for a service whose address differs per user (for example one on your own network); the user then enters the address in Connections. |
+| `http.sites` | Up to 3 more sites, by a short name: `{ "tsdb": "https://www.thesportsdb.com" }`. For a plugin that needs data from more than one place (for example one sports API for basketball and another for Israeli football). Every site is listed in the review before installing. The API key is only ever sent to the main site. |
 | `http.healthEndpoint` | A path checked by the Test button and the status dot |
 | `http.headers` | Extra headers. Secrets are refused here: `Authorization`, `Cookie`, `X-API-Key` |
 | `http.actions[]` | Up to 20 actions |
 | `…name` | Lowercase letters, digits and `_` |
 | `…description` | What it does and what it returns. Write it for the model: this is how it decides to use the action. |
 | `…method` | `GET`, `POST`, `PUT` or `DELETE` (default `POST`) |
-| `…path` | A path on the site, like `/search`. Never a full address, `//` or `..`. |
+| `…path` | A path on the site, like `/search`. Never a full address, `//` or `..`. `{name}` in it is filled from the parameter of that name, as one path segment: `/teams/{team}/schedule` with `{ "team": "por" }` calls `/teams/por/schedule` (and `team` isn't sent again in the query). |
+| `…site` | Which of `http.sites` the action calls; the main site when left out |
 | `…paramsSchema` | The parameters, by name, with a short type hint (`"string"`, `"number?"`, `"string? (a, b, c)"`). `GET` sends them in the query string; other methods send them as a JSON body. |
 
 **Keys.** A plugin with HTTP actions gets a settings card in Connections, with an **API key /
@@ -121,7 +168,7 @@ never goes in `plugin.json`, so a plugin file is always safe to share.
 ### What a plugin you add can't do
 
 It can add a screen of its own (`screen`), but not dashboard cards or phone methods; it can't use other connectors, call any site but
-its own, or run code. Those parts of a manifest are ignored, and Settings says which were left
+the ones it names, or run code. Those parts of a manifest are ignored, and Settings says which were left
 out. A plugin that breaks a rule (a secret in a header, a path off its site, an `apiVersion` newer
 than the app) is listed with the reason and not loaded.
 
@@ -135,13 +182,13 @@ no `apiVersion`) still loads.
 
 ### Sharing a plugin
 
-Send the `plugin.json`. The receiver uses Settings → Plugins → Make your own → **From a file**, which
+Send the `plugin.json`. The receiver uses Plugins → Make your own → **From a file**, which
 shows the same review as the wizard. Ready-made plugins can also go in the plugin store
 (`electron/engine/pluginCatalog.ts`, with `suggestFor` topics or connectors for suggestions): open a pull request.
 
-## 2. The Add plugin wizard
+## 2. The Make your own wizard
 
-Settings → Plugins → **Add plugin**:
+Plugins → **Make your own** (or Help → Build a plugin):
 
 1. Describe what you want: "show Premier League results in Discover", "look up words in the Free
    Dictionary API".
@@ -153,7 +200,7 @@ Settings → Plugins → **Add plugin**:
 
 ### Built by a coding agent
 
-Help → **Build a plugin** → *Build it with a coding agent* starts a coding job (Claude Code,
+When the plugin needs a screen or code, the wizard starts a coding job (Claude Code,
 Codex, Antigravity or a local model) in the plugin workshop, a git repository at
 `~/.hollo/plugin-workshop` with the instructions in `WORKSHOP.md`. The agent writes either
 `plugins/<id>/plugin.json` or, when the plugin needs code, a dependency-free MCP server in
@@ -161,6 +208,10 @@ Codex, Antigravity or a local model) in the plugin workshop, a git repository at
 a plugin file opens the same review as above; a server is copied to `~/.hollo/mcp-servers/<id>` and
 added under Connections → MCP servers, run by the Node.js inside Hollo (so nothing else needs
 installing, on macOS or Windows). Keys it needs are filled in there.
+
+You don't have to wait on the page. When the job ends, Hollo shows a notification, and the job's
+card (in the chat and on Make your own) shows what the plugin adds and which sites it calls, with
+**Install and open**: it installs the plugin, turns it on and opens its screen.
 
 ## 3. MCP servers
 
@@ -252,7 +303,7 @@ permission level: **read** runs freely, **write**, **send** and **destructive** 
 
 The built-in ones are in `electron/connectors/builtin/`: computer control, weather, web search,
 feeds (YouTube, X, podcasts, news), music, email (SMTP), Google Calendar and Gmail, Home Assistant,
-Telegram, WhatsApp, Projects and the MCP bridge. A new built-in connector implements
+Telegram, WhatsApp, Projects, Meetings and the MCP bridge. A new built-in connector implements
 `HolloConnector` from `electron/connectors/types.ts`:
 
 ```ts

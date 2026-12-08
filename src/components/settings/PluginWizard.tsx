@@ -1,5 +1,5 @@
 /**
- * Make your own plugin, as three questions on the page (Settings → Plugins → Make your own, and
+ * Make your own plugin, as three questions on the page (Plugins → Make your own, and
  * Help → Build a plugin): what it should do, what it connects to, and whether it gets a screen of
  * its own (and how that screen looks). Then Hollo makes it:
  * - the AI on this computer writes a plugin file, when it needs no code and no screen (a minute);
@@ -8,7 +8,7 @@
  * Either way the result is reviewed right here, and nothing is installed until you press Install.
  */
 import React, { useEffect, useState } from 'react';
-import { Bot, FileUp, Hammer, Package, Server, Sparkles } from 'lucide-react';
+import { Bot, FileUp, Hammer, Server, Sparkles } from 'lucide-react';
 import type { CodingJob, HolloAppState, NavView } from '../../types/hollo';
 import type { WorkshopResults } from '../../../electron/engine/pluginWorkshop';
 import { Button, TextArea } from '../ui';
@@ -16,12 +16,25 @@ import { IC, ICs, Note, Panel, Row, Rows } from './SettingsKit';
 import { PluginEditor, type Editor } from './PluginSettings';
 import { CodingJobCard, TOOL_NAME } from '../CodingJobCard';
 
-type Connects = 'nothing' | 'web' | 'computer';
+type Connects = 'nothing' | 'records' | 'web' | 'computer';
 type Screen = 'no' | 'yes';
 
-const EXAMPLES = ['Show Premier League results and the table', 'Track my running from Strava', 'Look up words in the Free Dictionary'];
+const EXAMPLES = ['Show Premier League results and the table', 'A tracker for my half-marathon training', 'Look up words in the Free Dictionary'];
 
 export const isWorkshopJob = (j: CodingJob) => j.project === 'Plugin workshop';
+
+/** How long a finished build waits on the page (and under Installed) for you to review it */
+export const BUILD_WAITS_MS = 3 * 86400_000;
+
+/** The newest plugin build: still running, or finished in the last few days. Shown again when you
+ *  come back to the page, so leaving it while the agent works loses nothing. */
+export function latestWorkshopJob(jobs: CodingJob[] | undefined, now = Date.now()): CodingJob | undefined {
+  const mine = (jobs || []).filter(isWorkshopJob).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  const j = mine[0];
+  if (!j) return undefined;
+  if (j.status === 'running' || j.status === 'starting') return j;
+  return j.endedAt && now - j.endedAt < BUILD_WAITS_MS && j.status === 'done' ? j : undefined;
+}
 
 /** The words the AI or the agent gets: your description and your two answers. */
 export function wizardBrief(what: string, connects: Connects, address: string, screen: Screen, look: string): string {
@@ -29,10 +42,16 @@ export function wizardBrief(what: string, connects: Connects, address: string, s
     what.trim(),
     connects === 'nothing'
       ? 'It connects to nothing: it only adds topics to Discover.'
+      : connects === 'records'
+        ? 'It is a Space: it keeps the user\'s own records ("data" with collections and fields), which the user and the chat fill in.'
       : connects === 'web'
         ? `It connects to a website or web API${address.trim() ? `: ${address.trim()}` : ' (find a real, documented one)'}.`
         : 'It needs an app or files on this computer (write it as code: an MCP server).',
-    screen === 'yes'
+    connects === 'records'
+      ? screen === 'yes'
+        ? `It gets a screen of its own (screen.html next to plugin.json) that reads and writes its records with hollo.data. How it should look: ${look.trim() || 'clean and simple, in Hollo’s style'}.`
+        : 'Use the ready-made screen ("screen": { "template": "tracker", "views": [...] }): pick the stats, chart and table that fit.'
+      : screen === 'yes'
       ? `It gets a screen of its own in Hollo (screen.html next to plugin.json, "screen" in the manifest). How the screen should look: ${look.trim() || 'clean and simple, in Hollo’s style'}.`
       : 'No screen of its own: Discover and the chat are enough.',
   ].join('\n');
@@ -77,7 +96,8 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
   }, []);
 
   const jobs = (state.codingJobs || []).filter(isWorkshopJob);
-  const job = jobId ? jobs.find((j) => j.id === jobId) : undefined;
+  // The build you started here, or else the latest one (you may have left the page while it ran)
+  const job = jobId ? jobs.find((j) => j.id === jobId) : latestWorkshopJob(state.codingJobs);
   const running = job && (job.status === 'running' || job.status === 'starting');
   const doneKey = job && !running ? `${job.id}:${job.endedAt}` : '';
   useEffect(() => {
@@ -114,8 +134,6 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
     else setServerNote(`Added “${name}” to Connections → MCP servers.${r.needsKeys?.length ? ` Fill in ${r.needsKeys.join(', ')} there,` : ''} then press Discover tools to use it.`);
   };
 
-  if (phone) return <Note>Make plugins on your computer, in Settings → Plugins → Make your own.</Note>;
-
   return (
     <div className="pw">
       <ol className="pw-steps">
@@ -130,6 +148,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
           <h3><span>2</span> What does it connect to?</h3>
           <Choice label="What it connects to" value={connects} onChange={setConnects} options={[
             { id: 'nothing', title: 'Nothing', hint: 'Only topics for Discover' },
+            { id: 'records', title: 'My own records', hint: 'A Space: a tracker, log or list you fill in' },
             { id: 'web', title: 'A website or web API', hint: 'Like a sports or weather service' },
             { id: 'computer', title: 'Something on this computer', hint: 'An app or files; built as code' },
           ]} />
@@ -139,7 +158,10 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
         </li>
         <li>
           <h3><span>3</span> Does it get its own screen?</h3>
-          <Choice label="Its own screen" value={screen} onChange={setScreen} options={[
+          <Choice label="Its own screen" value={screen} onChange={setScreen} options={connects === 'records' ? [
+            { id: 'no', title: 'Ready-made screen', hint: 'Numbers, a chart and the list; made in a minute' },
+            { id: 'yes', title: 'A design of its own', hint: 'A coding agent draws it to your words' },
+          ] : [
             { id: 'no', title: 'No', hint: 'The chat and Discover are enough' },
             { id: 'yes', title: 'Yes, a screen of its own', hint: 'In Plugins, and you can pin it to the tabs' },
           ]} />
@@ -179,16 +201,12 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       {job && (
         <Panel title="Building your plugin" description="The agent works in a separate folder and never changes Hollo until you install what it made.">
           <CodingJobCard job={job} />
-          {results && (results.plugins.length > 0 || results.servers.length > 0) && (
+          {/* A plugin it made is reviewed and installed on the job card itself (CodingJobCard) */}
+          {results && results.servers.length > 0 && (
             <Rows>
-              {results.plugins.map((p) => (
-                <Row key={p.id} icon={<Package {...IC} />} tone="sage" title={<>Plugin <span className="pm-meta">{p.id}</span></>} hint={p.screen ? 'A plugin with a screen of its own. Review shows what it adds and which site it may call.' : 'A plugin file. Review shows what it adds and which site it may call.'}>
-                  <Button size="sm" variant="primary" onClick={() => setEditor({ from: 'built', json: p.json, screen: p.screen, })}>Review & install</Button>
-                </Row>
-              ))}
               {results.servers.map((s) => (
                 <Row key={s.id} icon={<Server {...IC} />} tone="lilac" title={<>MCP server: {s.name}</>} hint={<>{s.description}{s.env.length ? ` Needs: ${s.env.join(', ')}.` : ''} Runs on the Node.js inside Hollo; each of its actions waits for your OK.</>}>
-                  <Button size="sm" variant="primary" onClick={() => void installServer(s.id, s.name)}>Add to Connections</Button>
+                  {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <Button size="sm" variant="primary" onClick={() => void installServer(s.id, s.name)}>Add to Connections</Button>}
                 </Row>
               ))}
             </Rows>

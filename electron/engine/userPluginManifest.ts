@@ -1,26 +1,35 @@
 /**
  * Reading a plugin you added yourself (~/.hollo/plugins/<id>/plugin.json). Pure, so it is tested.
  *
- * A plugin you add is a manifest, no code: it can add Discover topics and HTTP actions to ONE
- * site named in the manifest. It starts off until you turn it on in Settings → Plugins, every one
- * of its actions asks for your OK in chat, and it can't add screens, phone methods or use other
- * connectors. Manifests in the older connector-only format (no apiVersion) still load.
+ * A plugin you add is a manifest: it can add Discover topics, HTTP actions on the sites named in
+ * the manifest, a screen of its own, and records of its own ("data": what makes it a Space). It
+ * starts off until you turn it on in Settings → Plugins, every one of its HTTP actions asks for your
+ * OK in chat, and it can't add phone methods or use other connectors. Manifests in the older
+ * connector-only format (no apiVersion) still load.
  */
 import { BUILTIN_PLUGINS, manifestProblem, type PluginManifest } from './plugins';
 import { isPluginIcon } from './pluginIcons';
+import { parseDataSpec, type PluginData } from './pluginRecords';
+import { parseSpaceViews, SPACE_TEMPLATES, type SpaceView } from './spaceScreen';
 
 export interface PluginHttpAction {
   name: string;
   description: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
-  /** Path on the plugin's site, like "/search"; never a full address */
+  /** Path on the plugin's site, like "/search" or "/teams/{team}/schedule"; never a full address.
+   *  A {name} in it is filled from the call's params (and not sent again as ?name=). */
   path?: string;
   paramsSchema?: Record<string, string>;
+  /** Which of the plugin's sites it calls (a key of http.sites); the main site when left out */
+  site?: string;
 }
 
 export interface PluginHttp {
   /** The one site this plugin may call. Without it, you set the address in Connections. */
   baseUrl?: string;
+  /** Up to MAX_EXTRA_SITES more sites, by a short name ("tsdb": "https://www.thesportsdb.com"),
+   *  for plugins that need data from more than one place. Shown in the review before installing. */
+  sites?: Record<string, string>;
   healthEndpoint?: string;
   headers?: Record<string, string>;
   actions: PluginHttpAction[];
@@ -34,14 +43,19 @@ export interface UserPlugin extends PluginManifest {
   /** Its own screen: an HTML page next to plugin.json, shown in a sandbox (no network, no access
    *  to Hollo); it can only call this plugin's own GET actions through Hollo */
   screen?: PluginScreenSpec;
+  /** Its own records (a Space): collections of entries the chat and its screen read and write */
+  data?: PluginData;
   /** Parts of the manifest that were left out, in words */
   ignored?: string[];
 }
 
 export interface PluginScreenSpec {
   label: string;
-  /** The page, next to plugin.json */
-  file: string;
+  /** The page, next to plugin.json (a screen of its own) */
+  file?: string;
+  /** Or a ready-made screen Hollo draws from the plugin's records (engine/spaceScreen.ts) */
+  template?: (typeof SPACE_TEMPLATES)[number];
+  views?: SpaceView[];
 }
 
 /** The view a plugin's own screen opens as */
@@ -51,8 +65,13 @@ export type ParsedPlugin = { plugin: UserPlugin } | { error: string; id?: string
 
 /** The connector id a plugin's HTTP actions run under (and its settings are kept under). */
 export const pluginConnectorId = (id: string) => `local-${id}`;
+/** The connector id of a plugin's own records (list, add, update, delete from chat) */
+export const pluginDataConnectorId = (id: string) => `data-${id}`;
 
 const ACTION_NAME = /^[a-z][a-z0-9_]{0,40}$/;
+const SITE_NAME = /^[a-z][a-z0-9_-]{0,20}$/;
+export const MAX_EXTRA_SITES = 3;
+const PATH_PARAM = /\{([A-Za-z_][A-Za-z0-9_]{0,40})\}/g;
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 /** Secrets belong in the plugin's settings (kept with your other keys), not in a file anyone can read. */
 const SECRET_HEADER = /^(authorization|cookie|proxy-authorization|x-api-key)$/i;
@@ -136,6 +155,19 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
         if (typeof v === 'string') headers[k] = v;
       }
     }
+    let sites: Record<string, string> | undefined;
+    if (h.sites !== undefined) {
+      if (!h.sites || typeof h.sites !== 'object' || Array.isArray(h.sites)) return fail('http.sites must be { "name": "https://…" }');
+      const entries = Object.entries(h.sites as Record<string, unknown>);
+      if (entries.length > MAX_EXTRA_SITES) return fail(`A plugin may name at most ${MAX_EXTRA_SITES} more sites in http.sites`);
+      sites = {};
+      for (const [k, v] of entries) {
+        if (!SITE_NAME.test(k)) return fail(`Site name "${k}" must be short lowercase letters, digits, - and _`);
+        const u = httpUrl(v);
+        if (!u) return fail(`http.sites.${k} must be an http(s) address`);
+        sites[k] = u;
+      }
+    }
     if (!Array.isArray(h.actions) || !h.actions.length) return fail('http.actions must list at least one action');
     const actions: PluginHttpAction[] = [];
     for (const a of h.actions.slice(0, 20) as Array<Record<string, unknown>>) {
@@ -145,29 +177,48 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       if (!METHODS.has(method)) return fail(`Action "${an}": method must be GET, POST, PUT or DELETE`);
       const p = a.path === undefined ? '' : String(a.path);
       if (/^[a-z]+:|^\/\/|\.\./i.test(p)) return fail(`Action "${an}": path must be a path on the plugin's site, like "/search"`);
+      const site = a.site === undefined || a.site === '' ? undefined : String(a.site);
+      if (site !== undefined && !sites?.[site]) return fail(`Action "${an}": site "${site.slice(0, 30)}" is not one of http.sites`);
+      if (site === undefined && !baseUrl && sites && !h.baseUrl) return fail(`Action "${an}": name its site, or set http.baseUrl`);
       actions.push({
         name: an,
         description: String(a.description || an).slice(0, 300),
         method: method as PluginHttpAction['method'],
         path: p,
         paramsSchema: a.paramsSchema && typeof a.paramsSchema === 'object' ? (a.paramsSchema as Record<string, string>) : undefined,
+        site,
       });
     }
     const health = typeof h.healthEndpoint === 'string' && !/^[a-z]+:|^\/\/|\.\./i.test(h.healthEndpoint) ? h.healthEndpoint : undefined;
-    http = { baseUrl, healthEndpoint: health, headers, actions };
+    http = { baseUrl, sites, healthEndpoint: health, headers, actions };
+  }
+
+  let data: PluginData | undefined;
+  if (raw.data !== undefined) {
+    const d = parseDataSpec(raw.data);
+    if ('error' in d) return fail(d.error);
+    data = d.data;
   }
 
   let screen: PluginScreenSpec | undefined;
   if (raw.screen !== undefined) {
-    const sc = raw.screen as { label?: unknown; file?: unknown } | null;
+    const sc = raw.screen as { label?: unknown; file?: unknown; template?: unknown; views?: unknown } | null;
     if (!sc || typeof sc !== 'object') return fail('screen must be { "label": "…", "file": "screen.html" }');
     const label = typeof sc.label === 'string' && sc.label.trim() ? sc.label.trim().slice(0, 30) : String(name || id);
-    const file = sc.file === undefined ? 'screen.html' : String(sc.file);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.html$/.test(file)) return fail('screen.file must be an .html file next to plugin.json, like "screen.html"');
-    screen = { label, file };
+    if (sc.template !== undefined) {
+      if (!SPACE_TEMPLATES.includes(sc.template as 'tracker')) return fail(`screen.template must be ${SPACE_TEMPLATES.map((t) => `"${t}"`).join(' or ')}`);
+      if (!data) return fail('A ready-made screen ("template") shows the plugin\'s records: add "data" with its collections');
+      const v = parseSpaceViews(sc.views, data);
+      if ('error' in v) return fail(v.error);
+      screen = { label, template: sc.template as 'tracker', views: v.views };
+    } else {
+      const file = sc.file === undefined ? 'screen.html' : String(sc.file);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.html$/.test(file)) return fail('screen.file must be an .html file next to plugin.json, like "screen.html"');
+      screen = { label, file };
+    }
   }
 
-  if (!http && !discoverTopics?.length && !screen) return fail('The plugin adds nothing: give it "discoverTopics", "http" actions or a "screen"');
+  if (!http && !discoverTopics?.length && !screen && !data) return fail('The plugin adds nothing: give it "discoverTopics", "http" actions, "data" or a "screen"');
 
   return {
     plugin: {
@@ -182,26 +233,45 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       discoverTopics,
       nav: screen ? [{ view: pluginScreenView(id!), label: screen.label }] : undefined,
       screen,
-      connectors: http ? [pluginConnectorId(id!)] : undefined,
+      connectors: http || data ? [...(http ? [pluginConnectorId(id!)] : []), ...(data ? [pluginDataConnectorId(id!)] : [])] : undefined,
       source: 'user',
       file,
       http,
+      data,
       ignored: ignored.length ? ignored : undefined,
     },
   };
 }
 
+/** Every site a plugin may call, for the review before installing: the main one first */
+export function pluginSites(http: PluginHttp): string[] {
+  return [...(http.baseUrl ? [http.baseUrl] : []), ...Object.values(http.sites || {})];
+}
+
 /**
- * The address for one action: on the plugin's own site only. The manifest's site wins over the
- * one in settings; the result must stay on that site (no "../", no other host).
+ * The address for one action: on that action's own site only (the main site, or one named in
+ * http.sites). The manifest's site wins over the one in settings; the result must stay on that site
+ * (no "../", no other host). {name} in the path is filled from params, as one path segment.
  */
 export function pluginActionUrl(http: PluginHttp, action: PluginHttpAction, configBase: unknown, params: Record<string, unknown> = {}): string | { error: string } {
-  const base = http.baseUrl || httpUrl(String(configBase || '').trim());
-  if (!base) return { error: 'Set the address in Connections first' };
-  const url = new URL(`${base}${action.path ? (action.path.startsWith('/') ? '' : '/') + action.path : ''}`);
+  const base = action.site ? http.sites?.[action.site] : http.baseUrl || httpUrl(String(configBase || '').trim());
+  if (!base) return { error: action.site ? `No site named "${action.site}"` : 'Set the address in Connections first' };
+  const used = new Set<string>();
+  let missing = '';
+  const path = (action.path || '').replace(PATH_PARAM, (_m, name: string) => {
+    used.add(name);
+    const v = params[name];
+    if (v === undefined || v === null || v === '' || typeof v === 'object') {
+      missing = missing || name;
+      return '';
+    }
+    return encodeURIComponent(String(v));
+  });
+  if (missing) return { error: `Missing "${missing}"` };
+  const url = new URL(`${base}${path ? (path.startsWith('/') ? '' : '/') + path : ''}`);
   if (url.origin !== new URL(base).origin) return { error: 'That address is outside the plugin’s site' };
   if ((action.method || 'POST') === 'GET') {
-    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && typeof v !== 'object') url.searchParams.set(k, String(v));
+    for (const [k, v] of Object.entries(params)) if (!used.has(k) && v !== undefined && v !== null && typeof v !== 'object') url.searchParams.set(k, String(v));
   }
   return url.toString();
 }

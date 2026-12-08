@@ -160,6 +160,32 @@ const found = N.notes.whose({ _or: [{ name: { _contains: q } }, { plaintext: { _
 JSON.stringify(found.map((n) => { try { return { title: n.name(), folder: n.container().name(), modified: n.modificationDate().toISOString(), text: (n.plaintext() || '').slice(0, 600) }; } catch (e) { return null; } }).filter(Boolean));`;
 }
 
+/**
+ * Notes in the iPhone's Call Recordings folder (any language's name for it) created after `since`:
+ * id, title, creation time and text (the transcript, when Apple made one).
+ */
+export function callNotesScript(since: Date, limit: number): string {
+  return `
+const N = Application('Notes');
+const since = new Date(${lit(since.toISOString())});
+const NAMES = /call recording|הקלטות שיח|הקלטות של שיח|anrufaufzeichnung|enregistrements d.appel|grabaciones de llamada/i;
+const out = [];
+for (const f of N.folders()) {
+  let name = '';
+  try { name = f.name(); } catch (e) { continue; }
+  if (!NAMES.test(name)) continue;
+  for (const n of f.notes()) {
+    try {
+      const created = n.creationDate();
+      if (created < since) continue;
+      out.push({ id: n.id(), title: n.name(), created: created.toISOString(), text: (n.plaintext() || '').slice(0, 200000) });
+    } catch (e) {}
+    if (out.length >= ${limit}) break;
+  }
+}
+JSON.stringify(out);`;
+}
+
 export function contactsScript(name: string, limit: number): string {
   return `
 const C = Application('Contacts');

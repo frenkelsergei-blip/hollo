@@ -10,10 +10,12 @@ import { parseXTrackingIntent } from '../electron/engine/xTrackingIntent';
 import { parseModelModeCommand } from '../electron/engine/modelMode';
 import { englishPracticeIntent, useConversationCall } from './hooks/useConversationCall';
 import { mainButtonAction, turnStateOf } from '../electron/engine/turnTaking';
-import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings } from './types/hollo';
+import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings, ChatImagePayload, ChatFilePayload } from './types/hollo';
 import { OnboardingView } from './components/views/OnboardingView';
 import { NeedsView } from './components/views/NeedsView';
 import { ProjectsView } from './components/views/ProjectsView';
+import { MeetingRecordingBar, MeetingsView } from './components/views/MeetingsView';
+import { startRecording, stopRecording } from './hooks/meetingRecorder';
 import { pendingInbox } from './components/PrivateInboxCard';
 import { BUILTIN_PLUGINS, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
 import { pluginIconDrawing } from './components/settings/pluginIcons';
@@ -43,6 +45,7 @@ import { SettingsView, type SettingsTab } from './components/views/SettingsView'
 import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
 import { WatchesView } from './components/views/WatchesView';
+import { HelpersView } from './components/views/HelpersView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
@@ -84,6 +87,10 @@ type SendOptions = {
   conversationId?: string;
   oneShot?: boolean;
   callAudio?: () => boolean;
+  /** Pictures attached to this message */
+  images?: ChatImagePayload[];
+  /** Files attached to this message (PDF, Excel, Word, CSV, text) */
+  files?: ChatFilePayload[];
 };
 
 function localDay(d = new Date()): string {
@@ -157,6 +164,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (pluginHidden.includes(activeView)) setActiveView('home');
   }, [activeView, pluginHiddenKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Meetings: "record this meeting" in chat starts the recorder here (the main window), with its red dot
+  useEffect(() => {
+    if (isWidgetMode || !window.hollo?.onMeetingsCommand) return;
+    return window.hollo.onMeetingsCommand((cmd) => {
+      if (cmd.action === 'stop') return void stopRecording();
+      void window.hollo?.meetingsSettings()
+        .then((s) => startRecording({ title: cmd.title, systemAudio: s?.systemAudio !== false }))
+        .catch((error) => setVoiceNotice(`Couldn’t start recording: ${error instanceof Error ? error.message : String(error)}`));
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Plugins you added that have a screen of their own (read from the Mac, again when switches change)
   const [userScreens, setUserScreens] = useState<PluginStatus[]>([]);
   useEffect(() => {
@@ -192,7 +209,10 @@ export const App: React.FC = () => {
     const unsub = window.hollo?.onNavigate((view) => {
       navigate(view as NavView);
     });
-    return () => unsub?.();
+    // In-app moves asked for by a component (the phone has no Mac window to open)
+    const onGo = (e: Event) => navigate(String((e as CustomEvent).detail || 'home') as NavView);
+    window.addEventListener('orion:navigate', onGo);
+    return () => { unsub?.(); window.removeEventListener('orion:navigate', onGo); };
   }, [navigate]);
 
   const voiceSettings = state?.voice || DEFAULT_VOICE;
@@ -312,7 +332,7 @@ export const App: React.FC = () => {
 
   const sendRegularPrompt = useCallback(
     async (text: string, opts?: SendOptions) => {
-      if (!window.hollo || !text.trim()) return;
+      if (!window.hollo || (!text.trim() && !opts?.images?.length && !opts?.files?.length)) return;
       if (activeRequestRef.current || startingHomeCall.current) throw new Error('Wait for the current turn to finish.');
       voice.stopSpeaking();
       voiceTurnRef.current = false;
@@ -381,6 +401,8 @@ export const App: React.FC = () => {
           voiceMode: opts?.voiceMode,
           requestId: request.streamId,
           liveCall: Boolean(opts?.callAudio),
+          images: opts?.images?.length ? opts.images : undefined,
+          files: opts?.files?.length ? opts.files : undefined,
         })]);
         clearAck();
         // Reopen the mic afterwards only when Hollo asked you something — never "just in case",
@@ -506,6 +528,8 @@ export const App: React.FC = () => {
     // One continuous conversation. Talking, typing or "ask about this" carries on
     // the open chat instead of starting a new one each time (only + starts a fresh one).
     const opts = continuing(givenOpts);
+    // A picture goes straight to a model that can see (no practice / tracking commands)
+    if (opts?.images?.length || opts?.files?.length) return sendRegularPrompt(text, opts);
     const intent = englishPracticeIntent(text, assistantName);
     if (!isWidgetMode && intent?.action === 'start') {
       const fresh = opts?.fromHome ? await window.hollo?.createConversation() : undefined;
@@ -706,6 +730,10 @@ export const App: React.FC = () => {
     const unsubNotice = window.hollo?.onNotice?.((n) => {
       setVoiceNotice(`${n.title}${n.body ? ` — ${n.body.split('\n')[0]}` : ''}`);
       window.setTimeout(() => setVoiceNotice(null), 12000);
+      // A helper's report: Hollo says it out loud too ("Zip just reported…"), when you're here to hear it
+      if (n.kind === 'helper' && voiceSettings.ttsEnabled && voiceSettings.autoSpeakReplies && !document.hidden && !conversationCall.call) {
+        void voice.speak(n.body, { maxChars: 400 });
+      }
     });
     return () => {
       unsub?.();
@@ -874,11 +902,13 @@ export const App: React.FC = () => {
           {userScreenId && <PluginScreenFrame key={userScreenId} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
           {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
-          {(activeView === 'automations' || activeView === 'watches') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} />}
+          {activeView === 'meetings' && <MeetingsView state={state} />}
+          {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
           {activeView === 'watches' && <WatchesView state={state} />}
+          {activeView === 'helpers' && <HelpersView state={state} />}
           {activeView === 'plugins' && (
-            <PluginsView screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
+            <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
           {activeView === 'help' && (
@@ -934,7 +964,7 @@ export const App: React.FC = () => {
             sendError={homeSendError?.id === chatConv?.id ? homeSendError?.message : undefined}
             night={nightMode}
             panelOpen={Boolean(panelView)}
-            onSend={(text) => handleSendPrompt(text, chatConv ? { conversationId: chatConv.id } : { fromHome: true })}
+            onSend={(text, images, files) => handleSendPrompt(text, { ...(chatConv ? { conversationId: chatConv.id } : { fromHome: true }), images, files })}
             onCancel={() => cancelReplyRef.current()}
             onToggleListen={handleOrbTap}
             onNewChat={() => void window.hollo?.createConversation()}
@@ -951,6 +981,7 @@ export const App: React.FC = () => {
                 : screens}
             </CompanionPanel>
           )}
+          {!isWidgetMode && <MeetingRecordingBar onOpen={() => navigate('meetings')} />}
           {conversationCall.call && !conversationCall.trackerOpen && (
             <VoiceCallDialog assistant={assistantName} call={conversationCall}
               level={voice.audioLevel} interim={voice.interimTranscript}

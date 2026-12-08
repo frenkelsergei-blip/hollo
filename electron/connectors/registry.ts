@@ -15,8 +15,11 @@ import { feedsConnector } from './builtin/feeds';
 import { homeAssistantConnector } from './builtin/homeAssistant';
 import { googleWorkspaceConnector } from './builtin/googleWorkspace';
 import { projectsConnector } from './builtin/projects';
+import { meetingsConnector } from './builtin/meetings';
 import { whatsappSelfConnector } from './builtin/whatsappSelf';
 import { watchesConnector } from './builtin/watches';
+import { spacesConnector } from './builtin/spaces';
+import { helpersConnector } from './builtin/helpers';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -26,8 +29,11 @@ const CORE_CONNECTORS: HolloConnector[] = [
   weatherConnector,
   macSystemConnector,
   watchesConnector,
+  spacesConnector,
+  helpersConnector,
   // Official universal plugins (opt-in)
   projectsConnector,
+  meetingsConnector,
   musicConnector,
   feedsConnector,
   googleWorkspaceConnector,
@@ -47,7 +53,10 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   weather: 'core',
   mac_system: 'core',
   watches: 'core',
+  spaces: 'core',
+  helpers: 'core',
   projects: 'official',
+  meetings: 'official',
   music: 'official',
   feeds: 'official',
   google_workspace: 'official',

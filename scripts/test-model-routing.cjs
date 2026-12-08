@@ -643,6 +643,31 @@ test('speech: the language you have been speaking is the hint for recognizing th
   assert.deepEqual(recentUserTexts(convs, now), ['שלום']);
 });
 
+test('speech: an answer to an English reply is heard as English, not written out in Hebrew letters', () => {
+  const { speakingLanguage, pickAzure, textLanguage } = require('../dist-electron/engine/sttPrior');
+  const now = 1_000_000_000;
+  assert.equal(textLanguage('Good morning, Sergei. It is 18 degrees'), 'en');
+  assert.equal(textLanguage('בוקר טוב, היום 18 מעלות'), 'he');
+  // You wrote Hebrew earlier, then Hollo gave an English brief a minute ago: you're answering in English
+  const briefed = [{ messages: [
+    { role: 'user', content: 'תן לי בריף', timestamp: now - 5 * 60_000 },
+    { role: 'user', content: 'מה יש היום', timestamp: now - 4 * 60_000 },
+    { role: 'assistant', content: 'Good morning! Want me to remind you to light the candles?', timestamp: now - 60_000 },
+  ] }];
+  assert.equal(speakingLanguage(briefed, now), 'en');
+  // Long after the reply, your own messages decide again
+  assert.equal(speakingLanguage(briefed, now + 10 * 60_000), 'he');
+  // Hollo answered in Hebrew: Hebrew
+  assert.equal(speakingLanguage([{ messages: [{ role: 'assistant', content: 'בטח, הוספתי', timestamp: now - 30_000 }] }], now), 'he');
+  // What happened on the phone: English speech; the Hebrew recognizer wrote it out in Hebrew letters
+  const he = { ok: true, text: 'רי מיינדנטר לי את סיקסים האף.', confidence: 0.62 };
+  const en = { ok: true, text: 'Remind me to light the candles at half past.', confidence: 0.6 };
+  assert.equal(pickAzure(he, en, 'en').text, en.text);
+  assert.equal(pickAzure(he, en, '').text, he.text, 'no hint: Hebrew keeps its head start, as before');
+  // A Hebrew talk still needs English to be clearly better
+  assert.equal(pickAzure({ ok: true, text: 'תזכיר לי להדליק נרות', confidence: 0.8 }, { ok: true, text: 'Tasker lee le-hadlik', confidence: 0.9 }, 'he').text, 'תזכיר לי להדליק נרות');
+});
+
 test('calendar questions reach the calendar in every spelling, and the model is told what is connected', () => {
   const { classifyTask } = require('../dist-electron/engine/taskClassifier');
   for (const q of ['מה הלו"ז שלי להיום', 'מה הלו״ז שלי להיום?', 'מה הלוז היום', 'מה יש לי היום', 'מה יש ביומן מחר', 'יש לי פגישות היום?', "what's on today", 'What do I have tomorrow?', 'what is on my calendar', 'am I free at 5']) {

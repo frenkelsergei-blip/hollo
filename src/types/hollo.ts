@@ -50,11 +50,15 @@ export type NavView =
   | 'brain_settings'
   | 'conversations'
   | 'projects'
+  /** The Meetings plugin: recordings, transcripts and notes */
+  | 'meetings'
   | 'router'
   | 'connections'
   | 'automations'
   /** Background watches ("tell me when…") */
   | 'watches'
+  /** Helpers: named sub-assistants that report to Hollo */
+  | 'helpers'
   /** Every plugin screen as an icon grid, to open or pin to the panel's tabs */
   | 'plugins'
   | 'knowledge'
@@ -186,6 +190,20 @@ export interface EnglishTracker {
   sessions: EnglishPracticeSession[];
 }
 
+/** A picture attached in the chat: scaled to ~1600 px (base64, no data: prefix) plus a small preview data URL */
+export interface ChatImagePayload {
+  mime: string;
+  data: string;
+  thumb?: string;
+}
+
+/** A file attached in the chat (PDF, Excel, Word, CSV, text), read into text on the computer */
+export interface ChatFilePayload {
+  name: string;
+  mime: string;
+  data: string;
+}
+
 export interface ChatMessage {
   englishPractice?: { sessionId: string; kind: 'turn' | 'saved' | 'unavailable' };
   automationDraft?: { kind: 'x'; handle?: string; timing?: { schedule?: string } } | { kind: 'routine'; prompt: string };
@@ -203,8 +221,16 @@ export interface ChatMessage {
   codingDraft?: { task: string; tool?: string };
   /** Actions that need the user's OK before they run (sending messages, external writes) */
   pendingActions?: PendingAction[];
+  /** A helper's report that Hollo passes on (shown as a card with the helper's character) */
+  helperReport?: HelperReport & { helperId: string; name: string; role: string; look?: string; lookParts?: CompanionLook; status?: 'reported' | 'checked' };
   /** Web pages the answer was based on, numbered like the [n] citations in the text */
   sources?: Array<{ title: string; url: string }>;
+  /** Pictures you attached (a small preview here; the full picture is kept on this computer by id) */
+  images?: Array<{ id: string; thumb: string }>;
+  /** This answer looked at pictures: which model, and whether it ran on this computer */
+  vision?: { label: string; local: boolean; imageIds: string[]; fileIds?: string[] };
+  /** Files you attached (PDF, Excel, Word, CSV, text); the text read from them is kept on this computer by id */
+  files?: Array<{ id: string; name: string; kind: string; error?: string }>;
   toolTrace?: Array<{
     connectorId: string;
     action: string;
@@ -248,6 +274,8 @@ export interface CodingJob {
   turns: number;
   conversationId?: string;
   messageId?: string;
+  /** A helper gave it this job: it reports in the helper's name when the job ends */
+  helperId?: string;
 }
 
 /** One project in the Projects plugin */
@@ -547,6 +575,8 @@ export interface AutomationRule {
   /** Built-in behaviour this rule stands for (the morning brief is delivered from today's brief). */
   kind?: 'morning_brief';
   preferredModelId?: string;
+  /** The helper that runs this routine and reports in its name */
+  helperId?: string;
   enabled: boolean;
   startsAt?: number;
   lastRunAt?: number;
@@ -568,6 +598,8 @@ export type AutomationSettings = Pick<AutomationRule, 'name' | 'description' | '
   xHandle?: string;
   /** '' = automatic (the task rules decide) */
   preferredModelId?: string;
+  /** '' = no helper; else the helper that runs it and reports in its name */
+  helperId?: string;
 };
 
 export interface AutomationRun {
@@ -857,7 +889,10 @@ export interface InboxItem {
   /** When the message(s) behind it were sent */
   at: number;
   /** group_event: what could go on the calendar */
-  event?: { title: string; date?: string; time?: string };
+  /** said: the words the message used for the day; sentAt: when that message was sent (the day is counted from it) */
+  event?: { title: string; date?: string; time?: string; said?: string; sentAt?: number };
+  /** group_note: the day it is about or due, when the message named one (after it, the note is old news) */
+  due?: string;
   /** pick: open the post */
   link?: string;
   status: 'new' | 'dismissed' | 'done';
@@ -935,6 +970,66 @@ export interface Watch {
   conversationId?: string;
   /** Newest first, the last 20 */
   checks: WatchCheck[];
+  /** The helper this watch belongs to: it checks with the helper's model and reports in its name */
+  helperId?: string;
+  /**
+   * Read these chats (WhatsApp / Telegram ids) instead of searching the web. Their messages stay on
+   * this computer: only local models read them.
+   */
+  chats?: string[];
+  /** Per chat: time of the last message already read */
+  chatCursor?: Record<string, number>;
+}
+
+/** A line in a helper's notebook: what it found, so the next check knows what is new */
+export interface HelperNote {
+  at: number;
+  text: string;
+}
+
+/** What a helper last told Hollo */
+export interface HelperReport {
+  at: number;
+  /** The watch or routine it came from */
+  jobId?: string;
+  jobTitle?: string;
+  value?: string;
+  summary: string;
+  sources?: Array<{ title: string; url: string }>;
+}
+
+/**
+ * A helper: a named sub-assistant that works in the background and reports to Hollo ("Zip, the flight
+ * hunter"). It is a persona over watches (and routines): a name, a job in your words, a character, the
+ * model it thinks with, what it may read, and a notebook of what it already found.
+ */
+export interface Helper {
+  id: string;
+  name: string;
+  /** Short role for lists ("Flight hunter") */
+  role: string;
+  /** Its job, in your words */
+  job: string;
+  /** A character preset (Zip, Moss…); none = an initial */
+  look?: string;
+  /** Its own character, made in the character editor (shape, colour, ears, accessories…); wins over look */
+  lookParts?: CompanionLook;
+  /** The model it thinks with; empty = Hollo picks (local first) */
+  modelId?: string;
+  /** Only models on this computer (set for helpers that read private chats) */
+  localOnly?: boolean;
+  /** What it may read: web search, chats you picked (WhatsApp / Telegram, local models only), coding jobs */
+  sources: Array<'web' | 'chats' | 'code'>;
+  /** found: only when it finds something · every: after every check · brief: quietly, into the morning brief */
+  reportStyle: 'found' | 'every' | 'brief';
+  status: 'active' | 'paused';
+  lang: 'he' | 'en';
+  createdAt: number;
+  /** Where it was made: its reports come back to this conversation */
+  conversationId?: string;
+  /** Newest first, the last 30 */
+  notes: HelperNote[];
+  lastReport?: HelperReport;
 }
 
 export interface TrackedPackage {
@@ -980,6 +1075,8 @@ export interface HolloAppState {
   packages: TrackedPackage[];
   /** Background watches you set in chat ("tell me when…") */
   watches?: Watch[];
+  /** Helpers: named sub-assistants that run watches and report to you through Hollo */
+  helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
   schemaVersion?: number;
@@ -1015,14 +1112,90 @@ export interface StreamEvent {
   done: boolean;
 }
 
+// ---------- Meetings plugin (mirrors electron/engine/meetingNotes.ts) ----------
+
+export type MeetingSource = 'live' | 'import' | 'folder' | 'phone' | 'call-note';
+export type MeetingStatus = 'recording' | 'transcribing' | 'summarizing' | 'done' | 'failed' | 'needs-audio';
+
+export interface MeetingActionItem {
+  text: string;
+  owner?: string;
+  due?: string;
+  added?: boolean;
+}
+
+export interface MeetingRecord {
+  id: string;
+  title: string;
+  source: MeetingSource;
+  status: MeetingStatus;
+  startedAt: number;
+  endedAt?: number;
+  duration: number;
+  transcribed: number;
+  pending?: number;
+  lang?: 'he' | 'en';
+  summary?: { title: string; summary: string; decisions: string[]; actionItems: MeetingActionItem[]; people: string[]; facts: string[] };
+  notePath?: string;
+  audioKept?: boolean;
+  error?: string;
+  engine?: string;
+  file?: string;
+}
+
+export interface MeetingSettings {
+  systemAudio?: boolean;
+  keepAudio?: boolean;
+  allowCloudTranscription?: boolean;
+  allowCloudSummary?: boolean;
+  watchFolder?: string;
+  watchCallNotes?: boolean;
+  remindersList?: string;
+  consentAcknowledgedAt?: number;
+}
+
+/** Settings → Updates; mirrors electron/engine/appUpdate.ts */
+export interface AppUpdateStatus {
+  mode: 'auto' | 'assisted' | 'source';
+  current: string;
+  phase: 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error';
+  prefs: { auto: boolean; channel: 'stable' | 'beta'; skip?: string };
+  version?: string;
+  notes?: string;
+  percent?: number;
+  previous?: string;
+  downgrade?: boolean;
+  checkedAt?: string;
+  error?: string;
+  backups: number;
+}
+
+export interface AppUpdatesBridge {
+  status: () => Promise<AppUpdateStatus>;
+  check: () => Promise<AppUpdateStatus>;
+  download: () => Promise<AppUpdateStatus>;
+  install: () => Promise<AppUpdateStatus>;
+  rollback: () => Promise<AppUpdateStatus>;
+  setPrefs: (patch: Partial<AppUpdateStatus['prefs']>) => Promise<AppUpdateStatus>;
+  openBackups: () => Promise<void>;
+  onStatus: (cb: (status: AppUpdateStatus) => void) => () => void;
+}
+
 export interface HolloBridge {
   getState: () => Promise<HolloAppState>;
+  /** Missing on a paired phone and in older builds */
+  updates?: AppUpdatesBridge;
   setPluginEnabled: (id: string, enabled: boolean) => Promise<HolloAppState>;
   setPluginSuggests: (id: string, on: boolean) => Promise<HolloAppState>;
   setPluginIcon: (id: string, icon: string | null) => Promise<HolloAppState>;
   setBuiltinInstalled: (id: string, installed: boolean) => Promise<HolloAppState>;
   pluginScreen: (id: string) => Promise<string | null>;
   runPluginAction: (id: string, action: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; summary: string; data?: unknown; error?: string }>;
+  /** A plugin screen's own settings: { op: 'get' | 'set' | 'remove' | 'keys', key?, value? } */
+  pluginStorage?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  /** A Space's records (hollo.data in its screen) */
+  pluginRecords?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  onPluginDataChanged?: (cb: (id: string) => void) => () => void;
   listPlugins: () => Promise<PluginList>;
   reloadPlugins: () => Promise<boolean>;
   openPluginsFolder: () => Promise<string>;
@@ -1141,12 +1314,37 @@ export interface HolloBridge {
     voiceMode?: boolean;
     requestId?: string;
     liveCall?: boolean;
+    images?: ChatImagePayload[];
+    files?: ChatFilePayload[];
   }) => Promise<ChatMessage>;
 
   /** The operating system of the computer (absent on the phone) */
   platform?: string;
   /** Calls a handler that an extension registered (electron/extensions.ts) */
   invokeExtension: (name: string, ...args: unknown[]) => Promise<unknown>;
+
+  // Meetings plugin
+  meetingsList: () => Promise<MeetingRecord[]>;
+  meetingsGet: (id: string) => Promise<{ meeting: MeetingRecord; transcript: string } | null>;
+  meetingsBegin: (opts: { title?: string; source: 'live' | 'import' | 'folder' | 'phone'; file?: string; startedAt?: number }) => Promise<MeetingRecord>;
+  meetingsAudio: (id: string, pcm: Uint8Array, at: number) => Promise<MeetingRecord | null>;
+  meetingsFinish: (id: string, duration?: number) => Promise<boolean>;
+  meetingsSummarize: (id: string) => Promise<boolean>;
+  meetingsRename: (id: string, title: string) => Promise<MeetingRecord | null>;
+  meetingsDelete: (id: string, withNote?: boolean) => Promise<boolean>;
+  meetingsAddTasks: (id: string, indexes: number[]) => Promise<{ ok: boolean; added: number; summary: string }>;
+  meetingsSettings: (patch?: Partial<MeetingSettings>) => Promise<MeetingSettings>;
+  meetingsPickFiles: () => Promise<Array<{ path: string; name: string; size: number }>>;
+  meetingsPickFolder: () => Promise<MeetingSettings>;
+  meetingsPendingFiles: () => Promise<Array<{ path: string; name: string; size: number; modified: number }>>;
+  meetingsReadFile: (file: string) => Promise<Uint8Array>;
+  meetingsSkipFile: (file: string) => Promise<boolean>;
+  meetingsShowNote: (id: string) => Promise<boolean>;
+  meetingsCaptureStatus: () => Promise<{ platform: string; microphone: string; screen: string }>;
+  meetingsOpenCaptureSettings: () => Promise<void>;
+  onMeetingsChanged: (cb: () => void) => () => void;
+  onMeetingsCommand: (cb: (cmd: { action: 'start' | 'stop'; title?: string }) => void) => () => void;
+  onMeetingsFiles: (cb: () => void) => () => void;
 
   listConnectors: () => Promise<ConnectorSummary[]>;
   updateConnector: (

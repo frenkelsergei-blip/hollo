@@ -26,6 +26,7 @@ import './styles/studio/conversations.css';
 import './styles/studio/connections.css';
 import './styles/studio/needs.css';
 import './styles/studio/projects.css';
+import './styles/studio/meetings.css';
 import './styles/studio/home.css';
 import './styles/studio/onboarding.css';
 import './styles/studio/subnav.css';

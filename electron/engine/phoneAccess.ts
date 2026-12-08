@@ -23,10 +23,17 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'morningBrief', 'markBriefSpoken', 'inboxScan', 'inboxAction', 'updateMessagePreferences', 'packagesRefresh', 'packageAdd', 'packageRemove', 'unfollowSource',
   // Brain: read it, and your own notes
   'brainPage', 'brainGraph', 'brainPortrait', 'brainTend', 'brainSync', 'brainSaveFacts', 'updateMemory', 'addMemory', 'togglePinMemory', 'deleteMemory',
+  // Meetings: read the notes, and send a recording from the phone (it is transcribed on the computer)
+  'meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish', 'onMeetingsChanged',
   // English practice
   'beginEnglishPractice', 'englishPracticeTurn', 'finishEnglishPractice', 'saveEnglishNotes',
+  // Spaces on the phone: a plugin's own records, and the event that redraws its screen
+  'pluginRecords', 'onPluginDataChanged',
   // Connector actions: only those phoneMayRun() allows
   'executeConnector',
+  // Plugins: open their screens (GET actions and their own small store only), and make and install
+  // one from the phone; the build runs on the computer and you review it before installing
+  'pluginScreen', 'runPluginAction', 'pluginStorage', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
   // Turning an automation on or off (making, changing or running one is Mac-only)
   'toggleAutomation',
   // Event subscriptions
@@ -44,8 +51,12 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'pluginScreen', 'runPluginAction', 'reloadPlugins', 'openPluginsFolder', 'draftPlugin', 'installPlugin', 'pluginFile', 'uninstallPlugin', 'buildPlugin', 'pluginBuildResults', 'installBuiltServer',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'uninstallPlugin', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
+  'meetingsSettings', 'meetingsSummarize', 'meetingsRename', 'meetingsDelete', 'meetingsAddTasks', 'meetingsPickFiles', 'meetingsPickFolder', 'meetingsPendingFiles',
+  'meetingsReadFile', 'meetingsSkipFile', 'meetingsShowNote', 'meetingsCaptureStatus', 'meetingsOpenCaptureSettings', 'onMeetingsCommand', 'onMeetingsFiles',
+  // Settings → Updates (hollo.updates.*): installing a version is done at the computer
+  'status', 'check', 'download', 'install', 'rollback', 'setPrefs', 'openBackups', 'onStatus',
   'ensureMic', 'openMicSettings', 'toggleWidget', 'hideWidget', 'setWidgetPinned', 'openMainWindow',
   // Offline voice models (downloads to this computer) and "Hey Hollo" (this computer's microphone)
   'localModelsStatus', 'localModelDownload', 'localModelRemove', 'onLocalModelProgress',

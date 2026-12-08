@@ -1,7 +1,11 @@
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
 import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
 import { extensionPlugins } from '../extensions';
-import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, samplePlugin } from './samplePlugin';
+import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, SAMPLE_SPACE, samplePlugin, sampleRuns, sampleSpace } from './samplePlugin';
+import { applyRecordsOp, parseRecordsOp, type RecordsStore } from '../../electron/engine/pluginRecords';
+import { spaceScreenHtml } from '../../electron/engine/spaceScreen';
+
+let spaceRecords: RecordsStore = { runs: sampleRuns() as RecordsStore['runs'] };
 import type { AutomationRule, AutomationSettings } from '../types/hollo';
 /**
  * Dev-only stand-in for the Electron bridge so the UI can be previewed in a plain browser
@@ -28,6 +32,25 @@ import pluginsGuide from '../../docs/PLUGINS.md?raw';
 
 type Listener = (state: unknown) => void;
 
+const MOCK_DAY = 86_400_000;
+const MOCK_MEETINGS = [
+  {
+    id: 'mtg-demo-1', title: 'Launch planning', source: 'live', status: 'done', startedAt: Date.now() - 2 * 3600_000, duration: 2460, transcribed: 2460, lang: 'en', engine: 'local Whisper',
+    summary: {
+      title: 'Launch planning',
+      summary: 'The team reviewed the launch plan. Onboarding design needs one more week, so the launch moves to March 3. Pricing stays as proposed, with a yearly plan added.',
+      decisions: ['Launch moves to March 3', 'Keep the proposed prices; add a yearly plan'],
+      actionItems: [{ text: 'Send the updated timeline to the team', owner: 'you', due: 'Friday' }, { text: 'Finish the onboarding screens', owner: 'Maya' }, { text: 'Draft the yearly plan page', added: true }],
+      people: ['Maya', 'Leo'], facts: [],
+    },
+  },
+  {
+    id: 'mtg-demo-2', title: 'שיחה עם רואת החשבון', source: 'folder', status: 'done', startedAt: Date.now() - MOCK_DAY, duration: 780, transcribed: 780, lang: 'he', engine: 'local Whisper',
+    summary: { title: 'שיחה עם רואת החשבון', summary: 'עברנו על הדוח השנתי. חסרות שתי קבלות מנובמבר, ואחרי שיגיעו היא מגישה עד סוף החודש.', decisions: ['ההגשה עד סוף החודש'], actionItems: [{ text: 'לשלוח את שתי הקבלות מנובמבר', due: 'עד יום חמישי' }], people: ['רינה'], facts: [] },
+  },
+  { id: 'mtg-demo-3', title: 'Call with the landlord', source: 'call-note', status: 'needs-audio', startedAt: Date.now() - 3 * MOCK_DAY, duration: 0, transcribed: 0, error: 'This call note has the recording but no transcript (Apple doesn’t transcribe this language). Share the recording to your watched folder, or drop it here, and Hollo will transcribe it.' },
+  { id: 'mtg-demo-4', title: 'Weekly design review', source: 'import', status: 'transcribing', startedAt: Date.now() - 20 * 60_000, duration: 1900, transcribed: 1120, pending: 2 },
+];
 const mockWake = { chunks: 0, listeners: new Set<(ev: { phrase: string }) => void>() };
 
 export function installMockBridge(): void {
@@ -86,6 +109,17 @@ export function installMockBridge(): void {
     if (canvas) state.appearance = { ...state.appearance, canvas };
     if (mode === 'dark' || mode === 'light') state.appearance = { ...state.appearance, mode };
     if (q.get('sample') === 'plugin') state.plugins = { ...(state.plugins || {}), 'league-table': true };
+    if (q.get('sample') === 'space') state.plugins = { ...(state.plugins || {}), 'half-marathon': true };
+  }
+  // A finished plugin build, with its card in chat (?build=done), for the install-from-chat screenshots
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('build') === 'done') {
+    const t = Date.now() - 60_000;
+    const job = { id: 'job-built', tool: 'claude', project: 'Plugin workshop', projectPath: '~/.hollo/plugin-workshop', workdir: '~/.hollo/worktrees/plugin-workshop', branch: 'orion/premier-league-1207-1930', task: 'Premier League results and table', status: 'done', startedAt: t - 90_000, updatedAt: t, endedAt: t, turns: 6,
+      summary: 'Made a **plugin manifest** in `plugins/premier-league/plugin.json` with Discover topics and fixtures from TheSportsDB. No key needed.', changes: '2 files changed, 48 insertions(+)',
+      steps: [{ at: t - 90_000, kind: 'tool', text: 'Reading WORKSHOP.md' }, { at: t, kind: 'tool', text: 'Wrote plugins/premier-league/plugin.json' }] } as unknown as import('../types/hollo').CodingJob;
+    state.codingJobs = [job];
+    const conv = state.conversations?.[0];
+    if (conv) conv.messages = [...conv.messages, { id: 'built-msg', role: 'assistant', content: 'Claude Code built your plugin. Install it right here below.', createdAt: t, codingJob: job } as unknown as typeof conv.messages[number]];
   }
   // Preview counts as set up unless the URL asks for the first-run flow (?onboarding=1).
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
@@ -105,7 +139,7 @@ export function installMockBridge(): void {
       { id: 'n1', source: 'whatsapp', kind: 'reply_nudge', chatId: 'mom@s.whatsapp.net', chatName: 'Mom', title: 'Mom has been waiting for your reply for 3 hours', detail: 'Are you coming for lunch on Saturday?', at: Date.now() - 3.2 * hr, status: 'new', createdAt: Date.now() },
       { id: 'n2', source: 'telegram', kind: 'reply_nudge', chatId: 'tg:5550001', chatName: 'Noa Levi', title: 'Noa Levi waits', detail: 'Can you send me the slides from yesterday before 5?', at: Date.now() - 26 * hr, status: 'new', createdAt: Date.now() },
       { id: 'n3', source: 'whatsapp', kind: 'reply_nudge', chatId: '972501234567@s.whatsapp.net', chatName: 'Yossi (plumber)', title: 'Yossi waits', at: Date.now() - 4.5 * 24 * hr, status: 'new', createdAt: Date.now() },
-      { id: 'e1', source: 'whatsapp', kind: 'group_event', chatId: 'g1@g.us', chatName: 'Kindergarten parents', title: 'Holiday party at the kindergarten', detail: 'Friday at 11:00, bring something sweet', at: Date.now() - hr, event: { title: 'Holiday party at the kindergarten', date: '2026-12-04', time: '11:00' }, status: 'new', createdAt: Date.now() },
+      { id: 'e1', source: 'whatsapp', kind: 'group_event', chatId: 'g1@g.us', chatName: 'Kindergarten parents', title: 'Holiday party at the kindergarten', detail: 'Tomorrow at 11:00, bring something sweet', at: Date.now() - hr, event: { title: 'Holiday party at the kindergarten', date: new Date(Date.now() + 86400_000).toLocaleDateString('en-CA'), time: '11:00' }, status: 'new', createdAt: Date.now() },
       { id: 'p1', source: 'telegram', kind: 'pick', chatId: 'tg:-1001', chatName: 'Hot deals', title: 'Noise-cancelling headphones, 30% off', detail: 'You asked for noise-cancelling headphones', at: Date.now() - 2 * hr, link: 'https://t.me/example/123', status: 'new', createdAt: Date.now() },
       { id: 'q1', source: 'whatsapp', kind: 'group_note', chatId: 'g1@g.us', chatName: 'Kindergarten parents', title: 'Pay the class fund by Wednesday', at: Date.now() - hr, status: 'new', createdAt: Date.now() },
     ],
@@ -125,6 +159,40 @@ export function installMockBridge(): void {
     { id: 'w3', title: 'Sony WH-1000XM6 under $300', goal: 'Tell me when the Sony XM6 is under $300', condition: 'Price under $300 at a major store', query: 'Sony WH-1000XM6 price', everyMinutes: 1440, untilHit: true, status: 'done', doneReason: 'hit', lang: 'en', createdAt: Date.now() - 12 * 24 * hr, lastCheckedAt: Date.now() - 26 * hr, lastValue: '$289 at Amazon', lastSummary: 'Amazon lists it at $289 (holiday deal).', alertedAt: Date.now() - 26 * hr, alertedValue: '$289 at Amazon',
       checks: [{ at: Date.now() - 26 * hr, met: true, alerted: true, value: '$289 at Amazon', summary: 'Amazon lists it at $289 (holiday deal).' }] },
   ];
+  // Helpers: Zip hunts flights (a web watch), Moss keeps an eye on the kindergarten news, Pixel is paused
+  state.helpers = state.helpers || [
+    { id: 'h-zip', name: 'Zip', role: 'Flight hunter', job: 'Hunt for a round trip Tel Aviv to Athens in June under $250', look: 'Zip', modelId: 'lmstudio:gemma-4-12b', sources: ['web'], reportStyle: 'found', status: 'active', lang: 'en', createdAt: Date.now() - 6 * 24 * hr,
+      notes: [
+        { at: Date.now() - 12 * 60_000, text: 'Dropped to $236 (Wizz Air, 14–18 June): under the target' },
+        { at: Date.now() - 6 * hr, text: '$268 Aegean, 12–19 June' },
+        { at: Date.now() - 2 * 24 * hr, text: '$312 cheapest, prices falling since Sunday' },
+      ],
+      lastReport: { at: Date.now() - 12 * 60_000, jobId: 'w-zip', jobTitle: 'Athens in June under $250', value: '$236 · Wizz Air · 14–18 June', summary: 'Round trip Tel Aviv–Athens, down from $312 last week. First time under your $250.', sources: [{ title: 'Google Flights', url: 'https://www.google.com/travel/flights' }] } },
+    { id: 'h-moss', name: 'מוס', role: 'חדשות הגן והעירייה', job: 'תעקוב אחרי עדכונים של העירייה על גני ילדים בשכונה ותגיד לי על ימי חופש ושינויים בשעות', look: 'Moss', sources: ['web'], reportStyle: 'every', status: 'active', lang: 'he', createdAt: Date.now() - 3 * 24 * hr,
+      notes: [{ at: Date.now() - 2 * hr, text: 'יום חופש בגנים ב־24.12, הודעה באתר העירייה' }],
+      lastReport: { at: Date.now() - 2 * hr, jobId: 'w-moss', jobTitle: 'עדכוני גנים בשכונה', value: 'יום חופש ב־24.12', summary: 'העירייה פרסמה שהגנים סגורים ב־24.12 בגלל יום היערכות.' } },
+    { id: 'h-nori', name: 'נורי', role: 'קבוצת ההורים', job: 'תקרא את קבוצת ההורים של הגן ותגיד לי רק על טיולים, תשלומים ודברים להביא', look: 'Nori', localOnly: true, sources: ['chats'], reportStyle: 'found', status: 'active', lang: 'he', createdAt: Date.now() - 2 * 24 * hr,
+      notes: [{ at: Date.now() - 40 * 60_000, text: 'טיול ליער ביום חמישי, להביא כובע ו־20 ש״ח' }],
+      lastReport: { at: Date.now() - 40 * 60_000, jobId: 'w-nori', jobTitle: 'קבוצת ההורים', value: 'טיול ביום חמישי', summary: 'המורה כתבה שביום חמישי יוצאים לטיול ביער: כובע, בקבוק מים ו־20 ש״ח.' } },
+    { id: 'h-pixel', name: 'Pixel', role: 'AI news & code', job: 'Tell me about new open models I can run on my Mac', look: 'Pixel', modelId: 'claude:sonnet', sources: ['web', 'code'], reportStyle: 'brief', status: 'paused', lang: 'en', createdAt: Date.now() - 9 * 24 * hr, notes: [] },
+  ];
+  state.watches = [
+    ...state.watches,
+    { id: 'w-zip', helperId: 'h-zip', title: 'Athens in June under $250', goal: 'Hunt for a round trip Tel Aviv to Athens in June under $250', condition: 'A round trip TLV–ATH in June under $250', query: 'Tel Aviv Athens June round trip price', everyMinutes: 360, untilHit: false, status: 'active', lang: 'en', createdAt: Date.now() - 6 * 24 * hr, lastCheckedAt: Date.now() - 12 * 60_000, lastValue: '$236 · Wizz Air', checks: [] },
+    { id: 'w-moss', helperId: 'h-moss', title: 'עדכוני גנים בשכונה', goal: 'עדכונים של העירייה על גני ילדים', condition: 'יום חופש או שינוי בשעות', query: 'עירייה גני ילדים הודעה', everyMinutes: 720, untilHit: false, status: 'active', lang: 'he', createdAt: Date.now() - 3 * 24 * hr, lastCheckedAt: Date.now() - 2 * hr, checks: [] },
+    { id: 'w-nori', helperId: 'h-nori', title: 'קבוצת ההורים', goal: 'טיולים, תשלומים ודברים להביא', condition: 'הודעה על טיול, תשלום או משהו להביא', query: '', chats: ['g1@g.us'], chatCursor: { 'g1@g.us': Date.now() - 40 * 60_000 }, everyMinutes: 30, untilHit: false, status: 'active', lang: 'he', createdAt: Date.now() - 2 * 24 * hr, lastCheckedAt: Date.now() - 20 * 60_000, checks: [] },
+    { id: 'w-pixel', helperId: 'h-pixel', title: 'New open models for Mac', goal: 'New open models I can run on my Mac', condition: 'A new open model that runs on a Mac', query: 'new open weights model MLX', everyMinutes: 1440, untilHit: false, status: 'active', lang: 'en', createdAt: Date.now() - 9 * 24 * hr, lastCheckedAt: Date.now() - 3 * 24 * hr, checks: [] },
+  ];
+  // The chat shows Zip's report, as Hollo passes it on
+  {
+    const zip = state.helpers[0];
+    const welcome = state.conversations.find((c: Conversation) => c.id === state.activeConversationId) || state.conversations[0];
+    if (welcome && !welcome.messages.some((m: ChatMessage) => m.helperReport)) {
+      welcome.messages.push({ id: 'msg-helper-demo', role: 'assistant', timestamp: Date.now() - 3000,
+        content: 'Zip just reported: a round trip to Athens for $236, under the $250 you asked for. Want the link?',
+        helperReport: { ...zip.lastReport, helperId: zip.id, name: zip.name, role: zip.role, look: zip.look, status: 'reported' } });
+    }
+  }
   const listeners = new Set<Listener>();
   const emit = () => listeners.forEach((l) => l(state));
   const patch = (key: string) => async (p: Record<string, unknown>) => {
@@ -140,13 +208,49 @@ export function installMockBridge(): void {
     id: crypto.randomUUID(), timestamp: Date.now(), role, content, englishPractice: { sessionId: id, kind },
   });
   const changed = () => { state = { ...state, conversations: [...state.conversations], englishTracker: { ...sampleTracker } }; emit(); };
+  // Settings → Updates preview: ?update=available | downloading | ready | up-to-date | error, &updmode=assisted
+  const q = new URLSearchParams(location.search);
+  let upd: Record<string, unknown> = {
+    mode: q.get('updmode') || 'auto', current: '1.0.0', phase: q.get('update') || 'available', prefs: { auto: true, channel: 'stable' },
+    version: '1.1.0', percent: 42, previous: '0.9.0', backups: 3, checkedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    notes: 'Plugin store updates in place\nSettings → Updates with Go back\nFaster wake word on Windows',
+    error: 'Could not reach GitHub. Check the internet connection.',
+  };
+  const updListeners = new Set<(s: unknown) => void>();
+  const setUpd = (p: Record<string, unknown>) => { upd = { ...upd, ...p }; updListeners.forEach((cb) => cb(upd)); return upd; };
   const api: Record<string, unknown> = {
+    updates: {
+      status: async () => upd,
+      check: async () => setUpd({ phase: 'up-to-date', checkedAt: new Date().toISOString() }),
+      download: async () => setUpd({ phase: 'ready', percent: 100 }),
+      install: async () => upd,
+      rollback: async () => setUpd({ phase: 'downloading', version: upd.previous, downgrade: true, percent: 10 }),
+      setPrefs: async (p: Record<string, unknown>) => setUpd({ prefs: { ...(upd.prefs as object), ...p } }),
+      openBackups: async () => undefined,
+      onStatus: (cb: (s: unknown) => void) => { updListeners.add(cb); return () => updListeners.delete(cb); },
+    },
     // Settings → Plugins: no list from disk here (the page falls back to the plugins it knows), and the topics Discover follows
     listPlugins: async () => {
-      const sample = new URLSearchParams(location.search).get('sample') === 'plugin' ? samplePlugin() : null;
+      const which = new URLSearchParams(location.search).get('sample');
+      const sample = which === 'plugin' ? samplePlugin() : which === 'space' ? sampleSpace() : null;
       return { plugins: sample ? pluginStatuses(state, [...BUILTIN_PLUGINS, ...extensionPlugins(), sample]) : undefined, errors: [], folder: '~/.hollo/plugins', discoverTopics: ['Sports', 'AI', 'Tech', 'Claude', 'Coding', 'World news'] };
     },
-    pluginScreen: async (id: string) => (id === SAMPLE_MANIFEST.id ? SAMPLE_SCREEN : null),
+    pluginScreen: async (id: string) => {
+      if (id === SAMPLE_MANIFEST.id) return SAMPLE_SCREEN;
+      const space = id === SAMPLE_SPACE.id ? sampleSpace() : null;
+      return space?.data && space.screen ? spaceScreenHtml({ name: space.name, description: space.description, data: space.data, views: space.screen.views || [] }, 'Hollo') : null;
+    },
+    // The sample Space's records, in memory
+    pluginRecords: async (id: string, request: unknown) => {
+      const space = id === SAMPLE_SPACE.id ? sampleSpace() : null;
+      if (!space?.data) return { ok: false, error: 'Not in the preview' };
+      const op = parseRecordsOp(request, space.data);
+      if ('error' in op) return { ok: false, error: op.error };
+      const { result, next } = applyRecordsOp(spaceRecords, space.data, op);
+      if (next) spaceRecords = next;
+      return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };
+    },
+    onPluginDataChanged: () => () => undefined,
     runPluginAction: async (id: string, action: string) => (id === SAMPLE_MANIFEST.id && action === 'table' ? { ok: true, summary: 'League table · table', data: SAMPLE_DATA } : { ok: false, summary: 'Not in the preview' }),
     addAutomation: async (settings: AutomationSettings) => {
       state = { ...state, automations: [{ ...applyAutomationSettings(settings), id: crypto.randomUUID() }, ...state.automations] };
@@ -462,9 +566,26 @@ export function installMockBridge(): void {
       emit();
       return modelRoutingMode;
     },
-    sendMessage: async (p: { prompt: string; conversationId?: string }) => {
+    sendMessage: async (p: { prompt: string; conversationId?: string; images?: Array<{ thumb?: string }>; files?: Array<{ name: string }> }) => {
       const thread = findThread(p.conversationId ?? state.activeConversationId);
       if (!thread) throw new Error('This chat is no longer available.');
+      if (p.images?.length || p.files?.length) {
+        // preview: a picture answer, read "on this computer"
+        const at = Date.now();
+        const he = /[\u05D0-\u05EA]/.test(p.prompt);
+        const ids = (p.images || []).map(() => `img-${crypto.randomUUID()}.jpg`);
+        const reply: ChatMessage = {
+          id: crypto.randomUUID(), role: 'assistant', timestamp: at + 1,
+          content: he ? 'זו קבלה מהסופר: 14 פריטים, סה״כ 312.40 ₪. הפריט היקר ביותר הוא שמן זית (42.90 ₪).'
+            : 'It’s a grocery receipt: 14 items, 312.40 in total. The priciest line is olive oil at 42.90.',
+          vision: { label: 'gemma-4-12b', local: true, imageIds: ids },
+        };
+        thread.messages.push({ id: crypto.randomUUID(), role: 'user', timestamp: at, content: p.prompt, images: (p.images || []).map((img, i) => ({ id: ids[i], thumb: img.thumb || '' })), files: (p.files || []).map((f, i) => ({ id: `file-${i}`, name: f.name, kind: /xlsx|csv/i.test(f.name) ? 'sheet' : 'pdf' })) }, reply);
+        thread.updatedAt = at;
+        changed();
+        await new Promise((r) => setTimeout(r, 400));
+        return reply;
+      }
       const mode = parseModelModeCommand(p.prompt, state.assistantName);
       const timestamp = Date.now();
       const reply: ChatMessage = {
@@ -553,6 +674,15 @@ export function installMockBridge(): void {
       emit();
       return home;
     },
+    // Meetings plugin: fictional sample meetings
+    platform: 'darwin',
+    meetingsList: async () => MOCK_MEETINGS,
+    meetingsGet: async (id: string) => {
+      const meeting = MOCK_MEETINGS.find((m) => m.id === id);
+      return meeting ? { meeting, transcript: '[00:04] OK, let\'s start with the launch date.\n[00:12] Design needs one more week for the onboarding screens.\n[00:31] Then we move the launch to March 3.' } : null;
+    },
+    meetingsSettings: async () => ({ systemAudio: true, consentAcknowledgedAt: Date.now(), watchFolder: '/Users/you/Library/Mobile Documents/com~apple~CloudDocs/Hollo Recordings' }),
+    meetingsPendingFiles: async () => [],
     ttsSynthesize: async () => ({ ok: false, lang: 'en', error: 'preview' }),
     ttsSignature: async () => ({ ok: false, lang: 'en', error: 'preview' }),
     onStateChanged: (cb: Listener) => { listeners.add(cb); return () => listeners.delete(cb); },
@@ -560,6 +690,9 @@ export function installMockBridge(): void {
     // Preview only: window.__go('needs') switches screens (used by the screenshot scripts, also at phone size).
     onNavigate: (cb: (view: string) => void) => {
       (window as unknown as { __go?: (v: string) => void }).__go = cb;
+      // ?view=meetings opens a screen straight away (screenshots without a script)
+      const view = new URLSearchParams(location.search).get('view');
+      if (view) setTimeout(() => cb(view), 300);
       return () => undefined;
     },
   };

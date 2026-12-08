@@ -7,7 +7,7 @@ export const PLUGIN_ICON_NAMES = [
   'puzzle', 'inbox', 'message', 'folder', 'laptop', 'calendar', 'users', 'home', 'building', 'bot',
   'newspaper', 'book', 'search', 'globe', 'music', 'video', 'camera', 'heart', 'dumbbell', 'utensils',
   'shopping', 'wallet', 'chart', 'plane', 'car', 'leaf', 'sun', 'graduation', 'code', 'gamepad',
-  'trophy', 'star', 'bell', 'mail', 'phone', 'map', 'sparkles', 'zap', 'paw', 'baby',
+  'trophy', 'star', 'bell', 'mail', 'phone', 'map', 'sparkles', 'zap', 'paw', 'baby', 'mic',
 ] as const;
 
 export type PluginIconName = (typeof PLUGIN_ICON_NAMES)[number];

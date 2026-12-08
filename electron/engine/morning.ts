@@ -4,11 +4,13 @@
  * if you're at the Mac.
  */
 import { DailyBrief } from '../types';
+import { briefFacts } from './helpers';
 import { getStore } from '../store';
 import { executeConnectorAction } from '../connectors/registry';
 import { routeAndExecute } from './modelRouter';
 import { extractAndStripActions } from './actionExecutor';
 import { myDay } from '../extensions';
+import { isRelevant } from './relevance';
 import { assistantNameOf, userLabel, userNameOf } from './persona';
 import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
@@ -85,7 +87,7 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   }
 
   // Messages: who waits for you, what came up in your groups (names only — never message text)
-  const items = (fresh.inbox?.items || []).filter((i) => i.status === 'new');
+  const items = (fresh.inbox?.items || []).filter((i) => isRelevant(i));
   const waiting = items.filter((i) => i.kind === 'reply_nudge');
   const groupDates = items.filter((i) => i.kind === 'group_event' || i.kind === 'group_note');
   const picks = items.filter((i) => i.kind === 'pick');
@@ -113,6 +115,9 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
 
   const headlines = ((newsRes?.ok ? newsRes.data : []) as Array<{ title: string }>) || [];
   if (headlines.length) facts.push(`Top headlines: ${headlines.slice(0, 3).map((h) => h.title).join(' | ')}`);
+  // What your helpers found (Zip, Moss…): Hollo passes it on in the brief
+  const fromHelpers = briefFacts(fresh.helpers || []);
+  if (fromHelpers.length) facts.push(`From his helpers (say the helper's name): ${fromHelpers.join('; ')}`);
   if (recs?.items?.length) facts.push(`Suggestions for him today: ${recs.items.slice(0, 2).map((r) => `${r.title} — ${r.why}`).join('; ')}`);
 
   return { facts, plain: { he, en } };

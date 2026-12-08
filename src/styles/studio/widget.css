@@ -566,3 +566,4 @@ html[data-mode='dark'] .orion-widget__status[data-tone='speaking'] i {
 /* Suggestion chips wrap onto a second row inside the widget instead of running off its edge */
 .cmp-widget .orion-widget__chips { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
 .cmp-widget .orion-widget__chips button { max-width: calc(100% - 4px); }
+.cmp-widget .orion-widget__chips button small { opacity: 0.7; font-weight: 450; }

@@ -19,6 +19,7 @@ import { Button, Page, PageHeader } from '../ui';
 import { Chip, IC, ICs, Note, Panel, Row, Rows, Segmented, Toggle } from '../settings/SettingsKit';
 import { PluginEditor, type Editor } from '../settings/PluginSettings';
 import { PluginWizard } from '../settings/PluginWizard';
+import { openPluginsPage } from '../settings/PluginSettings';
 import { MarkdownText } from '../MarkdownText';
 import { assistantNameOf } from '../../utils/assistantName';
 import '../../styles/help.css';
@@ -195,8 +196,8 @@ export const HelpView: React.FC<{
               <Row icon={<Wand2 {...IC} />} title="Describe it, or have an agent build it" hint="Say what you want in a sentence. Hollo writes a plugin, or a coding agent builds one with code.">
                 <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Build a plugin</Button>
               </Row>
-              <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Settings → Plugins → Make your own → From a file shows the same review first.">
-                <Button size="sm" variant="ghost" onClick={() => onNavigate('settings:plugins')}>Open Plugins</Button>
+              <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Plugins → Make your own → From a file shows the same review first.">
+                <Button size="sm" variant="ghost" onClick={() => openPluginsPage(onNavigate, 'own')}>Open Plugins</Button>
               </Row>
             </Rows>
           </Panel>
@@ -204,7 +205,7 @@ export const HelpView: React.FC<{
       )}
 
       {tab === 'build' && (
-        <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. The same as Settings → Plugins → Make your own.">
+        <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. The same as Plugins → Make your own.">
           <PluginWizard state={state} phone={phone} initial={buildText} onNavigate={onNavigate}
             onInstalled={(msg) => { setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
         </Panel>

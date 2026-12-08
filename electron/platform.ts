@@ -12,13 +12,15 @@ export const isMac = process.platform === 'darwin';
 export const isWindows = process.platform === 'win32';
 
 /**
- * Hollo's own folder in the home directory (plugins, coding-job worktrees, local Whisper):
- * ~/.hollo, or ~/.hollo on a computer that ran the app before it was renamed.
+ * Hollo's own folder in the home directory (plugins, coding-job worktrees, local Whisper, voice models):
+ * ~/.hollo, or ~/.orion on a computer that ran the app before it was renamed. The old folder wins
+ * whenever it exists, even next to a new ~/.hollo: everything installed there (Whisper above all)
+ * must stay found.
  */
 export const APP_HOME = (() => {
   const legacy = path.join(os.homedir(), '.orion');
   const current = path.join(os.homedir(), '.hollo');
-  return !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current;
+  return fs.existsSync(legacy) ? legacy : current;
 })();
 
 /** "Mac", "PC" or "computer", for sentences shown to the user */

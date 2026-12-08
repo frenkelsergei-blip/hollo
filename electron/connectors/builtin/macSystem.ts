@@ -1,4 +1,5 @@
 import { clipboard, Notification, shell } from 'electron';
+import { holloNotification } from '../../notify';
 import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -255,7 +256,7 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     const handle = setTimeout(() => {
       activeTimers.delete(id);
       try {
-        new Notification({ title: 'Hollo Timer', body: `${label} (${minutes} min) is up!`, silent: false }).show();
+        holloNotification({ title: 'Timer', body: `${label} (${minutes} min) is up!`, silent: false });
       } catch {
         // ignore notification error
       }

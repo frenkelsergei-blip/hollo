@@ -466,3 +466,7 @@ button.pw-chip, .pw .pw-examples button { display: inline-flex; padding: 6px 12p
 .fp-copy strong { font-size: 0.92rem; }
 .fp-copy span { font-size: 0.78rem; color: var(--muted); }
 .fp-note { margin-top: 8px; font-size: 0.78rem; color: var(--muted); }
+
+/* Settings → Updates: download progress */
+.upd-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); overflow: hidden; margin: 4px 0 10px; }
+.upd-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent, #c9774a); transition: width 0.3s ease; }

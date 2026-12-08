@@ -166,8 +166,16 @@ export interface ChatMessage {
   codingDraft?: { task: string; tool?: string };
   /** Actions that need the user's OK before they run (sending messages, external writes) */
   pendingActions?: PendingAction[];
+  /** A helper's report that Hollo passes on (shown as a card with the helper's character) */
+  helperReport?: HelperReport & { helperId: string; name: string; role: string; look?: string; lookParts?: CompanionLook; status?: 'reported' | 'checked' };
   /** Web pages the answer was based on, numbered like the [n] citations in the text */
   sources?: Array<{ title: string; url: string }>;
+  /** Pictures you attached (a small preview here; the full picture is kept on this computer by id) */
+  images?: Array<{ id: string; thumb: string }>;
+  /** This answer looked at pictures: which model, and whether it ran on this computer */
+  vision?: { label: string; local: boolean; imageIds: string[]; fileIds?: string[] };
+  /** Files you attached (PDF, Excel, Word, CSV, text); the text read from them is kept on this computer by id */
+  files?: Array<{ id: string; name: string; kind: string; error?: string }>;
   toolTrace?: ToolTraceEntry[];
 }
 
@@ -214,6 +222,8 @@ export interface CodingJob {
   turns: number;
   conversationId?: string;
   messageId?: string;
+  /** A helper gave it this job: it reports in the helper's name when the job ends */
+  helperId?: string;
 }
 
 /** One project in the Projects plugin */
@@ -510,6 +520,8 @@ export interface AutomationRule {
   /** Built-in behaviour this rule stands for (the morning brief is delivered from today's brief). */
   kind?: 'morning_brief';
   preferredModelId?: string;
+  /** The helper that runs this routine and reports in its name */
+  helperId?: string;
   enabled: boolean;
   startsAt?: number;
   lastRunAt?: number;
@@ -531,6 +543,8 @@ export type AutomationSettings = Pick<AutomationRule, 'name' | 'description' | '
   xHandle?: string;
   /** '' = automatic (the task rules decide) */
   preferredModelId?: string;
+  /** '' = no helper; else the helper that runs it and reports in its name */
+  helperId?: string;
 };
 
 export interface AutomationRun {
@@ -803,7 +817,10 @@ export interface InboxItem {
   /** When the message(s) behind it were sent */
   at: number;
   /** group_event: what could go on the calendar */
-  event?: { title: string; date?: string; time?: string };
+  /** said: the words the message used for the day; sentAt: when that message was sent (the day is counted from it) */
+  event?: { title: string; date?: string; time?: string; said?: string; sentAt?: number };
+  /** group_note: the day it is about or due, when the message named one (after it, the note is old news) */
+  due?: string;
   /** pick: open the post */
   link?: string;
   status: 'new' | 'dismissed' | 'done';
@@ -881,6 +898,66 @@ export interface Watch {
   conversationId?: string;
   /** Newest first, the last 20 */
   checks: WatchCheck[];
+  /** The helper this watch belongs to: it checks with the helper's model and reports in its name */
+  helperId?: string;
+  /**
+   * Read these chats (WhatsApp / Telegram ids) instead of searching the web. Their messages stay on
+   * this computer: only local models read them.
+   */
+  chats?: string[];
+  /** Per chat: time of the last message already read */
+  chatCursor?: Record<string, number>;
+}
+
+/** A line in a helper's notebook: what it found, so the next check knows what is new */
+export interface HelperNote {
+  at: number;
+  text: string;
+}
+
+/** What a helper last told Hollo */
+export interface HelperReport {
+  at: number;
+  /** The watch or routine it came from */
+  jobId?: string;
+  jobTitle?: string;
+  value?: string;
+  summary: string;
+  sources?: Array<{ title: string; url: string }>;
+}
+
+/**
+ * A helper: a named sub-assistant that works in the background and reports to Hollo ("Zip, the flight
+ * hunter"). It is a persona over watches (and routines): a name, a job in your words, a character, the
+ * model it thinks with, what it may read, and a notebook of what it already found.
+ */
+export interface Helper {
+  id: string;
+  name: string;
+  /** Short role for lists ("Flight hunter") */
+  role: string;
+  /** Its job, in your words */
+  job: string;
+  /** A character preset (Zip, Moss…); none = an initial */
+  look?: string;
+  /** Its own character, made in the character editor (shape, colour, ears, accessories…); wins over look */
+  lookParts?: CompanionLook;
+  /** The model it thinks with; empty = Hollo picks (local first) */
+  modelId?: string;
+  /** Only models on this computer (set for helpers that read private chats) */
+  localOnly?: boolean;
+  /** What it may read: web search, chats you picked (WhatsApp / Telegram, local models only), coding jobs */
+  sources: Array<'web' | 'chats' | 'code'>;
+  /** found: only when it finds something · every: after every check · brief: quietly, into the morning brief */
+  reportStyle: 'found' | 'every' | 'brief';
+  status: 'active' | 'paused';
+  lang: 'he' | 'en';
+  createdAt: number;
+  /** Where it was made: its reports come back to this conversation */
+  conversationId?: string;
+  /** Newest first, the last 30 */
+  notes: HelperNote[];
+  lastReport?: HelperReport;
 }
 
 export interface TrackedPackage {
@@ -926,6 +1003,8 @@ export interface HolloAppState {
   packages: TrackedPackage[];
   /** Background watches you set in chat ("tell me when…") */
   watches?: Watch[];
+  /** Helpers: named sub-assistants that run watches and report to you through Hollo */
+  helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
   schemaVersion?: number;
@@ -940,6 +1019,8 @@ export interface HolloAppState {
   connectorEnabled: Record<string, boolean>;
   /** Plugins you turned on or off (Settings → Plugins); missing = the plugin's default */
   plugins?: Record<string, boolean>;
+  /** The Meetings plugin's settings (engine/meetingNotes.ts) */
+  meetings?: import('./engine/meetingNotes').MeetingSettings;
   /** Per plugin: may Hollo bring up its things in the chat (absent = yes) */
   pluginSuggestions?: Record<string, boolean>;
   /** Icons you picked for plugins (Settings → Plugins), by plugin id */

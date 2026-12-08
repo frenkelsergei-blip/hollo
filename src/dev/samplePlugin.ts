@@ -1,6 +1,6 @@
 /**
  * A sample plugin you made, with a screen of its own, for the preview (?sample=plugin): how a
- * plugin built by "Make your own" looks in Installed → Personal and as a screen. Fictional data.
+ * plugin built by "Make your own" looks in Plugins → Yours and as a screen. Fictional data.
  */
 import { parseUserPlugin } from '../../electron/engine/userPluginManifest';
 
@@ -47,3 +47,43 @@ hollo.call('table').then(function(d){
   document.getElementById('app').innerHTML=h;
 }).catch(function(e){document.getElementById('app').innerHTML='<p class="h-empty">Couldn\\u2019t load the table. <button class="h-button h-button--ghost" onclick="location.reload()">Try again</button></p>'});
 </script>`;
+
+/** A sample Space (?sample=space): a half-marathon tracker with a ready-made screen and fictional runs */
+export const SAMPLE_SPACE = {
+  apiVersion: 1,
+  id: 'half-marathon',
+  name: 'Half marathon',
+  icon: 'trophy',
+  description: 'Training for the city half marathon in March.',
+  version: '1.0.0',
+  data: { collections: [{ name: 'runs', label: 'Runs', fields: [
+    { name: 'date', type: 'date', default: 'today' },
+    { name: 'km', type: 'number', unit: 'km', required: true },
+    { name: 'minutes', type: 'number', unit: 'min' },
+    { name: 'feeling', type: 'choice', options: ['great', 'ok', 'hard'] },
+  ] }] },
+  screen: { label: 'Half marathon', template: 'tracker', views: [
+    { type: 'stat', collection: 'runs', field: 'km', agg: 'max', goal: 21.1, label: 'Longest run' },
+    { type: 'stat', collection: 'runs', field: 'km', agg: 'sum', period: 'week', label: 'Distance' },
+    { type: 'stat', collection: 'runs', agg: 'count', label: 'Runs' },
+    { type: 'chart', collection: 'runs', field: 'km', agg: 'sum', by: 'week', label: 'Km per week' },
+    { type: 'table', collection: 'runs', label: 'Runs' },
+  ] },
+};
+
+export const sampleSpace = () => {
+  const r = parseUserPlugin(SAMPLE_SPACE, '~/.hollo/plugins/half-marathon/plugin.json');
+  return 'plugin' in r ? r.plugin : null;
+};
+
+/** Fictional runs over the last ten weeks */
+export function sampleRuns(now = Date.now()): Array<Record<string, unknown>> {
+  const day = 86400_000;
+  const iso = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const plan: Array<[number, number, number, string]> = [
+    [68, 5, 33, 'ok'], [65, 6, 38, 'ok'], [61, 5.5, 34, 'great'], [58, 7, 44, 'hard'], [54, 6, 37, 'ok'], [51, 8, 50, 'ok'],
+    [47, 6.5, 40, 'great'], [44, 9, 56, 'hard'], [40, 7, 43, 'ok'], [37, 10, 62, 'ok'], [33, 7.5, 45, 'great'], [30, 11, 68, 'hard'],
+    [26, 8, 48, 'ok'], [23, 12, 74, 'ok'], [19, 8, 47, 'great'], [16, 13, 80, 'hard'], [12, 9, 53, 'ok'], [9, 14, 86, 'ok'], [5, 8, 46, 'great'], [2, 15, 92, 'ok'],
+  ];
+  return plan.map(([ago, km, minutes, feeling], i) => ({ id: `s${i}`, createdAt: now - ago * day, updatedAt: now - ago * day, date: iso(now - ago * day), km, minutes, feeling }));
+}

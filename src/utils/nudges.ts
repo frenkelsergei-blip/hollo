@@ -24,8 +24,10 @@ export interface Nudge {
   /** Hollo's line */
   text: string;
   card?: { title: string; sub?: string };
-  /** the short chip label, when it is offered above the input instead */
+  /** the short chip label, when it is offered above the input instead: says what it is */
   chip: string;
+  /** the chip's second line: when, and where it came from, so a chip makes sense on its own */
+  chipSub?: string;
   actions: NudgeAction[];
   /** higher first */
   weight: number;
@@ -60,7 +62,19 @@ function dayWord(t: number, he: boolean): string {
   return d.toLocaleDateString(he ? 'he-IL' : [], { weekday: 'long' });
 }
 
-function fromInbox(item: InboxItem): Nudge | null {
+/** "today · 17:00", "tomorrow", "Thursday", or "24 Dec" further out: what the card says instead of 2026-12-24 */
+function eventWhen(date: string | undefined, time: string | undefined, he: boolean, now: number): string {
+  if (!date) return time || '';
+  const [y, mo, d] = date.split('-').map(Number);
+  const at = new Date(y, mo - 1, d).getTime();
+  const days = Math.round((at - new Date(new Date(now).toDateString()).getTime()) / 86400_000);
+  const day = days >= 0 && days <= 1 ? dayWord(at, he)
+    : days > 1 && days < 7 ? new Date(at).toLocaleDateString(he ? 'he-IL' : [], { weekday: 'long' })
+    : new Date(at).toLocaleDateString(he ? 'he-IL' : [], { day: 'numeric', month: 'short' });
+  return [day, time].filter(Boolean).join(' · ');
+}
+
+function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
   const he = HE.test(`${item.title} ${item.detail ?? ''}`);
   const src = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
   if (item.kind === 'reply_nudge') {
@@ -69,6 +83,7 @@ function fromInbox(item: InboxItem): Nudge | null {
       text: he ? `${item.chatName} מחכה לתשובה שלך. לנסח לך תשובה?` : `${item.chatName} is still waiting for your reply. Want me to draft one?`,
       card: { title: item.chatName, sub: clip(item.detail || item.title, 90) },
       chip: he ? `לענות ל${item.chatName}` : `Reply to ${item.chatName}`,
+      chipSub: clip(item.detail || item.title, 48),
       actions: [
         { label: he ? 'נסח תשובה' : 'Draft a reply', kind: 'ask', primary: true,
           prompt: he ? `נסח תשובה קצרה ל${item.chatName} ב-${src}. ההודעה שלהם: "${item.detail || item.title}". תראה לי לפני ששולחים.`
@@ -79,12 +94,16 @@ function fromInbox(item: InboxItem): Nudge | null {
     };
   }
   if (item.kind === 'group_event' && item.event) {
-    const when = [item.event.date, item.event.time].filter(Boolean).join(' · ');
+    const when = eventWhen(item.event.date, item.event.time, he, now);
     return {
       key: `inbox:${item.id}`, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 80, rtl: he,
-      text: he ? `ב${item.chatName} הזכירו את "${item.event.title}". להוסיף ליומן?` : `${item.chatName} mentioned "${item.event.title}". Add it to the calendar?`,
+      // the words the message itself used, so you can tell where the day comes from
+      text: (he ? `ב${item.chatName} הזכירו את "${item.event.title}"${when ? ` (${when})` : ''}.` : `${item.chatName} mentioned "${item.event.title}"${when ? ` (${when})` : ''}.`)
+        + (item.event.said ? (he ? ` בהודעה כתוב: "${clip(item.event.said, 60)}".` : ` The message says: "${clip(item.event.said, 60)}".`) : '')
+        + (he ? ' להוסיף ליומן?' : ' Add it to the calendar?'),
       card: { title: item.event.title, sub: [when, item.chatName].filter(Boolean).join(' · ') },
-      chip: he ? `להוסיף ליומן: ${clip(item.event.title, 22)}` : `Add ${clip(item.event.title, 22)} to the calendar`,
+      chip: he ? `להוסיף ליומן: ${clip(item.event.title, 34)}` : `Add to calendar: ${clip(item.event.title, 34)}`,
+      chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', primary: true, done: he ? 'נוסף ליומן' : 'Added to the calendar' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
@@ -99,7 +118,8 @@ function fromInbox(item: InboxItem): Nudge | null {
         key: `inbox:${item.id}`, eyebrow: he ? 'מבצע' : 'Price drop', icon: 'deal', weight: 70, rtl: he,
         text: he ? `ראיתי מבצע ב${item.chatName}: ${title}. לעקוב אחרי המחיר בשבילך?` : `A deal in ${item.chatName}: ${title}. Want me to watch the price?`,
         card: { title, sub: `${src} · ${item.chatName}` },
-        chip: he ? 'לעקוב אחרי המבצע' : 'Watch that deal',
+        chip: he ? `מבצע: ${clip(item.title, 34)}` : `Deal: ${clip(item.title, 34)}`,
+        chipSub: he ? `ב${item.chatName} · לעקוב אחרי המחיר?` : `in ${item.chatName} · watch the price?`,
         actions: [
           { label: he ? 'עקוב אחרי המחיר' : 'Watch the price', kind: 'ask', primary: true,
             prompt: he ? `תיצור אוטומציה בדוק כל יום את המחיר של "${item.title}"${item.link ? ` (${item.link})` : ''} ותגיד לי אם הוא יורד, כל יום ב-09:00`
@@ -113,7 +133,8 @@ function fromInbox(item: InboxItem): Nudge | null {
       key: `inbox:${item.id}`, eyebrow: item.chatName, icon: 'post', weight: 40, rtl: he,
       text: he ? `${item.chatName} פרסם משהו שאולי יעניין אותך.` : `${item.chatName} posted something you might like.`,
       card: { title, sub: clip(item.detail || '', 90) || undefined },
-      chip: he ? `מה חדש ב${item.chatName}?` : `What's new from ${item.chatName}?`,
+      chip: clip(item.title, 40),
+      chipSub: he ? `פורסם ב${item.chatName}` : `posted in ${item.chatName}`,
       actions: [
         { label: he ? 'ספר לי' : 'Tell me more', kind: 'ask', primary: true,
           prompt: he ? `תן לי את עיקרי הדברים ולמה זה חשוב: ${item.title}${item.link ? ` — ${item.link}` : ''}` : `Give me the key points and why this matters: ${item.title}${item.link ? ` — ${item.link}` : ''}` },
@@ -161,7 +182,8 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
       key: `event:${e.id}:${ymd}`, eyebrow: heE ? 'בקרוב' : 'Coming up', icon: 'calendar', weight: 85 - mins / 10, rtl: heE,
       text: heE ? `${e.title} ב-${e.time}. להזכיר לך חצי שעה לפני?` : `${e.title} at ${e.time}. Want a reminder half an hour before?`,
       card: { title: e.title, sub: [e.time, e.location].filter(Boolean).join(' · ') },
-      chip: heE ? `תזכורת ל${clip(e.title, 20)}` : `Remind me about ${clip(e.title, 20)}`,
+      chip: heE ? `תזכורת ל${clip(e.title, 30)}` : `Remind me about ${clip(e.title, 30)}`,
+      chipSub: [heE ? `היום ב-${e.time}` : `today at ${e.time}`, e.location].filter(Boolean).join(' · '),
       actions: [
         { label: heE ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
           prompt: heE ? `תזכיר לי חצי שעה לפני ${e.title} (היום ב-${e.time}).` : `Remind me half an hour before ${e.title} (today at ${e.time}).` },
@@ -179,7 +201,8 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
       key: `game:${g.title}:${g.when}`, eyebrow: he ? 'משחק' : 'Game', icon: 'game', weight: 60,
       text: he ? `${g.team} משחקת ${dayWord(at, true)} ב-${clock(at)}. להזכיר לך לפני?` : `${g.team} play ${dayWord(at, false)} at ${clock(at)}. Want a reminder before kick-off?`,
       card: { title: g.title, sub: [g.league, `${dayWord(at, he)} · ${clock(at)}`].filter(Boolean).join(' · ') },
-      chip: he ? `מתי ${g.team} משחקת?` : `When do ${g.team} play?`,
+      chip: clip(g.title, 36),
+      chipSub: [g.league, `${dayWord(at, he)} · ${clock(at)}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
           prompt: he ? `תזכיר לי חצי שעה לפני המשחק ${g.title} (${dayWord(at, true)} ב-${clock(at)}).` : `Remind me half an hour before ${g.title} (${dayWord(at, false)} at ${clock(at)}).` },
@@ -192,14 +215,33 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
   // Messages: someone waiting, an event from a group, a deal or a post from a followed channel.
   // Only the newest post: a busy channel shouldn't fill the chat.
   let posts = 0;
-  for (const item of suggestsFrom(state, 'needs-you') ? pendingInbox(state) : []) {
+  // pendingInbox already leaves out what no longer matters (past events, ones on the calendar, old posts)
+  for (const item of suggestsFrom(state, 'needs-you') ? pendingInbox(state, undefined, now) : []) {
     if (item.kind === 'group_note') continue;
-    const n = fromInbox(item);
+    const n = fromInbox(item, now);
     if (!n) continue;
     if (n.icon === 'post' && posts++ >= 1) continue;
     out.push(n);
   }
   return out.sort((a, b) => b.weight - a.weight);
+}
+
+// ---------- does a suggestion belong in the talk you are having? ----------
+
+const STOP = new Set('the and for you your with this that what when from have about more than just there their they them were will would could should tell know today some something new אני אתה את של על עם זה זאת מה מתי איך למה כמה יש אין גם רק כל עוד היום מחר אחרי לפני אבל או אם כי לי לך לו לה לנו שלי שלך היא הוא הם'.split(' '));
+const words = (s: string) => new Set(
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')
+    // Hebrew glues ב/ל/מ/ה/ו/ש/כ to the word: compare without one of them
+    .map((w) => (/^[בלמהושכ][\u0590-\u05FF]{3,}$/.test(w) ? w.slice(1) : w))
+    .filter((w) => w.length >= 3 && !STOP.has(w))
+);
+
+/** True when the suggestion shares a real word with what you are talking about (a team, a group, a product). */
+export function relatedToTalk(n: Nudge, talk: string): boolean {
+  if (!talk.trim()) return false;
+  const mine = words([n.chip, n.chipSub, n.card?.title, n.card?.sub].filter(Boolean).join(' '));
+  for (const w of words(talk)) if (mine.has(w)) return true;
+  return false;
 }
 
 // ---------- pacing: what has been shown, dismissed or done (per device) ----------
