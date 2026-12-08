@@ -435,6 +435,32 @@ function shellForce(radiusFor: (n: BNode) => number | null, strengthFor: (n: BNo
   return force;
 }
 
+/**
+ * Moves the camera, tolerating a bug in the graph library: starting a camera move while another is
+ * still animating throws ("remove is not a function") and drops the new move. When that happens the
+ * running move is left to finish and the new one is made right after it.
+ */
+let cameraBusyUntil = 0;
+function moveCamera(move: (duration: number) => void, duration: number) {
+  const now = performance.now();
+  const run = () => {
+    try {
+      move(duration);
+      cameraBusyUntil = performance.now() + duration;
+    } catch {
+      window.setTimeout(() => {
+        try {
+          move(duration);
+        } catch {
+          /* ignore */
+        }
+      }, Math.max(60, cameraBusyUntil - performance.now() + 30));
+    }
+  };
+  if (now < cameraBusyUntil) window.setTimeout(run, cameraBusyUntil - now + 30);
+  else run();
+}
+
 // ---------------------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------------------
@@ -510,7 +536,9 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   const ringRef = useRef<THREE.Sprite | null>(null);
   const shellRef = useRef<THREE.Points | null>(null);
   const meRef = useRef<{ halo?: THREE.Object3D; haloScale: number } | null>(null);
-  const interaction = useRef({ active: false, last: 0, hovering: false, fittedOnce: false, userMoved: false });
+  /** Padding (px, top and bottom) for fitting the graph into the band between the title and the legend. */
+  const fitPadRef = useRef(30);
+  const interaction = useRef({ active: false, last: 0, hovering: false, fittedOnce: false, userMoved: false, fitUntil: 0, fitAt: 0 });
   const emphasisRef = useRef<{ focus: string | null; near: Set<string>; active: Set<string> | null; searching: boolean; matches: number }>({
     focus: null,
     near: new Set(),
@@ -1147,6 +1175,41 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     refreshParticles();
   };
 
+  /**
+   * Frames the whole graph, centred, in the band the title, legend and drawer leave free. Fits the
+   * nodes' bounding sphere (tighter than the library's box fit, which sized to the box's corners
+   * and left the graph small), looking from where the camera already is.
+   */
+  const fitView = (duration: number) => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const pts = fg.graphData().nodes.filter((n) => n.x != null);
+    if (!pts.length) return;
+    const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+    const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+    for (const n of pts) {
+      min.min(new THREE.Vector3(n.x, n.y || 0, n.z || 0));
+      max.max(new THREE.Vector3(n.x, n.y || 0, n.z || 0));
+    }
+    const center = min.clone().add(max).multiplyScalar(0.5);
+    let r = 1;
+    for (const n of pts) r = Math.max(r, Math.hypot(n.x! - center.x, (n.y || 0) - center.y, (n.z || 0) - center.z));
+    const cam = fg.camera() as THREE.PerspectiveCamera;
+    const H = Math.max(1, fg.height());
+    const W = Math.max(1, fg.width());
+    const tanV = Math.tan(((cam.fov || 40) * Math.PI) / 360);
+    const bandH = Math.max(H * 0.35, H - fitPadRef.current * 2);
+    const bandW = Math.max(W * 0.35, W - insetRef.current - 48);
+    const half = Math.min(Math.atan((tanV * bandH) / H), Math.atan((tanV * bandW) / H));
+    const dist = (r / Math.sin(half)) * 1.04 + 12;
+    const controls = fg.controls() as OrbitControls;
+    const dir = cam.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+    dir.normalize();
+    const pos = center.clone().addScaledVector(dir, dist);
+    fg.cameraPosition({ x: pos.x, y: pos.y, z: pos.z }, { x: center.x, y: center.y, z: center.z }, duration);
+  };
+
   // ---------- mount: create the graph ----------
 
   useEffect(() => {
@@ -1176,7 +1239,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       .linkDirectionalParticleSpeed((l: BLink) => 0.003 + Math.min(1, l.strength ?? 0.5) * 0.004)
       .linkDirectionalParticleColor((l: BLink) => linkColor(l))
       .linkDirectionalParticleResolution(6)
-      .warmupTicks(70)
+      .warmupTicks(140)
       .cooldownTime(7000)
       .d3AlphaDecay(0.035)
       .d3VelocityDecay(0.38);
@@ -1479,7 +1542,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       .onEngineStop(() => {
         if (!interaction.current.fittedOnce && !interaction.current.userMoved && !selectedRef.current) {
           interaction.current.fittedOnce = true;
-          fg.zoomToFit(isReducedMotion() ? 0 : 900, 30);
+          moveCamera((d) => fitView(d), isReducedMotion() ? 0 : 900);
         }
       });
 
@@ -1527,10 +1590,24 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     let raf = 0;
     let viewOff = 0;
     let appliedOff = 0;
+    let viewOffY = 0;
+    let appliedOffY = 0;
+    let wantY = 0;
+    let chromeAt = 0;
     let appliedW = 0;
     let appliedH = 0;
+    // While the layout is still settling after opening (or after switching views), keep the whole
+    // graph framed and centred, until the person moves the camera or picks a note
+    interaction.current.fitUntil = performance.now() + 7000;
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
+      {
+        const it0 = interaction.current;
+        if (!it0.fittedOnce && !it0.userMoved && !selectedRef.current && t < it0.fitUntil && t - it0.fitAt > 800 && performance.now() > cameraBusyUntil) {
+          it0.fitAt = t;
+          moveCamera((d) => fitView(d), isReducedMotion() ? 0 : 500);
+        }
+      }
       const red = isReducedMotion();
       const it = interaction.current;
       const idle = !it.active && !it.hovering && t - it.last > 2800;
@@ -1608,19 +1685,35 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         declutterLabels();
       }
 
-      // Keep the brain centred in the part of the canvas the drawer does not cover
+      // Keep the graph centred in the part of the canvas the drawer, the title and the legend leave free
+      if (t - chromeAt > 400) {
+        chromeAt = t;
+        const stage = host.closest('.brain-stage');
+        const r = host.getBoundingClientRect();
+        const head = stage?.querySelector('.brain-stage__head')?.getBoundingClientRect();
+        const legend = stage?.querySelector('.brain-stage__legend')?.getBoundingClientRect();
+        const top = head ? Math.max(0, head.bottom - r.top) : 0;
+        const bottom = legend ? Math.min(r.height, legend.top - r.top) : r.height;
+        // the free band's centre vs. the canvas centre (only when the band is a sensible size)
+        wantY = bottom - top > r.height * 0.35 ? -((top + bottom) / 2 - r.height / 2) : 0;
+        // Fit the graph into that band, not the whole canvas, so it never runs under the title or legend
+        fitPadRef.current = wantY !== 0 ? Math.max(24, (r.height - (bottom - top)) / 2 + 10) : 24;
+      }
       const want = insetRef.current / 2;
       viewOff += (want - viewOff) * (red ? 1 : 0.12);
       if (Math.abs(want - viewOff) < 0.5) viewOff = want;
+      viewOffY += (wantY - viewOffY) * (red ? 1 : 0.12);
+      if (Math.abs(wantY - viewOffY) < 0.5) viewOffY = wantY;
       const cam = fg.camera() as THREE.PerspectiveCamera;
       const cw = fg.width();
       const chh = fg.height();
-      if (viewOff !== appliedOff || cw !== appliedW || chh !== appliedH) {
+      if (viewOff !== appliedOff || viewOffY !== appliedOffY || cw !== appliedW || chh !== appliedH) {
         appliedOff = viewOff;
+        appliedOffY = viewOffY;
         appliedW = cw;
         appliedH = chh;
-        if (Math.abs(viewOff) < 0.5) cam.clearViewOffset();
-        else cam.setViewOffset(cw, chh, viewOff, 0, cw, chh);
+        if (Math.abs(viewOff) < 0.5 && Math.abs(viewOffY) < 0.5) cam.clearViewOffset();
+        else cam.setViewOffset(cw, chh, viewOff, viewOffY, cw, chh);
       }
     };
     raf = requestAnimationFrame(loop);
@@ -1728,6 +1821,8 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     if (!fg) return;
     interaction.current.fittedOnce = false;
     interaction.current.userMoved = false;
+    interaction.current.fitUntil = performance.now() + 7000;
+    interaction.current.fitAt = 0;
     const nodes = fg.graphData().nodes.map(stripNode);
     rebuild({ nodes, links: currentLinks(fg) }, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1783,7 +1878,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     cam.y += dist * 0.18;
     interaction.current.userMoved = true;
     interaction.current.last = performance.now();
-    fg.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: target.x, y: target.y, z: target.z }, isReducedMotion() ? 0 : 1300);
+    moveCamera((d) => fg.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: target.x, y: target.y, z: target.z }, d), isReducedMotion() ? 0 : 1300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -1800,7 +1895,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         const fg = fgRef.current;
         if (!fg) return;
         interaction.current.last = performance.now();
-        fg.zoomToFit(isReducedMotion() ? 0 : 1000, 30);
+        moveCamera((d) => fitView(d), isReducedMotion() ? 0 : 1000);
       },
     }),
     []
