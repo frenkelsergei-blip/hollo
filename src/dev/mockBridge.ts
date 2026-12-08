@@ -104,6 +104,18 @@ export function installMockBridge(): void {
       ['Gym', 'Gym is 10 minutes from home.', 'routine'],
     ] as const).map(([title, content, category], i) => ({ id: `mx${i}`, title, content, category, source: 'conversation', pinned: i === 3, tags: [], createdAt: Date.now() - i * 86400000 })),
   ];
+  // ?brain=big: a much fuller (made-up) brain, to preview how the Graph sphere looks with ~160 notes
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('brain') === 'big') {
+    const cats = ['family', 'work', 'projects', 'routine', 'preferences', 'health', 'interests', 'goals', 'other'];
+    const weights = [14, 30, 38, 14, 12, 10, 18, 8, 6];
+    let k = 0;
+    cats.forEach((category, ci) => {
+      for (let i = 0; i < weights[ci]; i++) {
+        state.memories.push({ id: `mb${k}`, title: `${category[0].toUpperCase()}${category.slice(1)} note ${i + 1}`, content: `Sample ${category} note ${i + 1}.`, category, source: 'conversation', pinned: false, tags: [], createdAt: Date.now() - k * 3600000 });
+        k++;
+      }
+    });
+  }
   state.profile = state.profile || { city: 'Lisbon', teams: [{ name: 'Harbor City FC' }], newsEdition: 'en', interests: 'AI, football' };
   // Preview look from the URL (?canvas=rose&mode=dark), used for the website screenshots.
   if (typeof location !== 'undefined') {
@@ -549,7 +561,7 @@ export function installMockBridge(): void {
               if (j <= i) return;
               const same = (a.category || 'other') === (b.category || 'other');
               const r = h(`${a.id}|${b.id}`);
-              if ((same && r < 0.55) || (!same && r < 0.07)) {
+              if ((same && r < Math.min(0.55, 5 / mems.filter((m) => (m.category || 'other') === (a.category || 'other')).length)) || (!same && r < Math.min(0.07, 1.5 / mems.length))) {
                 const k = `${a.id}|${b.id}`;
                 if (!seen.has(k)) { seen.add(k); out.push({ source: a.id, target: b.id, kind: 'related', strength: 0.4 + r }); }
               }
