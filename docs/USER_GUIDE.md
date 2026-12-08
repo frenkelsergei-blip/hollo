@@ -37,7 +37,9 @@ npm start
 [Releases](https://github.com/frenkelsergei-blip/hollo/releases). To make one yourself, run
 `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
 
-**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → Updates).
+**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → Updates,
+on the computer only). You can turn automatic updates off, choose **Stable** or **Beta**, press
+**Check now**, and read **What's new** before you update.
 On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
 signed by Apple, macOS doesn't let an app replace itself, so Hollo downloads the new DMG, checks it
 and opens it for you to drag to Applications. Your settings are copied to a backup before every
@@ -45,14 +47,25 @@ update, and **Go back** reinstalls the version before, with the settings you had
 version fails to start twice in a row, Hollo offers to go back by itself. A copy run from source
 updates with `git pull`, `npm install` and `npm start`.
 
-The first launch opens a short setup:
+While Hollo starts, a short loading screen in your palette's colours shows what it is getting
+ready. The first launch then opens a short setup. Your companion stands on the left and reacts to
+your choices; each step is one decision, and **Back** is always there:
 
-1. **Your name** and what the assistant should be called. The default is Hollo; you can call it
-   anything, and you can change it later in Settings → Personality.
-2. **Your companion**: pick one of the characters and dress it. Settings → Appearance changes it
-   later.
-3. **AI**: pick at least one model (next section).
-4. **Plugins**: turn on the plugins that come with Hollo. Anything you skip can be turned on later.
+1. **Welcome**.
+2. **About you**: what to call you and your city (for greetings, weather and anything "near me").
+3. **Name your companion**: the app is always called Hollo, but the character can have any name
+   (the default is Hollo). It understands its name in English and in Hebrew, and the name is also
+   the wake phrase ("Hey" plus the name). Settings → Personality changes it later.
+4. **Pick a character** and dress it. Settings → Appearance changes it later.
+5. **Connect your apps**: WhatsApp (macOS) or Telegram chats you pick, read on this computer, and
+   notifications. You can change this any time in Settings → Messages privacy.
+6. **Plugins**: turn on the plugins that come with Hollo. Anything you skip can be turned on later.
+7. **Choose how I think**: Balanced, Local first, Local only, Cloud only or Best quality, and your
+   models (next section).
+8. **Find your voice**: the language and a voice, with a preview. On the computer you can also
+   download the natural English voice (Kokoro, see [Voice](#5-voice)) here.
+9. **Hands-free** (computer only): turn on "Hey <name>" and try it right away; the step shows when
+   it heard you.
 
 Hollo then stays in the menu bar (macOS) or the system tray (Windows). Closing the window hides it;
 quit from the tray icon. **Cmd+Shift+Space** (macOS) or **Ctrl+Shift+Space** (Windows) opens the
@@ -85,7 +98,7 @@ The **privacy guard** checks every request before it is sent. If it finds a key,
 or other secret, the request is answered locally, whatever the mode.
 
 **Usage** (More → Usage) shows how you use all of this: every call to every model, local and cloud,
-by day, week or month. You see calls, tokens in and out, the average answer time, what you paid,
+by day, week or month, in four tabs (**Overview**, **Sources**, **Features**, **Routing**). You see calls, tokens in and out, the average answer time, what you paid,
 how much ran on this computer (and roughly what that saved), which features use which models,
 the most common routes, and how often the router retried, escalated or fell back. Costs use list
 prices: local and free models count as $0, and Claude Code, Codex and Gemini CLI runs are paid by
@@ -100,8 +113,21 @@ The chat is always on screen, with your companion beside the input. Everything e
 
 - **Today**: your dashboard.
 - **Discover**: news, videos, posts and podcasts on your topics.
-- **Routines**: scheduled automations.
-- **More**: Needs you, Projects, History, Memory, Connections, Help, Settings and any screen a plugin adds.
+- **Routines**: Helpers, Routines and Watches, the things that run on their own.
+- **More**: always the same short list: Plugins (every screen a plugin adds, such as Needs you,
+  Projects, Meetings or your Spaces), History, Memory, Connections, Usage, Help and Settings.
+
+**Tabs on top.** Next to the fixed tabs, plugin screens you pin (Plugins → pin) get a tab of their
+own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Navigation →
+**Tabs on top** lowers either number. On the phone a long name is shortened rather than pushed into
+More.
+
+**Panel width** (computer). A panel opens beside the chat. The dots at its top switch between
+**Beside the chat**, **Wide** and **Full**, and the arrows on either side step narrower or wider.
+You can also drag the grab bar on the panel's left edge (it snaps to the nearest width), or
+double-click it to switch. In Full, the chat folds into a thin rail on the left with your
+companion, a **Chat** button and a dot when a new answer arrives: press the companion or Chat to
+bring the chat back. Hollo remembers Beside the chat or Wide; Full is for the moment.
 
 **Help** (More → Help) lists everything Hollo can do with what each feature still needs, every
 plugin and connection with its status and how to connect it, and the ready-made plugins you can
@@ -111,7 +137,8 @@ plugin** turns a sentence into a plugin: the AI on your computer writes a plugin
 agent (Claude Code, Codex) builds one in `~/.hollo/plugin-workshop`, on its own branch, as a plugin
 file or a small MCP server. Either way you review it before anything is installed.
 
-Press **Everything** (or swipe up on the phone) to open the panel. The companion notices what you
+Press **Everything** (or swipe up on the phone) to open the panel; on the phone, drag the sheet's
+bar to make it taller or close it. The companion notices what you
 open and sometimes has something to say about it. Settings → Navigation chooses which screens show
 as tabs.
 
@@ -131,6 +158,20 @@ Type or talk. Some things it can do in chat:
   for private conversations.
 - **Coding jobs** (with the Projects plugin): "add a dark mode toggle in my-app with Claude Code".
   See [Plugins](#8-plugins).
+- **Pictures and files**: press the paperclip next to the microphone, paste a picture, or drop
+  pictures and files on the chat, then ask about them ("what's wrong with this plant?", "total the
+  second column"). Pictures go to a model on this computer that can see (a vision model in LM
+  Studio or Ollama, for example Gemma or Qwen-VL) and only to a cloud model (Gemini, Claude,
+  OpenAI, OpenRouter) when there is none and the chat isn't private or Local only. Files (PDF,
+  Excel .xlsx, Word .docx, CSV, text, Markdown and more) are read into text on this computer and
+  answered the same way, local first. The answer says where it was read ("Picture read on this
+  computer" or "sent to the cloud") and by which model, and you can ask follow-up questions about
+  the same picture or file. On the phone, the paperclip offers the camera and the photo library.
+
+**Suggestions** appear as chips above the input: what came up in your chats, events to add to the
+calendar, replies you owe. Each chip says what, when and where it came from; tap it to see the full
+card before anything happens. While you are in the middle of a conversation Hollo only suggests
+things related to it, and nothing that has already passed or is already on your calendar.
 
 A conversation that holds **private messages** (for example a WhatsApp chat you asked about) is
 marked private, and every turn of it stays on local models.
@@ -209,6 +250,13 @@ Ways to fill it:
 - **Interview**: a few questions about you, in Memory.
 - **Import**: a ChatGPT data export (the zip), notes, or pasted text.
 
+**Memory** (More → Memory) shows the Brain in tabs: Overview (Hollo's portrait of you and what it
+would love to know), Notes, Projects, People, **Graph**, Journal and Sources. The Graph draws
+everything Hollo knows as a 3D map of linked notes, grouped into topics: drag to turn it, scroll
+to zoom, pick a topic to focus on it, and press a dot to read, edit, pin or forget that note in a
+drawer (beside the graph when the panel is Wide or Full, below it when narrower). It follows your
+palette, calm by day and brighter by night.
+
 Hollo **tends** the Brain once a day (the hour is in Settings → Brain & learning): it merges
 duplicates, links pages and archives what no longer applies.
 
@@ -233,17 +281,26 @@ can also be spoken when you first sit down.
 flights to Rome drop under $300", "let me know when the new iPhone comes out" or "keep an eye on
 …": Hollo turns it into a check (what to search, how often, when it counts as met), runs it on its
 own schedule and alerts you once, in the app and on Telegram if it's connected. A routine reports
-every time it runs; a watch only speaks up when the condition is met. See and manage them in
-More → Watches, or ask "what are you watching?".
+every time it runs; a watch only speaks up when the condition is met. The watch's title and
+condition stay in the language you asked in. See and manage them under Routines → **Watches**, or
+ask "what are you watching?".
 
 **Helpers** are little assistants with a name, a job and a character of their own, that work in the
-background and report to Hollo. Say "make me a helper that hunts cheap flights to Rome" (or use
-the Helpers tab next to Routines and Watches): it gets a name ("Zip, the flight hunter"), keeps
+background and report to Hollo. Say "make me a helper that hunts cheap flights to Rome" (or open
+Routines → **Helpers**, the first tab, and press New helper): it gets a name ("Zip, the flight hunter"), keeps
 checking with its own model and web search, and Hollo passes on what it found in the chat. A
 helper can read WhatsApp or Telegram chats you pick instead of the web (read on this computer, by
 local models only), take on a coding job ("Pixel, fix the failing tests in my-app": its own branch,
 nothing pushed), or run a routine for you. Ask "Zip, what did you find?", or pause, change and
 delete helpers from their cards.
+
+Each helper has a face and a character of its own: pick one of the companions for it, or **Make its
+own** to dress one just for it. The Helpers tab shows your team with their faces, each helper
+standing on its card. When a helper reports, it pops up for a few seconds at the end of the text
+field, with its name, next to your companion (never over the chat), and its report arrives in the
+chat in its name. You choose how often it checks, how it reports (**Only when it finds
+something**, **Every time**, or quietly **In the morning brief**), which model it uses, and where it
+looks (**The web** or **Your chats**; a coding job uses a project).
 
 ## 8. Plugins
 
@@ -424,7 +481,7 @@ your computer is opened to the internet.
 | **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
-| **Navigation** | Which screens are tabs, on the computer and on the phone |
+| **Navigation** | Which screens are tabs, on the computer and on the phone; **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
 | **Plugins** | Installed (each on or off, with its icon), Plugin store, Make your own (describe it or from a file) |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |

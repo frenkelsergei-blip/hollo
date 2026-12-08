@@ -451,6 +451,8 @@ export interface AppearanceSettings {
   hiddenNavigation?: NavView[];
   /** Plugin screens pinned to the panel's tabs (at most PIN_LIMIT); unset = the plugins' own default */
   pinnedTabs?: NavView[];
+  /** Items in the panel's tab bar, More included: phone 2–5 (default 5), computer 2–7 (default 7) */
+  tabBar?: { phone?: number; desktop?: number };
   /** The menu-bar widget: Hollo's suggestions there (default on) and the shortcuts in its footer (default: all) */
   widget?: { suggestions?: boolean; shortcuts?: string[] };
   /** Font id — see FONT_OPTIONS in the renderer (rubik, heebo, orbitron, …) */

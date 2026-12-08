@@ -53,7 +53,8 @@ import { VoiceCallDialog } from './components/VoiceCallDialog';
 import { EnglishTracker } from './components/views/EnglishTracker';
 import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
 import { CompanionChat } from './components/companion/CompanionChat';
-import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PHONE_PIN_LIMIT, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
+import { barItems } from './components/companion/tabBar';
+import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
 import { PluginsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
@@ -823,7 +824,8 @@ export const App: React.FC = () => {
     })),
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
-  const pinned = pinnedScreens(pluginScreens, state.appearance.pinnedTabs, hiddenNavigation, isPhone ? PHONE_PIN_LIMIT : PIN_LIMIT, !isPhone);
+  // Same pins on the phone as on the computer: the phone's bar just has room for fewer (see barItems)
+  const pinned = pinnedScreens(pluginScreens, state.appearance.pinnedTabs, hiddenNavigation, PIN_LIMIT);
   const runningMissions = state.missions.filter((m) => m.status === 'running').length;
   // What the orb shows, most urgent first: your turn, Hollo talking, Hollo working, resting
   const orbStatus: OrbStatus = voice.isListening
@@ -992,6 +994,7 @@ export const App: React.FC = () => {
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
+              barItems={barItems(state.appearance.tabBar, isPhone)}
               size={panelSize} onSize={setPanelSize}
               onNavigate={navigate} onClose={() => { if (panelSize === 'full') setPanelSize('half'); navigate('home'); }}>
               {panelView === 'conversations'

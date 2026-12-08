@@ -15,7 +15,8 @@ import { PluginSettings } from '../settings/PluginSettings';
 import { UpdateSettings } from '../settings/UpdateSettings';
 import { Page, PageHeader } from '../ui';
 import { PANEL_DESTINATIONS } from '../companion/CompanionPanel';
-import { Panel, Row, Rows, Toggle } from '../settings/SettingsKit';
+import { Panel, Row, Rows, Segmented, Toggle } from '../settings/SettingsKit';
+import { BAR_MAX, BAR_MIN, barItems, type BarCounts } from '../companion/tabBar';
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
@@ -157,6 +158,21 @@ function NavigationSettings({ state }: { state: HolloAppState }) {
     }
   }
 
+  const [bar, setBar] = useState<BarCounts>(state.appearance.tabBar || {});
+  async function setCount(device: 'phone' | 'desktop', n: number) {
+    const next = { ...bar, [device]: n };
+    setBar(next);
+    setError(false);
+    try {
+      const appearance = await window.hollo?.updateAppearance({ tabBar: next });
+      if (!appearance) throw new Error('Tab bar setting did not save');
+      setBar(appearance.tabBar || {});
+    } catch {
+      setError(true);
+    }
+  }
+  const counts = (max: number) => Array.from({ length: max - BAR_MIN + 1 }, (_, i) => String(BAR_MIN + i));
+
   const plugins = extensionScreens().map((x) => ({ id: x.view, label: x.label }));
   const list = (items: Array<{ id: NavView; label: string }>) => (
     <Rows>
@@ -171,6 +187,16 @@ function NavigationSettings({ state }: { state: HolloAppState }) {
     <div className="st-stack">
       <Panel title="Screens" description="Choose which screens Hollo shows in the panel and the More menu, on the computer and on your phone.">
         {list(PANEL_DESTINATIONS)}
+      </Panel>
+      <Panel title="Tabs on top" description="How many items the tab bar shows, More included. What doesn't get a place is at the top of More.">
+        <Rows>
+          <Row title="On your phone" hint={`Up to ${BAR_MAX.phone}, which is what fits nicely`}>
+            <Segmented label="Tabs on your phone" value={String(barItems(bar, true))} options={counts(BAR_MAX.phone).map((n) => ({ id: n, label: n }))} onChange={(v) => void setCount('phone', Number(v))} />
+          </Row>
+          <Row title="On the computer" hint={`Up to ${BAR_MAX.desktop}`}>
+            <Segmented label="Tabs on the computer" value={String(barItems(bar, false))} options={counts(BAR_MAX.desktop).map((n) => ({ id: n, label: n }))} onChange={(v) => void setCount('desktop', Number(v))} />
+          </Row>
+        </Rows>
       </Panel>
       {plugins.length > 0 && <Panel title="Plugin screens">{list(plugins)}</Panel>}
       {error && <p role="alert" className="s2-desc">Could not save your choice. Try again.</p>}

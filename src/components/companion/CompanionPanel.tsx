@@ -1,18 +1,20 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Brain, ChevronDown, ChevronsLeft, ChevronsRight, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
+import { BarChart3, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
 import type { Conversation, NavView } from '../../types/hollo';
+import { BAR_MAX, splitBar } from './tabBar';
 
 /** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
  *  their own: you pin the ones you use (Plugins screen), so the bar stays short however many you add. */
-export const PANEL_TABS: Array<{ label: string; view: NavView; also?: NavView[] }> = [
-  { label: 'Today', view: 'dashboard' },
-  { label: 'Discover', view: 'discover' },
-  { label: 'Routines', view: 'automations', also: ['watches', 'helpers'] },
+export const PANEL_TABS: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
+  { label: 'Today', view: 'dashboard', icon: CalendarDays },
+  { label: 'Discover', view: 'discover', icon: Compass },
+  { label: 'Routines', view: 'automations', icon: Repeat, also: ['watches', 'helpers'] },
 ];
-/** How many plugin screens can be pinned next to the fixed tabs */
-/** Pinned plugin tabs: up to 5 on the computer; the phone's bar shows up to 3, and what doesn't fit goes into More. */
+/** How many plugin screens you can pin. The bar shows as many as fit its count (5 items on the phone,
+ *  7 on the computer, both lower in Settings → Navigation); the rest are listed at the top of More. */
 export const PIN_LIMIT = 5;
-export const PHONE_PIN_LIMIT = 3;
+/** Pins the phone's bar shows by default (5 items: 3 fixed tabs, 1 pin, More) */
+export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 
 /** The More menu: always this short list. Every plugin screen lives under Plugins. */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
@@ -35,10 +37,9 @@ export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, p
 export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true) => {
   const shown = screens.filter((x) => !hidden.includes(x.view));
   const chosen = pinned ? pinned.map((v) => shown.find((x) => x.view === v)).filter((x): x is PluginScreen => Boolean(x)) : [];
-  // The phone keeps its short bar (Today, Discover, Routines, one pin, More): only what you chose
-  if (!autofill) return (pinned ? chosen : shown.filter((x) => x.defaultTab)).slice(0, limit);
-  // The computer's bar is never left half empty: your pins first, then the plugins' own default tabs
-  // and the next plugin screens, until three are showing (pin or hide them in Plugins)
+  if (!autofill) return chosen.slice(0, limit);
+  // The bar is never left short, on the phone too: your pins first, then the plugins' own default tabs
+  // and the next plugin screens, until three are offered (the panel shows as many as its bar has room for)
   const rest = shown.filter((x) => !chosen.includes(x));
   return [...chosen, ...rest.filter((x) => x.defaultTab), ...rest.filter((x) => !x.defaultTab)].slice(0, Math.max(chosen.length, Math.min(limit, 3)));
 };
@@ -64,6 +65,8 @@ interface CompanionPanelProps {
   needsCount: number;
   /** Plugin screens: all of them are on the Plugins screen; these are the ones pinned as tabs */
   pinned?: PluginScreen[];
+  /** How many items the tab bar shows, More included (5 on the phone, 7 on the computer, or fewer: Settings → Navigation) */
+  barItems?: number;
   /** How wide the panel is on the computer (the phone's sheet has its own half and full) */
   size?: PanelSize;
   onSize?: (size: PanelSize) => void;
@@ -77,21 +80,29 @@ interface CompanionPanelProps {
  * on the phone (a sheet: its grab bar swipes up to full screen and down to close).
  */
 /** The panel's tabs, in order: the fixed ones, then the plugin screens you pinned. */
-export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = []) =>
-  [...PANEL_TABS, ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
+export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = [], fixedShown = PANEL_TABS.length) =>
+  [...PANEL_TABS.filter((t) => !hidden.includes(t.view)).slice(0, fixedShown), ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
-export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], size = 'half', onSize, onNavigate, onClose, children }) => {
+export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onNavigate, onClose, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
   const pinKey = pinned.map((x) => x.view).join();
   const [fit, setFit] = useState(pinned.length);
-  // At most 7 items on the computer (3 fixed tabs, 3 pins, More) and 5 on the phone, so the row stays
-  // airy; further pins, and any that don't fit the width, are listed at the top of More
-  const cap = Math.min(fit, phone ? 1 : 3);
+  // At most 7 items on the computer (3 fixed tabs, 3 pins, More) and 5 on the phone (3 fixed, 1 pin, More),
+  // or fewer if you chose so in Settings → Navigation. Further pins, fixed tabs that don't get a place, and
+  // (on the computer) pins that don't fit the panel's width are listed at the top of More. On the phone the
+  // labels shorten instead, so the bar keeps its 5 (a long tab name used to push the pin out).
+  const fixedTabs = PANEL_TABS.filter((t) => !hidden.includes(t.view));
+  const { fixedShown, pinsShown } = splitBar(barItems ?? (phone ? BAR_MAX.phone : BAR_MAX.desktop), fixedTabs.length, pinned.length);
+  const cap = phone ? pinsShown : Math.min(fit, pinsShown);
   const shownPins = pinned.slice(0, cap);
   const overflowPins = pinned.slice(cap).filter((x) => !hidden.includes(x.view));
-  const tabs = panelTabs(hidden, shownPins);
-  const more = [...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })), ...MORE.filter((m) => !hidden.includes(m.view))];
+  const tabs = panelTabs(hidden, shownPins, fixedShown);
+  const more = [
+    ...fixedTabs.slice(fixedShown).map((t) => ({ label: t.label, view: t.view, icon: t.icon, also: t.also })),
+    ...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })),
+    ...MORE.filter((m) => !hidden.includes(m.view)),
+  ];
   // A plugin screen that isn't pinned shows as "Plugins" being open
   const onTab = tabs.find((t) => t.view === view || t.also?.includes(view));
   const inMore = onTab ? undefined : more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')))
@@ -114,7 +125,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   }, [phone, pinKey, view]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const nav = navRef.current;
-    if (!nav || fit <= 0) return;
+    if (!nav || phone || fit <= 0) return;
     if (nav.scrollWidth > nav.clientWidth + 1) setFit((f) => Math.max(0, f - 1));
   });
   useEffect(() => {
@@ -197,8 +208,8 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
         <nav className="cmp-tabs" ref={navRef}>
           {tabs.map((t) => (
             <React.Fragment key={t.view}>
-              <button type="button" data-on={t === onTab ? 'true' : undefined} onClick={() => onNavigate(t.view)}>
-                {t.label}
+              <button type="button" data-on={t === onTab ? 'true' : undefined} onClick={() => onNavigate(t.view)} title={t.label}>
+                <span className="cmp-tabs__label">{t.label}</span>
                 {t.view === 'needs' && needsCount > 0 && <em className="cmp-tabs__badge">{needsCount}</em>}
               </button>
               {/* the dot between tabs is its own item, so it sits exactly halfway however the row is spaced */}
@@ -207,7 +218,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
           ))}
           <div className="cmp-more" onPointerDown={(e) => e.stopPropagation()}>
             <button type="button" data-on={inMore ? 'true' : undefined} aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-              {inMore ? inMore.label : 'More'}
+              <span className="cmp-tabs__label">{inMore ? inMore.label : 'More'}</span>
               {needsBadge && !menuOpen && <i className="cmp-more__dot" aria-label={`${needsCount} need you`} />}
               <ChevronDown size={16} strokeWidth={1.8} />
             </button>

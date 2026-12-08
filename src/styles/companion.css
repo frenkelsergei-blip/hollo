@@ -870,3 +870,12 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app[data-size='wide']:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send, .cmp-ask__pic) { width: 40px; height: 40px; }
 .cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-ask__pic { margin-right: 2px; }
 .cmp-app[data-night] .cmp-rail__buddy { width: 112px; margin-left: 16px; }
+
+/* Phone tab bar keeps all its items (5 by default): a long name (a pin like "Needs you", or More showing
+   "Connections") shortens with an ellipsis instead of pushing the pin into More. Fixed tabs keep full words. */
+.cmp-tabs__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-app--phone .cmp-tabs { overflow: hidden; }
+.cmp-app--phone .cmp-tabs > button { flex: 0 0 auto; }
+.cmp-app--phone .cmp-tabs > button:nth-of-type(n+4), .cmp-app--phone .cmp-more { flex: 0 1 auto; min-width: 0; }
+.cmp-app--phone .cmp-more > button { max-width: 100%; }
+.cmp-app--phone .cmp-more > button svg { flex: none; }

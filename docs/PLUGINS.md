@@ -8,15 +8,15 @@ There are four ways to add to Hollo, from the lightest to the most powerful:
 
 | Way | You write | Good for | Runs code? |
 |---|---|---|---|
-| [A plugin manifest](#1-plugin-manifests) | One `plugin.json` | Discover topics; actions on one web API | No |
-| [The Add plugin wizard](#2-the-add-plugin-wizard) | A sentence | The same, written for you | No |
+| [A plugin manifest](#1-plugin-manifests) | One `plugin.json` (and an optional `screen.html`) | Discover topics; actions on web APIs; records of its own (a Space); a screen of its own | No (a screen runs sandboxed) |
+| [The Make your own wizard](#2-the-make-your-own-wizard) | Three answers | The same, written for you; a coding agent builds the ones that need a screen or code | No, or an MCP server it builds |
 | [An MCP server](#3-mcp-servers) | Nothing (use an existing server) or a server in any language | Tools from the MCP ecosystem: GitHub, files, databases, browsers | Yes, as its own process |
 | [An extension](#4-extensions-for-your-own-build) | TypeScript and React inside your fork | Screens, dashboard cards, background work, your own connector | Yes, inside the app |
 
 **Contents**
 
 1. [Plugin manifests](#1-plugin-manifests)
-2. [The Add plugin wizard](#2-the-add-plugin-wizard)
+2. [The Make your own wizard](#2-the-make-your-own-wizard)
 3. [MCP servers](#3-mcp-servers)
 4. [Extensions for your own build](#4-extensions-for-your-own-build)
 5. [How plugins appear and hide](#5-how-plugins-appear-and-hide)
@@ -190,13 +190,18 @@ shows the same review as the wizard. Ready-made plugins can also go in the plugi
 
 Plugins → **Make your own** (or Help → Build a plugin):
 
-1. Describe what you want: "show Premier League results in Discover", "look up words in the Free
-   Dictionary API".
+1. Answer three questions: what it should do ("show Premier League results", "look up words in the
+   Free Dictionary API"), what it connects to (a site or API, or nothing), and whether it gets a
+   screen of its own and how that looks. **My own records** makes a Space instead (below).
 2. The AI on your computer (a local model first; a cloud model only if your routing allows it)
    writes the manifest.
 3. A review shows what the plugin adds, which site it may call with which actions, and the file
    itself, which you can edit. The review updates as you type.
 4. Nothing is installed until you press **Install**, and the plugin starts off.
+
+The **Plugins** page (More → Plugins) has the wizard's tab next to **Yours** (the screens your
+plugins add, which you can open or pin as tabs) and **Store** (ready-made plugins you haven't
+installed). On the phone, Make your own works too: the build runs on the computer.
 
 ### Built by a coding agent
 

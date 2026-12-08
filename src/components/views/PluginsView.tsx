@@ -71,7 +71,7 @@ export const PluginsView: React.FC<Props> = ({ state, phone, screens, pinned, ne
       {tab === 'store' && <PluginSettings state={state} phone={phone} onNavigate={onOpen} only="store" />}
       {tab === 'own' && <PluginSettings state={state} phone={phone} onNavigate={onOpen} only="own" />}
       {tab === 'yours' && <>
-      <p className="cmp-lede">Everything your plugins add, in one place. Pin the ones you use every day to the tabs on top (up to {PIN_LIMIT}; the phone shows the first {PHONE_PIN_LIMIT}).</p>
+      <p className="cmp-lede">Everything your plugins add, in one place. Pin the ones you use every day to the tabs on top (up to {PIN_LIMIT}; the bar shows the first {PHONE_PIN_LIMIT} on the phone and 3 on the computer, the rest are at the top of More).</p>
       {screens.length === 0 ? (
         <p className="cmp-plugins__empty">No plugin with a screen is on yet.</p>
       ) : (
