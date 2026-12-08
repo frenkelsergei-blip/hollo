@@ -15,12 +15,11 @@ import {
   LocateFixed,
   MessageCircleQuestion,
   Network,
-  Pause,
   Pencil,
   Pin,
   PinOff,
-  Rotate3d,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Tags,
   Trash2,
@@ -35,10 +34,13 @@ import {
   BrainGraph3D,
   BrainGraph3DHandle,
   type BrainGraphLayout,
+  type BrainGraphDisplay,
+  type BrainGraphTone,
+  DEFAULT_GRAPH_DISPLAY,
   BrainThemeColors,
   CATEGORY_LABEL,
   CATEGORY_ORDER,
-  categoryPalette,
+  tonePalette,
   nodeCategory,
 } from '../brain/BrainGraph3D';
 import { assistantNameOf, useAssistantName } from '../../utils/assistantName';
@@ -130,6 +132,31 @@ export const BrainView: React.FC<{
       /* ignore */
     }
   };
+  // Display: glow, colour tone and which layers show; remembered. On a phone the notes' names start hidden.
+  const [display, setDisplay] = useState<BrainGraphDisplay>(() => {
+    const base: BrainGraphDisplay = {
+      ...DEFAULT_GRAPH_DISPLAY,
+      labels: typeof window !== 'undefined' && window.innerWidth < 700 ? 'topics' : 'all',
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('hollo.brainGraphDisplay') || 'null');
+      return saved && typeof saved === 'object' ? { ...base, ...saved } : base;
+    } catch {
+      return base;
+    }
+  });
+  const changeDisplay = (patch: Partial<BrainGraphDisplay>) =>
+    setDisplay((d) => {
+      const next = { ...d, ...patch };
+      try {
+        localStorage.setItem('hollo.brainGraphDisplay', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const [displayAt, setDisplayAt] = useState({ top: 120, right: 24 });
   const [overviewOpen, setOverviewOpen] = useState(false);
   const wideStage = useWideStage();
   const [tending, setTending] = useState(false);
@@ -140,7 +167,7 @@ export const BrainView: React.FC<{
   // ---------- theme ----------
 
   const themeColors = useBrainThemeColors(state);
-  const palette = useMemo(() => categoryPalette(themeColors), [themeColors]);
+  const palette = useMemo(() => tonePalette(themeColors, display.tone), [themeColors, display.tone]);
 
   // ---------- data ----------
 
@@ -286,6 +313,7 @@ export const BrainView: React.FC<{
               themeColors={themeColors}
               layout={graphLayout}
               autoRotate={autoRotate}
+              display={display}
               insetRight={drawerOpen && wideStage ? DRAWER_INSET : 0}
               className="absolute inset-0"
             />
@@ -300,6 +328,9 @@ export const BrainView: React.FC<{
               {search.trim() && graph ? ` · ${countMatches(graph, search, category)} matching` : ''}
             </p>
             {hasMemories && <p className="brain-stage__hint">Click a dot to read it · drag to turn · scroll to zoom</p>}
+          </div>
+          {/* one row of controls, all the same height: view · search · reset · display · your brain */}
+          <div className="brain-stage__tools">
             <div className="brain-stage__views" role="group" aria-label="Graph view">
               <button type="button" aria-pressed={graphLayout === 'brain'} title="Brain view" onClick={() => chooseLayout('brain')}>
                 <Brain size={15} strokeWidth={1.7} />
@@ -310,15 +341,13 @@ export const BrainView: React.FC<{
                 <span>Network</span>
               </button>
             </div>
-          </div>
-          <div className="brain-stage__tools">
             <label className="brain-stage__search">
               <Search size={15} strokeWidth={1.7} />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Escape' && setSearch('')}
-                placeholder="Search your brain…"
+                placeholder={wideStage ? 'Search your brain…' : 'Search…'}
                 dir="auto"
                 aria-label="Search your brain"
               />
@@ -331,20 +360,29 @@ export const BrainView: React.FC<{
             <button type="button" className="brain-stage__btn" title="Reset view" aria-label="Reset view" onClick={resetView}>
               <LocateFixed size={17} strokeWidth={1.7} />
             </button>
-            <button
-              type="button"
-              className="brain-stage__btn"
-              title={reduced ? 'Auto-rotate is off (reduced motion)' : autoRotate ? 'Pause rotation' : 'Auto-rotate'}
-              aria-label={autoRotate && !reduced ? 'Pause rotation' : 'Auto-rotate'}
-              disabled={reduced}
-              onClick={() => setAutoRotate((v) => !v)}
-            >
-              {autoRotate && !reduced ? <Pause size={17} strokeWidth={1.7} /> : <Rotate3d size={17} strokeWidth={1.7} />}
-            </button>
+            <div className="brain-stage__display">
+              <button
+                type="button"
+                className="brain-stage__btn"
+                title="Display"
+                aria-label="Display options"
+                aria-expanded={displayOpen}
+                onClick={(e) => {
+                  // the menu sits on the stage, under this button (on a phone it covers the top of the stage)
+                  const b = e.currentTarget.getBoundingClientRect();
+                  const st = e.currentTarget.closest('.brain-stage')?.getBoundingClientRect();
+                  if (st) setDisplayAt({ top: b.bottom - st.top + 8, right: st.right - b.right });
+                  setDisplayOpen((v) => !v);
+                }}
+              >
+                <SlidersHorizontal size={17} strokeWidth={1.7} />
+              </button>
+            </div>
             <button
               type="button"
               className="brain-stage__btn brain-stage__btn--label"
               data-brain-drawer-toggle
+              title="Your brain"
               aria-pressed={overviewOpen && !selected}
               onClick={() => {
                 if (selected) setSelectedId(null);
@@ -379,6 +417,19 @@ export const BrainView: React.FC<{
             <Loader2 size={13} className="animate-spin" />
             Tending — linking notes, updating your portrait…
           </div>
+        )}
+
+        {displayOpen && (
+          <GraphDisplayMenu
+            display={display}
+            onChange={changeDisplay}
+            themeColors={themeColors}
+            autoRotate={autoRotate && !reduced}
+            rotateDisabled={reduced}
+            onAutoRotate={setAutoRotate}
+            onClose={() => setDisplayOpen(false)}
+            style={{ '--menu-top': `${displayAt.top}px`, '--menu-right': `${displayAt.right}px` } as React.CSSProperties}
+          />
         )}
 
         {/* legend / topic filter */}
@@ -904,3 +955,106 @@ const EmptyBrain: React.FC<{ onOpenMemories: () => void }> = ({ onOpenMemories }
 };
 
 export default BrainView;
+
+// ---------------------------------------------------------------------------------------
+// Display menu: glow, colours and layers
+// ---------------------------------------------------------------------------------------
+
+const TONES: Array<{ id: BrainGraphTone; label: string }> = [
+  { id: 'hollo', label: 'Hollo' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'mono', label: 'Mono' },
+];
+
+function GraphDisplayMenu({
+  display,
+  onChange,
+  themeColors,
+  autoRotate,
+  rotateDisabled,
+  onAutoRotate,
+  onClose,
+  style,
+}: {
+  style?: React.CSSProperties;
+  display: BrainGraphDisplay;
+  onChange: (patch: Partial<BrainGraphDisplay>) => void;
+  themeColors: BrainThemeColors;
+  autoRotate: boolean;
+  rotateDisabled: boolean;
+  onAutoRotate: (v: boolean) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (ref.current?.contains(el) || el?.closest('[aria-label="Display options"]')) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+  const Toggle = ({ label, on, set, disabled }: { label: string; on: boolean; set: (v: boolean) => void; disabled?: boolean }) => (
+    <button type="button" className="brain-display__toggle" role="switch" aria-checked={on} disabled={disabled} onClick={() => set(!on)}>
+      <span>{label}</span>
+      <i />
+    </button>
+  );
+  return (
+    <div ref={ref} className="brain-display" role="dialog" aria-label="Display" style={style}>
+      <div className="brain-display__head">
+        <strong>Display</strong>
+        <button type="button" onClick={onClose} title="Close" aria-label="Close display options">
+          <X size={14} />
+        </button>
+      </div>
+      <div className="brain-display__group">
+        <span className="brain-display__label">Look</span>
+        <div className="brain-display__seg">
+          <button type="button" aria-pressed={display.glow === 'vivid'} onClick={() => onChange({ glow: 'vivid' })}>Glowing</button>
+          <button type="button" aria-pressed={display.glow === 'calm'} onClick={() => onChange({ glow: 'calm' })}>Calm</button>
+        </div>
+      </div>
+      <div className="brain-display__group">
+        <span className="brain-display__label">Colours</span>
+        <div className="brain-display__tones">
+          {TONES.map((t) => {
+            const pal = tonePalette(themeColors, t.id);
+            return (
+              <button key={t.id} type="button" aria-pressed={display.tone === t.id} onClick={() => onChange({ tone: t.id })}>
+                <span className="brain-display__swatch">
+                  {(['work', 'projects', 'family', 'preferences'] as MemoryCategory[]).map((c) => (
+                    <i key={c} style={{ background: pal[c] }} />
+                  ))}
+                </span>
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="brain-display__group">
+        <span className="brain-display__label">Names</span>
+        <div className="brain-display__seg">
+          <button type="button" aria-pressed={display.labels === 'all'} onClick={() => onChange({ labels: 'all' })}>All</button>
+          <button type="button" aria-pressed={display.labels === 'topics'} onClick={() => onChange({ labels: 'topics' })}>Topics</button>
+          <button type="button" aria-pressed={display.labels === 'none'} onClick={() => onChange({ labels: 'none' })}>None</button>
+        </div>
+      </div>
+      <div className="brain-display__group brain-display__group--list">
+        <span className="brain-display__label">Show</span>
+        <Toggle label="Threads between notes" on={display.links} set={(v) => onChange({ links: v })} />
+        <Toggle label="Brain outline and haze" on={display.dust} set={(v) => onChange({ dust: v })} />
+        <Toggle label="Stars in the background" on={display.stars} set={(v) => onChange({ stars: v })} />
+        <Toggle label="Turn slowly" on={autoRotate} set={onAutoRotate} disabled={rotateDisabled} />
+      </div>
+    </div>
+  );
+}
