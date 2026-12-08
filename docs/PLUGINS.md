@@ -285,6 +285,33 @@ Dashboard cards can use the shared kit in `src/components/dashboard/kit.tsx` (`u
 Before publishing a fork, `node scripts/export-public.mjs <folder>` copies only the files git
 tracks, leaves out both private folders, and checks the copy for keys and private names.
 
+### Extensions in a folder (with the released app)
+
+The released app has no `personal` folders, but it loads the same extensions from a folder on your
+computer: `~/.hollo/extensions/<id>/` (or `~/.orion/extensions/<id>/` on a computer that ran the app
+before it was renamed). App updates never touch that folder.
+
+```
+extension.json   { "apiVersion": 1, "id": "my-hub", "name": "My hub", "version": "1.0.0",
+                   "main": "main.js", "renderer": "renderer.js", "style": "renderer.css",
+                   "startOff": false }
+main.js          CommonJS: exports.extensions = [HolloExtension…]
+renderer.js      a script that calls window.__holloHost.register([RendererExtension…])
+renderer.css     optional styles for its screens
+```
+
+- `main.js` reaches Hollo's own modules as `require('hollo/electron/<path>')` (for example
+  `hollo/electron/store`), so it shares the running app's state and connectors. Bundle everything else.
+- `renderer.js` takes React and the screen kit from `window.__holloHost.modules` (the names are in
+  `HOST_MODULES`, `src/extensionHost.ts`) instead of bundling its own React.
+- `startOff: true` switches its plugins and connectors off the first time Hollo finds it; turn it on in
+  Plugins when you want it. A folder whose id the build already has is skipped.
+- Restart Hollo after adding or updating a folder. Problems are written to the log as `[extensions]`.
+
+A fork can turn its `personal` folders into such folders with esbuild: keep imports of the app's
+`electron/` files external as `hollo/electron/<path>`, and map `react`, `react/jsx-runtime` and the
+app's `src/` files to `window.__holloHost.modules[name]`.
+
 ## 5. How plugins appear and hide
 
 Each plugin has two states, and both must be true for it to appear:

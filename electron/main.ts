@@ -75,6 +75,8 @@ import {
   Watch,
 } from './types';
 import { tagTopics } from './engine/topics';
+import { continueThread, leaveThread, restoreNoise, setThreadDone, startChatThreads, tendChatThreads, toggleThreadItem } from './engine/chatThreadsRunner';
+import { threadContextBlock } from './engine/chatThreads';
 import { getAllProviderHealth, getRoutingProviderHealth, planRoute, planWebSearch, quickComplete, routeAndExecute } from './engine/modelRouter';
 import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engine/pluginWizard';
 import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
@@ -102,7 +104,7 @@ import { isUntrustedSource } from './engine/permissions';
 import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
 import { continueWithTools } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
-import { extensionForConnector, extensions } from './extensions';
+import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
 import { invalidateRecommendations, startRecommendationRefresher } from './engine/recommendations';
@@ -244,7 +246,10 @@ function scheduleTopics(): void {
         if (m) m.topic = topic;
       });
       broadcast('orion:stateChanged', getStore().getState());
-    }, id).catch((err) => console.warn('[topics]', err instanceof Error ? err.message : err));
+    }, id)
+      .catch((err) => console.warn('[topics]', err instanceof Error ? err.message : err))
+      // with the topics named, gather the questions into Chats' stories (and tidy noise)
+      .then(() => tendChatThreads(broadcastState));
   }, 4000);
 }
 
@@ -568,6 +573,11 @@ function registerIpcHandlers(): void {
   });
 
   handleIpc('orion:getState', () => getStore().getState());
+
+  // Extensions in the extensions folder on this computer: their screens' code for the windows (and the
+  // phone), and what was found there (Settings → Plugins)
+  handleIpc('orion:extensionBundles', () => localRendererBundles());
+  handleIpc('orion:localExtensions', () => localExtensions().map(({ id, name, version, loaded, problem }) => ({ id, name, version, loaded, problem })));
 
   handleIpc('orion:setPluginEnabled', (_e, id: string, enabled: boolean) => {
     if (!allPlugins().some((p) => p.id === id)) throw new Error(`Unknown plugin: ${id}`);
@@ -1303,6 +1313,14 @@ function registerIpcHandlers(): void {
     return store.getState();
   });
 
+  // ── Chats: stories, continuing one, tidied noise (engine/chatThreads.ts) ──
+  handleIpc('orion:chats:continue', (_e, threadId: string) => { const s = continueThread(String(threadId)); broadcastState(); return s; });
+  handleIpc('orion:chats:leave', (_e, convId: string) => { const s = leaveThread(String(convId)); broadcastState(); return s; });
+  handleIpc('orion:chats:setDone', (_e, threadId: string, done: boolean) => { const s = setThreadDone(String(threadId), Boolean(done)); broadcastState(); return s; });
+  handleIpc('orion:chats:toggleItem', (_e, threadId: string, itemId: string) => { const s = toggleThreadItem(String(threadId), String(itemId)); broadcastState(); return s; });
+  handleIpc('orion:chats:restore', (_e, ids: string[]) => { const s = restoreNoise(Array.isArray(ids) ? ids.map(String).slice(0, 200) : []); broadcastState(); return s; });
+  handleIpc('orion:chats:tend', async () => { await tendChatThreads(broadcastState); return getStore().getState(); });
+
   handleIpc('orion:renameConversation', (_e, convId: string, title: string) => {
     const name = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
     if (!name) throw new Error('Enter a name for this chat.');
@@ -1481,7 +1499,9 @@ function registerIpcHandlers(): void {
       const conv = state.conversations.find((c) => c.id === convId);
       if (!conv) throw new Error('This chat is no longer available. Open a chat and send your message again.');
       const previous = conv.messages.at(-1);
-      const history = conv.messages.slice(-10).map(({ role, content }) => ({ role, content }));
+      // tidied noise and "Back to an earlier chat" cards are not part of the talk
+      const history = conv.messages.filter((m) => !m.noise && !m.resume).slice(-10).map(({ role, content }) => ({ role, content }));
+      const story = conv.threadId ? state.chatThreads?.find((t) => t.id === conv.threadId) : undefined;
 
       const images = cleanImages(payload.images);
       const thumbs = Array.isArray(payload.images) ? payload.images.map((x) => (typeof x?.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(x.thumb) && x.thumb.length < 200_000 ? x.thumb : '')) : [];
@@ -1494,6 +1514,7 @@ function registerIpcHandlers(): void {
         role: 'user',
         content: String(payload.prompt || '').trim(),
         timestamp: Date.now(),
+        ...(story ? { threadId: story.id } : {}),
         ...(imageRefs.length ? { images: imageRefs } : {}),
         ...(fileRefs.length ? { files: fileRefs } : {}),
       };
@@ -1944,6 +1965,8 @@ function registerIpcHandlers(): void {
       const toolTrace: ChatMessage['toolTrace'] = [];
       let sources: ChatMessage['sources'] = undefined;
       const contextBlocks: string[] = [];
+      // Chats → Continue: the story's notes and its earlier exchanges, so the answer carries on from there
+      if (story) contextBlocks.push(threadContextBlock(story, state.conversations));
       // Replies about private messages are spoken with the computer's own voice, never a cloud voice
       privateSpeechUntil = isPrivate ? Date.now() + 10 * 60_000 : 0;
       if (isPrivate) {
@@ -2306,6 +2329,10 @@ function registerIpcHandlers(): void {
 
       if (cancelledRequests.delete(streamId)) {
         // You talked over it: the next thing you say is the real follow-up, not this answer
+        store.updateState((d) => {
+          const m = d.conversations.find((c) => c.id === conv.id)?.messages.find((x) => x.id === userMsg.id);
+          if (m) m.stopped = true;
+        });
         broadcast('orion:stream', { streamId, conversationId: conv.id, text: '', phase: 'final', done: true });
         broadcastState();
         return assistantMsg;
@@ -2810,6 +2837,9 @@ app.whenReady().then(async () => {
     broadcast('orion:brainTended', entry);
   }, () => broadcastState());
 
+  // Chats' stories: regrouped and tidied every half hour too (and after each pause in the talk)
+  startChatThreads(broadcastState);
+
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
   startScheduler((rule, output) => {
     broadcastState();
@@ -2823,6 +2853,19 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // Extensions found in the extensions folder for the first time: the ones that ask to start off do
+  // (Plugins → switch them on), the rest start on
+  {
+    const first = firstSeenOff(getStore().getState().extensionsSeen, localExtensions(), extensions());
+    if (first.seen.length !== (getStore().getState().extensionsSeen || []).length) {
+      getStore().updateState((d) => {
+        d.extensionsSeen = first.seen;
+        for (const id of first.plugins) d.plugins = { ...(d.plugins || {}), [id]: false };
+        for (const id of first.connectors) d.connectorEnabled = { ...d.connectorEnabled, [id]: false };
+      });
+    }
+    for (const x of localExtensions()) console.log(`[extensions] ${x.id} ${x.version}: ${x.loaded ? 'loaded' : `not loaded (${x.problem})`}`);
+  }
   // Extensions start their background work (e.g. watching a calendar for new items)
   for (const ext of extensions()) {
     ext.start?.({

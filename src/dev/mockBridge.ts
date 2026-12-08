@@ -1,3 +1,4 @@
+import { sampleChats } from './sampleChats';
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
 import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
 import { extensionPlugins } from '../extensions';
@@ -6,7 +7,7 @@ import { applyRecordsOp, parseRecordsOp, type RecordsStore } from '../../electro
 import { spaceScreenHtml } from '../../electron/engine/spaceScreen';
 
 let spaceRecords: RecordsStore = { runs: sampleRuns() as RecordsStore['runs'] };
-import type { AutomationRule, AutomationSettings } from '../types/hollo';
+import type { AutomationRule, AutomationSettings, ChatThread } from '../types/hollo';
 /**
  * Dev-only stand-in for the Electron bridge so the UI can be previewed in a plain browser
  * (`npm run dev:vite`, then open http://localhost:5173). Uses sample data from mockData.json —
@@ -195,6 +196,14 @@ export function installMockBridge(): void {
         helperReport: { ...zip.lastReport, helperId: zip.id, name: zip.name, role: zip.role, look: zip.look, status: 'reported' } });
     }
   }
+  // Chats preview (?sample=chats): two weeks of talk, its stories, two tidied messages
+  if (new URLSearchParams(location.search).get('sample') === 'chats') {
+    const sc = sampleChats();
+    const main = state.conversations.find((c: Conversation) => c.id === state.activeConversationId) || state.conversations[0];
+    if (main) main.messages = [...sc.messages, ...main.messages.filter((x: ChatMessage) => x.timestamp > Date.now() - 3600_000)];
+    state.conversations = [...state.conversations, sc.side];
+    state.chatThreads = sc.threads.map((t) => ({ ...t, refs: t.refs.map((r) => (r.convId === 'MAIN' ? { ...r, convId: main?.id || r.convId } : r)) }));
+  }
   const listeners = new Set<Listener>();
   const emit = () => listeners.forEach((l) => l(state));
   const patch = (key: string) => async (p: Record<string, unknown>) => {
@@ -279,6 +288,36 @@ export function installMockBridge(): void {
       emit();
       return thread;
     },
+    chatsContinue: async (threadId: string) => {
+      const t = (state.chatThreads || []).find((x: ChatThread) => x.id === threadId);
+      if (!t) throw new Error('This chat is no longer available.');
+      const last = t.refs[t.refs.length - 1];
+      const conv = findThread(last?.convId) || findThread(state.activeConversationId);
+      if (!conv) return state;
+      const open = (t.open || []).filter((o: { done?: boolean }) => !o.done).length;
+      conv.messages = [...conv.messages.filter((m: ChatMessage) => !(m.resume && m === conv.messages[conv.messages.length - 1])), {
+        id: `msg-resume-${Date.now()}`, role: 'system', content: `Back to: ${t.title}`, timestamp: Date.now(),
+        resume: { threadId: t.id, title: t.title, summary: t.summary, chips: [...t.people.slice(0, 2), open ? `${open} thing${open > 1 ? 's' : ''} open` : ''].filter(Boolean), lastAt: last?.at },
+      }];
+      conv.threadId = t.id;
+      state = { ...state, activeConversationId: conv.id };
+      changed();
+      return state;
+    },
+    chatsLeave: async (convId: string) => { const c = findThread(convId); if (c) delete c.threadId; changed(); return state; },
+    chatsSetDone: async (threadId: string, done: boolean) => {
+      state = { ...state, chatThreads: (state.chatThreads || []).map((t: ChatThread) => (t.id === threadId ? { ...t, done: done || undefined } : t)) };
+      emit(); return state;
+    },
+    chatsToggleItem: async (threadId: string, itemId: string) => {
+      state = { ...state, chatThreads: (state.chatThreads || []).map((t: ChatThread) => (t.id === threadId ? { ...t, open: (t.open || []).map((o) => (o.id === itemId ? { ...o, done: !o.done || undefined } : o)) } : t)) };
+      emit(); return state;
+    },
+    chatsRestore: async (ids: string[]) => {
+      for (const c of state.conversations as Conversation[]) c.messages = c.messages.map((m) => (ids.includes(m.id) && m.noise ? { ...m, noise: undefined, keep: true } : m));
+      changed(); return state;
+    },
+    chatsTend: async () => state,
     selectConversation: async (id: string) => {
       if (!findThread(id)) throw new Error('This chat is no longer available.');
       state = { ...state, activeConversationId: id };

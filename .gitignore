@@ -25,6 +25,7 @@ coverage/
 # Voice comparison clips (generated locally, never committed)
 docs/voice-samples/
 release/
+dist-ext/
 
 # Private extensions (see docs/PLUGINS.md): never part of the public source
 electron/personal/

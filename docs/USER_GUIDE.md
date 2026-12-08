@@ -115,7 +115,7 @@ The chat is always on screen, with your companion beside the input. Everything e
 - **Discover**: news, videos, posts and podcasts on your topics.
 - **Routines**: Helpers, Routines and Watches, the things that run on their own.
 - **More**: always the same short list: Plugins (every screen a plugin adds, such as Needs you,
-  Projects, Meetings or your Spaces), History, Memory, Connections, Usage, Help and Settings.
+  Projects, Meetings or your Spaces), Chats, Memory, Connections, Usage, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, plugin screens you pin (Plugins → pin) get a tab of their
 own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Navigation →
@@ -175,6 +175,17 @@ things related to it, and nothing that has already passed or is already on your 
 
 A conversation that holds **private messages** (for example a WhatsApp chat you asked about) is
 marked private, and every turn of it stays on local models.
+
+**Chats** (More → Chats) shows everything you talked about as **stories**: one subject over days
+and chats, like a trip or a party. Each story shows who it involves, what is still open, related
+stories, and how it went, day by day. **Continue this chat** brings you back to it in the chat, with
+a short reminder of where you were, and Hollo answers with that story in mind. Search finds words,
+people and dates together ("Dana last week"). The notes are written by your local model when the
+talk pauses; without one, stories still work, named by topic.
+
+Hollo also tidies noise: a message you stopped before any answer, a "test", the same message sent
+twice. Those are hidden from the chat, search and memory, listed at the bottom of Chats with
+**Undo** for 30 days, then deleted.
 
 ## 5. Voice
 
@@ -305,7 +316,7 @@ looks (**The web** or **Your chats**; a coding job uses a project).
 ## 8. Plugins
 
 Hollo has a small **core** that is always there: Today, Discover (and its topics), Routines &
-Watches, History, Memory, Help and Connections (add any connection or MCP server there).
+Watches, Chats, Memory, Help and Connections (add any connection or MCP server there).
 Everything else is a **plugin**, and all plugins are one kind. The **Plugins** page (More →
 Plugins) is their home, in three tabs:
 

@@ -3,7 +3,7 @@ import { MOD_KEY, SHIFT_KEY } from '../utils/platform';
 import { BUILTIN_PLUGINS, pluginHiddenViews } from '../../electron/engine/plugins';
 import { extensionPlugins, extensionScreens } from '../extensions';
 
-const ALL_PLUGINS = [...BUILTIN_PLUGINS, ...extensionPlugins()];
+const allPlugins = () => [...BUILTIN_PLUGINS, ...extensionPlugins()];
 import { assistantNameOf } from '../utils/assistantName';
 import {
   Mic,
@@ -317,7 +317,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
         {/* Footer: quick jumps into the main window, and the main window itself */}
         <footer className="orion-widget__foot">
           <nav className="orion-widget__jumps" aria-label="Jump to">
-            {[...QUICK_JUMPS, ...extensionScreens().map((x) => ({ label: x.label, icon: x.icon, view: x.view }))].filter((item) => !pluginHiddenViews(state, ALL_PLUGINS).includes(item.view) && (!shortcutsChosen || shortcutsChosen.includes(item.view))).map((item) => {
+            {[...QUICK_JUMPS, ...extensionScreens().map((x) => ({ label: x.label, icon: x.icon, view: x.view }))].filter((item) => !pluginHiddenViews(state, allPlugins()).includes(item.view) && (!shortcutsChosen || shortcutsChosen.includes(item.view))).map((item) => {
               const Icon = item.icon;
               return (
                 <button

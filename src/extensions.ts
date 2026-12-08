@@ -87,6 +87,18 @@ const found = import.meta.glob<{ extensions?: RendererExtension[] }>('./personal
 const loaded: RendererExtension[] = Object.values(found).flatMap((m) => m.extensions || []);
 for (const x of loaded) if (x.assistantAliases) registerAssistantAliases(x.assistantAliases);
 
+/**
+ * Add extensions that came from the extensions folder on the computer (src/extensionHost.ts), before
+ * the app first draws. One this build already has (by id) is skipped.
+ */
+export function addRendererExtensions(list: RendererExtension[]): void {
+  for (const x of list) {
+    if (!x || typeof x.id !== 'string' || loaded.some((y) => y.id === x.id)) continue;
+    loaded.push(x);
+    if (x.assistantAliases) registerAssistantAliases(x.assistantAliases);
+  }
+}
+
 export const rendererExtensions = (): RendererExtension[] => loaded;
 export const extensionPlugins = (): PluginManifest[] => loaded.flatMap((x) => x.plugins || []);
 export const extensionScreens = (): ExtensionScreen[] => loaded.flatMap((x) => x.screens || []);

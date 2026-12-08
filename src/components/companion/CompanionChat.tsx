@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronsRight, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet } from 'lucide-react';
+import { ArrowUp, ChevronsRight, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet, Link2, CornerDownRight } from 'lucide-react';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
 import { PendingActionCards } from '../PendingActionCards';
@@ -132,7 +132,9 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     return () => window.removeEventListener('orion:jump', onJump);
   }, []);
   useEffect(() => setJumpId(null), [conversation?.id]);
-  const all = (conversation?.messages ?? []).filter((m) => m.role === 'user' || m.role === 'assistant');
+  // tidied noise stays out of sight; a "Back to an earlier chat" card shows where you continued a story
+  const all = (conversation?.messages ?? []).filter((m) => !m.noise && (m.role === 'user' || m.role === 'assistant' || Boolean(m.resume)));
+  const story = conversation?.threadId ? state.chatThreads?.find((t) => t.id === conversation.threadId) : undefined;
   const jumpAt = jumpId ? all.findIndex((m) => m.id === jumpId) : -1;
   const recent = Math.max(0, all.length - SHOWN_MESSAGES);
   const messages = all.slice(jumpAt >= 0 ? Math.min(Math.max(0, jumpAt - 1), recent) : recent);
@@ -322,6 +324,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           const nextAt = messages[i + 1]?.timestamp ?? Infinity;
           const after = nudges.shown.filter((x) => x.at >= m.timestamp && x.at < nextAt)
             .map((x) => <NudgeLine key={x.nudge.key} item={x} result={nudges.done[x.nudge.key]} old={i < messages.length - 1} onAction={(n, a) => void nudges.run(n, a)} />);
+          if (m.resume) return <ResumeCard key={m.id} r={m.resume} old={old} />;
           return m.role === 'user' ? (
             <React.Fragment key={m.id}>
             {divider}
@@ -406,6 +409,13 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             </div>
           ) : null
         )}
+        {story && conversation && (
+          <div className="cmp-story-tag">
+            <span dir="auto"><Link2 size={14} strokeWidth={2} />In: {story.title}</span>
+            <button type="button" aria-label="Leave this story" title="New questions stop joining this story"
+              onClick={() => void window.hollo?.chatsLeave?.(conversation.id)}><X size={13} strokeWidth={2.4} /></button>
+          </div>
+        )}
         <div className="cmp-ask-row">
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
@@ -461,6 +471,16 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     </section>
   );
 };
+
+/** Chats → Continue: where you were in that story, in a quiet card above your next message */
+const ResumeCard: React.FC<{ r: NonNullable<ChatMessage['resume']>; old?: boolean }> = ({ r, old }) => (
+  <div className="cmp-resume" data-old={old ? 'true' : undefined}>
+    <p className="cmp-resume__k"><CornerDownRight size={14} strokeWidth={2} />Back to an earlier chat</p>
+    <p className="cmp-resume__t" dir="auto">{r.title}</p>
+    {r.summary && <p className="cmp-resume__s" dir="auto">{r.lastAt ? `Last time (${new Date(r.lastAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}): ` : ''}{r.summary}</p>}
+    {r.chips.length > 0 && <p className="cmp-resume__chips">{r.chips.map((c) => <span key={c} dir="auto">{c}</span>)}</p>}
+  </div>
+);
 
 function greeting(): string {
   const h = new Date().getHours();

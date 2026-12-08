@@ -17,7 +17,7 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   needs: { label: 'Open Needs you', view: 'needs' },
   projects: { label: 'Open Projects', view: 'projects' },
   meetings: { label: 'Open Meetings', view: 'meetings' },
-  history: { label: 'Open History', view: 'conversations' },
+  history: { label: 'Open Chats', view: 'conversations' },
   memory: { label: 'Open Memory', view: 'brain' },
   connections: { label: 'Open Connections', view: 'connections' },
   'settings:general': { label: 'Open Settings → Profile', view: 'settings:general' },

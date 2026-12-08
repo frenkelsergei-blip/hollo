@@ -165,13 +165,19 @@ const lookOf = (c: ConnectorSummary) =>
       : { icon: <Plug {...ICON} />, tone: '' as CxTone });
 
 const CORE_ORDER = ['web_search', 'weather', 'mac_system'];
+/** Parts of Hollo itself that show up as connections: always there, never "installed" */
+const BUILT_IN_FEATURES = ['watches', 'helpers', 'spaces'];
 const OFFICIAL_ORDER = ['music', 'feeds', 'google_workspace', 'home_assistant', 'whatsapp', 'telegram', 'email'];
 const MCP_ROW = '__mcp';
 
-const statusOf = (c: ConnectorSummary): { tone: CxTone; label: string } => {
-  if (!c.enabled) return { tone: '', label: 'Available' };
-  if (c.status === 'online') return { tone: 'sage', label: 'Connected' };
-  if (c.status === 'configured') return { tone: '', label: 'Configured' };
+/**
+ * One word for each row: Off (turned off), On (a part of Hollo that works on this computer), Connected
+ * (reaches an outside service or app), or what it still needs. "Available" read as "not installed yet".
+ */
+const statusOf = (c: ConnectorSummary, outside: boolean): { tone: CxTone; label: string } => {
+  if (!c.enabled) return { tone: '', label: 'Off' };
+  if (c.status === 'online') return { tone: 'sage', label: outside ? 'Connected' : 'On' };
+  if (c.status === 'configured') return { tone: '', label: outside ? 'Set up' : 'On' };
   if (c.status === 'error') return { tone: 'sand', label: 'Needs attention' };
   return { tone: 'sand', label: 'Needs setup' };
 };
@@ -312,11 +318,13 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     setActionResult(res?.ok ? `Connected to ${srv.name} — ${res.tools?.length || 0} tools available.` : `Could not connect: ${res?.error || 'unknown error'}`);
   };
 
-  // ----- groups: Core & Mac, Official plugins, Optional & local plugins -----
+  // ----- groups: Apps and services, Built into Hollo, From your plugins -----
   const byId = (id: string) => connectors.find((c) => c.id === id);
-  const coreList = CORE_ORDER.map(byId).filter(Boolean) as ConnectorSummary[];
+  const coreList = [...CORE_ORDER, ...BUILT_IN_FEATURES].map(byId).filter(Boolean) as ConnectorSummary[];
   const officialList = OFFICIAL_ORDER.map(byId).filter(Boolean) as ConnectorSummary[];
-  const optionalList = connectors.filter((c) => !CORE_ORDER.includes(c.id) && !OFFICIAL_ORDER.includes(c.id));
+  const optionalList = connectors.filter((c) => !CORE_ORDER.includes(c.id) && !BUILT_IN_FEATURES.includes(c.id) && !OFFICIAL_ORDER.includes(c.id));
+  // Rows that reach something outside Hollo say Connected; Hollo's own parts say On
+  const outside = (c: ConnectorSummary) => OFFICIAL_ORDER.includes(c.id) || Boolean(c.isCustom) || Boolean(extensionLook(c.id)) || c.id.startsWith('mcp');
 
   const mcpServers = state.mcpServers || [];
   const mcpConnected = mcpServers.filter((s) => s.status === 'connected').length;
@@ -327,7 +335,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       ? { tone: 'sand', label: 'Needs attention' }
       : mcpServers.length
         ? { tone: '', label: 'Not connected' }
-        : { tone: '', label: 'Available' };
+        : { tone: '', label: 'Not set up' };
   const mcpDetail = mcpServers.length
     ? `${mcpServers.length} server${mcpServers.length === 1 ? '' : 's'}${mcpConnected ? ` · ${mcpServers.reduce((n, s) => n + (s.status === 'connected' ? s.tools?.length || 0 : 0), 0)} tools` : ''} · ${mcpServers.map((s) => s.name).join(', ')}`
     : 'File workspace, GitHub and developer tools';
@@ -339,7 +347,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   );
 
   const renderConnector = (c: ConnectorSummary) => {
-    const st = statusOf(c);
+    const st = statusOf(c, outside(c));
     const look = lookOf(c);
     const attention = attentionOf(c);
     return (
@@ -451,7 +459,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
   const renderManage = (c: ConnectorSummary) => {
     const draft = getDraft(c);
-    const st = statusOf(c);
+    const st = statusOf(c, outside(c));
     const hasFields = c.configSchema.length > 0;
     const isFeeds = c.id === 'feeds';
     const isMusic = c.id === 'music';
@@ -914,10 +922,10 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       {actionResult && !dialogOpen && <CxNote onDismiss={() => setActionResult(null)}>{actionResult}</CxNote>}
 
       <div className="cx-columns">
-        {panel('Official plugins', officialList.map(renderConnector), 'Universal integrations — enable only what you use.')}
+        {panel('Apps and services', officialList.map(renderConnector), 'Connect only what you use. Off means Hollo doesn’t look at it.')}
         <div className="cx-col-stack">
-          {panel('Core & system', [...coreList.map(renderConnector), mcpRow], 'Built-in capabilities always available on this computer.')}
-          {panel('Optional & local plugins', optionalList.map(renderConnector), 'Opt-in ecosystem plugins (disable to hide their tabs) and ~/.hollo/plugins manifests.')}
+          {panel('Built into Hollo', [...coreList.map(renderConnector), mcpRow], 'Part of Hollo, nothing to install. On means it’s working.')}
+          {optionalList.length > 0 && panel('From your plugins', optionalList.map(renderConnector), 'What your plugins connect to. Add, remove or turn off plugins in Plugins.')}
         </div>
       </div>
 

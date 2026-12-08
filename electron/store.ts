@@ -636,6 +636,8 @@ function createDefaultState(): HolloAppState {
       weather: true,
       mac_system: true,
       watches: true,
+      // Helpers are part of Hollo (like Watches): on unless you turn them off
+      helpers: true,
       spaces: true,
       projects: true,
       meetings: true,

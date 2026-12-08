@@ -44,6 +44,8 @@ const holloApi = {
   pluginStorage: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginStorage', id, request),
   pluginRecords: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginRecords', id, request),
   listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
+  extensionBundles: () => ipcRenderer.invoke('orion:extensionBundles'),
+  localExtensions: () => ipcRenderer.invoke('orion:localExtensions'),
   reloadPlugins: (): Promise<boolean> => ipcRenderer.invoke('orion:reloadPlugins'),
   openPluginsFolder: (): Promise<string> => ipcRenderer.invoke('orion:openPluginsFolder'),
   draftPlugin: (description: string): Promise<{ ok: boolean; json?: string; error?: string }> => ipcRenderer.invoke('orion:draftPlugin', description),
@@ -167,6 +169,12 @@ const holloApi = {
   createConversation: (title?: string) => ipcRenderer.invoke('orion:createConversation', title),
   renameConversation: (id: string, title: string) => ipcRenderer.invoke('orion:renameConversation', id, title),
   selectConversation: (convId: string) => ipcRenderer.invoke('orion:selectConversation', convId),
+  chatsContinue: (threadId: string) => ipcRenderer.invoke('orion:chats:continue', threadId),
+  chatsLeave: (convId: string) => ipcRenderer.invoke('orion:chats:leave', convId),
+  chatsSetDone: (threadId: string, done: boolean) => ipcRenderer.invoke('orion:chats:setDone', threadId, done),
+  chatsToggleItem: (threadId: string, itemId: string) => ipcRenderer.invoke('orion:chats:toggleItem', threadId, itemId),
+  chatsRestore: (ids: string[]) => ipcRenderer.invoke('orion:chats:restore', ids),
+  chatsTend: () => ipcRenderer.invoke('orion:chats:tend'),
   deleteConversation: (convId: string) => ipcRenderer.invoke('orion:deleteConversation', convId),
   sendMessage: (payload: {
     prompt: string;

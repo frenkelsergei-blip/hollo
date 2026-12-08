@@ -29,7 +29,7 @@ const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and hou
 
 export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string; /** Its screen page, from the workshop */ screen?: string } | null;
 
-const CORE = ['Today', 'Discover', 'Routines & Watches', 'History', 'Memory', 'Help', 'Connections'];
+const CORE = ['Today', 'Discover', 'Routines & Watches', 'Chats', 'Memory', 'Help', 'Connections'];
 const norm = (v: string) => v.normalize('NFKC').toLowerCase().trim();
 
 /** Where a plugin shows up in Hollo, in a few words: "Discover · Chat" */

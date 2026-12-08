@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Search, Settings, X } from 'lucide-react';
-import type { Conversation, NavView } from '../../types/hollo';
+import { BarChart3, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import type { NavView } from '../../types/hollo';
 import { BAR_MAX, splitBar } from './tabBar';
 
 /** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
@@ -19,7 +19,7 @@ export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 /** The More menu: always this short list. Every plugin screen lives under Plugins. */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
   { label: 'Plugins', view: 'plugins', icon: LayoutGrid },
-  { label: 'History', view: 'conversations', icon: MessageSquare },
+  { label: 'Chats', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
   { label: 'Usage', view: 'usage', icon: BarChart3 },
@@ -265,127 +265,3 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   );
 };
 
-/** One stretch of the conversation about one topic, on one day. */
-interface TopicRun { topic: string; day: string; firstId: string; first: string; count: number; at: number }
-
-function dayLabel(t: number): string {
-  const d = new Date(t);
-  const today = new Date();
-  const y = new Date(); y.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === y.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
-}
-
-/** The questions of a conversation grouped into topic runs, newest first, under their day. */
-export function topicRuns(conv?: Conversation): Array<{ day: string; runs: TopicRun[] }> {
-  if (!conv) return [];
-  const runs: TopicRun[] = [];
-  let last: TopicRun | undefined;
-  for (const m of conv.messages) {
-    if (m.role !== 'user') continue;
-    const topic = m.topic || last?.topic || 'Conversation';
-    const day = dayLabel(m.timestamp);
-    if (last && last.topic === topic && last.day === day) { last.count += 1; last.at = m.timestamp; continue; }
-    last = { topic, day, firstId: m.id, first: m.content, count: 1, at: m.timestamp };
-    runs.push(last);
-  }
-  const days: Array<{ day: string; runs: TopicRun[] }> = [];
-  for (const r of runs.reverse()) {
-    const d = days.find((x) => x.day === r.day);
-    if (d) d.runs.push(r); else days.push({ day: r.day, runs: [r] });
-  }
-  return days;
-}
-
-/**
- * "History" in the panel. The open conversation is one long talk: browse it by day and topic (Hollo
- * names the topics as you go) or search it, and a tap takes the chat back to that moment. Separate
- * chats (started with +) are listed underneath; pick one and it carries on in the chat.
- */
-export const ConversationPicker: React.FC<{ conversations: Conversation[]; activeId?: string; onPick: (id: string) => void; onJump: (messageId: string) => void }> = ({ conversations, activeId, onPick, onJump }) => {
-  const [query, setQuery] = useState('');
-  const active = conversations.find((c) => c.id === activeId);
-  const list = [...conversations]
-    .filter((c) => c.id !== activeId && c.id !== 'conv-briefings' && c.messages.some((m) => m.role === 'user'))
-    .sort((a, b) => lastAt(b) - lastAt(a));
-  const q = query.trim().toLowerCase();
-  const hits = q && active
-    ? active.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && `${m.topic ?? ''} ${m.content}`.toLowerCase().includes(q)).slice(-30).reverse()
-    : [];
-  const days = topicRuns(active);
-  return (
-    <div className="cmp-convs">
-      <p className="cmp-eyebrow">This conversation</p>
-      <h2 className="cmp-title">History</h2>
-      <p className="cmp-lede">One conversation that keeps going. Hollo names each topic, so you can go back to any moment.</p>
-      <label className="cmp-search">
-        <Search size={17} strokeWidth={1.7} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search what you talked about" dir="auto" />
-      </label>
-      {q ? (
-        <ul className="cmp-list">
-          {hits.length === 0 && <li className="cmp-list__empty">Nothing found.</li>}
-          {hits.map((m) => (
-            <li key={m.id}>
-              <button type="button" onClick={() => onJump(m.id)}>
-                <MessageSquare size={18} strokeWidth={1.6} />
-                <span className="cmp-list__main">
-                  <strong dir="auto">{m.topic || (m.role === 'user' ? 'You' : 'Answer')}</strong>
-                  <span dir="auto">{m.content}</span>
-                </span>
-                <time>{dayLabel(m.timestamp)}</time>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        days.map((d) => (
-          <section key={d.day} className="cmp-day">
-            <h3>{d.day}</h3>
-            <ul className="cmp-list">
-              {d.runs.map((r) => (
-                <li key={r.firstId}>
-                  <button type="button" onClick={() => onJump(r.firstId)}>
-                    <Hash size={17} strokeWidth={1.7} />
-                    <span className="cmp-list__main">
-                      <strong dir="auto">{r.topic}</strong>
-                      <span dir="auto">{r.first}</span>
-                    </span>
-                    <time>{r.count > 1 ? `${r.count} questions` : new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))
-      )}
-      {list.length > 0 && !q && (
-        <section className="cmp-day">
-          <h3>Separate chats</h3>
-          <ul className="cmp-list">
-            {list.map((c) => {
-              const lastUser = [...c.messages].reverse().find((m) => m.role === 'user');
-              return (
-                <li key={c.id}>
-                  <button type="button" onClick={() => onPick(c.id)}>
-                    <MessageSquare size={18} strokeWidth={1.6} />
-                    <span className="cmp-list__main">
-                      <strong dir="auto">{c.title}</strong>
-                      {lastUser && <span dir="auto">{lastUser.content}</span>}
-                    </span>
-                    <time>{new Date(lastAt(c)).toLocaleDateString([], { day: 'numeric', month: 'short' })}</time>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-};
-
-function lastAt(c: Conversation): number {
-  return c.messages[c.messages.length - 1]?.timestamp ?? 0;
-}

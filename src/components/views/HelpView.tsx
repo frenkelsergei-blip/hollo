@@ -30,7 +30,7 @@ type Turn = HelpTurn & { actions?: HelpAction[]; sections?: Section[]; error?: b
 
 const SUGGESTIONS = ['How do I add a plugin?', 'Connect my Google Calendar', 'Use Hollo from my phone', 'Make Hollo talk in Hebrew'];
 
-const ALL_BUILTIN = [...BUILTIN_PLUGINS, ...extensionPlugins()];
+const allBuiltin = () => [...BUILTIN_PLUGINS, ...extensionPlugins()];
 
 function pluginChip(p: PluginStatus) {
   if (p.active) return <Chip tone="sage" dot>On</Chip>;
@@ -77,7 +77,7 @@ export const HelpView: React.FC<{
     if (editor) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [editor]);
 
-  const plugins = Array.isArray(list?.plugins) ? list!.plugins : pluginStatuses(state, ALL_BUILTIN);
+  const plugins = Array.isArray(list?.plugins) ? list!.plugins : pluginStatuses(state, allBuiltin());
   const available = PLUGIN_CATALOG.filter((e) => !plugins.some((p) => p.id === e.manifest.id));
   const platform = info?.platform || state.hostPlatform;
   const ctx = {

@@ -154,6 +154,16 @@ export interface ChatMessage {
   automationDraft?: { kind: 'x'; handle?: string; timing?: { schedule?: string } } | { kind: 'routine'; prompt: string };
   id: string;
   role: 'user' | 'assistant' | 'system';
+  /** The story (Chats) this message belongs to, when you continued one; otherwise found from its topic */
+  threadId?: string;
+  /** You pressed stop before the answer came */
+  stopped?: boolean;
+  /** Tidied away as noise (a stopped message nobody answered, a "test", a double send): hidden, deleted after 30 days */
+  noise?: { at: number; why: NoiseReason };
+  /** You chose Undo on a tidied message: never tidy it again */
+  keep?: boolean;
+  /** "Back to an earlier chat": a card in the chat (not sent to the model) when you continue a story */
+  resume?: { threadId: string; title: string; summary?: string; chips: string[]; lastAt?: number };
   content: string;
   timestamp: number;
   /** A short topic label Hollo gives a question (1–3 words), so one long conversation can be browsed by topic */
@@ -267,6 +277,41 @@ export interface Conversation {
   messages: ChatMessage[];
   /** Holds private messages (WhatsApp…): every turn of it stays on local models */
   private?: boolean;
+  /** The story you are continuing in this chat ("In: Athens trip" by the input); new messages join it */
+  threadId?: string;
+}
+
+export type NoiseReason = 'stopped' | 'sent_twice' | 'test' | 'test_reply' | 'stray';
+
+/** One thing a story left open ("Book the flight"), ticked off by you or by Hollo when it is done */
+export interface ThreadOpenItem { id: string; text: string; why?: string; done?: boolean; at: number }
+
+/**
+ * A story in Chats: one subject you talked about over days, maybe across several chats (a trip, a party,
+ * a project). Built by the second brain from the topics of your questions; links to related stories.
+ */
+export interface ChatThread {
+  id: string;
+  title: string;
+  /** The topic labels (lower case) and chat ids whose messages belong here */
+  keys: string[];
+  /** 0–4: the story's colour in Chats */
+  color: number;
+  tags: string[];
+  /** People (and helpers) it involves, as you call them */
+  people: string[];
+  createdAt: number;
+  updatedAt: number;
+  /** Your questions in it, oldest first */
+  refs: Array<{ convId: string; msgId: string; at: number }>;
+  summary?: string;
+  open?: ThreadOpenItem[];
+  links?: Array<{ threadId: string; why: string }>;
+  /** Marked done: kept, shown lower */
+  done?: boolean;
+  /** When the summary was last written, and how many questions it had then */
+  summarizedAt?: number;
+  summarizedRefs?: number;
 }
 
 export interface AgentSubTask {
@@ -1011,6 +1056,8 @@ export interface HolloAppState {
   dailyBrief?: DailyBrief;
   schemaVersion?: number;
   conversations: Conversation[];
+  /** Stories in Chats (see ChatThread), kept up by the second brain */
+  chatThreads?: ChatThread[];
   activeConversationId: string;
   missions: Mission[];
   /** Coding jobs started from Hollo, newest first */
@@ -1029,6 +1076,8 @@ export interface HolloAppState {
   pluginIcons?: Record<string, string>;
   /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
   pluginsRemoved?: string[];
+  /** Extension folders on this computer that Hollo has already found (see electron/extensions.ts) */
+  extensionsSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];

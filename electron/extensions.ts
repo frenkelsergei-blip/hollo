@@ -13,6 +13,9 @@ import type { Mission, HolloAppState, TaskCategory, ToolTraceEntry } from './typ
 import { registerClassifierRules } from './engine/taskClassifier';
 import { registerSourceDescription } from './engine/connectedSources';
 import { registerAssistantAliases } from './engine/assistantNames';
+import { APP_HOME } from './platform';
+import fs from 'fs';
+import path from 'path';
 
 /** The user's day from a calendar/tasks source: for the morning brief, automations and suggestions. */
 export interface DayAgenda {
@@ -91,7 +94,133 @@ export interface HolloExtension {
   stop?: () => void;
 }
 
-function load(): HolloExtension[] {
+/**
+ * An extension in a folder on this computer: <Hollo folder>/extensions/<id>/ (~/.hollo/extensions, or
+ * ~/.orion/extensions on a computer that ran the app before it was renamed). It is yours alone: the app
+ * updates never touch that folder, and nothing in it is part of the public source.
+ *
+ *   extension.json  { "apiVersion": 1, "id": "family-hub", "name": "Family hub", "version": "1.0.0",
+ *                     "main": "main.js", "renderer": "renderer.js", "style": "renderer.css", "startOff": false }
+ *   main.js         CommonJS, `exports.extensions = [HolloExtension…]`. Hollo's own modules are reached
+ *                   as require('hollo/electron/<path>') (e.g. 'hollo/electron/store'), so it shares them.
+ *   renderer.js     A script that calls `window.__holloHost.register([RendererExtension…])`. React and
+ *                   Hollo's screen kit come from `window.__holloHost.modules` (see src/extensionHost.ts).
+ *
+ * `startOff`: the first time Hollo finds it, its plugins start switched off (Plugins → turn it on).
+ */
+export interface LocalExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  dir: string;
+  /** Loaded and running (false: found, but it could not load; see `problem`) */
+  loaded: boolean;
+  startOff: boolean;
+  problem?: string;
+  renderer?: string;
+  style?: string;
+  /** The extensions its main.js brought (by HolloExtension id) */
+  extensionIds: string[];
+}
+
+export const LOCAL_EXTENSIONS_DIR = path.join(APP_HOME, 'extensions');
+const LOCAL_API_VERSION = 1;
+let localInfo: LocalExtensionInfo[] = [];
+
+/** Let an extension's main.js require Hollo's own modules as 'hollo/electron/<path>'. */
+let resolverInstalled = false;
+function installHostResolver(): void {
+  if (resolverInstalled) return;
+  resolverInstalled = true;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Module = require('module') as { _resolveFilename: (request: string, ...rest: unknown[]) => string };
+  const original = Module._resolveFilename;
+  Module._resolveFilename = function (request: string, ...rest: unknown[]) {
+    if (typeof request === 'string' && request.startsWith('hollo/electron/')) {
+      const rel = request.slice('hollo/electron/'.length);
+      if (rel.split(/[\\/]/).includes('..')) throw new Error(`Bad Hollo module path: ${request}`);
+      return original.call(this, path.join(__dirname, rel), ...rest);
+    }
+    return original.call(this, request, ...rest);
+  };
+}
+
+/** The extension folders on this computer, read but not loaded. */
+export function scanLocalExtensions(dir = LOCAL_EXTENSIONS_DIR): Array<{ dir: string; meta: Record<string, unknown> | null; problem?: string }> {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort();
+  } catch {
+    return [];
+  }
+  return names.map((name) => {
+    const folder = path.join(dir, name);
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(folder, 'extension.json'), 'utf8')) as Record<string, unknown>;
+      if (!meta || typeof meta !== 'object') return { dir: folder, meta: null, problem: 'extension.json is not an object' };
+      if (typeof meta.id !== 'string' || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(meta.id)) return { dir: folder, meta, problem: 'The id must be lowercase letters, digits and dashes' };
+      if (typeof meta.apiVersion !== 'number' || meta.apiVersion > LOCAL_API_VERSION) return { dir: folder, meta, problem: `Needs extension API ${String(meta.apiVersion)}; this Hollo has ${LOCAL_API_VERSION}` };
+      return { dir: folder, meta };
+    } catch (err) {
+      return { dir: folder, meta: null, problem: (err as { code?: string }).code === 'ENOENT' ? 'No extension.json' : 'extension.json could not be read' };
+    }
+  });
+}
+
+/** A file inside the extension's own folder (never outside it). */
+function inside(dir: string, file: unknown): string | undefined {
+  if (typeof file !== 'string' || !file) return undefined;
+  const full = path.resolve(dir, file);
+  return full.startsWith(path.resolve(dir) + path.sep) && fs.existsSync(full) ? full : undefined;
+}
+
+function loadLocal(taken: Set<string>, dir = LOCAL_EXTENSIONS_DIR): HolloExtension[] {
+  const out: HolloExtension[] = [];
+  localInfo = [];
+  for (const found of scanLocalExtensions(dir)) {
+    const meta = found.meta || {};
+    const info: LocalExtensionInfo = {
+      id: String(meta.id || path.basename(found.dir)),
+      name: String(meta.name || meta.id || path.basename(found.dir)),
+      version: String(meta.version || '0.0.0'),
+      dir: found.dir,
+      loaded: false,
+      startOff: meta.startOff === true,
+      renderer: inside(found.dir, meta.renderer),
+      style: inside(found.dir, meta.style),
+      problem: found.problem,
+      extensionIds: [],
+    };
+    localInfo.push(info);
+    if (info.problem) continue;
+    // This build already has it (a developer build with electron/personal): the build's copy wins
+    if (taken.has(info.id)) {
+      info.problem = 'Already part of this build';
+      continue;
+    }
+    const main = inside(found.dir, meta.main);
+    if (!main) {
+      // A screen-only extension is fine; one that names a main file that isn't there is not
+      if (meta.main) info.problem = `${String(meta.main)} is missing`;
+      else info.loaded = true;
+      continue;
+    }
+    try {
+      installHostResolver();
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require(main) as { extensions?: HolloExtension[] };
+      const list = Array.isArray(mod.extensions) ? mod.extensions : [];
+      for (const x of list) if (x && typeof x.id === 'string' && !taken.has(x.id)) { out.push(x); taken.add(x.id); info.extensionIds.push(x.id); }
+      info.loaded = true;
+    } catch (err) {
+      info.problem = err instanceof Error ? err.message : String(err);
+      console.error(`[extensions] ${info.id} could not load`, err);
+    }
+  }
+  return out;
+}
+
+function loadBuild(): HolloExtension[] {
   try {
     // Optional folder: missing in the public source, so the require stays dynamic
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -102,6 +231,55 @@ function load(): HolloExtension[] {
     if (code !== 'MODULE_NOT_FOUND') console.error('[extensions] could not load', err);
     return [];
   }
+}
+
+function load(): HolloExtension[] {
+  const build = loadBuild();
+  const taken = new Set(build.map((x) => x.id));
+  return [...build, ...loadLocal(taken)];
+}
+
+/** The extension folders found on this computer, and whether each loaded. */
+export function localExtensions(): LocalExtensionInfo[] {
+  extensions();
+  return localInfo;
+}
+
+/** For tests: load the extensions in another folder (and nothing from the build). */
+export function loadLocalExtensionsForTest(dir: string): HolloExtension[] {
+  loaded = loadLocal(new Set(), dir);
+  return loaded;
+}
+
+/** The screens, cards and styles of the extensions on this computer, for the windows (and the phone). */
+export interface RendererBundle { id: string; code: string; css: string | undefined }
+export function localRendererBundles(): RendererBundle[] {
+  return localExtensions()
+    .filter((x) => x.loaded && x.renderer)
+    .map((x) => {
+      try {
+        return <RendererBundle | null>{ id: x.id, code: fs.readFileSync(x.renderer!, 'utf8'), css: x.style ? fs.readFileSync(x.style, 'utf8') : undefined };
+      } catch {
+        return null;
+      }
+    })
+    .filter((x): x is RendererBundle => Boolean(x));
+}
+
+/**
+ * Extensions found for the first time that ask to start switched off: the plugins and connectors to
+ * turn off, and the folder ids to remember as seen. Pure, for main.ts and the tests.
+ */
+export function firstSeenOff(seen: string[] | undefined, found: Array<Pick<LocalExtensionInfo, 'id' | 'loaded' | 'startOff' | 'extensionIds'>>, list: HolloExtension[]):
+  { plugins: string[]; connectors: string[]; seen: string[] } {
+  const known = new Set(seen || []);
+  const fresh = found.filter((x) => x.loaded && !known.has(x.id));
+  const off = list.filter((x) => fresh.some((f) => f.startOff && f.extensionIds.includes(x.id)));
+  return {
+    plugins: off.flatMap((x) => (x.plugins || []).map((m) => m.id)),
+    connectors: off.flatMap((x) => (x.connectors || []).map((c) => c.id)),
+    seen: [...known, ...fresh.map((x) => x.id)],
+  };
 }
 
 let loaded: HolloExtension[] | null = null;

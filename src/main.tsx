@@ -54,6 +54,14 @@ async function boot() {
     window.addEventListener('resize', fit);
     window.addEventListener('orientationchange', () => setTimeout(fit, 250));
   }
+  // Screens and cards of the extensions kept in a folder on the computer (e.g. a family hub), before the
+  // first draw so their tabs and cards are there from the start
+  try {
+    const { loadLocalExtensions } = await import('./extensionHost');
+    await loadLocalExtensions();
+  } catch (err) {
+    console.error('[extensions]', err);
+  }
   // Window chrome differs: macOS draws its buttons top-left, Windows top-right over the page
   if (window.hollo?.platform) document.documentElement.dataset.host = window.hollo.platform;
   ReactDOM.createRoot(document.getElementById('root')!).render(

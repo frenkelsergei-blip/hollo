@@ -24,18 +24,22 @@ import { PluginScreenFrame } from './components/views/PluginScreenFrame';
 import type { PluginStatus } from '../electron/engine/plugins';
 import { extensionPlugins, extensionScreen, extensionScreens } from './extensions';
 
-const ALL_PLUGINS = [...BUILTIN_PLUGINS, ...extensionPlugins()];
+// Worked out on first use, not on import: extensions from the computer's folder are added just before the
+// app first draws (src/extensionHost.ts)
+let allPluginsCache: ReturnType<typeof extensionPlugins> | null = null;
+const allPlugins = () => (allPluginsCache ??= [...BUILTIN_PLUGINS, ...extensionPlugins()]);
 // Every screen a plugin adds (built-in plugins' `nav`, then extension screens), for the Plugins grid
-const PLUGIN_SCREENS: PluginScreen[] = (() => {
+let pluginScreensCache: PluginScreen[] | null = null;
+const allPluginScreens = (): PluginScreen[] => (pluginScreensCache ??= (() => {
   const ext = extensionScreens();
   const out: PluginScreen[] = [];
-  for (const p of ALL_PLUGINS) for (const n of p.nav || []) {
+  for (const p of allPlugins()) for (const n of p.nav || []) {
     const x = ext.find((e) => e.view === n.view);
     if (!out.some((o) => o.view === n.view)) out.push({ view: n.view as NavView, label: n.label, icon: x?.icon || PLUGIN_ICONS[n.view] || Puzzle, description: p.description, defaultTab: x?.tab });
   }
   for (const x of ext) if (!out.some((o) => o.view === x.view)) out.push({ view: x.view, label: x.label, icon: x.icon, defaultTab: x.tab });
   return out;
-})();
+})());
 import { DiscoverCarousel, DiscoverList, DiscoverView } from './components/discover/Discover';
 import { useDiscover, type DiscoverItem } from './components/discover/useDiscover';
 import { WidgetView } from './components/WidgetView';
@@ -53,8 +57,9 @@ import { VoiceCallDialog } from './components/VoiceCallDialog';
 import { EnglishTracker } from './components/views/EnglishTracker';
 import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
 import { CompanionChat } from './components/companion/CompanionChat';
+import { ChatsScreen } from './components/companion/ChatsScreen';
 import { barItems } from './components/companion/tabBar';
-import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
+import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
 import { PluginsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
@@ -162,7 +167,7 @@ export const App: React.FC = () => {
     setActiveView(view);
   }, []);
   // Screens of plugins that are off or waiting for their source (Settings → Plugins)
-  const pluginHidden = state ? pluginHiddenViews(state, ALL_PLUGINS) : [];
+  const pluginHidden = state ? pluginHiddenViews(state, allPlugins()) : [];
   const pluginHiddenKey = pluginHidden.join(',');
   useEffect(() => {
     if (pluginHidden.includes(activeView)) setActiveView('home');
@@ -813,8 +818,8 @@ export const App: React.FC = () => {
   const needsCount = pendingInbox(state).length;
   // Each plugin screen wears its plugin's icon (the one you picked in Settings → Plugins, else its own)
   const pluginScreens = [
-    ...PLUGIN_SCREENS.map((x) => {
-      const m = ALL_PLUGINS.find((p) => p.nav?.some((n) => n.view === x.view));
+    ...allPluginScreens().map((x) => {
+      const m = allPlugins().find((p) => p.nav?.some((n) => n.view === x.view));
       return m ? { ...x, icon: pluginIconDrawing(pluginIcon(state, m)) } : x;
     }),
     // Screens of plugins you added, while they are on
@@ -998,9 +1003,17 @@ export const App: React.FC = () => {
               size={panelSize} onSize={setPanelSize}
               onNavigate={navigate} onClose={() => { if (panelSize === 'full') setPanelSize('half'); navigate('home'); }}>
               {panelView === 'conversations'
-                ? <ConversationPicker conversations={state.conversations} activeId={chatConv?.id}
-                    onPick={(id) => { void openConversation(id); if (isPhone) navigate('home'); }}
-                    onJump={(id) => { window.dispatchEvent(new CustomEvent('orion:jump', { detail: id })); if (isPhone) navigate('home'); }} />
+                ? <ChatsScreen state={state} phone={isPhone}
+                    onNewChat={() => { void window.hollo?.createConversation(); if (isPhone) navigate('home'); }}
+                    onContinue={(threadId) => {
+                      void window.hollo?.chatsContinue?.(threadId).then(() => showThread()).catch((error: unknown) => setVoiceNotice(error instanceof Error ? error.message : 'Could not open this chat.'));
+                      if (isPhone) navigate('home');
+                    }}
+                    onJump={(convId, id) => {
+                      const go = () => window.dispatchEvent(new CustomEvent('orion:jump', { detail: id }));
+                      if (convId !== chatConv?.id) void openConversation(convId).then(() => window.setTimeout(go, 60)); else go();
+                      if (isPhone) navigate('home');
+                    }} />
                 : screens}
             </CompanionPanel>
           )}

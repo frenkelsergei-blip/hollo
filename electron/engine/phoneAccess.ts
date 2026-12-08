@@ -9,7 +9,7 @@
 /** Using Hollo: reading, chatting, voice, your own notes and lists, look and feel. */
 export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
-  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'helpInfo', 'helpAsk',
+  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
   // Look and names
   'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
@@ -17,7 +17,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // Provider keys: add or replace only, never read (filtered by the server)
   'updateCredentials',
   // Chat (writes asked for from the phone wait for your OK in chat)
-  'createConversation', 'renameConversation', 'selectConversation', 'deleteConversation', 'sendMessage', 'cancelMessage', 'resolveAction',
+  'createConversation', 'renameConversation', 'selectConversation', 'chatsContinue', 'chatsLeave', 'chatsSetDone', 'chatsToggleItem', 'chatsRestore', 'chatsTend', 'deleteConversation', 'sendMessage', 'cancelMessage', 'resolveAction',
   'setModelRoutingMode', 'toggleModel', 'simulateRoute', 'setPrivateChatMode',
   // Morning brief, Needs you, packages, Discover
   'morningBrief', 'markBriefSpoken', 'inboxScan', 'inboxAction', 'updateMessagePreferences', 'packagesRefresh', 'packageAdd', 'packageRemove', 'unfollowSource',
