@@ -118,6 +118,34 @@ const SRGB = THREE.SRGBColorSpace;
 /** The dotted shell sits just outside the notes, so they read as lying on its surface. */
 const SHELL_SCALE = 1.05;
 
+export type BrainGraphLayout = 'brain' | 'network';
+
+/**
+ * The brain view's silhouette: how far the outline reaches along a unit direction (1 ≈ the base
+ * radius). A head-like volume — longer front to back, a domed crown with a shallow groove down the
+ * middle, narrowing towards the base — with soft folds, so it reads as a brain rather than a ball.
+ */
+const BRAIN_BUMPS: Array<[number, number, number, number, number]> = [
+  // direction x, y, z, height, width: the two temporal lobes, the cerebellum's two halves, back and front swell
+  [0.6, -0.5, 0.35, 0.6, 0.07],
+  [-0.6, -0.5, 0.35, 0.6, 0.07],
+  [0.3, -0.62, -0.7, 0.4, 0.05],
+  [-0.3, -0.62, -0.7, 0.4, 0.05],
+  [0, 0.1, -1, 0.08, 0.06],
+  [0, 0.4, 0.9, 0.05, 0.15],
+];
+
+function brainExtent(x: number, y: number, z: number): number {
+  const sy = y > 0 ? 0.95 : 0.42;
+  let r = 1 / Math.sqrt((x / 0.8) ** 2 + (y / sy) ** 2 + (z / 1.12) ** 2);
+  for (const [bx, by, bz, h, w] of BRAIN_BUMPS) r *= 1 + h * Math.exp(-((x - bx) ** 2 + (y - by) ** 2 + (z - bz) ** 2) / w);
+  // the groove between the two hemispheres, over the top and down front and back
+  r *= 1 - 0.16 * Math.exp(-(x * x) / 0.004) * Math.min(1, Math.max(0, y + 0.25) * 1.1 + 0.35 * Math.abs(z));
+  // soft folds
+  r *= 1 + 0.03 * Math.sin(10 * x + 5 * y) * Math.cos(8 * z - 3 * y) + 0.02 * Math.sin(14 * y + 6 * z);
+  return r;
+}
+
 /** Companion by day: coloured dots with tinted glows, topic-coloured threads and an inked shell on warm paper. */
 const isCalmDay = (t: BrainThemeColors) => !!t.companion && t.bg === 'light';
 const DAY_MUTED_TEXT = '#6f5d4f';
@@ -232,6 +260,8 @@ export interface BrainGraph3DProps {
   highlightCategory?: MemoryCategory | 'all';
   search?: string;
   themeColors: BrainThemeColors;
+  /** 'brain': notes fill a brain-shaped volume with topic regions; 'network': the classic free-floating constellation. */
+  layout?: BrainGraphLayout;
   /** Gentle idle rotation (default on; always off with reduced motion). */
   autoRotate?: boolean;
   /** Pixels on the right covered by an overlay (the detail drawer): the view's centre shifts left to stay visible. */
@@ -410,7 +440,7 @@ function shellForce(radiusFor: (n: BNode) => number | null, strengthFor: (n: BNo
 // ---------------------------------------------------------------------------------------
 
 export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(function BrainGraph3D(
-  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, autoRotate = true, insetRight = 0, className, style },
+  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, layout = 'brain', autoRotate = true, insetRight = 0, className, style },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -423,6 +453,9 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   onSelectRef.current = onSelect;
   const themeRef = useRef(themeColors);
   themeRef.current = themeColors;
+  const layoutRef = useRef<BrainGraphLayout>(layout);
+  layoutRef.current = layout;
+  const isBrain = () => layoutRef.current === 'brain';
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
   const insetRef = useRef(insetRight);
@@ -1012,11 +1045,17 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       if (n.type === 'me') continue;
       const c = home.get(n.id);
       const a = c ? anchors.get(c) : undefined;
+      if (!isBrain()) {
+        // Classic view: hubs float freely again
+        n.fx = n.fy = n.fz = undefined;
+        continue;
+      }
       if (n.type === 'category') {
         if (a) {
-          n.fx = n.x = a.x * R * 0.97;
-          n.fy = n.y = a.y * R * 0.97;
-          n.fz = n.z = a.z * R * 0.97;
+          const e = brainExtent(a.x, a.y, a.z) * R * 0.84;
+          n.fx = n.x = a.x * e;
+          n.fy = n.y = a.y * e;
+          n.fz = n.z = a.z * e;
         }
         continue;
       }
@@ -1034,11 +1073,15 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         .addScaledVector(tmpA, Math.sin(ang) * Math.cos(th))
         .addScaledVector(tmpB, Math.sin(ang) * Math.sin(th))
         .normalize();
-      n.x = d.x * R;
-      n.y = d.y * R;
-      n.z = d.z * R;
+      const e = brainExtent(d.x, d.y, d.z) * R * depthOf(n.id);
+      n.x = d.x * e;
+      n.y = d.y * e;
+      n.z = d.z * e;
     }
   };
+
+  /** How deep inside the brain a note sits (fraction of the outline): notes fill the volume, denser near the surface. */
+  const depthOf = (id: string) => 0.5 + Math.sqrt(hash01(`${id}d`)) * 0.46;
 
   /** (Re)builds data + objects, keeping positions of nodes that already exist. */
   const rebuild = (data: BrainGraph, keepPositions: boolean) => {
@@ -1083,11 +1126,14 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
 
     const memCount = nodes.filter((n) => n.type === 'memory').length;
     const mem = 80 + Math.sqrt(Math.max(1, memCount)) * 9.5;
-    radiiRef.current = { mem, cat: mem * 0.97 };
+    radiiRef.current = { mem, cat: isBrain() ? mem * 0.84 : mem * (themeRef.current.companion ? 0.56 : 0.42) };
     layoutSphere(nodes, links, mem);
-    if (shellRef.current) shellRef.current.scale.setScalar(mem * SHELL_SCALE);
+    if (shellRef.current) {
+      shellRef.current.scale.setScalar(mem * SHELL_SCALE);
+      shellRef.current.visible = isBrain() && !themeRef.current.flat;
+    }
     paintShellRef.current?.();
-    fg.d3Force('charge')?.distanceMax(mem * 0.8);
+    fg.d3Force('charge')?.distanceMax(isBrain() ? mem * 0.8 : 600);
 
     disposeBuild();
     allLabelsRef.current = !!themeRef.current.companion && memCount <= 36;
@@ -1149,29 +1195,49 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     fg.d3Force('link')
       ?.distance((l: BLink) => {
         const { mem, cat } = radiiRef.current;
+        if (!isBrain()) {
+          if (l.kind === 'related') return mem * 0.22;
+          if (l.kind === 'part') return mem * 0.13;
+          return isMeLink(l) ? cat : mem - cat;
+        }
         if (l.kind === 'related') return mem * 0.3;
         if (l.kind === 'part') return mem * 0.12;
         return isMeLink(l) ? cat : mem * 0.3;
       })
       .strength((l: BLink) => {
+        if (!isBrain()) {
+          if (l.kind === 'related') return 0.03 + Math.min(1, l.strength ?? 0.5) * 0.08;
+          if (l.kind === 'part') return 0.7;
+          return isMeLink(l) ? 0.9 : 0.45;
+        }
         if (l.kind === 'related') return 0.004 + Math.min(1, l.strength ?? 0.5) * 0.01;
         if (l.kind === 'part') return 0.5;
         return isMeLink(l) ? 0 : 0.22;
       });
     fg.d3Force('charge')
-      ?.strength((n: BNode) => (n.type === 'me' ? 0 : n.type === 'category' ? -40 : -26))
-      .distanceMax(radiiRef.current.mem * 0.8);
-    // Everything but you lies on the shell; notes are drawn towards their topic's region of it
+      ?.strength((n: BNode) =>
+        isBrain() ? (n.type === 'me' ? 0 : n.type === 'category' ? -40 : -26) : n.type === 'me' ? -60 : n.type === 'category' ? -140 : -22
+      )
+      .distanceMax(600);
+    // Brain: every note sits at its own depth inside the outline. Network: topic shell → memory shell.
     fg.d3Force(
       'shell',
       shellForce(
-        (n) => (n.type === 'me' ? null : radiiRef.current.mem),
-        (n) => (n.type === 'category' ? 0 : 0.6)
+        (n) => {
+          if (n.type === 'me') return null;
+          const { mem, cat } = radiiRef.current;
+          if (!isBrain()) return n.type === 'memory' ? mem : n.type === 'category' ? cat : null;
+          if (n.x == null) return null;
+          const d = Math.hypot(n.x, n.y || 0, n.z || 0) || 1;
+          return brainExtent(n.x / d, (n.y || 0) / d, (n.z || 0) / d) * mem * depthOf(n.id);
+        },
+        (n) => (isBrain() ? (n.type === 'category' ? 0 : 0.5) : n.type === 'category' ? 0.35 : 0.14)
       )
     );
     fg.d3Force('region', (() => {
       let nodes: BNode[] = [];
       const force = (alpha: number) => {
+        if (!isBrain()) return;
         const R = radiiRef.current.mem;
         for (const n of nodes) {
           if (n.type === 'me' || n.type === 'category' || n.x == null) continue;
@@ -1179,9 +1245,10 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
           const a = c ? anchorsRef.current.get(c) : undefined;
           if (!a) continue;
           const k = 0.07 * alpha;
-          n.vx = (n.vx || 0) + (a.x * R - n.x) * k;
-          n.vy = (n.vy || 0) + (a.y * R - (n.y || 0)) * k;
-          n.vz = (n.vz || 0) + (a.z * R - (n.z || 0)) * k;
+          const e = brainExtent(a.x, a.y, a.z) * R * 0.8;
+          n.vx = (n.vx || 0) + (a.x * e - n.x) * k;
+          n.vy = (n.vy || 0) + (a.y * e - (n.y || 0)) * k;
+          n.vz = (n.vz || 0) + (a.z * e - (n.z || 0)) * k;
         }
       };
       force.initialize = (ns: BNode[]) => {
@@ -1196,10 +1263,11 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const light0 = themeRef.current.bg === 'light';
     let seed = 1337;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const SHELL_POINTS = 1700;
+    const SHELL_POINTS = 4200;
     const shellPos = fibonacciSphere(SHELL_POINTS);
     for (let i = 0; i < SHELL_POINTS; i++) {
-      const k = 0.975 + rnd() * 0.05;
+      // the outline of the brain, a little thick so it reads as a soft membrane, not a wire
+      const k = (0.975 + rnd() * 0.05) * brainExtent(shellPos[i * 3], shellPos[i * 3 + 1], shellPos[i * 3 + 2]);
       shellPos[i * 3] *= k;
       shellPos[i * 3 + 1] *= k;
       shellPos[i * 3 + 2] *= k;
@@ -1218,16 +1286,18 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const shell = new THREE.Points(shellGeo, shellMat);
     shell.raycast = () => undefined;
     shell.scale.setScalar(radiiRef.current.mem * SHELL_SCALE);
-    const DUST_POINTS = 700;
+    const DUST_POINTS = 450;
     const dustPos = new Float32Array(DUST_POINTS * 3);
     for (let i = 0; i < DUST_POINTS; i++) {
       const u = rnd() * 2 - 1;
       const phi = rnd() * Math.PI * 2;
-      const rr = 0.35 + Math.cbrt(rnd()) * 0.58;
       const sq = Math.sqrt(1 - u * u);
-      dustPos[i * 3] = rr * sq * Math.cos(phi);
+      const dx = sq * Math.cos(phi);
+      const dz = sq * Math.sin(phi);
+      const rr = (0.3 + Math.cbrt(rnd()) * 0.64) * brainExtent(dx, u, dz);
+      dustPos[i * 3] = rr * dx;
       dustPos[i * 3 + 1] = rr * u;
-      dustPos[i * 3 + 2] = rr * sq * Math.sin(phi);
+      dustPos[i * 3 + 2] = rr * dz;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -1243,34 +1313,52 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const dust = new THREE.Points(dustGeo, dustMat);
     dust.raycast = () => undefined;
     shell.add(dust);
-    // Globe rim: transparent in the middle, a soft tinted edge where the shell turns away from you
+    // Aura: one wide, soft glow behind the brain, so it floats in light instead of on a flat card
     const rimCanvas = document.createElement('canvas');
-    rimCanvas.width = rimCanvas.height = 512;
+    rimCanvas.width = rimCanvas.height = 256;
     {
       const ctx = rimCanvas.getContext('2d')!;
-      const g = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
-      [[0, 0], [0.55, 0.02], [0.8, 0.07], [0.92, 0.17], [0.965, 0.3], [0.985, 0.14], [1, 0]].forEach(([at, al]) =>
-        g.addColorStop(at, `rgba(255,255,255,${al})`)
-      );
+      const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+      [[0, 0.55], [0.3, 0.34], [0.55, 0.13], [0.8, 0.03], [1, 0]].forEach(([at, al]) => g.addColorStop(at, `rgba(255,255,255,${al})`));
       ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillRect(0, 0, 256, 256);
     }
     const rimTex = new THREE.CanvasTexture(rimCanvas);
     rimTex.colorSpace = SRGB;
-    const rimMat = new THREE.SpriteMaterial({ map: rimTex, transparent: true, depthWrite: false, depthTest: false });
+    const rimMat = new THREE.SpriteMaterial({ map: rimTex, transparent: true, depthWrite: false, depthTest: false, fog: false });
     const rim = new THREE.Sprite(rimMat);
     rim.raycast = () => undefined;
-    rim.renderOrder = -20;
-    rim.scale.set(2.12, 2.12, 1);
+    rim.renderOrder = -30;
+    rim.scale.set(3.4, 3.4, 1);
     shell.add(rim);
+
+    // Far dust: a sparse field of tiny specks far behind the brain (both views), for depth
+    const STARS = 900;
+    const starPos = new Float32Array(STARS * 3);
+    for (let i = 0; i < STARS; i++) {
+      const u = rnd() * 2 - 1;
+      const phi = rnd() * Math.PI * 2;
+      const rr = 4 + rnd() * 5;
+      const sq = Math.sqrt(1 - u * u);
+      starPos[i * 3] = rr * sq * Math.cos(phi);
+      starPos[i * 3 + 1] = rr * u;
+      starPos[i * 3 + 2] = rr * sq * Math.sin(phi);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false, fog: false });
+    const stars = new THREE.Points(starGeo, starMat);
+    stars.raycast = () => undefined;
+    stars.renderOrder = -40;
+    fg.scene().add(stars);
 
     paintShellRef.current = () => {
       const theme = themeRef.current;
       const light = theme.bg === 'light';
       const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
       for (const [m, op, size] of [
-        [shellMat, light ? 0.9 : 0.85, light ? 3.4 : 3.6],
-        [dustMat, light ? 0.45 : 0.45, light ? 2.2 : 2.3],
+        [shellMat, light ? 0.95 : 0.9, light ? 2.7 : 2.9],
+        [dustMat, light ? 0.32 : 0.36, light ? 2 : 2.2],
       ] as const) {
         m.map = light ? sh.glowLight : sh.glowDark;
         m.opacity = op;
@@ -1278,10 +1366,16 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         m.blending = blending;
         m.needsUpdate = true;
       }
-      rimMat.color.set(light ? mixHex(theme.text, theme.accent, 0.3) : theme.accent);
-      rimMat.opacity = light ? 0.3 : 0.5;
+      rimMat.color.set(light ? mixHex(theme.accent, '#f3c9a8', 0.55) : mixHex(theme.accent, theme.accent2 || theme.accent, 0.5));
+      rimMat.opacity = light ? 0.22 : 0.16;
       rimMat.blending = blending;
       rimMat.needsUpdate = true;
+      starMat.color.set(light ? '#a8917c' : '#e9dccd');
+      starMat.opacity = light ? 0.45 : 0.55;
+      starMat.size = light ? 1.5 : 1.7;
+      starMat.blending = blending;
+      starMat.needsUpdate = true;
+      stars.scale.setScalar(radiiRef.current.mem);
       // Each point takes the colour of the topic region under it, fading to a quiet neutral between regions
       const neutral = new THREE.Color(light ? '#cbb8a5' : '#6a574a');
       const fog = fg.scene().fog as THREE.Fog | null;
@@ -1446,12 +1540,13 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         const k = red ? 1 : 1 + Math.sin(t / 900) * 0.07;
         me.halo.scale.set(me.haloScale * k, me.haloScale * k, 1);
       }
+      if (!red) stars.rotation.y += 0.00008;
       const fog = fg.scene().fog as THREE.Fog | null;
       if (fog) {
         const camD = fg.camera().position.length();
         const R = radiiRef.current.mem;
         fog.near = Math.max(1, camD - R * 0.15);
-        fog.far = camD + R * 2.4;
+        fog.far = camD + R * 3.2;
       }
       const sel = selectedRef.current;
       const n = sel ? nodeById.current.get(sel) : undefined;
@@ -1488,7 +1583,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
           neb.sprite.position.set(cx, cy, cz);
           const sc = Math.max(46, spread * 2.5 + 24);
           neb.sprite.scale.set(sc, sc, 1);
-          let op = light ? 0.07 : 0.2;
+          let op = layoutRef.current === 'brain' ? (light ? 0.1 : 0.26) : light ? 0.07 : 0.2;
           if (filter !== 'all' && filter !== c) op *= 0.25;
           if (sel && focusCat && focusCat !== c) op *= 0.35;
           neb.mat.opacity += (op - neb.mat.opacity) * 0.08;
@@ -1533,7 +1628,8 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     // Initial camera, then data
     rebuild(graph, false);
     const { mem } = radiiRef.current;
-    fg.cameraPosition({ x: mem * 0.5, y: mem * 0.45, z: mem * 2.6 }, { x: 0, y: 0, z: 0 }, 0);
+    // Open from the side and a little above, where the brain's profile reads best
+    fg.cameraPosition({ x: mem * 2.3, y: mem * 0.85, z: mem * 0.85 }, { x: 0, y: 0, z: 0 }, 0);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -1545,6 +1641,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       controls.removeEventListener('end', onEnd);
       try {
         fg.scene().remove(shell);
+        fg.scene().remove(stars);
         fg.scene().remove(ring);
         fg.scene().remove(nebulaGroup);
         fg.pauseAnimation();
@@ -1558,6 +1655,8 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       dustMat.dispose();
       rimMat.dispose();
       rimTex.dispose();
+      starGeo.dispose();
+      starMat.dispose();
       paintShellRef.current = null;
       ringMat.dispose();
       nebulaRef.current.forEach((nb) => nb.mat.dispose());
@@ -1609,7 +1708,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     if (!fg) return;
     const light = themeColors.bg === 'light';
     // the shell's colours and blending are repainted by rebuild()
-    if (shellRef.current) shellRef.current.visible = !themeColors.flat;
+    if (shellRef.current) shellRef.current.visible = !themeColors.flat && layoutRef.current === 'brain';
     if (ringRef.current) {
       ringRef.current.material.blending = light || themeColors.flat ? THREE.NormalBlending : THREE.AdditiveBlending;
       ringRef.current.material.needsUpdate = true;
@@ -1617,6 +1716,22 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     rebuild({ nodes: fg.graphData().nodes.map(stripNode), links: currentLinks(fg) }, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [themeKey]);
+
+  // Switching between the brain and the classic network: lay everything out afresh and refit
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (firstLayout.current) {
+      firstLayout.current = false;
+      return;
+    }
+    const fg = fgRef.current;
+    if (!fg) return;
+    interaction.current.fittedOnce = false;
+    interaction.current.userMoved = false;
+    const nodes = fg.graphData().nodes.map(stripNode);
+    rebuild({ nodes, links: currentLinks(fg) }, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout]);
 
   // ---------- selection, filter, search ----------
 

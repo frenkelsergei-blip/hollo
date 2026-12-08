@@ -291,6 +291,27 @@
 .brain-graph-wrap .brain-stage__btn[aria-pressed='true'] { background: var(--b-accent); color: var(--accent-on, #fff); }
 .brain-stage :is(button, input):focus-visible { outline: none; }
 
+/* Brain / Network view switch: one glass pill, the chosen look filled with the accent */
+.brain-stage__views {
+  pointer-events: auto; margin-top: 12px;
+  display: inline-flex; align-items: center; gap: 2px; height: 40px; padding: 4px; border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-panel) 74%, transparent);
+  backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: 0 8px 22px -14px rgba(60, 20, 0, 0.45);
+}
+.brain-graph-wrap[data-mode='dark'] .brain-stage__views {
+  background: color-mix(in srgb, var(--bg-panel) 62%, transparent);
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+}
+.brain-stage__views button {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; outline: none; border-radius: 999px;
+  background: transparent; color: var(--b-muted); font-size: 0.8rem; font-weight: 650; cursor: pointer;
+  transition: background 160ms, color 160ms;
+}
+.brain-stage__views button:hover:not([aria-pressed='true']) { color: var(--b-ink); }
+.brain-stage__views button[aria-pressed='true'] { background: var(--b-accent); color: var(--accent-on, #fff); }
+@container (max-width: 560px) { .brain-stage__views button span { display: none; } .brain-stage__views button { padding: 0 10px; } }
+
 /* topic legend: glowing dots, doubles as the topic filter */
 .brain-stage__legend {
   position: absolute; left: 20px; right: 20px; bottom: 18px; z-index: 2;

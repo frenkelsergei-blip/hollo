@@ -34,6 +34,7 @@ import { BrainGlyph, SOURCE_LABEL as NOTE_SOURCE_LABEL } from './KnowledgeView';
 import {
   BrainGraph3D,
   BrainGraph3DHandle,
+  type BrainGraphLayout,
   BrainThemeColors,
   CATEGORY_LABEL,
   CATEGORY_ORDER,
@@ -113,6 +114,22 @@ export const BrainView: React.FC<{
   const [category, setCategory] = useState<MemoryCategory | 'all'>(focusCategory || 'all');
   const [search, setSearch] = useState('');
   const [autoRotate, setAutoRotate] = useState(true);
+  // Two looks for the same graph: the brain-shaped map (default) or the classic network; remembered
+  const [graphLayout, setGraphLayout] = useState<BrainGraphLayout>(() => {
+    try {
+      return localStorage.getItem('hollo.brainGraphView') === 'network' ? 'network' : 'brain';
+    } catch {
+      return 'brain';
+    }
+  });
+  const chooseLayout = (v: BrainGraphLayout) => {
+    setGraphLayout(v);
+    try {
+      localStorage.setItem('hollo.brainGraphView', v);
+    } catch {
+      /* ignore */
+    }
+  };
   const [overviewOpen, setOverviewOpen] = useState(false);
   const wideStage = useWideStage();
   const [tending, setTending] = useState(false);
@@ -267,6 +284,7 @@ export const BrainView: React.FC<{
               highlightCategory={category}
               search={search}
               themeColors={themeColors}
+              layout={graphLayout}
               autoRotate={autoRotate}
               insetRight={drawerOpen && wideStage ? DRAWER_INSET : 0}
               className="absolute inset-0"
@@ -282,6 +300,16 @@ export const BrainView: React.FC<{
               {search.trim() && graph ? ` · ${countMatches(graph, search, category)} matching` : ''}
             </p>
             {hasMemories && <p className="brain-stage__hint">Click a dot to read it · drag to turn · scroll to zoom</p>}
+            <div className="brain-stage__views" role="group" aria-label="Graph view">
+              <button type="button" aria-pressed={graphLayout === 'brain'} title="Brain view" onClick={() => chooseLayout('brain')}>
+                <Brain size={15} strokeWidth={1.7} />
+                <span>Brain</span>
+              </button>
+              <button type="button" aria-pressed={graphLayout === 'network'} title="Network view" onClick={() => chooseLayout('network')}>
+                <Network size={15} strokeWidth={1.7} />
+                <span>Network</span>
+              </button>
+            </div>
           </div>
           <div className="brain-stage__tools">
             <label className="brain-stage__search">
