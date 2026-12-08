@@ -1,273 +1,180 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="day" data-palette="ember">
+<html lang="en" data-theme="day">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hollo — a personal AI companion for your computer</title>
-<meta name="description" content="Hollo is an open-source personal AI companion for macOS and Windows: local or cloud models, voice, a private Brain, your phone over Tailscale, and plugins that make it yours.">
+<meta name="description" content="Hollo is an open-source personal AI companion for macOS and Windows: local or cloud models, voice, a private Brain, your phone over Tailscale, and plugins.">
 <meta property="og:title" content="Hollo — a personal AI companion">
-<meta property="og:description" content="Talk to it, let it learn what matters to you, and make it yours with plugins. Local-first, open source.">
+<meta property="og:description" content="Talk to it, let it learn what matters to you, and extend it with plugins. Local-first, open source.">
 <meta property="og:image" content="images/themes/ember/desk-today-light.jpg">
-<meta name="theme-color" content="#d5603b">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <script>
-  // Day or night and the palette before first paint: the saved choice, else the system's
+  // Day or night before first paint: the saved choice, else the system's
   (function () {
-    var r = document.documentElement, saved = null, pal = null;
-    r.classList.add('js');
-    try { saved = localStorage.getItem('hollo-site-theme'); pal = localStorage.getItem('hollo-site-palette'); } catch (e) {}
-    r.dataset.theme = (saved ? saved === 'night' : window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
-    r.dataset.palette = /^(ember|rose|dusk|sage|ocean)$/.test(pal || '') ? pal : 'ember';
+    var saved = null;
+    try { saved = localStorage.getItem('hollo-site-theme'); } catch (e) {}
+    var night = saved ? saved === 'night' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = night ? 'night' : 'day';
+    var pal = null;
+    try { pal = localStorage.getItem('hollo-site-palette'); } catch (e) {}
+    document.documentElement.dataset.palette = /^(ember|rose|dusk|sage|ocean)$/.test(pal || '') ? pal : 'ember';
   })();
 </script>
-<link rel="stylesheet" href="assets/site.css">
 <style>
-  /* ---------- hero ---------- */
-  .hero { position: relative; overflow: hidden; color: var(--on-grad); padding-top: 96px; padding-bottom: 210px;
-    background: radial-gradient(120% 90% at 50% 105%, var(--g5) 0%, var(--g4) 24%, var(--g3) 46%, var(--g2) 70%, var(--g1) 100%); }
-  [data-theme='night'] .hero { background: radial-gradient(80% 70% at 50% 88%, var(--nglow) 0%, var(--n3) 36%, var(--n2) 66%, var(--n1) 100%); }
-  .hero-body { position: relative; z-index: 2; display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center; padding: 34px 0 0; }
-  .hero h1 { font-size: clamp(3rem, 7.2vw, 5.7rem); line-height: .98; font-variation-settings: 'SOFT' 60; }
-  .hero h1 .soft { font-variation-settings: 'SOFT' 100, 'WONK' 1; font-weight: 500; }
-  .hero .lede { color: inherit; opacity: .92; }
-  .hero .eyebrow { color: inherit; opacity: .85; }
-  .platforms { margin-top: 22px; font-size: .9rem; opacity: .8; }
-  /* the logo's star, cut from paper, drifting in the sky */
-  .sparks { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-  .sparks svg { position: absolute; width: var(--s); height: var(--s); left: var(--x); top: var(--y); color: var(--on-grad); opacity: .5; filter: drop-shadow(0 4px 6px rgba(var(--shade), .25)); animation: twinkle var(--d, 7s) ease-in-out infinite; animation-delay: var(--dl, 0s); }
-  [data-theme='night'] .sparks svg { color: #ffd59a; opacity: .55; }
-  @keyframes twinkle { 0%, 100% { transform: translateY(0) rotate(0) scale(1); opacity: .25 } 50% { transform: translateY(-14px) rotate(18deg) scale(1.12); opacity: .7 } }
+  @font-face { font-family: 'Fraunces'; src: url('assets/fonts/fraunces-latin-full-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: 'Inter'; src: url('assets/fonts/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
-  /* the stage: the live 3D companion, a glow in the background's own colour and a soft shadow */
-  .stage { position: relative; min-height: 520px; }
-  .stage .halo { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; transform: translate(-50%, -50%); border-radius: 50%;
-    background: radial-gradient(circle, rgba(var(--halo-day), .34) 0%, rgba(var(--halo-day), .14) 40%, transparent 68%); pointer-events: none; }
-  .stage .backshade { position: absolute; left: 50%; top: 64%; width: 360px; height: 240px; transform: translate(-50%, -50%); border-radius: 50%;
-    background: radial-gradient(closest-side, rgba(var(--shade), .2), rgba(var(--shade), .08) 60%, transparent); filter: blur(10px); pointer-events: none; }
-  [data-theme='night'] .stage .halo { background: radial-gradient(circle, color-mix(in srgb, var(--nglow) 70%, rgba(255, 170, 90, .6)) 0%, color-mix(in srgb, var(--nglow) 40%, transparent) 36%, transparent 64%); opacity: .85; }
-  [data-theme='night'] .stage .backshade { background: radial-gradient(closest-side, rgba(0, 0, 0, .35), transparent); }
-  /* the canvas is wider than its column and fades out at the sides, so the floor and its light never stop at an edge */
-  .live { position: relative; z-index: 1; width: 780px; margin-left: calc(50% - 390px); height: 520px; cursor: pointer; touch-action: pan-y;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 78%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 78%, transparent 100%); }
+  :root {
+    --serif: 'Fraunces', Georgia, serif;
+    --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+    --radius: 22px;
+    --wide: 1180px;
+  }
+  /* Ember: day */
+  [data-theme='day'] {
+    --g1: #e2512a; --g2: #fb6a3e; --g3: #ff8a55; --g4: #ffb27a; --g5: #ffd9b5;
+    --on-grad: #fff4e8;
+    --paper: #fcf6ef; --paper-2: #f5ebdf; --card: #fffaf4;
+    --ink: #2a1d15; --muted: #7d6c60; --rule: rgba(60, 35, 20, 0.12);
+    --accent: #e2582a; --accent-ink: #fff7ef;
+    --glow: rgba(255, 138, 85, 0.35);
+    --shadow: 0 40px 90px -36px rgba(90, 25, 5, 0.45), 0 6px 18px -8px rgba(90, 25, 5, 0.16);
+    --code-bg: #2a1d15; --code-ink: #fbe9d8;
+  }
+  /* Lantern: night */
+  [data-theme='night'] {
+    --g1: #1b1311; --g2: #241814; --g3: #2f1d16; --g4: #3e2417; --g5: #4b2a18;
+    --on-grad: #f6e6d4;
+    --paper: #1a1310; --paper-2: #221813; --card: #271c16;
+    --ink: #f3e5d6; --muted: #b39c89; --rule: rgba(255, 220, 190, 0.1);
+    --accent: #ffad5c; --accent-ink: #2a1505;
+    --glow: rgba(255, 166, 77, 0.28);
+    --shadow: 0 40px 90px -36px rgba(0, 0, 0, 0.7), 0 6px 18px -8px rgba(0, 0, 0, 0.5);
+    --code-bg: #120c0a; --code-ink: #f6dfc6;
+  }
+
+  /* Backgrounds: the same five as the app (src/components/companion/palettes.ts). Day = the gradient,
+     night = deep tones of the same hue under the lantern. */
+  [data-palette='ember'] { --n1: #160e0d; --n2: #1f1416; --n3: #2a1a1f; --nglow: #6b3a1c; }
+  [data-palette='rose'] { --n1: #170b10; --n2: #25101b; --n3: #371628; --nglow: #6a2a33; }
+  [data-palette='dusk'] { --n1: #0e0b1c; --n2: #1b1331; --n3: #2e1942; --nglow: #5c2f52; }
+  [data-palette='sage'] { --n1: #0b120e; --n2: #132119; --n3: #1c3024; --nglow: #3f4a28; }
+  [data-palette='ocean'] { --n1: #08101a; --n2: #0e1b2c; --n3: #16283f; --nglow: #3b3a3a; }
+  [data-theme='day'][data-palette='rose'] { --g1: #b3334a; --g2: #d14e5b; --g3: #e6776f; --g4: #f3ab97; --g5: #fbe2d8; --accent: #d0485a; --glow: rgba(230, 119, 111, .35); }
+  [data-theme='day'][data-palette='dusk'] { --g1: #3d2b6e; --g2: #6e3f8f; --g3: #bb5c80; --g4: #f09a7b; --g5: #fde1ca; --accent: #c0607e; --glow: rgba(187, 92, 128, .35); }
+  [data-theme='day'][data-palette='sage'] { --g1: #355c45; --g2: #4c7758; --g3: #6e9a72; --g4: #b5cea0; --g5: #eaf1de; --accent: #4a8160; --glow: rgba(110, 154, 114, .35); }
+  [data-theme='day'][data-palette='ocean'] { --g1: #1c4774; --g2: #2d6494; --g3: #4a86b4; --g4: #97c0dd; --g5: #e3eff8; --accent: #2f6ea6; --glow: rgba(74, 134, 180, .35); }
+
+  .swatches { display: inline-flex; gap: 6px; padding: 5px; border-radius: 999px; border: 1px solid rgba(255, 244, 232, .35); background: rgba(255, 244, 232, .12); backdrop-filter: blur(8px); }
+  .swatches button { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); transition: transform .15s; }
+  .swatches button:hover { transform: scale(1.12); }
+  .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2px rgba(255, 244, 232, .95), inset 0 0 0 1px rgba(0, 0, 0, .12); }
+  .palette-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+  .palette-row button { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: inherit; font-size: .95rem; cursor: pointer; }
+  .palette-row button i { width: 26px; height: 26px; border-radius: 50%; background: var(--sw); }
+  .palette-row button[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--sans); color: var(--ink); background: var(--paper); line-height: 1.55; -webkit-font-smoothing: antialiased; transition: background .4s, color .4s; }
+  img { max-width: 100%; display: block; }
+  a { color: inherit; }
+  .wrap { width: min(var(--wide), 100% - 48px); margin-inline: auto; }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -0.02em; line-height: 1.04; margin: 0; }
+  h2 { font-size: clamp(2.3rem, 5vw, 3.6rem); }
+  h3 { font-size: 1.35rem; letter-spacing: -0.01em; }
+  p { margin: 0; }
+  .eyebrow { font-size: .78rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin-bottom: 14px; }
+  .lede { font-size: 1.15rem; color: var(--muted); max-width: 640px; margin-top: 18px; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: var(--on-grad);
+    background: radial-gradient(120% 90% at 50% 105%, var(--g5) 0%, var(--g4) 22%, var(--g3) 45%, var(--g2) 68%, var(--g1) 100%); }
+  [data-theme='night'] .hero { background: radial-gradient(80% 70% at 50% 92%, var(--nglow) 0%, var(--n3) 34%, var(--n2) 64%, var(--n1) 100%); }
+  .nav { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-family: var(--serif); font-size: 1.9rem; font-weight: 600; letter-spacing: -0.02em; }
+  .brand svg { width: 30px; height: 30px; }
+  .brand .dot { color: #ffc25a; }
+  .nav-links { display: flex; align-items: center; gap: 26px; font-size: .95rem; }
+  .nav-links a { text-decoration: none; opacity: .88; }
+  .nav-links a:hover { opacity: 1; }
+  .theme-btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255, 244, 232, .35); background: rgba(255, 244, 232, .12); color: inherit; font: inherit; font-size: .9rem; padding: 8px 14px; border-radius: 999px; cursor: pointer; backdrop-filter: blur(8px); }
+  .theme-btn:hover { background: rgba(255, 244, 232, .22); }
+  .hero-body { display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: center; padding: 40px 0 0; }
+  .hero h1 { font-size: clamp(3rem, 7.2vw, 5.6rem); }
+  .hero .lede { color: inherit; opacity: .9; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 999px; font-weight: 600; text-decoration: none; transition: transform .15s; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-solid { background: #2a1d15; color: #fff4e8; }
+  [data-theme='night'] .btn-solid { background: var(--accent); color: var(--accent-ink); }
+  .btn-glass { background: rgba(255, 244, 232, .16); border: 1px solid rgba(255, 244, 232, .4); color: inherit; }
+  .platforms { margin-top: 22px; font-size: .9rem; opacity: .8; }
+  .stage { position: relative; display: grid; place-items: center; min-height: 460px; }
+  .stage .halo { position: absolute; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 236, 210, .55), transparent 65%); filter: blur(8px); }
+  [data-theme='night'] .stage .halo { background: radial-gradient(circle, rgba(255, 170, 80, .35), transparent 62%); }
+  /* the live 3D companion (assets/companion.js): the same character and stage as the app */
+  .live { position: relative; width: min(520px, 100%); height: 500px; cursor: pointer; touch-action: pan-y; }
   .live canvas { position: absolute; inset: 0; z-index: 1; }
-  .live::after { content: ''; position: absolute; left: 50%; bottom: 58px; width: 300px; height: 40px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(var(--shade), .3), rgba(var(--shade), .1) 60%, transparent); }
+  .live::after { content: ''; position: absolute; left: 50%; bottom: 62px; width: 280px; height: 34px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(110, 30, 5, .38), rgba(110, 30, 5, .12) 60%, transparent); }
   [data-theme='night'] .live::after { display: none; }
-  .live .still { position: absolute; left: 50%; bottom: 40px; width: 40%; transform: translateX(-50%); transition: opacity .6s; filter: drop-shadow(0 18px 30px rgba(var(--shade), .3)); }
+  .live .still { position: absolute; left: 50%; bottom: 40px; width: 58%; transform: translateX(-50%); transition: opacity .6s; filter: drop-shadow(0 18px 30px rgba(110, 30, 5, .28)); }
   .live.ready .still { opacity: 0; pointer-events: none; }
-  .hint { position: absolute; z-index: 3; bottom: 6px; left: 50%; transform: translateX(-50%); white-space: nowrap; display: inline-flex; align-items: center; gap: 10px;
+  /* "Tap me" + the voice switch: one small glass pill under the stage, like the app's chips */
+  .hint { position: absolute; z-index: 3; bottom: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; display: inline-flex; align-items: center; gap: 10px;
     padding: 5px 5px 5px 14px; border-radius: 999px; font-size: .85rem; font-weight: 500; letter-spacing: .01em;
-    background: rgba(255, 250, 244, .2); border: 1px solid rgba(255, 250, 244, .38); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    box-shadow: 0 10px 24px -14px rgba(var(--shade), .6); pointer-events: none; }
-  [data-theme='night'] .hint { background: color-mix(in srgb, var(--n3) 70%, transparent); border-color: rgba(255, 220, 180, .18); }
+    background: rgba(255, 247, 239, .2); border: 1px solid rgba(255, 244, 232, .38); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 10px 24px -14px rgba(60, 20, 5, .55); pointer-events: none; }
+  [data-theme='night'] .hint { background: rgba(60, 42, 32, .55); border-color: rgba(255, 190, 120, .22); }
   .hint .tap { display: inline-flex; align-items: center; gap: 7px; }
   .hint .tap svg { width: 15px; height: 15px; animation: tap 2.4s ease-in-out infinite; }
   @keyframes tap { 0%, 70%, 100% { transform: translateY(0) } 78% { transform: translateY(2px) scale(.92) } 86% { transform: translateY(0) } }
-  .snd { pointer-events: auto; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(255, 250, 244, .22); color: inherit; cursor: pointer; padding: 0; transition: background .2s; }
-  .snd:hover { background: rgba(255, 250, 244, .34); }
+  .snd { pointer-events: auto; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(255, 244, 232, .22); color: inherit; cursor: pointer; padding: 0; transition: background .2s; }
+  .snd:hover { background: rgba(255, 244, 232, .34); }
   .snd svg { width: 15px; height: 15px; }
+  @media (prefers-reduced-motion: reduce) { .hint .tap svg { animation: none; } }
   .snd[aria-pressed='true'] .off, .snd[aria-pressed='false'] .on { display: none; }
-  .bubble { position: absolute; z-index: 4; transition: opacity .35s, transform .35s var(--ease); background: rgba(255, 251, 246, .94); color: #3a2116; padding: 12px 16px; border-radius: 18px 18px 18px 6px; font-size: .95rem; box-shadow: 0 14px 30px -14px rgba(var(--shade), .55); max-width: 240px; }
-  [data-theme='night'] .bubble { background: color-mix(in srgb, var(--n3) 88%, #000); color: var(--ink); }
+  .bubble { position: absolute; z-index: 2; transition: opacity .35s, transform .35s; background: rgba(255, 247, 239, .92); color: #3a2116; padding: 12px 16px; border-radius: 18px 18px 18px 6px; font-size: .95rem; box-shadow: 0 14px 30px -14px rgba(90, 25, 5, .5); max-width: 240px; }
+  [data-theme='night'] .bubble { background: rgba(48, 33, 25, .92); color: #f6e6d4; }
   .bubble.b1 { top: 40px; left: 0; }
   .bubble.b2 { top: 40px; right: 0; border-radius: 18px 18px 6px 18px; }
   .bubble[hidden] { display: block; opacity: 0; transform: translateY(8px) scale(.96); }
   .dots span { display: inline-block; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: currentColor; opacity: .5; animation: dot 1s infinite; }
   .dots span:nth-child(2) { animation-delay: .15s } .dots span:nth-child(3) { animation-delay: .3s }
   @keyframes dot { 0%, 100% { opacity: .25 } 50% { opacity: .9 } }
+  .hero-shot { margin-top: 60px; border-radius: 26px 26px 0 0; overflow: hidden; box-shadow: var(--shadow); border: 1px solid rgba(255, 244, 232, .25); border-bottom: 0; }
+  @keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
+  @keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
 
-  /* paper-cut hills at the foot of the hero, three sheets that part as you scroll */
-  .hills { position: absolute; left: 0; right: 0; bottom: -1px; height: 190px; z-index: 1; pointer-events: none; }
-  .hills svg { position: absolute; left: -2%; width: 104%; bottom: 0; height: 100%; will-change: transform; }
-  .hills .h1 path { fill: color-mix(in srgb, var(--g4) 70%, var(--g3)); }
-  .hills .h2 path { fill: color-mix(in srgb, var(--g5) 55%, var(--g4)); }
-  .hills .h3 path { fill: var(--paper); }
-  .hills svg { filter: drop-shadow(0 -8px 14px rgba(var(--shade), .16)); }
-  [data-theme='night'] .hills .h1 path { fill: color-mix(in srgb, var(--n3) 70%, var(--nglow)); }
-  [data-theme='night'] .hills .h2 path { fill: color-mix(in srgb, var(--n2) 70%, var(--n3)); }
-  [data-theme='night'] .hills svg { filter: drop-shadow(0 -8px 16px rgba(0, 0, 0, .4)); }
-
-  /* the app itself, rising out of the paper and tilting flat as it comes into view */
-  .showcase { position: relative; z-index: 3; padding: 0 0 40px; margin-top: -160px; perspective: 1600px; }
-  .hero-shot { border-radius: 26px; overflow: hidden; box-shadow: var(--shadow), 0 0 0 1px var(--rule); transform-origin: 50% 100%; transform: rotateX(calc(var(--tilt, 0) * 1deg)) scale(calc(1 - var(--tilt, 0) * .004)); will-change: transform; background: var(--card); }
-
+  section { padding: 110px 0; }
   .center { text-align: center; }
   .center .lede { margin-inline: auto; }
 
   /* ---------- companions ---------- */
   .cast { display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; margin-top: 54px; }
-  .cast figure { cursor: pointer; margin: 0; background: #f9efe3; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); transition: transform .35s var(--ease), box-shadow .35s; }
-  .cast figure:hover { transform: translateY(-8px) rotate(-1.5deg); }
-  .cast figure:nth-child(even):hover { transform: translateY(-8px) rotate(1.5deg); }
-  .cast figure[aria-pressed='true'] { box-shadow: var(--shadow), 0 0 0 3px var(--accent); }
-  .cast img { aspect-ratio: 460 / 400; object-fit: cover; transition: transform .6s var(--ease); }
-  .cast figure:hover img { transform: scale(1.06); }
+  .cast figure { cursor: pointer; margin: 0; background: #f9efe3; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); transition: transform .25s; }
+  .cast figure:hover, .cast figure[aria-pressed='true'] { transform: translateY(-6px) rotate(-1deg); }
+  .cast figure[aria-pressed='true'] { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .cast img { aspect-ratio: 460 / 400; object-fit: cover; }
   .cast figcaption { font-family: var(--serif); font-weight: 600; font-size: 1.1rem; color: #3a2116; text-align: center; padding: 4px 0 14px; }
 
-  /* ---------- a day with Hollo: the scroll story ---------- */
-  .story-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 64px; margin-top: 64px; }
-  .scene-col { position: relative; }
-  /* a window on the day: the sky turns from morning to night, and the app's own notice cards come and go */
-  .scene { position: sticky; top: 104px; height: 580px; border-radius: 32px; overflow: hidden; box-shadow: var(--shadow); isolation: isolate; --night: 0; --dusk: 0; }
-  .scene .sky { position: absolute; inset: 0; }
-  .scene .sky.day { background: radial-gradient(130% 90% at 50% 110%, var(--g5) 0%, var(--g4) 30%, var(--g3) 62%, var(--g2) 100%); }
-  .scene .sky.dusk { background: radial-gradient(130% 90% at 50% 110%, var(--g4) 0%, var(--g2) 45%, var(--g1) 100%); opacity: var(--dusk); }
-  .scene .sky.night { background: radial-gradient(110% 80% at 50% 105%, var(--nglow) 0%, var(--n3) 40%, var(--n2) 70%, var(--n1) 100%); opacity: var(--night); }
-  .scene .stars { position: absolute; inset: 0 0 45% 0; opacity: var(--night); }
-  .scene .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff3dc; box-shadow: 0 0 6px #ffe2b0; animation: twinkle 6s ease-in-out infinite; }
-  /* sun and moon are light, not discs */
-  .scene .glow { position: absolute; left: 0; top: 0; width: 340px; height: 340px; margin: -170px 0 0 -170px; border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle, rgba(255, 246, 225, .95) 0 7%, rgba(255, 226, 180, .45) 16%, rgba(255, 210, 160, .12) 40%, transparent 66%); opacity: calc(1 - var(--night)); will-change: transform; }
-  .scene .moonlight { position: absolute; right: 16%; top: 20%; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 36% 38%, #fff6e6, #f3e2c4 70%); box-shadow: 0 0 60px 18px rgba(255, 228, 186, .16); opacity: var(--night); transform: translateY(calc((1 - var(--night)) * 30px)); }
-  .scene .hill { position: absolute; left: -4%; width: 108%; bottom: -1px; pointer-events: none; will-change: transform; }
-  .scene .hill.h1 { height: 34%; filter: drop-shadow(0 -6px 12px rgba(var(--shade), .14)); }
-  .scene .hill.h2 { height: 22%; filter: drop-shadow(0 -6px 12px rgba(var(--shade), .16)); }
-  .scene .hill path.d { transition: none; }
-  .scene .h1 .d { fill: color-mix(in srgb, var(--g4) 65%, var(--g5)); } .scene .h1 .n { fill: color-mix(in srgb, var(--n3) 75%, var(--nglow)); }
-  .scene .h2 .d { fill: color-mix(in srgb, var(--g5) 70%, #fffaf4); } .scene .h2 .n { fill: color-mix(in srgb, var(--n2) 80%, var(--n3)); }
-  .scene .hill .n { opacity: var(--night); }
-  /* the time, set large, like the clock on a lock screen */
-  .scene .clock { position: absolute; left: 34px; top: 30px; color: var(--on-grad); text-shadow: 0 2px 18px rgba(var(--shade), .25); }
-  .scene .clock b { display: block; font: 500 clamp(3.4rem, 6vw, 4.6rem)/1 var(--serif); font-variation-settings: 'SOFT' 100, 'opsz' 144; letter-spacing: -.03em; font-feature-settings: 'tnum'; transition: opacity .35s; }
-  .scene .clock span { display: block; margin-top: 8px; font-size: .82rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; opacity: .82; transition: opacity .35s; }
-  .scene .clock.swap b, .scene .clock.swap span { opacity: 0; }
-  /* the notices: the same cards the app shows, one at a time */
-  .cards { position: absolute; left: 50%; top: 168px; width: min(400px, calc(100% - 48px)); transform: translateX(-50%); }
-  .notice { position: absolute; left: 0; right: 0; top: 0; transform: translateY(40px) scale(.96); opacity: 0; transition: transform .7s var(--ease), opacity .55s var(--ease);
-    padding: 18px 18px 16px; border-radius: 24px; background: rgba(255, 252, 248, .9); color: #2a1d15; backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
-    box-shadow: 0 30px 60px -30px rgba(var(--shade), .6), 0 0 0 1px rgba(255, 255, 255, .5) inset; }
-  .notice.on { transform: none; opacity: 1; }
-  .notice.past { transform: translateY(-46px) scale(.92); opacity: 0; }
-  .scene.dark .notice { background: color-mix(in srgb, var(--n2) 82%, transparent); color: #f3e7da; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), 0 0 0 1px rgba(255, 230, 200, .08) inset; }
-  .notice .hd { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: color-mix(in srgb, currentColor 60%, transparent); }
-  .notice .hd img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; }
-  .notice .hd b { color: currentColor; font-weight: 600; }
-  .notice .hd em { margin-left: auto; font-style: normal; }
-  .notice .ey { margin-top: 14px; font-size: .7rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--acc-day); }
-  .scene.dark .notice .ey { color: var(--acc-night); }
-  .notice h4 { margin: 4px 0 0; font: 600 1.3rem/1.2 var(--serif); letter-spacing: -.01em; }
-  .notice p { margin-top: 6px; font-size: .94rem; line-height: 1.45; opacity: .78; }
-  .notice ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
-  .notice li { display: flex; justify-content: space-between; gap: 10px; font-size: .92rem; padding: 9px 12px; border-radius: 14px; background: color-mix(in srgb, currentColor 5%, transparent); }
-  .notice li i { font-style: normal; opacity: .6; white-space: nowrap; }
-  .notice .acts { display: flex; gap: 8px; margin-top: 14px; }
-  .notice .acts span { padding: 8px 14px; border-radius: 999px; font-size: .84rem; font-weight: 600; background: #2a1d15; color: #fff4e8; }
-  .notice .acts span + span { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent); }
-  .scene.dark .notice .acts span:first-child { background: var(--acc-night); color: #1d120a; }
-  .notice .price { font: 600 2rem/1 var(--serif); letter-spacing: -.02em; margin-top: 8px; }
-  .notice .price small { font: 500 .85rem var(--sans); opacity: .6; margin-left: 8px; letter-spacing: 0; }
-  .scene .steps-dots { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 8px; }
-  .scene .steps-dots i { width: 7px; height: 7px; border-radius: 999px; background: rgba(var(--shade), .25); transition: width .4s var(--ease), background .4s; }
-  .scene.dark .steps-dots i { background: rgba(255, 240, 220, .25); }
-  .scene .steps-dots i.on { width: 26px; background: var(--acc-day); }
-  .scene.dark .steps-dots i.on { background: var(--acc-night); }
-  .beats { list-style: none; margin: 0; padding: 0; }
-  .beat { min-height: 560px; display: flex; flex-direction: column; justify-content: center; padding: 30px 0; opacity: .32; transition: opacity .5s; }
-  .beat.on { opacity: 1; }
-  .beat .time { font: 600 .8rem/1 var(--mono); letter-spacing: .06em; color: var(--accent); margin-bottom: 14px; }
-  .beat h3 { font-size: clamp(1.8rem, 3vw, 2.5rem); }
-  .beat p { color: var(--muted); font-size: 1.08rem; margin-top: 14px; max-width: 460px; }
-  .tag { display: inline-flex; align-self: flex-start; margin-top: 18px; padding: 6px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
-
   /* ---------- features ---------- */
+  .features { background: var(--paper-2); }
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 54px; }
-  .card { position: relative; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 28px; transition: transform .35s var(--ease), box-shadow .35s; }
-  .card:hover { transform: translateY(-4px); box-shadow: var(--shadow); }
-  .card .ico { width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); margin-bottom: 18px; transition: transform .5s var(--ease); }
-  .card:hover .ico { transform: rotate(-8deg) scale(1.08); }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 28px; }
+  .card .ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); margin-bottom: 18px; }
   .card .ico svg { width: 22px; height: 22px; }
   .card p { color: var(--muted); margin-top: 10px; }
 
-  /* ---------- new & next ---------- */
-  .news { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 48px; }
-  .news .card { padding: 26px 26px 24px; }
-  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; margin-bottom: 16px; background: var(--accent); color: var(--accent-ink); }
-  .badge.next { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--rule); }
-  .news .card.later { background: transparent; border-style: dashed; }
-  .quote { font-family: var(--serif); font-style: normal; font-variation-settings: 'SOFT' 100; font-size: 1.05rem; color: var(--ink); display: block; margin-top: 12px; }
-
-  /* ---------- plugins ---------- */
-  .board { position: relative; height: 620px; margin-top: 40px; }
-  .board svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .board .wires line { stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 2; stroke-dasharray: 4 9; stroke-linecap: round; vector-effect: non-scaling-stroke; animation: flow 1.6s linear infinite; }
-  @keyframes flow { to { stroke-dashoffset: -26; } }
-  .core { position: absolute; left: 50%; top: 50%; width: 236px; height: 236px; transform: translate(-50%, -50%); display: grid; place-items: center; text-align: center; }
-  .core .ring { position: absolute; inset: 0; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); }
-  .core .ring.r2 { inset: 16px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); box-shadow: 0 10px 24px -12px rgba(var(--shade), .4); }
-  .core .ring.r3 { inset: 34px; background: color-mix(in srgb, var(--accent) 18%, var(--card)); box-shadow: 0 8px 18px -10px rgba(var(--shade), .4); }
-  [data-theme='day'] .core { color: var(--on-grad); }
-  [data-theme='day'] .core .ring { background: radial-gradient(circle at 50% 30%, var(--g3), var(--g1)); box-shadow: 0 30px 60px -28px rgba(var(--shade), .7), 0 0 0 10px color-mix(in srgb, var(--g4) 30%, transparent); }
-  [data-theme='day'] .core .ring.r2 { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--g3) 80%, #fff), var(--g2)); box-shadow: 0 10px 24px -12px rgba(var(--shade), .5); }
-  [data-theme='day'] .core .ring.r3 { background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--g4) 70%, var(--g3)), var(--g2)); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .25), 0 8px 18px -10px rgba(var(--shade), .5); }
-  [data-theme='day'] .core svg, [data-theme='day'] .core small { color: var(--on-grad); }
-  [data-theme='day'] .core small { opacity: .85; }
-  [data-theme='day'] .board .wires line { stroke: color-mix(in srgb, var(--g2) 70%, transparent); }
-  .core .in { position: relative; padding: 0 44px; }
-  .core svg { width: 34px; height: 34px; color: var(--accent); margin: 0 auto 6px; display: block; }
-  .core b { display: block; font-family: var(--serif); font-size: 1.35rem; font-weight: 650; }
-  .core small { display: block; color: var(--muted); font-size: .76rem; line-height: 1.35; margin-top: 4px; }
-  .slot { position: absolute; left: var(--x); top: var(--y); width: 262px; transform: translate(-50%, -50%); background: var(--card); border: 1px solid var(--rule); border-radius: 20px; padding: 18px 20px; box-shadow: 0 18px 40px -26px rgba(var(--shade), .55); transition: transform .9s var(--ease), opacity .9s var(--ease), box-shadow .3s; transition-delay: calc(var(--i) * 90ms); }
-  .js .board:not(.in) .slot { opacity: 0; transform: translate(calc(-50% + (50% - var(--x)) * 0), -50%) scale(.6); }
-  .slot:hover { box-shadow: var(--shadow); }
-  .slot .si { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); float: left; margin: 0 12px 4px 0; }
-  .slot .si svg { width: 18px; height: 18px; }
-  .slot b { display: block; font-family: var(--serif); font-weight: 600; font-size: 1.12rem; line-height: 1.25; }
-  .slot span { display: block; color: var(--muted); font-size: .9rem; line-height: 1.45; margin-top: 4px; clear: left; }
-  .board-note { text-align: center; color: var(--muted); font-size: .88rem; margin-top: 8px; }
-
-  .ways > *, .panes > * { min-width: 0; }
-  .ways { margin-top: 90px; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 50px; align-items: start; }
-  .tabs { display: grid; gap: 8px; margin-top: 26px; }
-  .tabs button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 42px 1fr; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 18px; transition: background-color .25s, box-shadow .25s; }
-  .tabs button:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-  .tabs button[aria-selected='true'] { background: var(--card); box-shadow: 0 14px 30px -22px rgba(var(--shade), .6); }
-  .tabs .n { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-family: var(--serif); font-weight: 600; font-size: 1.15rem; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-  .tabs button[aria-selected='true'] .n { background: var(--accent); color: var(--accent-ink); }
-  .tabs b { display: block; font-family: var(--serif); font-size: 1.2rem; font-weight: 600; }
-  .tabs span span { color: var(--muted); font-size: .92rem; }
-  .panes { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
-  .pane { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .4s ease, visibility 0s linear .4s; }
-  .pane.on { opacity: 1; visibility: visible; transition: opacity .4s ease; }
-  .chat { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow); display: grid; gap: 12px; }
-  .msg { max-width: 86%; padding: 11px 15px; border-radius: 18px; font-size: .95rem; line-height: 1.45; }
-  .msg.me { justify-self: end; background: var(--solid); color: var(--solid-ink); border-bottom-right-radius: 6px; }
-  .msg.it { background: color-mix(in srgb, var(--accent) 10%, var(--paper)); border-bottom-left-radius: 6px; }
-  .review { border: 1px solid var(--rule); border-radius: 16px; padding: 14px 16px; background: var(--paper); font-size: .9rem; }
-  .review b { font-family: var(--serif); font-size: 1.05rem; }
-  .review ul { margin: 8px 0 12px; padding-left: 18px; color: var(--muted); }
-  .review .acts { display: flex; gap: 8px; }
-  .review .acts span { padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: .85rem; background: var(--accent); color: var(--accent-ink); }
-  .review .acts span + span { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
-  .mcp .tool { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--rule); font-size: .92rem; }
-  .mcp .tool:last-child { border: 0; }
-  .mcp .tool em { font-style: normal; color: var(--muted); }
-
-  .compare { margin-top: 60px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--rule); background: var(--card); }
-  .compare table { width: 100%; border-collapse: collapse; font-size: .97rem; }
-  .compare th, .compare td { text-align: left; padding: 16px 22px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  .compare tr:last-child td { border-bottom: 0; }
-  .compare thead th { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
-  .compare th[scope='row'] { font-weight: 600; width: 22%; }
-  .compare td.us { color: var(--ink); }
-  .compare td.them { color: var(--muted); }
-  .compare td.us::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 10px; vertical-align: 2px; }
-
-  /* ---------- privacy ---------- */
-  .promises { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 54px; }
-  .promise { border-top: 2px solid var(--accent); padding-top: 18px; }
-  .promise p { color: var(--muted); margin-top: 8px; }
-
   /* ---------- day & night ---------- */
-  .palette-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-  .palette-row button { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); color: var(--ink); font: inherit; font-size: .95rem; cursor: pointer; transition: transform .25s var(--ease); }
-  .palette-row button:hover { transform: translateY(-2px); }
-  .palette-row button i { width: 26px; height: 26px; border-radius: 50%; background: var(--sw); }
-  .palette-row button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--accent); border-color: transparent; }
   .split { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 54px; }
   .split figure { margin: 0; }
   .split img { border-radius: var(--radius); box-shadow: var(--shadow); }
   .split figcaption { font-size: .9rem; color: var(--muted); margin-top: 12px; }
   .split .lab { display: flex; justify-content: space-between; align-items: baseline; }
-  .split .lab b { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; color: var(--ink); }
+  .split .lab b { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; }
 
   /* ---------- phone ---------- */
   .phone { display: grid; grid-template-columns: 1fr 1.1fr; gap: 60px; align-items: center; }
@@ -280,315 +187,215 @@
   .steps b { display: block; }
   .steps span { color: var(--muted); }
 
+  /* ---------- plugins ---------- */
+  .plugins { background: var(--paper-2); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; align-items: center; }
+  pre { margin: 0; background: var(--code-bg); color: var(--code-ink); border-radius: var(--radius); padding: 26px 28px; overflow-x: auto; font: 0.88rem/1.6 var(--mono); box-shadow: var(--shadow); }
+  pre .k { color: #ffb27a; } pre .s { color: #b7e0a8; } pre .c { color: #9b8574; }
+  .ways { display: grid; gap: 12px; margin-top: 28px; }
+  .way { display: flex; gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .way b { min-width: 140px; font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
+  .way span { color: var(--muted); }
+
+  /* ---------- privacy ---------- */
+  .promises { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 54px; }
+  .promise { border-top: 2px solid var(--accent); padding-top: 18px; }
+  .promise p { color: var(--muted); margin-top: 8px; }
+
   /* ---------- start ---------- */
-  .start { color: var(--on-grad); overflow: hidden; background: radial-gradient(120% 120% at 50% 0%, var(--g3) 0%, var(--g2) 40%, var(--g1) 100%); padding: 160px 0 130px; }
+  .start { color: var(--on-grad); background: radial-gradient(120% 120% at 50% 0%, var(--g3) 0%, var(--g2) 40%, var(--g1) 100%); }
   [data-theme='night'] .start { background: radial-gradient(90% 100% at 50% 0%, var(--nglow) 0%, var(--n3) 55%, var(--n1) 100%); }
-  .start h2 { font-size: clamp(2.6rem, 6vw, 4.6rem); }
-  .start .lede { color: inherit; opacity: .9; }
+  .start .lede { color: inherit; opacity: .88; }
   .start pre { max-width: 560px; margin: 36px auto 0; text-align: left; }
   .start .cta { justify-content: center; }
-  .start .sparks svg { color: var(--on-grad); }
+
+  footer { padding: 40px 0 60px; color: var(--muted); font-size: .9rem; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+  footer a { text-decoration: none; margin-left: 20px; }
 
   @media (max-width: 980px) {
-    .hero-body, .phone, .ways, .story-grid { grid-template-columns: minmax(0, 1fr); }
-    .stage { min-height: 440px; }
+    .hero-body, .phone, .two { grid-template-columns: 1fr; }
+    .stage { min-height: 360px; }
     .cast { grid-template-columns: repeat(4, 1fr); }
-    .grid, .news { grid-template-columns: repeat(2, 1fr); }
+    .grid { grid-template-columns: repeat(2, 1fr); }
     .promises { grid-template-columns: repeat(2, 1fr); }
-    .board { height: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .board svg.wires { display: none; }
-    .core { position: relative; left: auto; top: auto; transform: none; grid-column: span 2; justify-self: center; margin-bottom: 10px; }
-    .slot { position: relative; left: auto; top: auto; transform: none; width: auto; }
-    .js .board:not(.in) .slot { transform: translateY(20px); }
-    .story-grid { gap: 0; }
-    .scene-col { display: contents; }
-    .scene { top: 72px; height: 440px; z-index: 2; border-radius: 26px; }
-    .scene .clock { left: 22px; top: 20px; }
-    .scene .clock b { font-size: 2.8rem; }
-    .scene .clock span { margin-top: 4px; }
-    .cards { top: 112px; width: calc(100% - 32px); }
-    .scene .steps-dots { bottom: 14px; }
-    .beat .tag { display: none; }
-    .notice { padding: 14px 14px 12px; }
-    .notice h4 { font-size: 1.1rem; }
-    .notice ul { gap: 5px; } .notice li { padding: 6px 10px; font-size: .85rem; }
-    .notice .price { font-size: 1.6rem; }
-    .beat { min-height: 460px; padding: 28px 4px; }
-    .beat:last-child { min-height: 520px; }
-    .showcase { margin-top: -120px; }
-    .hero { padding-bottom: 150px; }
+    .nav-links a:not(.keep) { display: none; }
+    .nav-links { gap: 10px; }
+    .nav-links a.keep { display: none; }
+    .swatches { gap: 4px; padding: 4px; }
+    .swatches button { width: 18px; height: 18px; }
+    .theme-btn { padding: 6px 11px; }
   }
   @media (max-width: 620px) {
-    .hero { padding-top: 80px; }
+    section { padding: 80px 0; }
     .cast { grid-template-columns: repeat(2, 1fr); }
     .cast figure:last-child { grid-column: span 2; max-width: 50%; justify-self: center; }
-    .grid, .split, .promises, .news, .board { grid-template-columns: 1fr; }
-    .core { grid-column: auto; }
+    .grid, .split, .promises { grid-template-columns: 1fr; }
     .bubble { font-size: .85rem; max-width: 190px; }
-    .stage { min-height: 420px; }
-    .live { width: 100vw; margin-left: calc(50% - 50vw); height: 420px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12%, #000 88%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 12%, #000 88%, transparent 100%); }
-    .stage .halo { width: 300px; height: 300px; }
+    .live { height: 420px; }
     .bubble.b1, .bubble.b2 { top: 0; }
-    .hills { height: 150px; }
-    .hero { padding-bottom: 90px; }
-    .showcase { margin-top: -60px; }
-    .compare tr { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--rule); }
-    .compare tr:last-child { border-bottom: 0; }
-    .compare th, .compare td { padding: 10px 14px; font-size: .9rem; border: 0; }
-    .compare thead th:first-child { display: none; }
-    .compare tbody th[scope='row'] { grid-column: span 2; width: auto; padding: 14px 14px 0; font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); }
-    .compare td.us::before { display: none; }
+    .way { flex-direction: column; gap: 4px; }
   }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 
-<div class="topbar">
+<header class="hero">
   <div class="wrap">
     <nav class="nav">
-      <a class="brand" href="./" aria-label="Hollo home">
+      <a class="brand" href="#">
         <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg>
-        <span class="wm">Hollo<i>.</i></span>
+        <span>Hollo<span class="dot">.</span></span>
       </a>
       <div class="nav-links">
         <a href="#features">Features</a>
+        <a href="#phone">Phone</a>
         <a href="#plugins">Plugins</a>
-        <a href="#privacy">Privacy</a>
-        <a href="guide.html">Guide</a>
-        <a class="keep gh" href="https://github.com/frenkelsergei-blip/hollo" aria-label="Hollo on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
-        <span class="swatches" role="group" aria-label="Background colour"><button type="button" data-pal="ember" aria-label="Ember background" title="Ember" style="--sw: linear-gradient(160deg,#d5603b,#f19466 55%,#fbe1c8)"></button><button type="button" data-pal="rose" aria-label="Rose background" title="Rose" style="--sw: linear-gradient(160deg,#b3334a,#e4776f 55%,#fbe2d8)"></button><button type="button" data-pal="dusk" aria-label="Dusk background" title="Dusk" style="--sw: linear-gradient(160deg,#3d2b6e,#bb5c80 55%,#fde1ca)"></button><button type="button" data-pal="sage" aria-label="Sage background" title="Sage" style="--sw: linear-gradient(160deg,#355c45,#6e9a72 55%,#eaf1de)"></button><button type="button" data-pal="ocean" aria-label="Ocean background" title="Ocean" style="--sw: linear-gradient(160deg,#1c4774,#4a86b4 55%,#e3eff8)"></button></span>
-        <button class="chip-btn" type="button" id="theme" aria-label="Switch between day and night">
-          <span class="theme-ico" aria-hidden="true"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
-          <span class="lbl" id="theme-label">Night</span>
+        <a href="USER_GUIDE.md">Guide</a>
+        <a class="keep" href="https://github.com/frenkelsergei-blip/hollo">GitHub</a>
+        <span class="swatches" role="group" aria-label="Background colour"><button type="button" data-pal="ember" aria-label="Ember background" title="Ember" style="--sw: linear-gradient(160deg,#e2512a,#ff8a55 55%,#ffe1c2)"></button><button type="button" data-pal="rose" aria-label="Rose background" title="Rose" style="--sw: linear-gradient(160deg,#b3334a,#e6776f 55%,#fbe2d8)"></button><button type="button" data-pal="dusk" aria-label="Dusk background" title="Dusk" style="--sw: linear-gradient(160deg,#3d2b6e,#bb5c80 55%,#fde1ca)"></button><button type="button" data-pal="sage" aria-label="Sage background" title="Sage" style="--sw: linear-gradient(160deg,#355c45,#6e9a72 55%,#eaf1de)"></button><button type="button" data-pal="ocean" aria-label="Ocean background" title="Ocean" style="--sw: linear-gradient(160deg,#1c4774,#4a86b4 55%,#e3eff8)"></button></span>
+        <button class="theme-btn" type="button" id="theme" aria-label="Switch between day and night">
+          <span id="theme-label">Night</span>
         </button>
       </div>
     </nav>
-  </div>
-</div>
 
-<header class="hero on-grad">
-  <div class="sparks" aria-hidden="true" data-depth=".35">
-    <svg viewBox="0 0 48 48" style="--s:26px;--x:8%;--y:22%;--d:8s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:16px;--x:44%;--y:12%;--d:6s;--dl:-2s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:20px;--x:92%;--y:30%;--d:9s;--dl:-4s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:12px;--x:52%;--y:62%;--d:7s;--dl:-1s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:14px;--x:4%;--y:64%;--d:10s;--dl:-3s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-  </div>
-  <div class="wrap hero-body">
-    <div>
-      <div class="eyebrow rv">Open source · macOS &amp; Windows</div>
-      <h1 class="words">A little help for the <span class="soft">full days.</span></h1>
-      <p class="lede rv" style="--i:3"><span class="wm">Hollo<i>.</i></span> is a personal AI companion that lives on your computer. Talk to it, let it learn what matters to you, and make it yours with plugins. Your models, your data, your rules.</p>
-      <div class="cta rv" style="--i:4">
-        <a class="btn btn-solid" href="#start">Get started</a>
-        <a class="btn btn-glass" href="guide.html">Read the guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <div class="hero-body">
+      <div>
+        <div class="eyebrow" style="color: inherit; opacity: .8">Open source · macOS &amp; Windows</div>
+        <h1>A little help for the full days.</h1>
+        <p class="lede">Hollo is a personal AI companion that lives on your computer. Talk to it, let it learn what matters to you, and teach it new tricks with plugins. Your models, your data, your rules.</p>
+        <div class="cta">
+          <a class="btn btn-solid" href="#start">Get started</a>
+          <a class="btn btn-glass" href="USER_GUIDE.md">Read the guide</a>
+        </div>
+        <p class="platforms">Local models with LM Studio or Ollama · Claude, OpenAI, Gemini, OpenRouter</p>
       </div>
-      <p class="platforms rv" style="--i:5">Local models with LM Studio or Ollama · Claude, OpenAI, Gemini, OpenRouter</p>
-    </div>
-    <div class="stage">
-      <div class="halo"></div>
-      <div class="backshade"></div>
-      <div class="live cmp-app" id="live" data-center-body role="img" aria-label="Hollo, a round coral companion with bunny ears, moving and talking">
-        <img class="still" src="images/hollo-cutout.png" alt="">
+      <div class="stage">
+        <div class="halo"></div>
+        <div class="live cmp-app" id="live" data-center-body role="img" aria-label="Hollo, a round coral companion with bunny ears, moving and talking">
+          <img class="still" src="images/hollo-cutout.png" alt="">
+        </div>
+        <div class="bubble b1" id="say" hidden></div>
+        <div class="bubble b2" id="you" hidden></div>
+        <span class="hint"><span class="tap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 10V8.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11v-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.2 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>Tap me</span><button type="button" class="snd" id="snd" aria-pressed="true" aria-label="Voice on" title="Voice on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg></button></span>
       </div>
-      <div class="bubble b1" id="say" hidden></div>
-      <div class="bubble b2" id="you" hidden></div>
-      <span class="hint"><span class="tap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10"/><path d="M12 10V8.5a1.5 1.5 0 0 1 3 0V11"/><path d="M15 11v-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.2 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>Tap me</span><button type="button" class="snd" id="snd" aria-pressed="true" aria-label="Voice on" title="Voice on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="off" d="m16 9 6 6m0-6-6 6"/></svg></button></span>
     </div>
-  </div>
-  <div class="hills" aria-hidden="true">
-    <svg class="h2" data-depth=".08" viewBox="0 0 1440 300" preserveAspectRatio="none"><path d="M0 300V196C210 150 390 160 580 192S930 236 1130 190 1350 160 1440 176V300Z"/></svg>
-    <svg class="h3" viewBox="0 0 1440 300" preserveAspectRatio="none"><path d="M0 300V244C250 214 500 222 740 240S1190 262 1440 232V300Z"/></svg>
+
+    <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
   </div>
 </header>
 
-<div class="showcase plain">
+<section id="cast" class="center">
   <div class="wrap">
-    <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
-  </div>
-</div>
-
-<section id="cast" class="center plain">
-  <div class="wrap">
-    <div class="eyebrow rv">Meet the cast</div>
-    <h2 class="words">Pick a companion. <span class="soft">Name it.</span> Dress it up.</h2>
-    <p class="lede rv">Seven characters to start, each a real-time 3D buddy that listens, thinks and talks with you. Give it any name you like, then change its colour, ears, glasses and hat whenever you want. Pick one here to see it live at the top.</p>
+    <div class="eyebrow">Meet the cast</div>
+    <h2>Pick a companion. Dress it up.</h2>
+    <p class="lede">Seven characters to start, each a real-time 3D buddy that listens, thinks and talks with you. Change its colour, ears, glasses and hat whenever you like. Pick one here to see it live at the top.</p>
     <div class="cast">
-      <figure class="rv" style="--i:0" role="button" tabindex="0" data-preset="Hollo" aria-pressed="true"><img src="images/companions/hollo.jpg" alt="" loading="lazy"><figcaption>Hollo</figcaption></figure>
-      <figure class="rv" style="--i:1" role="button" tabindex="0" data-preset="Moss" aria-pressed="false"><img src="images/companions/moss.jpg" alt="" loading="lazy"><figcaption>Moss</figcaption></figure>
-      <figure class="rv" style="--i:2" role="button" tabindex="0" data-preset="Nori" aria-pressed="false"><img src="images/companions/nori.jpg" alt="" loading="lazy"><figcaption>Nori</figcaption></figure>
-      <figure class="rv" style="--i:3" role="button" tabindex="0" data-preset="Pixel" aria-pressed="false"><img src="images/companions/pixel.jpg" alt="" loading="lazy"><figcaption>Pixel</figcaption></figure>
-      <figure class="rv" style="--i:4" role="button" tabindex="0" data-preset="Plum" aria-pressed="false"><img src="images/companions/plum.jpg" alt="" loading="lazy"><figcaption>Plum</figcaption></figure>
-      <figure class="rv" style="--i:5" role="button" tabindex="0" data-preset="Professor" aria-pressed="false"><img src="images/companions/professor.jpg" alt="" loading="lazy"><figcaption>Professor</figcaption></figure>
-      <figure class="rv" style="--i:6" role="button" tabindex="0" data-preset="Zip" aria-pressed="false"><img src="images/companions/zip.jpg" alt="" loading="lazy"><figcaption>Zip</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Hollo" aria-pressed="true"><img src="images/companions/hollo.jpg" alt="" loading="lazy"><figcaption>Hollo</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Moss" aria-pressed="false"><img src="images/companions/moss.jpg" alt="" loading="lazy"><figcaption>Moss</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Nori" aria-pressed="false"><img src="images/companions/nori.jpg" alt="" loading="lazy"><figcaption>Nori</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Pixel" aria-pressed="false"><img src="images/companions/pixel.jpg" alt="" loading="lazy"><figcaption>Pixel</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Plum" aria-pressed="false"><img src="images/companions/plum.jpg" alt="" loading="lazy"><figcaption>Plum</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Professor" aria-pressed="false"><img src="images/companions/professor.jpg" alt="" loading="lazy"><figcaption>Professor</figcaption></figure>
+      <figure role="button" tabindex="0" data-preset="Zip" aria-pressed="false"><img src="images/companions/zip.jpg" alt="" loading="lazy"><figcaption>Zip</figcaption></figure>
     </div>
   </div>
 </section>
 
-<section id="day" class="tint">
-  <div class="edge top"></div>
+<section id="features" class="features">
   <div class="wrap">
-    <div class="center">
-      <div class="eyebrow rv">A day with Hollo</div>
-      <h2 class="words">From the first coffee to the <span class="soft">lantern.</span></h2>
-      <p class="lede rv">Scroll through a day. Your companion keeps the small things moving, and stays quiet when there is nothing to say.</p>
-    </div>
-    <div class="story-grid">
-      <div class="scene-col">
-        <div class="scene" id="scene" aria-hidden="true">
-          <div class="sky day"></div><div class="sky dusk"></div><div class="sky night"></div>
-          <div class="stars"><i style="left:12%;top:18%"></i><i style="left:28%;top:8%;animation-delay:-1s"></i><i style="left:46%;top:22%;animation-delay:-2s"></i><i style="left:63%;top:12%;animation-delay:-3s"></i><i style="left:80%;top:30%;animation-delay:-.5s"></i><i style="left:90%;top:9%;animation-delay:-4s"></i><i style="left:36%;top:34%;animation-delay:-2.5s"></i><i style="left:7%;top:40%;animation-delay:-1.5s"></i></div>
-          <div class="glow"></div><div class="moonlight"></div>
-          <svg class="hill h1" viewBox="0 0 600 200" preserveAspectRatio="none"><path class="d" d="M0 200V70C90 30 200 24 300 52S470 96 600 46V200Z"/><path class="n" d="M0 200V70C90 30 200 24 300 52S470 96 600 46V200Z"/></svg>
-          <svg class="hill h2" viewBox="0 0 600 200" preserveAspectRatio="none"><path class="d" d="M0 200V96C130 60 260 62 380 86S540 112 600 92V200Z"/><path class="n" d="M0 200V96C130 60 260 62 380 86S540 112 600 92V200Z"/></svg>
-          <div class="clock" id="clock"><b id="clock-t">07:30</b><span id="clock-l">Morning</span></div>
-          <div class="cards">
-            <div class="notice on"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Morning brief</div><h4>Good morning.</h4>
-              <ul><li>Light rain after four<i>18°</i></li><li>Team meeting<i>9:30</i></li><li>Two people waiting on a reply<i>Needs you</i></li></ul>
-              <div class="acts"><span>Play the brief</span><span>Later</span></div></div>
-            <div class="notice"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Waiting for you</div><h4>Dana</h4><p>“Are we still on for Saturday?” Asked two hours ago.</p>
-              <div class="acts"><span>Draft a reply</span><span>Not now</span></div></div>
-            <div class="notice"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Watch · condition met</div><h4>Flights to Rome</h4><div class="price">$289<small>round trip, under your $300</small></div>
-              <div class="acts"><span>Open it</span><span>Stop watching</span></div></div>
-            <div class="notice"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Tomorrow</div><h4>All done for today.</h4>
-              <ul><li>Dentist<i>9:00</i></li><li>Reminder set<i>8:15</i></li></ul><p>Sleep well.</p></div>
-          </div>
-          <div class="steps-dots"><i class="on"></i><i></i><i></i><i></i></div>
-        </div>
-      </div>
-      <ol class="beats">
-        <li class="beat on" data-t="07:30" data-l="Morning">
-          <span class="time">07:30 · Morning</span>
-          <h3>It starts the day with you.</h3>
-          <p>Routines run on their own: weather, your calendar, the stories you follow. The morning brief can be read aloud the moment you sit down.</p>
-          <span class="tag">Routines</span>
-        </li>
-        <li class="beat" data-t="11:10" data-l="Late morning">
-          <span class="time">11:10 · Late morning</span>
-          <h3>It notices who is waiting.</h3>
-          <p>Needs you reads your chats on this computer, with a local model only, and nudges you about the people you chose. A draft is one tap away; nothing is sent without you.</p>
-          <span class="tag">Needs you · local only</span>
-        </li>
-        <li class="beat" data-t="16:45" data-l="Afternoon">
-          <span class="time">16:45 · Afternoon</span>
-          <h3>It keeps an eye out.</h3>
-          <p>“Tell me when flights to Rome drop under $300.” A watch checks quietly in the background and speaks up once, when it matters.</p>
-          <span class="tag">Watches</span>
-        </li>
-        <li class="beat" data-t="22:10" data-l="Night">
-          <span class="time">22:10 · Night</span>
-          <h3>And lights the lantern at night.</h3>
-          <p>After dark the whole app turns deep and soft, and your companion holds a little lantern. Day or night follows the clock or your system.</p>
-          <span class="tag">Day &amp; night</span>
-        </li>
-      </ol>
-    </div>
-  </div>
-  <div class="edge bottom"></div>
-</section>
-
-<section id="features" class="plain">
-  <div class="wrap">
-    <div class="eyebrow rv">What it does</div>
-    <h2 class="words">Everything in one <span class="soft">calm</span> place.</h2>
-    <p class="lede rv">The chat never leaves the screen. Your day, your feeds and your routines open beside it, and your companion keeps an eye on what matters.</p>
+    <div class="eyebrow">What it does</div>
+    <h2>Everything in one calm place.</h2>
+    <p class="lede">The chat never leaves the screen. Your day, your feeds and your routines open beside it, and your companion keeps an eye on what matters.</p>
     <div class="grid">
-      <div class="card rv" style="--i:0">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
         <h3>Your models, your rules</h3>
         <p>Run fully local with LM Studio or Ollama, or bring Claude, OpenAI, Gemini and OpenRouter. Routing picks a model for each kind of request, and a privacy guard keeps secrets local.</p>
       </div>
-      <div class="card rv" style="--i:1">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
         <h3>Talk, hands-free</h3>
         <p>Voice calls with natural turn-taking. Local Whisper on Apple Silicon or any speech server, and voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs.</p>
       </div>
-      <div class="card rv" style="--i:2">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 0 0-6 .5A3 3 0 0 0 4 11a3 3 0 0 0 2 5 3 3 0 0 0 6 1V5zM12 5a3 3 0 0 1 6 .5A3 3 0 0 1 20 11a3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg></div>
         <h3>A Brain you can read</h3>
-        <p>What it learns becomes linked Markdown pages about your people, projects and preferences, in a folder you own. Open it in Obsidian or any editor.</p>
+        <p>What Hollo learns becomes linked Markdown pages about your people, projects and preferences, in a folder you own. Open it in Obsidian or any editor.</p>
       </div>
-      <div class="card rv" style="--i:3">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></div>
         <h3>Needs you</h3>
         <p>Who is waiting for your reply, what came up in the groups you follow, and a draft when you want one. Read on your computer by local models only.</p>
       </div>
-      <div class="card rv" style="--i:4">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg></div>
         <h3>Coding jobs</h3>
-        <p>“Add a dark mode toggle in my-app with Claude Code.” It runs Claude Code or Codex in a separate copy of the project, on a new branch, and shows every step.</p>
+        <p>"Add a dark mode toggle in my-app with Claude Code." Hollo runs Claude Code or Codex in a separate copy of the project, on a new branch, and shows every step.</p>
       </div>
-      <div class="card rv" style="--i:5">
+      <div class="card">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <h3>Today, Discover, Routines</h3>
-        <p>A dashboard of your day, a feed of news, videos and podcasts on your topics, routines that run on their own, and watches that wait for the moment that matters.</p>
+        <p>A dashboard of your day, a feed of news, videos and podcasts on your topics, and routines like a morning brief that run on their own.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="new" class="tint">
-  <div class="edge top"></div>
+<section id="day-night">
   <div class="wrap">
-    <div class="eyebrow rv">New &amp; next</div>
-    <h2 class="words">Fresh out of the <span class="soft">workshop.</span></h2>
-    <div class="news">
-      <div class="card rv" style="--i:0"><span class="badge">New</span><h3>Watches</h3><p>Background missions that stay quiet until something happens, then tell you once, in the app and on Telegram.</p><span class="quote">“Let me know when the new iPhone is out.”</span></div>
-      <div class="card rv" style="--i:1"><span class="badge">New</span><h3>Help center &amp; Ask <span class="wm">Hollo<i>.</i></span></h3><p>Every feature with what it still needs, every plugin and connection with how to set it up, and a helper that answers from the guide and opens the right screen.</p></div>
-      <div class="card rv" style="--i:2"><span class="badge">New</span><h3>A plugin from a sentence</h3><p>Describe what you want in Help. Your AI, or a coding agent like Claude Code or Codex, builds it, and you review it before it installs.</p></div>
-      <div class="card later rv" style="--i:3"><span class="badge next">Coming next</span><h3>“Hey Hollo”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing.</p></div>
-      <div class="card later rv" style="--i:4"><span class="badge next">Coming next</span><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
-      <div class="card later rv" style="--i:5"><span class="badge next">Coming next</span><h3>Meeting notes</h3><p>Notes, decisions and follow-ups from your meetings and calls, kept with the rest of what your companion knows.</p></div>
+    <div class="eyebrow">Your colours, day and night</div>
+    <h2>Warm by day. Soft by night.</h2>
+    <p class="lede">Pick a background in Settings. By day it is a bright gradient; at night the same colour turns deep and dark, lit by the companion’s lantern. Day or night follows the clock or your system. Try one:</p>
+    <div class="palette-row" role="group" aria-label="Background colour"><button type="button" data-pal="ember" style="--sw: linear-gradient(160deg,#e2512a,#ff8a55 55%,#ffe1c2)"><i></i>Ember</button><button type="button" data-pal="rose" style="--sw: linear-gradient(160deg,#b3334a,#e6776f 55%,#fbe2d8)"><i></i>Rose</button><button type="button" data-pal="dusk" style="--sw: linear-gradient(160deg,#3d2b6e,#bb5c80 55%,#fde1ca)"><i></i>Dusk</button><button type="button" data-pal="sage" style="--sw: linear-gradient(160deg,#355c45,#6e9a72 55%,#eaf1de)"><i></i>Sage</button><button type="button" data-pal="ocean" style="--sw: linear-gradient(160deg,#1c4774,#4a86b4 55%,#e3eff8)"><i></i>Ocean</button></div>
+    <div class="split">
+      <figure>
+        <img data-shot="desk-today-light" src="images/themes/ember/desk-today-light.jpg" alt="Hollo by day" loading="lazy">
+        <figcaption class="lab"><b class="pal-name">Ember</b><span>Day</span></figcaption>
+      </figure>
+      <figure>
+        <img data-shot="desk-today-dark" src="images/themes/ember/desk-today-dark.jpg" alt="Hollo by night" loading="lazy">
+        <figcaption class="lab"><b class="pal-name">Ember</b><span>Night</span></figcaption>
+      </figure>
     </div>
   </div>
-  <div class="edge bottom"></div>
 </section>
 
-<section id="plugins" class="plain">
-  <div class="wrap">
-    <div class="center">
-      <div class="eyebrow rv">Plugins</div>
-      <h2 class="words">Make it <span class="scribble">yours<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 14C40 6 90 4 130 9S180 16 196 8"/></svg></span>, piece by piece.</h2>
-      <p class="lede rv">Hollo is a small core and one kind of plugin. A plugin can reach into every part of the app, it stays out of sight until what it needs is connected, and anything that acts waits for your OK.</p>
+<section id="phone" class="features">
+  <div class="wrap phone">
+    <div class="phones">
+      <img data-shot="phone-home-light" src="images/themes/ember/phone-home-light.jpg" alt="Hollo on a phone by day" loading="lazy">
+      <img data-shot="phone-home-dark" src="images/themes/ember/phone-home-dark.jpg" alt="Hollo on a phone by night" loading="lazy">
     </div>
-    <div class="board" data-reveal>
-      <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="50" y1="50" x2="18" y2="28"/><line x1="50" y1="50" x2="50" y2="11"/><line x1="50" y1="50" x2="82" y2="28"/>
-        <line x1="50" y1="50" x2="82" y2="72"/><line x1="50" y1="50" x2="50" y2="89"/><line x1="50" y1="50" x2="18" y2="72"/>
-      </svg>
-      <div class="core">
-        <div class="ring"></div><div class="ring r2"></div><div class="ring r3"></div>
-        <div class="in"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg><b>The core</b><small>Chat &amp; companion · Brain · Voice · Today · Discover · Routines &amp; Watches · Help</small></div>
-      </div>
-      <div class="slot" style="--x:18%;--y:28%;--i:0"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span><b>Screens</b><span>A whole screen in the Plugins launcher, pinned as a tab if you like.</span></div>
-      <div class="slot" style="--x:50%;--y:11%;--i:1"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><b>Today cards</b><span>A card on your dashboard, sized and placed like the rest.</span></div>
-      <div class="slot" style="--x:82%;--y:28%;--i:2"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span><b>Discover topics</b><span>News, videos, posts and podcasts on new subjects.</span></div>
-      <div class="slot" style="--x:82%;--y:72%;--i:3"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="m9 10 2 2 4-4"/></svg></span><b>Chat actions</b><span>New things to ask for, each shown as a card that waits for your OK.</span></div>
-      <div class="slot" style="--x:50%;--y:89%;--i:4"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg></span><b>Connections &amp; MCP</b><span>New data sources, and the tools of any Model Context Protocol server.</span></div>
-      <div class="slot" style="--x:18%;--y:72%;--i:5"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17v4M17 19h4"/></svg></span><b>Suggestions in chat</b><span>Gentle ideas from a plugin, with a switch per plugin to keep them quiet.</span></div>
+    <div>
+      <div class="eyebrow">On your phone</div>
+      <h2>In your pocket, still on your computer.</h2>
+      <p class="lede">Your computer serves Hollo to your phone, privately. At home over Wi-Fi, anywhere with Tailscale. Nothing is opened to the internet, and no app store is involved.</p>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>Allow your phone</b><span>Settings → Phone pairing, then scan the QR code.</span></div></li>
+        <li><span class="n">2</span><div><b>Pair with a PIN</b><span>Six digits, once. Keys never leave the computer.</span></div></li>
+        <li><span class="n">3</span><div><b>Go anywhere with Tailscale</b><span>Sign in on both devices and turn on voice for the phone over private HTTPS.</span></div></li>
+      </ol>
     </div>
-    <p class="board-note rv">A <code>plugin.json</code> adds topics and actions; screens and cards come from extensions in your own build.</p>
+  </div>
+</section>
 
-    <div class="ways">
-      <div>
-        <div class="eyebrow rv">Four ways in</div>
-        <h2 class="rv" style="font-size: clamp(2rem, 4vw, 3rem)">From a sentence to <span class="soft">your own fork.</span></h2>
-        <div class="tabs" role="tablist" aria-label="Ways to make a plugin">
-          <button role="tab" aria-selected="true" data-pane="say"><span class="n">1</span><span><b>Say it</b><span>Help → Build a plugin. Describe it; review it; install it.</span></span></button>
-          <button role="tab" aria-selected="false" data-pane="write"><span class="n">2</span><span><b>Write it</b><span>One <code>plugin.json</code>: topics and actions on a web API. No code.</span></span></button>
-          <button role="tab" aria-selected="false" data-pane="mcp"><span class="n">3</span><span><b>Plug it in</b><span>Any MCP server becomes a set of tools.</span></span></button>
-          <button role="tab" aria-selected="false" data-pane="fork"><span class="n">4</span><span><b>Fork it</b><span>Your own screens and cards, MIT-licensed, yours to change.</span></span></button>
-        </div>
+<section id="plugins" class="plugins">
+  <div class="wrap two">
+    <div>
+      <div class="eyebrow">Plugins</div>
+      <h2>Teach it new tricks.</h2>
+      <p class="lede">Hollo is a small core plus plugins. A plugin whose source isn't connected stays out of sight, and anything that acts waits for your OK.</p>
+      <div class="ways">
+        <div class="way"><b>A sentence</b><span>Describe a plugin and your AI writes it, with a review before anything is installed.</span></div>
+        <div class="way"><b>A manifest</b><span>One <code>plugin.json</code>: Discover topics and actions on one web API. No code.</span></div>
+        <div class="way"><b>MCP servers</b><span>Any Model Context Protocol server becomes a set of tools.</span></div>
+        <div class="way"><b>Extensions</b><span>Your own screens and cards, inside your own build.</span></div>
       </div>
-      <div class="panes rv">
-        <div class="pane on" data-pane="say">
-          <div class="chat">
-            <div class="msg me">Make me a plugin that looks up words in the Free Dictionary API.</div>
-            <div class="msg it">Here it is. It reads one public site, and it starts turned off until you say so.</div>
-            <div class="review"><b>Free Dictionary</b><ul><li>Calls <code>api.dictionaryapi.dev</code>, 1 action: <em>define a word</em></li><li>Reads only: nothing is sent or changed for you</li><li>The file itself, editable before you install</li></ul><div class="acts"><span>Install</span><span>Edit file</span></div></div>
-          </div>
-        </div>
-        <div class="pane" data-pane="write">
+      <div class="cta"><a class="btn btn-solid" href="PLUGINS.md">Write a plugin</a></div>
+    </div>
 <pre><span class="c">// ~/.hollo/plugins/hacker-news/plugin.json</span>
 {
   <span class="k">"apiVersion"</span>: 1,
@@ -606,119 +413,32 @@
     }]
   }
 }</pre>
-        </div>
-        <div class="pane" data-pane="mcp">
-          <div class="chat mcp">
-            <div class="review"><b>Add MCP server</b><ul><li>stdio: <code>npx -y @modelcontextprotocol/server-github</code></li><li>Key kept with your other keys: <code>GITHUB_PERSONAL_ACCESS_TOKEN</code></li></ul><div class="acts"><span>Discover tools</span></div></div>
-            <div class="tool"><span>search_repositories</span><em>asks first</em></div>
-            <div class="tool"><span>create_issue</span><em>asks first</em></div>
-            <div class="tool"><span>get_file_contents</span><em>asks first</em></div>
-            <div class="tool"><span>…and the rest of the server's tools</span><em></em></div>
-          </div>
-        </div>
-        <div class="pane" data-pane="fork">
-<pre><span class="c">// src/personal/index.tsx (git ignores it: yours alone)</span>
-<span class="k">export const</span> extensions = [{
-  id: <span class="s">'garden'</span>,
-  screens: [{ view: <span class="s">'ext:garden'</span>, label: <span class="s">'Garden'</span>,
-              icon: Sprout, tab: <span class="k">true</span>, Component: GardenScreen }],
-  widgets: {
-    <span class="s">'ext:watering'</span>: { title: <span class="s">'Watering today'</span>, icon: Droplets,
-      tone: <span class="s">'sage'</span>, defaultSize: <span class="s">'m'</span>, height: 3,
-      screen: <span class="s">'ext:garden'</span>, Component: WateringCard },
-  },
-}];
-<span class="c">// export-public.mjs keeps private folders out of anything you publish</span></pre>
-        </div>
-      </div>
-    </div>
-    <div class="cta" style="justify-content:center; margin-top: 56px"><a class="btn btn-solid" href="plugins.html">The plugin guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
   </div>
 </section>
 
-<section id="privacy" class="tint">
-  <div class="edge top"></div>
+<section id="privacy">
   <div class="wrap">
-    <div class="eyebrow rv">Private by design</div>
-    <h2 class="words">It's your assistant. It <span class="soft">stays yours.</span></h2>
+    <div class="eyebrow">Private by design</div>
+    <h2>It's your assistant. It stays yours.</h2>
     <div class="promises">
-      <div class="promise rv" style="--i:0"><h3>On your computer</h3><p>Settings, chats and keys stay in your user folder. The Brain lives in a folder you choose.</p></div>
-      <div class="promise rv" style="--i:1"><h3>Local where it counts</h3><p>Private messages are read only by local models, and secrets never go to the cloud.</p></div>
-      <div class="promise rv" style="--i:2"><h3>Nothing without your OK</h3><p>Sending, creating and running always wait for you to say yes.</p></div>
-      <div class="promise rv" style="--i:3"><h3>No telemetry</h3><p>It talks to the services you connect, and to nothing else.</p></div>
-    </div>
-    <div class="compare rv">
-      <table>
-        <thead><tr><th></th><th><span class="wm">Hollo<i>.</i></span></th><th>A typical cloud assistant</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Where it runs</th><td class="us" data-row="Where it runs">On your computer. Your phone connects to it privately.</td><td class="them" data-row="Where it runs">On the company's servers.</td></tr>
-          <tr><th scope="row">What it knows</th><td class="us" data-row="What it knows">Markdown pages in a folder you own and can edit.</td><td class="them" data-row="What it knows">Inside your account with the provider.</td></tr>
-          <tr><th scope="row">Models</th><td class="us" data-row="Models">Local ones, or the cloud keys you choose, picked per task.</td><td class="them" data-row="Models">The provider's own.</td></tr>
-          <tr><th scope="row">Private chats</th><td class="us" data-row="Private chats">Read on your computer by local models only.</td><td class="them" data-row="Private chats">Uploaded to be read.</td></tr>
-          <tr><th scope="row">Growing it</th><td class="us" data-row="Growing it">Plugins, MCP servers, or the code itself (MIT).</td><td class="them" data-row="Growing it">What the vendor ships.</td></tr>
-          <tr><th scope="row">Cost</th><td class="us" data-row="Cost">Free. You pay only for cloud models you choose to use.</td><td class="them" data-row="Cost">Usually a subscription.</td></tr>
-        </tbody>
-      </table>
+      <div class="promise"><h3>On your computer</h3><p>Settings, chats and keys stay in your user folder. The Brain lives in a folder you choose.</p></div>
+      <div class="promise"><h3>Local where it counts</h3><p>Private messages are read only by local models, and secrets never go to the cloud.</p></div>
+      <div class="promise"><h3>Nothing without your OK</h3><p>Sending, creating and running always wait for you to say yes.</p></div>
+      <div class="promise"><h3>No telemetry</h3><p>Hollo talks to the services you connect, and to nothing else.</p></div>
     </div>
   </div>
-  <div class="edge bottom"></div>
 </section>
 
-<section id="day-night" class="plain">
+<section id="start" class="start center">
   <div class="wrap">
-    <div class="eyebrow rv">Your colours, day and night</div>
-    <h2 class="words">Warm by day. <span class="soft">Soft by night.</span></h2>
-    <p class="lede rv">Pick a background in Settings. By day it is a bright gradient; at night the same colour turns deep and dark, lit by the companion’s lantern. This whole page follows along. Try one:</p>
-    <div class="palette-row rv" role="group" aria-label="Background colour"><button type="button" data-pal="ember" style="--sw: linear-gradient(160deg,#d5603b,#f19466 55%,#fbe1c8)"><i></i>Ember</button><button type="button" data-pal="rose" style="--sw: linear-gradient(160deg,#b3334a,#e4776f 55%,#fbe2d8)"><i></i>Rose</button><button type="button" data-pal="dusk" style="--sw: linear-gradient(160deg,#3d2b6e,#bb5c80 55%,#fde1ca)"><i></i>Dusk</button><button type="button" data-pal="sage" style="--sw: linear-gradient(160deg,#355c45,#6e9a72 55%,#eaf1de)"><i></i>Sage</button><button type="button" data-pal="ocean" style="--sw: linear-gradient(160deg,#1c4774,#4a86b4 55%,#e3eff8)"><i></i>Ocean</button></div>
-    <div class="split">
-      <figure class="rv-scale" style="--i:0">
-        <img data-shot="desk-today-light" src="images/themes/ember/desk-today-light.jpg" alt="Hollo by day" loading="lazy">
-        <figcaption class="lab"><b class="pal-name">Ember</b><span>Day</span></figcaption>
-      </figure>
-      <figure class="rv-scale" style="--i:1">
-        <img data-shot="desk-today-dark" src="images/themes/ember/desk-today-dark.jpg" alt="Hollo by night" loading="lazy">
-        <figcaption class="lab"><b class="pal-name">Ember</b><span>Night</span></figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
-
-<section id="phone" class="tint">
-  <div class="edge top"></div>
-  <div class="wrap phone">
-    <div class="phones">
-      <img class="rv" style="--i:0" data-shot="phone-home-light" src="images/themes/ember/phone-home-light.jpg" alt="Hollo on a phone by day" loading="lazy">
-      <img class="rv" style="--i:2" data-shot="phone-home-dark" src="images/themes/ember/phone-home-dark.jpg" alt="Hollo on a phone by night" loading="lazy">
-    </div>
-    <div>
-      <div class="eyebrow rv">On your phone</div>
-      <h2 class="words">In your pocket, <span class="soft">still on your computer.</span></h2>
-      <p class="lede rv">Your computer serves the app to your phone, privately. At home over Wi-Fi, anywhere with Tailscale. Nothing is opened to the internet, and no app store is involved.</p>
-      <ol class="steps">
-        <li class="rv" style="--i:1"><span class="n">1</span><div><b>Allow your phone</b><span>Settings → Phone pairing, then scan the QR code.</span></div></li>
-        <li class="rv" style="--i:2"><span class="n">2</span><div><b>Pair with a PIN</b><span>Six digits, once. Keys never leave the computer.</span></div></li>
-        <li class="rv" style="--i:3"><span class="n">3</span><div><b>Go anywhere with Tailscale</b><span>Sign in on both devices and turn on voice for the phone over private HTTPS.</span></div></li>
-      </ol>
-    </div>
-  </div>
-  <div class="edge bottom"></div>
-</section>
-
-<section id="start" class="start center on-grad">
-  <div class="sparks" aria-hidden="true">
-    <svg viewBox="0 0 48 48" style="--s:22px;--x:14%;--y:30%;--d:8s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:14px;--x:84%;--y:24%;--d:6s;--dl:-2s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:18px;--x:76%;--y:70%;--d:9s;--dl:-4s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-  </div>
-  <div class="wrap" style="position: relative; z-index: 2">
-    <h2 class="words">Say hello to <span class="wm">Hollo<i>.</i></span></h2>
-    <p class="lede rv">Free and open source under the MIT license. You need Node.js 20 or newer.</p>
-<pre class="rv-scale">git clone https://github.com/frenkelsergei-blip/hollo.git
+    <h2>Say hello to Hollo.</h2>
+    <p class="lede">Free and open source under the MIT license. You need Node.js 20 or newer.</p>
+<pre>git clone https://github.com/frenkelsergei-blip/hollo.git
 cd hollo
 npm install
 npm start</pre>
-    <div class="cta rv">
-      <a class="btn btn-solid" href="guide.html">User guide</a>
+    <div class="cta">
+      <a class="btn btn-solid" href="USER_GUIDE.md">User guide</a>
       <a class="btn btn-glass" href="https://github.com/frenkelsergei-blip/hollo">View on GitHub</a>
     </div>
   </div>
@@ -726,84 +446,12 @@ npm start</pre>
 
 <footer>
   <div class="wrap">
-    <span><span class="wm">Hollo<i>.</i></span> Open-source personal AI companion · MIT license</span>
-    <span class="links"><a href="guide.html">Guide</a><a href="plugins.html">Plugins</a><a href="https://github.com/frenkelsergei-blip/hollo">GitHub</a></span>
+    <span>Hollo · open source personal AI companion · MIT license</span>
+    <span><a href="USER_GUIDE.md">Guide</a><a href="PLUGINS.md">Plugins</a><a href="https://github.com/frenkelsergei-blip/hollo">GitHub</a></span>
   </div>
 </footer>
 
-<script src="assets/site.js"></script>
 <script src="assets/companion.js"></script>
-<script>
-  // Screenshots, parallax and the scroll story
-  (function () {
-    var root = document.documentElement;
-    var shot = document.getElementById('hero-shot');
-    HolloSite.onPaint(function (pal, night) {
-      shot.src = 'images/themes/' + pal + '/desk-today-' + (night ? 'dark' : 'light') + '.jpg';
-      document.querySelectorAll('img[data-shot]').forEach(function (img) { img.src = 'images/themes/' + pal + '/' + img.dataset.shot + '.jpg'; });
-      document.querySelectorAll('.pal-name').forEach(function (b) { b.textContent = pal.charAt(0).toUpperCase() + pal.slice(1); });
-    });
-
-    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var depthEls = document.querySelectorAll('[data-depth]');
-    var scene = document.getElementById('scene');
-    var beats = Array.prototype.slice.call(document.querySelectorAll('.beat'));
-    var clock = document.getElementById('clock'), clockT = document.getElementById('clock-t'), clockL = document.getElementById('clock-l');
-    var glow = scene.querySelector('.glow');
-    var notices = scene.querySelectorAll('.notice'), dots = scene.querySelectorAll('.steps-dots i');
-    var h1 = scene.querySelector('.hill.h1'), h2 = scene.querySelector('.hill.h2');
-    var current = 0;
-    var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
-    var smooth = function (a, b, v) { var t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-
-    function frame() {
-      var y = window.scrollY, vh = window.innerHeight;
-      // hero: paper hills and stars part at different speeds; the app tilts flat as it rises
-      if (!reduced && y < vh * 1.5) depthEls.forEach(function (el) { el.style.transform = 'translate3d(0,' + (y * parseFloat(el.dataset.depth)).toFixed(1) + 'px,0)'; });
-      var r = shot.getBoundingClientRect();
-      var t = reduced ? 0 : clamp((r.top - vh * 0.25) / (vh * 0.6), 0, 1);
-      shot.style.setProperty('--tilt', (t * 16).toFixed(2));
-
-      // the day: 0 at the first beat, 1 at the last
-      var a = beats[0].getBoundingClientRect(), b = beats[beats.length - 1].getBoundingClientRect();
-      var mobile = window.innerWidth <= 980;
-      var focus = mobile ? 72 + 380 + (vh - 452) * 0.5 : vh * 0.55;
-      var p = clamp((focus - (a.top + a.height / 2)) / ((b.top + b.height / 2) - (a.top + a.height / 2)), 0, 1);
-      var night = smooth(0.72, 0.95, p), dusk = smooth(0.4, 0.72, p) * (1 - night);
-      var s = clamp(p / 0.85, 0, 1);
-      scene.style.setProperty('--night', night.toFixed(3));
-      scene.style.setProperty('--dusk', dusk.toFixed(3));
-      scene.classList.toggle('dark', night > 0.5);
-      var sw = scene.clientWidth, sh = scene.clientHeight;
-      glow.style.transform = 'translate3d(' + (sw * (0.18 + s * 0.64)).toFixed(1) + 'px,' + (sh * (0.62 - Math.sin(Math.PI * s) * 0.34 + s * 0.14)).toFixed(1) + 'px,0)';
-      if (!reduced) { h1.style.transform = 'translate3d(' + (-p * 18).toFixed(1) + 'px,0,0)'; h2.style.transform = 'translate3d(' + (p * 12).toFixed(1) + 'px,0,0)'; }
-      var idx = Math.min(beats.length - 1, Math.floor(p * beats.length * 0.999));
-      if (idx !== current) {
-        current = idx;
-        beats.forEach(function (el, i) { el.classList.toggle('on', i === idx); });
-        notices.forEach(function (n, i) { n.classList.toggle('on', i === idx); n.classList.toggle('past', i < idx); });
-        dots.forEach(function (d, i) { d.classList.toggle('on', i === idx); });
-        clock.classList.add('swap');
-        clearTimeout(frame.t);
-        frame.t = setTimeout(function () { clockT.textContent = beats[idx].dataset.t; clockL.textContent = beats[idx].dataset.l; clock.classList.remove('swap'); }, 300);
-      }
-    }
-    var queued = false;
-    function onScroll() { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; frame(); }); } }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    frame();
-
-    // plugin ways: tabs
-    var tabs = document.querySelectorAll('.tabs [role=tab]');
-    tabs.forEach(function (t) {
-      t.addEventListener('click', function () {
-        tabs.forEach(function (o) { o.setAttribute('aria-selected', String(o === t)); });
-        document.querySelectorAll('.pane').forEach(function (p) { p.classList.toggle('on', p.dataset.pane === t.dataset.pane); });
-      });
-    });
-  })();
-</script>
 <script>
   // The live companion: a little scripted conversation, a hop when tapped, and the cast to try on
   (function () {
@@ -818,12 +466,6 @@ npm start</pre>
     if (!buddy || !host.querySelector('canvas')) return; // the still picture stays
     setTimeout(function () { host.classList.add('ready'); }, 300);
     window.__hollo = buddy;
-    // the contact shadow and the floor's bounce light take the palette's colour
-    HolloSite.onPaint(function () {
-      var cs = getComputedStyle(root);
-      var rgb = function (v) { return cs.getPropertyValue(v).replace(/\s+/g, ''); };
-      if (buddy.tint) buddy.tint(rgb('--shade'), rgb('--bounce'));
-    });
 
     var run = 0;
     var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
@@ -865,8 +507,8 @@ npm start</pre>
     }
     if (!buddy.live.reduced) loop();
 
-    // A voice in English when you tap a character, like the app speaks. Recorded clips first; the
-    // browser's own voices only as a fallback (nothing is sent anywhere).
+    // A voice in English when you tap a character, like the app speaks. Uses the browser's own voices
+    // (nothing is sent anywhere); each character gets its own pitch and pace.
     var synth = window.speechSynthesis;
     var sndBtn = document.getElementById('snd');
     var soundOn = true;
@@ -904,6 +546,8 @@ npm start</pre>
       if (synth.paused) synth.resume();
     }
     if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = function () {};
+    // Each character's own recorded lines (assets/voices/<name>-<n>.mp3, line 0 = its hello). The
+    // browser's voice above is only the fallback when a clip can't play.
     var lines = {"Hollo": ["Hi, I'm Hollo!", "Hehe, that tickles!", "Hello there!", "Boop!", "Oh! You found me.", "I'm here if you need me."], "Moss": ["Hi, I'm Moss.", "Oh, hello, friend.", "Easy now, I'm a little sleepy.", "Hm? Need something?", "A royal boop. Very nice.", "Take a breath. We've got this."], "Nori": ["Hi, I'm Nori!", "Eee, that tickles!", "Hug time?", "Hehe, hi hi!", "You're my favourite!", "Boop right back!"], "Pixel": ["Hey, I'm Pixel!", "Beep boop, got it!", "Ooh, what are we listening to?", "Ha! Nice tap.", "Level up!", "I'm all ears. Well, headphones."], "Plum": ["Hello, I'm Plum.", "Oh! That's cosy.", "Shall we make some tea?", "Hello, lovely.", "Mm, that tickles a little.", "Warm and snug, just how I like it."], "Professor": ["Good day. I'm the Professor.", "Ah! A most excellent tap.", "Hm, fascinating.", "Shall we look into it together?", "Splendid, simply splendid.", "Do mind the glasses, please."], "Zip": ["Yo! I'm Zip!", "Whoa, zippy!", "Let's go, let's go!", "Too cool for school!", "Boop! Ha!", "Antennae tingling!"]};
     var clip = null;
     function playLine(i) {
@@ -921,7 +565,9 @@ npm start</pre>
     }
     function randomLine() { var n = (lines[name] || lines.Hollo).length; return playLine(1 + Math.floor(Math.random() * (n - 1))); }
 
-    host.addEventListener('pointerdown', function () { buddy.poke(); });
+    host.addEventListener('pointerdown', function () {
+      buddy.poke();
+    });
     // the line itself on click: iOS lets a page speak only inside a click/tap, not on pointerdown
     host.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('#snd')) return;
@@ -934,7 +580,7 @@ npm start</pre>
         name = f.dataset.preset;
         cast.forEach(function (g) { g.setAttribute('aria-pressed', String(g === f)); });
         buddy.wear(name);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.querySelector('.hero').scrollIntoView({ behavior: 'smooth' });
         var hello = playLine(0);
         setTimeout(function () { buddy.poke(); interrupt([['say', hello, 1800]]); }, 500);
       }
@@ -945,6 +591,35 @@ npm start</pre>
     new MutationObserver(function () {
       if (root.dataset.theme === 'night') host.setAttribute('data-night', ''); else host.removeAttribute('data-night');
     }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
+</script>
+<script>
+  (function () {
+    var root = document.documentElement;
+    var label = document.getElementById('theme-label');
+    var shot = document.getElementById('hero-shot');
+    function paint() {
+      var night = root.dataset.theme === 'night';
+      label.textContent = night ? 'Day' : 'Night';
+      var pal = root.dataset.palette || 'ember';
+      shot.src = 'images/themes/' + pal + '/desk-today-' + (night ? 'dark' : 'light') + '.jpg';
+      document.querySelectorAll('img[data-shot]').forEach(function (img) { img.src = 'images/themes/' + pal + '/' + img.dataset.shot + '.jpg'; });
+      document.querySelectorAll('.pal-name').forEach(function (b) { b.textContent = pal.charAt(0).toUpperCase() + pal.slice(1); });
+      document.querySelectorAll('[data-pal]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.pal === pal)); });
+    }
+    document.querySelectorAll('[data-pal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        root.dataset.palette = b.dataset.pal;
+        try { localStorage.setItem('hollo-site-palette', b.dataset.pal); } catch (e) {}
+        paint();
+      });
+    });
+    document.getElementById('theme').addEventListener('click', function () {
+      root.dataset.theme = root.dataset.theme === 'night' ? 'day' : 'night';
+      try { localStorage.setItem('hollo-site-theme', root.dataset.theme); } catch (e) {}
+      paint();
+    });
+    paint();
   })();
 </script>
 </body>

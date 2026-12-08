@@ -299,7 +299,8 @@
 
 /* The screens inside the panel follow the companion's palette (warm paper by day, espresso at night),
    whatever the app theme is, so the panel and the chat read as one design. */
-.cmp-panel {
+/* (setup's sheet shares the same paper) */
+.cmp-panel, .ob-sheet {
   --bg-root: #fcf6ef; --bg-panel: #fffaf4; --bg-panel-hover: #f5ebdf; --bg-input: #fffaf4; --panel-base: #fffaf4;
   --paper: #fcf6ef; --surface: #fffaf4; --ink: #2a1d15; --muted: #7d6c60; --rule: rgba(60, 35, 20, 0.11);
   --text-primary: #2a1d15; --text-secondary: #6f5f53; --text-muted: #9a887a;
@@ -311,7 +312,7 @@
   --font-display: var(--cmp-serif); --font-display-weight: 600;
   background: var(--bg-root); color: var(--text-primary);
 }
-.cmp-app[data-night] .cmp-panel {
+.cmp-app[data-night] :is(.cmp-panel, .ob-sheet) {
   --bg-root: #1d1513; --bg-panel: #261c19; --bg-panel-hover: #2f2420; --bg-input: #261c19; --panel-base: #261c19;
   --paper: #1d1513; --surface: #261c19; --ink: #f5e7d6; --muted: #ad9786; --rule: rgba(255, 225, 190, 0.1);
   --text-primary: #f5e7d6; --text-secondary: #bba795; --text-muted: #8c7868;

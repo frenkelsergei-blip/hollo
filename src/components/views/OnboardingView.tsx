@@ -20,6 +20,7 @@ import {
   Volume2,
   MessageCircle,
   Check,
+  ArrowRight,
 } from 'lucide-react';
 import type {
   CompanionLook,
@@ -30,10 +31,11 @@ import type {
   VoiceSettings,
 } from '../../types/hollo';
 import { Character } from '../Character';
-import { HolloLogo } from '../HolloMark';
 import { CompanionPicker } from '../settings/CompanionPicker';
+import { HolloMark } from '../HolloMark';
+import { paletteStyle } from '../companion/palettes';
 import { DEFAULT_COMPANION } from '../avatar/companion/looks';
-import { normalizeAppearance } from '../../utils/themeColors';
+import { normalizeAppearance, resolveMode } from '../../utils/themeColors';
 import { AssistantNameContext, assistantNameOf } from '../../utils/assistantName';
 import { useWakeWord } from '../../hooks/useWakeWord';
 import { playEarcon } from '../../hooks/useVoice';
@@ -94,12 +96,10 @@ const Row: React.FC<{ icon: React.ReactNode; tone: string; title: string; detail
   </div>
 );
 
-function prefersDark(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-}
-
 /** Setup's "Hey <name>" step: turn the wake phrase on and check that it hears you, right here. */
-const WakeTest: React.FC<{ self: string; voice: VoiceSettings }> = ({ self, voice }) => {
+export type WakePhase = 'off' | 'listening' | 'heard';
+
+const WakeTest: React.FC<{ self: string; voice: VoiceSettings; onPhase?: (p: WakePhase) => void }> = ({ self, voice, onPhase }) => {
   const bridge = window.hollo;
   const phrase = voice.wakePhrase?.trim() || (/[a-z]/i.test(self) ? `Hey ${self}` : 'Hey Hollo');
   const [phase, setPhase] = useState<'idle' | 'downloading' | 'testing'>('idle');
@@ -149,6 +149,10 @@ const WakeTest: React.FC<{ self: string; voice: VoiceSettings }> = ({ self, voic
     }
     setPhase('testing');
   };
+
+  // Tell setup what the test is doing, so the companion can listen along and cheer when it hears you
+  const shownPhase: WakePhase = heard ? 'heard' : phase === 'testing' && wake.state === 'listening' ? 'listening' : 'off';
+  useEffect(() => onPhase?.(shownPhase), [shownPhase, heard, onPhase]);
 
   if (!voice.wakeWord || phase === 'idle') {
     return (
@@ -273,6 +277,23 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       setVoiceNote('The voice preview isn’t available right now — you can try it later in Settings → Voice.');
     }
   };
+  // The companion reacts: a little bounce when you choose something, listening during the "Hey" test
+  const [pulse, setPulse] = useState(0);
+  const pulseTimer = useRef<number | undefined>(undefined);
+  const react = () => {
+    window.clearTimeout(pulseTimer.current);
+    setPulse((n) => n + 1);
+    pulseTimer.current = window.setTimeout(() => setPulse(0), 1100);
+  };
+  useEffect(() => () => window.clearTimeout(pulseTimer.current), []);
+  const [wakePhase, setWakePhase] = useState<WakePhase>('off');
+  const charStatus: OrbStatus =
+    status !== 'idle' ? status : wakePhase === 'listening' ? 'listening' : pulse ? 'speaking' : 'idle';
+  const onWakePhase = React.useCallback((p: WakePhase) => {
+    setWakePhase(p);
+    if (p === 'heard') react();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const statusLabel =
     status === 'speaking' ? `${self} is speaking` : status === 'thinking' ? `${self} is getting ready` : 'Ready to listen';
 
@@ -309,12 +330,13 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       return;
     }
     titleRef.current?.focus({ preventScroll: true });
-    titleRef.current?.closest('.ob-shell')?.scrollTo({ top: 0 });
+    titleRef.current?.closest('.ob-sheet__scroll')?.scrollTo({ top: 0 });
   }, [step]);
 
   // ---- Theme (day / night) ----
+  // Same rule as the main window: an explicit choice wins, 'auto'/'system' follow the resolved mode
   const mode = state.appearance?.mode;
-  const dark = mode === 'dark' || ((mode === 'auto' || mode === 'system') && prefersDark());
+  const dark = resolveMode(mode) === 'dark';
   const toggleTheme = () => void bridge?.updateAppearance({ mode: dark ? 'light' : 'dark' });
 
   // ---- Apps ----
@@ -330,27 +352,10 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const localCount = enabledModels.filter((m) => m.tier === 'local').length;
   const cloudCount = enabledModels.length - localCount;
 
-  const stage = (compact = false, talk = true) => (
-    <div className={`ob-stage${compact ? ' ob-stage--compact' : ''}`}>
-      <Character
-        status={status}
-        companion={look}
-        className="ob-stage__buddy"
-        onClick={talk ? () => void playSample() : undefined}
-      />
-      {talk && (
-        <span className="ob-status" data-tone={status} aria-live="polite">
-          <i />
-          {statusLabel}
-        </span>
-      )}
-    </div>
-  );
-
   const COPY: Record<StepKey, [string, string, string]> = {
     welcome: ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
     you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you and where you live — I use it for greetings, weather and anything “near me”.'],
-    name: ['Name your assistant', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
+    name: ['Name your companion', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
     apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
     features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
@@ -361,7 +366,17 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const [eyebrow, title, detail] = COPY[key];
 
   let content: React.ReactNode = null;
-  if (key === 'welcome') content = stage();
+  if (key === 'welcome')
+    content = (
+      <div className="ob-welcome">
+        <ul className="ob-promises">
+          <li><span className="ob-glyph ob-glyph--rose"><Sparkles {...IC} /></span>Keeps track of the details: messages, plans, the things you care about.</li>
+          <li><span className="ob-glyph ob-glyph--sage"><ShieldCheck {...IC} /></span>Runs on this computer. You decide what it can read.</li>
+          <li><span className="ob-glyph ob-glyph--lilac"><Mic {...IC} /></span>Type or talk, in English or in Hebrew.</li>
+        </ul>
+        <p className="ob-note">About two minutes. Everything here can be changed later in Settings.</p>
+      </div>
+    );
   if (key === 'you')
     content = (
       <div className="ob-form">
@@ -399,12 +414,6 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   if (key === 'name')
     content = (
       <>
-        <div className="ob-stage ob-stage--compact">
-          <Character status="idle" companion={look} className="ob-stage__buddy" />
-          <span className="ob-bubble" dir="auto">
-            Hi, I’m <b>{self}</b>.
-          </span>
-        </div>
         <div className="ob-naming">
           {/* The name set like the board's wordmarks: serif, with the accent full stop */}
           <div className="studio-name-mark ob-name-mark" dir="auto" aria-hidden>
@@ -412,15 +421,15 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
             <span>.</span>
           </div>
           <label className="ob-field ob-field--center">
-            <span className="ob-sr">Assistant name</span>
+            <span className="ob-sr">Companion name</span>
             <input
               className="ob-name-input"
               value={assistantName}
               maxLength={24}
-              onChange={(e) => setAssistantName(e.target.value)}
+              onChange={(e) => { setAssistantName(e.target.value); react(); }}
               placeholder="Hollo"
               dir="auto"
-              aria-label="Assistant name"
+              aria-label="Companion name"
               autoFocus
             />
           </label>
@@ -437,12 +446,9 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     );
   if (key === 'character')
     content = (
-      <>
-        {stage(true, false)}
-        <div className="ob-picker">
-          <CompanionPicker look={look} onChange={pickLook} />
-        </div>
-      </>
+      <div className="ob-picker">
+        <CompanionPicker look={look} onChange={pickLook} />
+      </div>
     );
   if (key === 'apps')
     content = (
@@ -554,57 +560,130 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       </div>
     );
 
-  if (key === 'wake') content = <WakeTest self={self} voice={voice} />;
+  if (key === 'wake') content = <WakeTest self={self} voice={voice} onPhase={onWakePhase} />;
+
+  // What the companion says beside the sheet, step by step
+  const chosenPolicy = policies.find((p) => {
+    const m = p.id === 'privacy_strict' ? 'local_only' : p.id === 'cloud_only' ? 'cloud_only' : 'auto';
+    return state.modelRoutingMode === m && (m !== 'auto' || state.routingPolicy === p.id);
+  });
+  const firstName = userName.trim().split(/\s+/)[0];
+  const BUBBLE: Record<StepKey, string> = {
+    welcome: `Hi! I’m ${self}. Let’s get you set up.`,
+    you: firstName ? `Nice to meet you, ${firstName}!` : 'What should I call you?',
+    name: `Hi, I’m ${self}.`,
+    character: 'How do I look?',
+    apps: 'I only read what you let me.',
+    features: 'Pick what helps. You can change it any time.',
+    models: chosenPolicy ? `${chosenPolicy.title} it is.` : 'Private, or powerful? Your call.',
+    voice: status === 'speaking' ? '' : 'Tap me to hear my voice.',
+    wake:
+      wakePhase === 'heard'
+        ? 'I heard you!'
+        : wakePhase === 'listening'
+        ? `I’m listening. Say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`
+        : 'Want to try calling me?',
+  };
+  const bubble = BUBBLE[key];
 
   const isMac = typeof navigator !== 'undefined' && !(window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__ && /Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform || navigator.userAgent);
 
   return (
     <AssistantNameContext.Provider value={self}>
-      <main className="ob-shell" id="main-content">
+      <main
+        className="cmp-app ob-setup"
+        id="main-content"
+        data-night={dark ? 'true' : undefined}
+        data-step={key}
+        style={paletteStyle(state.appearance?.canvas, dark)}
+      >
         <header className={`ob-top orion-drag${isMac ? ' ob-top--mac' : ''}`}>
-          <span className="ob-logo">
-            <HolloLogo />
-          </span>
+          {/* The app is always Hollo; only the companion carries the name you choose */}
+          <div className="cmp-brand ob-brand">
+            <HolloMark size={30} color="currentColor" />
+            <span className="cmp-word">
+              Hollo<i>.</i>
+            </span>
+          </div>
           <div className="ob-top__actions orion-no-drag">
-            <button type="button" className="ob-btn ob-btn--quiet" onClick={() => void finish()}>
+            <button type="button" className="ob-ghost" onClick={() => void finish()}>
               Skip for now
             </button>
-            <button type="button" className="ob-icon-btn" aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Switch to day' : 'Switch to night'} onClick={toggleTheme}>
-              {dark ? <Sun size={19} strokeWidth={1.6} /> : <Moon size={19} strokeWidth={1.6} />}
+            <button type="button" className="ob-ghost ob-ghost--icon" aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Switch to day' : 'Switch to night'} onClick={toggleTheme}>
+              {dark ? <Sun size={20} strokeWidth={1.6} /> : <Moon size={20} strokeWidth={1.6} />}
             </button>
           </div>
         </header>
 
-        <form
-          className={`ob-card ob-card--${key}`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (last) void finish();
-            else go(step + 1);
-          }}
-        >
-          <div className="ob-steps" role="progressbar" aria-label={`Step ${step + 1} of ${STEPS.length}`} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
-            {STEPS.map((s, i) => (
-              <i key={s} className={i <= step ? 'is-reached' : undefined} />
-            ))}
-          </div>
-          <p className="ob-eyebrow">{eyebrow}</p>
-          <h1 ref={titleRef} tabIndex={-1} dir="auto">
-            {title}
-          </h1>
-          <p className="ob-subhead">{detail}</p>
-          {content}
-          <div className="ob-actions">
-            {step > 0 && (
-              <button type="button" className="ob-btn" onClick={() => go(step - 1)}>
-                Back
-              </button>
+        <div className="ob-body">
+          {/* The companion stands on its lit floor beside the setup, and reacts to what you pick */}
+          <section className="ob-scene">
+            {bubble && (
+              <p key={bubble} className="ob-say" dir="auto" aria-live="polite">
+                {bubble}
+              </p>
             )}
-            <button type="submit" className="ob-btn ob-btn--primary">
-              {last ? 'Open Hollo' : 'Continue'}
-            </button>
-          </div>
-        </form>
+            <div className="ob-buddy" title={`Tap to hear ${self}`}>
+              <Character status={charStatus} companion={look} onClick={() => void playSample()} className="ob-buddy__char" />
+              <span className="cmp-nametag ob-nametag" aria-hidden>
+                <span className="cmp-nametag__name" dir="auto">
+                  {self}
+                </span>
+                <svg className="cmp-nametag__arrow" viewBox="0 0 60 44" fill="none">
+                  <path d="M54 6C40 4 22 10 12 30" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                  <path d="M6 24l6 7 8-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            </div>
+          </section>
+
+          <form
+            className={`ob-sheet ob-sheet--${key}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (last) void finish();
+              else go(step + 1);
+            }}
+          >
+            <div className="ob-sheet__scroll">
+              <div className="ob-progress">
+                <div className="ob-steps" role="progressbar" aria-label={`Step ${step + 1} of ${STEPS.length}`} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}>
+                  {STEPS.map((s, i) => (
+                    <i key={s} data-at={i < step ? 'done' : i === step ? 'now' : undefined} />
+                  ))}
+                </div>
+                <span className="ob-progress__count">
+                  {step + 1} of {STEPS.length}
+                </span>
+              </div>
+              <p className="ob-eyebrow">{eyebrow}</p>
+              <h1 ref={titleRef} tabIndex={-1} dir="auto">
+                {title}
+              </h1>
+              <p className="ob-subhead">{detail}</p>
+              {/* any choice in the step makes the companion react */}
+              <div
+                className="ob-content"
+                onClickCapture={(e) => {
+                  if ((e.target as HTMLElement).closest('button, [role="switch"], [role="radio"], summary')) react();
+                }}
+              >
+                {content}
+              </div>
+            </div>
+            <div className="ob-actions">
+              {step > 0 && (
+                <button type="button" className="ob-btn ob-btn--soft" onClick={() => go(step - 1)}>
+                  Back
+                </button>
+              )}
+              <button type="submit" className="ob-btn ob-btn--primary">
+                {last ? 'Open Hollo' : 'Continue'}
+                <ArrowRight size={18} strokeWidth={2} />
+              </button>
+            </div>
+          </form>
+        </div>
       </main>
     </AssistantNameContext.Provider>
   );
