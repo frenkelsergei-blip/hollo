@@ -158,7 +158,7 @@ const AssistantNameRow: React.FC<{ state: HolloAppState }> = ({ state }) => {
     }
   };
   return (
-    <Row title="Assistant name" hint="What should your assistant be called? It answers to this name and uses it when it talks about itself." wide>
+    <Row title="Your companion’s name" hint="The app stays Hollo; your companion can have any name. It answers to it, and you wake it with “Hey” and its name. Leave it as Hollo if you like." wide>
       <form
         className="st-namefield"
         onSubmit={(e) => {
@@ -174,7 +174,7 @@ const AssistantNameRow: React.FC<{ state: HolloAppState }> = ({ state }) => {
           className="st-input st-input--name"
           dir="auto"
           maxLength={32}
-          aria-label="Assistant name"
+          aria-label="Your companion’s name"
           placeholder="Hollo"
           value={value}
           onFocus={() => (focused.current = true)}

@@ -252,7 +252,7 @@ export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text
         </div>
       )}
       {loading && !data ? (
-        <div className="proj-grid" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <div key={i} className="proj-card proj-card--ghost" />)}</div>
+        <div className="proj-grid" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <div key={i} className="proj-card proj-card--ghost"><i /><i /><i /></div>)}</div>
       ) : projects.length === 0 && !error ? (
         <p className="proj-muted">{q ? 'No project matches.' : 'No projects yet. Set your projects folder in Settings → Brain.'}</p>
       ) : (

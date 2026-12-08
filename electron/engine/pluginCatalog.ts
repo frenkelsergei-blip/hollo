@@ -1,68 +1,24 @@
 /**
- * Ready-made plugins that ship with Hollo as templates (Settings → Plugins → Available). Installing
- * one writes it to ~/.hollo/plugins like any plugin you add, so it can be turned off, edited or
- * uninstalled. Pure data, shared by the Mac and the windows; every entry is checked by the tests.
+ * The plugin store: ready-made plugins you can add (Settings → Plugins → Plugin store). Installing
+ * one writes it to ~/.hollo/plugins like any plugin you add, so it can be turned off or uninstalled.
+ * More come as pull requests: add an entry here (docs/PLUGINS.md). Pure data, shared by the Mac and
+ * the windows; every entry is checked by the tests.
  */
 export interface CatalogEntry {
-  /** Shown in "Choose your features" during setup */
-  setup?: boolean;
+  /** Suggested to you ("Because you follow AI in Discover") when you follow one of these Discover
+   *  topics or have one of these connections on */
+  suggestFor?: { topics?: string[]; connectors?: string[] };
   manifest: Record<string, unknown>;
 }
 
 export const PLUGIN_CATALOG: CatalogEntry[] = [
   {
-    setup: true,
-    manifest: {
-      apiVersion: 1,
-      id: 'discover-tech',
-      name: 'Discover: tech',
-      description: 'Adds tech, AI, coding and gaming stories to Discover.',
-      version: '1.0.0',
-      discoverTopics: ['Tech', 'AI', 'Coding', 'Gaming'],
-    },
-  },
-  {
-    setup: true,
-    manifest: {
-      apiVersion: 1,
-      id: 'discover-sports',
-      name: 'Discover: sports',
-      description: 'Adds sports headlines, the Champions League and transfer news to Discover, beyond the teams you follow.',
-      version: '1.0.0',
-      discoverTopics: ['Sports', 'Champions League', 'Football transfers'],
-    },
-  },
-  {
-    setup: true,
-    manifest: {
-      apiVersion: 1,
-      id: 'discover-world',
-      name: 'Discover: world',
-      description: 'Adds world news, international relations and space to Discover.',
-      version: '1.0.0',
-      discoverTopics: ['World news', 'International relations', 'Space technology'],
-    },
-  },
-  {
-    setup: true,
-    manifest: {
-      apiVersion: 1,
-      id: 'discover-science',
-      name: 'Discover: science',
-      description: 'Adds science, health research and climate stories to Discover.',
-      version: '1.0.0',
-      discoverTopics: [
-        { label: 'Science', query: 'science discovery research study', terms: ['science', 'study', 'research', 'scientists', 'מדע', 'מחקר'] },
-        { label: 'Health research', query: 'medical research breakthrough', terms: ['medical', 'health', 'disease', 'treatment', 'רפואה', 'בריאות'] },
-        { label: 'Climate', query: 'climate change energy', terms: ['climate', 'emissions', 'renewable', 'אקלים'] },
-      ],
-    },
-  },
-  {
+    suggestFor: { topics: ['Tech', 'AI', 'Coding', 'Startups', 'Programming', 'Open-source AI', 'AI agents'] },
     manifest: {
       apiVersion: 1,
       id: 'hacker-news',
       name: 'Hacker News',
+      icon: 'newspaper',
       description: 'Search Hacker News from chat, and add startup and programming stories to Discover.',
       version: '1.0.0',
       discoverTopics: [
@@ -84,6 +40,7 @@ export const PLUGIN_CATALOG: CatalogEntry[] = [
       apiVersion: 1,
       id: 'wikipedia',
       name: 'Wikipedia',
+      icon: 'book',
       description: 'Look things up on Wikipedia from chat: search articles and read their summaries.',
       version: '1.0.0',
       http: {
@@ -99,3 +56,17 @@ export const PLUGIN_CATALOG: CatalogEntry[] = [
 ];
 
 export const catalogEntry = (id: string) => PLUGIN_CATALOG.find((e) => e.manifest.id === id);
+
+/**
+ * The Discover topic packs (Tech news, Sports news, World news, Science news) are gone: following a
+ * topic is part of Discover itself (Discover → Follow a topic), so a topic never shows up both as
+ * "in Discover" and as something to install. Kept here so an installed pack can be carried over
+ * once: its topics become topics you follow, and its file moves to ~/.hollo/plugins-retired.
+ */
+export const RETIRED_TOPIC_PACKS: Array<{ id: string; name: string; topics: string[] }> = [
+  { id: 'discover-tech', name: 'Tech news', topics: ['Tech', 'AI', 'Coding', 'Gaming'] },
+  { id: 'discover-sports', name: 'Sports news', topics: ['Sports', 'Champions League', 'Football transfers'] },
+  { id: 'discover-world', name: 'World news', topics: ['World news', 'International relations', 'Space technology'] },
+  { id: 'discover-science', name: 'Science news', topics: ['Science', 'Health research', 'Climate'] },
+];
+

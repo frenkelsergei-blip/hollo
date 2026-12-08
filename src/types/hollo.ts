@@ -55,6 +55,8 @@ export type NavView =
   | 'automations'
   /** Background watches ("tell me when…") */
   | 'watches'
+  /** Every plugin screen as an icon grid, to open or pin to the panel's tabs */
+  | 'plugins'
   | 'knowledge'
   | 'system'
   /** Settings → Messages (WhatsApp & Telegram) */
@@ -64,7 +66,9 @@ export type NavView =
   /** A Settings section opened from Help ("settings:plugins") */
   | `settings:${string}`
   /** A screen an extension adds (see src/extensions.ts) */
-  | `ext:${string}`;
+  | `ext:${string}`
+  /** The screen of a plugin you added (its manifest "screen") */
+  | `plugin:${string}`;
 
 export interface ModelConfig {
   id: string;
@@ -414,6 +418,10 @@ export interface MemoryItem {
 
 export interface AppearanceSettings {
   hiddenNavigation?: NavView[];
+  /** Plugin screens pinned to the panel's tabs (at most PIN_LIMIT); unset = the plugins' own default */
+  pinnedTabs?: NavView[];
+  /** The menu-bar widget: Hollo's suggestions there (default on) and the shortcuts in its footer (default: all) */
+  widget?: { suggestions?: boolean; shortcuts?: string[] };
   /** Font id — see FONT_OPTIONS in the renderer (rubik, heebo, orbitron, …) */
   font: string;
   /** Text scale, 0.9–1.2 */
@@ -591,7 +599,7 @@ export interface SystemTelemetry {
   tailscaleIp?: string;
 }
 
-export type TtsProviderId = 'auto' | 'azure' | 'edge' | 'elevenlabs' | 'openai' | 'gemini' | 'voicestudio' | 'system';
+export type TtsProviderId = 'auto' | 'kokoro' | 'azure' | 'edge' | 'elevenlabs' | 'openai' | 'gemini' | 'voicestudio' | 'system';
 export type SpeechLang = 'he' | 'en';
 export type SignatureKind =
   | 'wake'
@@ -603,6 +611,23 @@ export type SignatureKind =
   | 'call_open'
   | 'done'
   | 'error';
+
+export type LocalModelId = 'kokoro' | 'wakeword';
+export interface LocalModelStatus {
+  id: LocalModelId;
+  installed: boolean;
+  sizeMb: number;
+  /** 0..1 while downloading */
+  progress?: number;
+  error?: string;
+}
+export interface WakeStartResult {
+  ok: boolean;
+  phrases?: string[];
+  rejected?: string[];
+  /** 'off' | 'not-installed' | a message */
+  error?: string;
+}
 
 export interface VoiceSettings {
   ttsEnabled: boolean;
@@ -637,6 +662,14 @@ export interface VoiceSettings {
   /** A speech-to-text server with the OpenAI API (/v1/audio/transcriptions), used when local Whisper isn't running */
   sttServerUrl?: string;
   sttServerModel?: string;
+  /** Kokoro (offline English voice): a voice id to use instead of the character's own ('' = the character's) */
+  kokoroVoice?: string;
+  /** Listen for the wake phrase ("Hey Hollo") whenever the app is open and idle. Off by default */
+  wakeWord?: boolean;
+  /** The wake phrase(s), comma-separated; empty = "Hey <assistant name>" */
+  wakePhrase?: string;
+  /** How readily the wake phrase fires: 'strict' (fewer false starts) to 'easy' (hears softer voices) */
+  wakeSensitivity?: 'strict' | 'normal' | 'easy';
 }
 
 export type WidgetType =
@@ -656,6 +689,8 @@ export type WidgetType =
   | 'memory'
   | 'connections'
   | 'clock'
+  /** Coming up: every connected calendar together */
+  | 'calendar'
   /** A card an extension adds (see electron/extensions.ts, src/extensions.ts) */
   | `ext:${string}`;
 
@@ -731,6 +766,8 @@ export interface HomeLayout {
   widgets: HomeWidget[];
   dashboardVersion?: number;
   phoneOrder?: string[];
+  /** Set once the dashboard was edited after Coming up arrived (until then it shows by default) */
+  calendarChosen?: boolean;
 }
 
 export type PersonaStyle = 'companion' | 'jarvis' | 'friendly' | 'minimal';
@@ -957,6 +994,14 @@ export interface HolloAppState {
   connectorEnabled: Record<string, boolean>;
   /** Plugins you turned on or off (Settings → Plugins); missing = the plugin's default */
   plugins?: Record<string, boolean>;
+  /** Per plugin: may Hollo bring up its things in the chat (absent = yes) */
+  pluginSuggestions?: Record<string, boolean>;
+  /** Icons you picked for plugins (Settings → Plugins), by plugin id */
+  pluginIcons?: Record<string, string>;
+  /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
+  pluginsRemoved?: string[];
+  /** The Discover topic packs were carried over into topics you follow */
+  topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
   customConnectors: CustomConnectorDefinition[];
 }
@@ -973,11 +1018,16 @@ export interface StreamEvent {
 export interface HolloBridge {
   getState: () => Promise<HolloAppState>;
   setPluginEnabled: (id: string, enabled: boolean) => Promise<HolloAppState>;
+  setPluginSuggests: (id: string, on: boolean) => Promise<HolloAppState>;
+  setPluginIcon: (id: string, icon: string | null) => Promise<HolloAppState>;
+  setBuiltinInstalled: (id: string, installed: boolean) => Promise<HolloAppState>;
+  pluginScreen: (id: string) => Promise<string | null>;
+  runPluginAction: (id: string, action: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; summary: string; data?: unknown; error?: string }>;
   listPlugins: () => Promise<PluginList>;
   reloadPlugins: () => Promise<boolean>;
   openPluginsFolder: () => Promise<string>;
   draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
-  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
   uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
   /** Help: this computer's platform and the coding agents installed */
@@ -1046,6 +1096,16 @@ export interface HolloBridge {
   /** Stop a reply that is being written (it isn't saved) */
   cancelMessage?: (requestId: string) => Promise<void>;
   sttStatus?: () => Promise<LocalWhisperStatus>;
+  localModelsStatus?: () => Promise<Record<LocalModelId, LocalModelStatus>>;
+  localModelDownload?: (id: LocalModelId) => Promise<LocalModelStatus | null>;
+  localModelRemove?: (id: LocalModelId) => Promise<LocalModelStatus | null>;
+  onLocalModelProgress?: (cb: (ev: LocalModelStatus) => void) => () => void;
+  /** "Hey Hollo": start/stop the spotter; audio is 16 kHz mono, ~100 ms per call */
+  wakeStart?: () => Promise<WakeStartResult>;
+  wakeReset?: () => Promise<void>;
+  wakeStop?: () => Promise<void>;
+  wakeAudio?: (samples: Float32Array) => void;
+  onWakeHeard?: (cb: (ev: { phrase: string }) => void) => () => void;
   sttRestart?: () => Promise<LocalWhisperStatus>;
   updateRoutingPolicy: (policy: RoutingPolicy) => Promise<HolloAppState>;
   setModelRoutingMode: (mode: ModelRoutingMode) => Promise<ModelRoutingMode>;
@@ -1163,4 +1223,6 @@ export interface PluginList {
   plugins: import('../../electron/engine/plugins').PluginStatus[];
   errors: Array<{ file: string; id?: string; name?: string; reason: string }>;
   folder: string;
+  /** Topics Discover follows now (profile, Brain, packs that are on), to tell which packs add something */
+  discoverTopics?: string[];
 }

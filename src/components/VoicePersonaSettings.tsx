@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, AlertCircle, Loader2, Play, Volume2 } from 'lucide-react';
-import { LocalWhisperStatus, HolloAppState, PersonaSettings, TtsProviderId, VoiceSettings } from '../types/hollo';
+import { LocalModelId, LocalModelStatus, LocalWhisperStatus, HolloAppState, PersonaSettings, TtsProviderId, VoiceSettings } from '../types/hollo';
+import { CHARACTER_VOICES, KOKORO_VOICES } from '../../electron/voice/kokoroVoices';
 import { Switch } from './ui';
 import { assistantNameOf } from '../utils/assistantName';
 
@@ -28,7 +29,8 @@ const EN_VOICES = [
 ];
 
 const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
-  { id: 'auto', label: 'Auto (recommended)', hint: 'Azure when connected, otherwise free Edge voices' },
+  { id: 'auto', label: 'Auto (recommended)', hint: 'English: the local Kokoro voice once it’s downloaded. Hebrew: Azure when connected, otherwise free Edge voices.' },
+  { id: 'kokoro', label: 'Kokoro (local, English)', hint: 'Free and offline, a voice for each character. English only: Hebrew replies use Azure or Edge.' },
   { id: 'azure', label: 'Azure Speech', hint: 'Official Microsoft neural voices · free F0 tier' },
   { id: 'edge', label: 'Edge neural voices', hint: 'Same voices, free, no key — unofficial endpoint' },
   { id: 'elevenlabs', label: 'ElevenLabs', hint: 'Most expressive, but the free tier (~10 min/month) runs out fast when every reply uses it. Ignores speed and pitch, and uses one voice for Hebrew and English.' },
@@ -88,6 +90,160 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
         </button>
       )}
     </Row>
+  );
+};
+
+/** Download state of the offline models (Kokoro voice, wake word), refreshed while one downloads */
+function useLocalModels() {
+  const [models, setModels] = useState<Partial<Record<LocalModelId, LocalModelStatus>>>({});
+  useEffect(() => {
+    let alive = true;
+    void window.hollo?.localModelsStatus?.().then((m) => { if (alive) setModels(m); }).catch(() => undefined);
+    const off = window.hollo?.onLocalModelProgress?.((st) => setModels((cur) => ({ ...cur, [st.id]: st })));
+    return () => { alive = false; off?.(); };
+  }, []);
+  const download = async (id: LocalModelId) => {
+    setModels((cur) => ({ ...cur, [id]: { ...(cur[id] || { id, installed: false, sizeMb: 0 }), progress: 0, error: undefined } }));
+    const st = await window.hollo?.localModelDownload?.(id).catch((err: unknown) => ({ id, installed: false, sizeMb: 0, error: String(err) }));
+    if (st) setModels((cur) => ({ ...cur, [id]: st }));
+    return st;
+  };
+  const remove = async (id: LocalModelId) => {
+    const st = await window.hollo?.localModelRemove?.(id);
+    if (st) setModels((cur) => ({ ...cur, [id]: st }));
+  };
+  return { models, download, remove };
+}
+
+function modelChip(st: LocalModelStatus | undefined): { text: string; tone: string } {
+  if (!st) return { text: 'Checking…', tone: '' };
+  if (st.progress !== undefined) return { text: `Downloading ${Math.round(st.progress * 100)}%`, tone: '' };
+  if (st.installed) return { text: 'Ready', tone: 'st-chip--sage' };
+  return { text: 'Not downloaded', tone: '' };
+}
+
+/** Kokoro (offline English voice) and "Hey Hollo" (offline wake word) */
+const OnThisComputer: React.FC<{ state: HolloAppState; name: string; onTry: () => void; setVoice: (patch: Partial<VoiceSettings>) => void }> = ({ state, name, onTry, setVoice }) => {
+  const voice = state.voice;
+  const { models, download, remove } = useLocalModels();
+  const kokoro = models.kokoro;
+  const wakeModel = models.wakeword;
+  const preset = state.appearance?.companion?.preset || 'Hollo';
+  const own = CHARACTER_VOICES[preset] || CHARACTER_VOICES.Hollo;
+  const ownLabel = KOKORO_VOICES.find((v) => v.id === own.voice)?.label.split(' (')[0] || own.voice;
+  const [phrase, setPhrase] = useState(voice.wakePhrase || '');
+  useEffect(() => setPhrase(voice.wakePhrase || ''), [voice.wakePhrase]);
+  const defaultPhrase = /[a-z]/i.test(name) ? `Hey ${name}` : 'Hey Hollo';
+  const remote = Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+  const kChip = modelChip(kokoro);
+  const wChip = modelChip(wakeModel);
+
+  // The phone's settings: these models live on the computer and are managed there
+  if (remote) return null;
+
+  const toggleWake = async (on: boolean) => {
+    setVoice({ wakeWord: on });
+    // The spotter is small (17 MB): fetch it right away rather than asking for a second click
+    if (on && wakeModel && !wakeModel.installed && wakeModel.progress === undefined) await download('wakeword');
+  };
+
+  return (
+    <section className="st-panel">
+      <div className="st-head">
+        <h2>On this computer</h2>
+      </div>
+      <p className="st-desc">Free voice features that run offline. Nothing you say leaves this computer.</p>
+      <div className="st-list mt-1">
+        <Row
+          title={<span className="inline-flex items-center gap-2 flex-wrap">Local English voice<span className={`st-chip ${kChip.tone}`}>{kChip.text}</span></span>}
+          hint={
+            kokoro?.error
+              ? `Download failed: ${kokoro.error}`
+              : `Kokoro, an open voice model. Each character speaks with its own voice, like on the website. Hebrew replies keep using ${voice.ttsProvider === 'azure' || state.credentials.azureSpeechKey ? 'Azure' : 'the Edge voices'}.`
+          }
+        >
+          {kokoro?.installed ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="st-btn st-btn--quiet" onClick={onTry}>
+                <Volume2 strokeWidth={1.6} />
+                Try
+              </button>
+              <button type="button" className="st-btn st-btn--quiet" onClick={() => void remove('kokoro')}>
+                Remove
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="st-btn"
+              disabled={kokoro?.progress !== undefined}
+              onClick={() =>
+                void download('kokoro').then((st) => {
+                  // Downloading it means "use it": English goes to Kokoro, Hebrew stays on Azure/Edge
+                  if (st?.installed && (voice.ttsProvider === 'azure' || voice.ttsProvider === 'edge')) setVoice({ ttsProvider: 'auto' });
+                })
+              }
+            >
+              {kokoro?.progress !== undefined ? <Loader2 className="animate-spin" strokeWidth={1.8} /> : null}
+              Download ({kokoro?.sizeMb || 334} MB)
+            </button>
+          )}
+        </Row>
+        {kokoro?.installed && (
+          <Row title="Kokoro voice" hint={`${preset} speaks as ${ownLabel}. Pick another voice to use it for every character.`}>
+            <Select
+              label="Kokoro voice"
+              value={voice.kokoroVoice || ''}
+              options={[{ id: '', label: `${preset}’s own (${ownLabel})` }, ...KOKORO_VOICES.map((v) => ({ id: v.id, label: v.label }))]}
+              onChange={(v) => setVoice({ kokoroVoice: v })}
+            />
+          </Row>
+        )}
+        {(
+          <>
+            <Row
+              title={<span className="inline-flex items-center gap-2 flex-wrap">“{phrase.trim() || defaultPhrase}”{voice.wakeWord && <span className={`st-chip ${wChip.tone}`}>{wChip.text}</span>}</span>}
+              hint={
+                wakeModel?.error
+                  ? `Download failed: ${wakeModel.error}`
+                  : `Say it to start talking, no click needed. ${name} listens only for this phrase, on this computer, and keeps no recording. Your microphone stays on while ${name} is open, so the system shows its mic indicator.`
+              }
+            >
+              <Switch checked={Boolean(voice.wakeWord)} onChange={(v) => void toggleWake(v)} />
+            </Row>
+            {voice.wakeWord && (
+              <>
+                <Row title="Wake phrase" hint="Two or more English words. Separate several phrases with commas.">
+                  <input
+                    className="st-input"
+                    value={phrase}
+                    placeholder={defaultPhrase}
+                    onChange={(e) => setPhrase(e.target.value)}
+                    onBlur={() => phrase.trim() !== (voice.wakePhrase || '') && setVoice({ wakePhrase: phrase.trim() })}
+                    aria-label="Wake phrase"
+                  />
+                </Row>
+                <Row title="Sensitivity" hint="Strict starts by mistake less often. Easy hears quieter or faster speech, but may also react to similar words.">
+                  <div className="st-seg" role="radiogroup" aria-label="Wake phrase sensitivity">
+                    {(
+                      [
+                        { id: 'strict', label: 'Strict' },
+                        { id: 'normal', label: 'Normal' },
+                        { id: 'easy', label: 'Easy' },
+                      ] as const
+                    ).map((o) => (
+                      <button key={o.id} type="button" role="radio" aria-checked={(voice.wakeSensitivity || 'normal') === o.id} onClick={() => setVoice({ wakeSensitivity: o.id })}>
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </section>
   );
 };
 
@@ -357,6 +513,8 @@ export const VoicePersonaSettings: React.FC<Props> = ({ state, onTestVoice, part
               </Row>
             </div>
           </section>
+
+          <OnThisComputer state={state} name={name} onTry={() => onTestVoice(sampleEn)} setVoice={(patch) => void setVoice(patch)} />
 
           {/* ---------- Cloud voices ---------- */}
           <section className="st-panel">

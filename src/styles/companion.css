@@ -183,9 +183,9 @@
 .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy { --bh: 172px; width: 158px; margin: 0 -10px -20px -66px; }
 .cmp-app[data-panel][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 190px; margin-left: -66px; }
 .cmp-ask { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 84px; margin-bottom: 0; padding: 0 16px 0 34px; border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 244, 235, 0.93), rgba(255, 236, 222, 0.87)); border: 1px solid rgba(255, 255, 255, 0.75); color: var(--glass-ink); backdrop-filter: blur(18px);
+  background: linear-gradient(180deg, rgba(255, 244, 235, 0.93), rgba(255, 236, 222, 0.87)); border: 1px solid rgba(255, 255, 255, 0.75); color: var(--glass-ink);
   box-shadow: 0 26px 50px -28px rgba(150, 44, 8, 0.5), 0 4px 12px -6px rgba(150, 44, 8, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9); }
-.cmp-app[data-night] .cmp-ask { background: linear-gradient(180deg, rgba(62, 42, 36, 0.82), rgba(46, 30, 27, 0.8)); border-color: rgba(255, 190, 120, 0.22);
+.cmp-app[data-night] .cmp-ask { background: linear-gradient(180deg, rgba(62, 42, 36, 0.96), rgba(46, 30, 27, 0.95)); border-color: rgba(255, 190, 120, 0.22);
   box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 220, 180, 0.08); }
 .cmp-ask input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: 400 25px var(--cmp-sans); color: var(--glass-ink); }
 .cmp-ask input::placeholder { color: var(--glass-ink); opacity: 0.62; }
@@ -222,7 +222,6 @@
 .cmp-menu em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 600; background: var(--cmp-accent); color: #fff; border-radius: 999px; padding: 1px 8px; }
 .cmp-panel__close { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--text-secondary, var(--cmp-muted)); margin: 0 -10px 0 8px; flex: none; }
 /* the panel's pages read at the concept's size */
-.cmp-app:not(.cmp-app--phone) .cmp-panel__body { zoom: 1.12; }
 .cmp-panel__close:hover { background: var(--bg-panel-hover, var(--cmp-paper-2)); }
 .cmp-panel__body { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .cmp-panel__body > * { flex: 1; min-height: 0; }
@@ -361,6 +360,10 @@
   color: #ffb54d !important; box-shadow: inset 0 1px 0 rgba(255, 220, 170, 0.28), inset 0 0 0 1px rgba(255, 180, 100, 0.22), 0 0 22px -4px rgba(255, 140, 40, 0.45); }
 .cmp-app[data-night] .cmp-ask__mic svg { filter: drop-shadow(0 0 6px rgba(255, 160, 60, 0.75)); }
 .cmp-ask__mic[data-on] { color: #fff !important; background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--cmp-accent) 70%, white), var(--cmp-accent)) !important; }
+/* Listening, talking or in a call: the mic is a Stop button (filled square on the accent) */
+.cmp-app .cmp-ask__mic[data-stop] { color: #fff !important; background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--cmp-accent) 70%, white), var(--cmp-accent)) !important; }
+.cmp-app[data-night] .cmp-ask__mic[data-stop] { color: #2a170b !important; }
+.cmp-app .cmp-ask__mic[data-stop] svg { filter: none; }
 
 /* phone: every panel is a tab in one swipeable row (no drop-down) */
 .cmp-tabs__count { font-style: normal; font-size: 11px; font-weight: 600; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--cmp-accent); color: #fff; margin-inline-start: 4px; }
@@ -498,3 +501,209 @@ html[data-host='win32'] .cmp-top__actions,
 html[data-host='linux'] .cmp-top__actions { margin-top: 26px; }
 html[data-host='win32'] .cmp-panel__top,
 html[data-host='linux'] .cmp-panel__top { margin-top: 18px; }
+
+/* ------------------------------------------- Plugins: every plugin screen in one grid ------------------------------------------- */
+.cmp-plugins { overflow-y: auto; padding: 34px 40px 48px; }
+.cmp-app--phone .cmp-plugins { padding: 22px 20px 48px; }
+.cmp-plugins__empty { color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-plugins__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.cmp-app--phone .cmp-plugins__grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.cmp-plugins__tile { position: relative; display: flex; flex-direction: column; border-radius: 22px; background: var(--bg-panel, var(--cmp-paper-2)); border: 1px solid var(--border-subtle, var(--cmp-rule)); transition: transform .15s, box-shadow .15s; }
+.cmp-plugins__tile:hover { transform: translateY(-2px); box-shadow: 0 18px 34px -24px rgba(90, 25, 5, .45); }
+.cmp-plugins__open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px 18px 6px; text-align: left; }
+.cmp-plugins__open b { font: 600 19px/1.15 var(--cmp-serif); letter-spacing: -0.01em; }
+.cmp-plugins__desc { font-size: 13px; line-height: 1.4; color: var(--text-secondary, var(--cmp-muted)); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cmp-plugins__icon { position: relative; width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: #fff; margin-bottom: 4px;
+  background: linear-gradient(160deg, var(--g2, var(--cmp-accent)), var(--cmp-accent)); box-shadow: 0 10px 22px -12px var(--cmp-accent); }
+.cmp-plugins__icon em { position: absolute; top: -6px; right: -8px; font-style: normal; font-size: 12px; font-weight: 700; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center;
+  background: #fff; color: var(--cmp-accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.cmp-plugins__pin { align-self: flex-start; margin: 4px 12px 14px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  color: var(--text-secondary, var(--cmp-muted)); border: 1px solid var(--border-subtle, var(--cmp-rule)); transition: background .15s, color .15s; }
+.cmp-plugins__pin:hover:not(:disabled) { color: var(--text-primary, var(--cmp-ink)); background: var(--bg-panel-hover, var(--cmp-paper)); }
+.cmp-plugins__pin[data-on] { color: var(--cmp-accent); border-color: var(--cmp-accent); }
+.cmp-plugins__pin:disabled { opacity: .45; cursor: default; }
+.cmp-plugins__more { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.cmp-plugins__more button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 500; border: 1px dashed var(--border-subtle, var(--cmp-rule)); color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-plugins__more button:hover { color: var(--text-primary, var(--cmp-ink)); border-style: solid; }
+
+/* Routines | Watches: one tab, two lists */
+.cmp-panel__body > .cmp-subtabs { flex: none; display: flex; gap: 6px; padding: 18px 40px 0; }
+.cmp-app--phone .cmp-panel__body > .cmp-subtabs { padding: 14px 20px 0; }
+.cmp-subtabs button { padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--text-secondary, var(--cmp-muted)); border: 1px solid var(--border-subtle, var(--cmp-rule)); }
+.cmp-subtabs button[data-on] { color: var(--cmp-accent-ink, #fff); background: var(--cmp-accent); border-color: var(--cmp-accent); }
+.cmp-app[data-night] .cmp-subtabs button[data-on] { color: #1b1210; }
+
+/* a pinned Needs you shows its count on the tab; when it's in Plugins, More gets a dot */
+.cmp-tabs__badge { font-style: normal; font-size: 11px; font-weight: 700; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--cmp-accent); color: #fff; margin-left: 2px; }
+.cmp-more__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cmp-accent); display: inline-block; margin-left: 2px; }
+
+/* ---------- Desktop side panel: one calm type scale ----------
+   The screens were drawn for a full window; inside the ~800px panel their display titles and figures
+   crowded the cards (cut-off words, three cramped columns). The phone keeps its own scale (phone.css). */
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body {
+  --panel-title: 2.15rem;
+  --panel-h2: 1.4rem;
+}
+html:root .cmp-app:not(.cmp-app--phone) .cmp-panel__body .orion-page-title { font-size: var(--panel-title); line-height: 1.08; letter-spacing: -0.015em; }
+html:root .cmp-app:not(.cmp-app--phone) .cmp-panel__body .orion-page-subtitle { font-size: 0.9rem; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .st-tabhead h2 { font-size: 1.75rem; }
+html:root .cmp-app:not(.cmp-app--phone) .cmp-panel__body :is(.st-head h2, .st-head h3, .s2-title, .cx-head h2, .auto-head h2, .brain-section-head h2) { font-size: var(--panel-h2); line-height: 1.15; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .dash-figure__value { font-size: clamp(1.35rem, 2.2vw, 1.8rem); }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .dash-figure__value[data-accent='true'],
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .dash-glance-body > .dash-figure__value[data-accent='true'] { font-size: 2rem; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .dash-sys__val { font-size: 1.35rem; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .s2-pin b { font-size: 2.2rem; letter-spacing: 0.12em; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .st-layout { grid-template-columns: 186px minmax(0, 1fr); }
+/* A chosen menu item or tab is shown by its tint, not by a focus ring around it */
+.st-menu__item:focus-visible, .cmp-panel__top button:focus-visible, .cmp-panel__top button:focus { outline: none !important; box-shadow: none !important; }
+.st-menu__item:focus:not(:focus-visible), .cmp-panel__top button:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.st-menu__item[aria-current='page']:focus-visible { box-shadow: none; }
+/* Personalities: two calm columns; characters: names never break mid-word */
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .st-personas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body .st-persona__name { font-size: 1.3rem; }
+.st-preset strong { overflow-wrap: normal; font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-ask__mic, .cmp-ask__send { align-self: center; margin-block: 0; }
+.cmp-ask__mic svg, .cmp-ask__send svg { display: block; }
+
+/* Smooth edges on 1x screens. The lit edge of the night glass was a 1.3px masked ring and the glass
+   used backdrop-filter: on a non-Retina display Chromium draws both with stair-stepped rounded
+   corners. A real 1px border with a gradient (padding-box/border-box) is anti-aliased everywhere. */
+.cmp-app[data-night] :is(.cmp-chip, .cmp-ask) { backdrop-filter: none; }
+.cmp-app[data-night] :is(.cmp-chip, .cmp-ask)::after { content: none; }
+.cmp-app[data-night] .cmp-ask {
+  border: 1px solid transparent !important;
+  background:
+    linear-gradient(180deg, #3d2a24, #2e1f1b) padding-box,
+    linear-gradient(118deg, rgba(255, 196, 120, 0.8) 0%, rgba(255, 160, 80, 0.3) 28%, rgba(255, 150, 70, 0.12) 55%, rgba(255, 170, 90, 0.26) 80%, rgba(255, 196, 120, 0.55) 100%) border-box !important; }
+.cmp-app[data-night] .cmp-chip {
+  border: 1px solid transparent !important;
+  background:
+    linear-gradient(180deg, #45302a, #34241f) padding-box,
+    linear-gradient(118deg, rgba(255, 196, 120, 0.7) 0%, rgba(255, 160, 80, 0.28) 30%, rgba(255, 150, 70, 0.1) 60%, rgba(255, 180, 100, 0.4) 100%) border-box !important; }
+.cmp-app[data-night] .cmp-ask:focus-within { background:
+    linear-gradient(180deg, #43302a, #33231e) padding-box,
+    linear-gradient(118deg, rgba(255, 196, 120, 1) 0%, rgba(255, 160, 80, 0.5) 40%, rgba(255, 196, 120, 0.7) 100%) border-box !important; }
+/* the mic sits centred in the pill, the same distance from the edge as from the top */
+.cmp-app:not(.cmp-app--phone) .cmp-ask { padding-inline-end: 9px; }
+
+/* Inside the panel beside the chat, headings are sized to the panel, not to the whole window
+   (the screens size them with vw for the full-width layout, which made them oversized here).
+   Concept: a 40px serif page title, 20-24px section headings, compact cards. */
+.cmp-app:not(.cmp-app--phone) .cmp-panel__body { container-type: inline-size; }
+html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-title { font-size: clamp(32px, 4.6cqi, 42px); line-height: 1.04; }
+html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-bottom: 4px; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .discover-carousel-head h2 { font-size: 22px; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .discover-feature h3 { font-size: clamp(20px, 2.9cqi, 27px); line-height: 1.15; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .discover-page-head h1 { font-size: clamp(32px, 4.6cqi, 42px); }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .discover-article h1 { font-size: clamp(24px, 3.6cqi, 34px); }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .dash-figure__value { font-size: clamp(22px, 3cqi, 30px); }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .brain-story__name { font-size: clamp(26px, 3.8cqi, 36px); }
+
+/* Family (and every screen built on the paper panels): in the panel beside the chat the cards stack
+   in one column when two don't fit, with the concept's 22px section headings. */
+@container (max-width: 960px) {
+  .fh-panels { grid-template-columns: minmax(0, 1fr); }
+}
+.cmp-app:not(.cmp-app--phone) .cmp-panel .cx-head h2 { font-size: 22px; line-height: 1.15; }
+
+/* Panel tabs: the concept's quiet row, small enough to hold the fixed tabs, three pinned plugin
+   screens and More on a laptop-width panel */
+.cmp-app:not(.cmp-app--phone) :is(.cmp-tabs > button, .cmp-more > button) { height: 58px; padding: 0 12px; font-size: 16.5px; }
+.cmp-app:not(.cmp-app--phone) :is(.cmp-tabs > button, .cmp-more > button)[data-on]::after { left: 8px; right: 8px; }
+/* More's menu opens under its button, kept inside the panel */
+.cmp-app:not(.cmp-app--phone) .cmp-menu { left: auto; right: 0; }
+
+/* Desktop: the panel's text a notch smaller (the screens are sized in rem, made for a full window).
+   Headings inside settings and cards follow the concept: 22-26px serif, not 40px. */
+
+/* No focus boxes inside fields or on chosen items: a field shows focus with its own border, a chosen
+   item with its fill. (Keyboard focus on buttons and links still gets a ring.) */
+.cmp-app :is(input, textarea, select):focus-visible { outline: none !important; box-shadow: none !important; }
+.cmp-app :is(.st-menu__item, .cmp-tabs > button, .cmp-more > button, .cmp-menu button, .s2-seg button, .cmp-subtabs button, [role='tab']):focus:not(:focus-visible) { outline: none; }
+.cmp-app :is(.st-menu__item, .cmp-tabs > button, .cmp-more > button, .s2-seg button, [role='tab'])[aria-current='page'],
+.cmp-app :is(.st-menu__item, .s2-seg button, [role='tab'])[aria-pressed='true'] { outline: none; }
+.cmp-app :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea, select):focus-visible { border-color: color-mix(in srgb, var(--cmp-accent) 70%, transparent); }
+
+/* Appearance: the four modes in one row */
+.cmp-app:not(.cmp-app--phone) .cmp-panel .st-themes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Your companion: the presets in one even row, names on one line */
+.cmp-app:not(.cmp-app--phone) .cmp-panel .st-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .st-preset { min-width: 0; padding: 6px 4px 8px; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel .st-preset strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cmp-app .cmp-panel .st-preset[aria-pressed='true'] { border-color: transparent; }
+/* Chosen background: a small check on the swatch, no ring around it */
+.cmp-swatches i { position: relative; outline: none !important; }
+.cmp-swatches button[aria-checked='true'] i::after { content: '✓'; position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--cmp-sans, sans-serif); font-style: normal; background: rgba(255, 255, 255, 0.92); color: #2a1d15; }
+/* The companion's name, handwritten beside it with a little arrow pointing at it */
+.cmp-nametag { position: absolute; left: 73%; top: 30%; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; color: var(--on-grad, #fff7ef); }
+.cmp-nametag__name { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 26px; font-weight: 500; line-height: 1; white-space: nowrap; transform: rotate(-6deg); margin-left: 26px; text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
+.cmp-nametag__arrow { width: 46px; height: 34px; margin-top: 2px; opacity: 0.9; }
+.cmp-app[data-night] .cmp-nametag { color: #ffd9a8; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag { left: 70%; top: 9%; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__name { font-size: 19px; margin-left: 20px; font-weight: 500; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__arrow { width: 32px; height: 24px; }
+.cmp-app--phone .cmp-nametag { left: 71%; top: 14%; }
+.cmp-app--phone .cmp-nametag__name { font-size: 20px; margin-left: 20px; }
+.cmp-app--phone .cmp-nametag__arrow { width: 32px; height: 24px; }
+
+/* ---------- Focus, hover and chosen: one rule for the whole app ----------
+   No rings or frames when you click something: no focus outlines, and a chosen item never gets a
+   border. Chosen = a clear fill; hover = a visible tint. Night uses light tints, strong enough to see
+   on the dark panels (the day values were near invisible there). */
+.cmp-app {
+  --hl-hover: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --hl-chosen: #fff;
+  --hl-chosen-ink: var(--text-primary);
+  --hl-chosen-shadow: 0 1px 4px rgba(53, 39, 26, 0.16);
+}
+.cmp-app[data-night] {
+  --hl-hover: rgba(255, 236, 214, 0.1);
+  --hl-chosen: rgba(255, 228, 200, 0.2);
+  --hl-chosen-ink: #fff4e8;
+  --hl-chosen-shadow: none;
+}
+.cmp-app :focus-visible,
+.cmp-app :focus { outline: none !important; }
+.cmp-app :is(input, textarea, select):focus-visible,
+.cmp-app :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea, select):focus { box-shadow: none !important; border-color: var(--rule, var(--border-subtle)); }
+.cmp-app :is(.dash-card--glance, .proj-card, .brain-row--item, .auto-row__main, .discover-carousel *, .discover-page *):focus-visible { box-shadow: none; }
+
+/* Segmented controls (Mine / Family, Claude Code / Codex / Local model, every switch of options) */
+.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button { border-color: transparent !important; transition: background-color 0.15s, color 0.15s; }
+.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button:not([aria-pressed='true']):not([aria-checked='true']):not([data-on]):hover { background: var(--hl-hover); color: var(--text-primary); }
+.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button:is([aria-pressed='true'], [aria-checked='true'], [data-on]) {
+  background: var(--hl-chosen) !important; color: var(--hl-chosen-ink) !important; box-shadow: var(--hl-chosen-shadow) !important; }
+.cmp-app[data-night] :is(.cx-segmented, .s2-seg, .proj-tools) { background: rgba(0, 0, 0, 0.22); border-color: rgba(255, 228, 200, 0.1); }
+
+/* Chosen pills and cards: a fill, never a frame */
+.cmp-app :is(.st-theme, .st-mainlook, .st-preset, .st-voice, .st-persona, .st-pill, .dash-chip, .brain-map__node, .ob-suggest button, .fh-who > button, .cmp-plugins__pin):is([aria-pressed='true'], [aria-checked='true'], [data-on='true'], [data-on]) {
+  border-color: transparent !important; box-shadow: none !important; }
+.cmp-app[data-night] :is(.st-theme, .st-mainlook, .st-preset, .st-voice, .st-persona, .st-pill, .dash-chip, .fh-who > button):is([aria-pressed='true'], [aria-checked='true'], [data-on='true']) {
+  background: color-mix(in srgb, var(--accent-primary) 26%, transparent) !important; color: #ffd9b0 !important; }
+.cmp-app :is(.st-swatch, .st-dot)[aria-pressed='true'] { box-shadow: none; position: relative; }
+.cmp-app :is(.st-swatch, .st-dot)[aria-pressed='true']::after { content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--cmp-sans, sans-serif); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+
+/* Hover that you can see at night: ghost buttons, rows, menu items, links in lists */
+.cmp-app[data-night] .orion-btn--ghost:hover:not(:disabled) { background: var(--hl-hover); color: #fff4e8; }
+.cmp-app :is(.today-list button, .st-menu__item, .cmp-menu button, .fh-event-row, .dash-inline-btn):hover { background: var(--hl-hover); }
+.cmp-app[data-night] .dash-card--glance:not([data-editing='true']):hover { background: color-mix(in srgb, var(--bg-panel) 88%, #fff 5%); }
+.cmp-app .dash-inline-btn { margin-top: 6px; padding: 6px 10px; border-radius: 9px; font-size: 0.82rem; font-weight: 600; color: var(--accent-primary); }
+
+/* Phone tab bar: the same quiet row as on the computer, dots between the tabs, a little air at the
+   edges; tabs that don't fit go into More (CompanionPanel), so it never scrolls or squeezes */
+.cmp-app--phone .cmp-tabs { justify-content: flex-start; column-gap: 4px; padding: 0 2px; }
+.cmp-app--phone :is(.cmp-tabs > button, .cmp-more > button) { height: 48px; padding: 0 6px; font-size: 14.5px; gap: 3px; }
+.cmp-app--phone .cmp-more > button svg { width: 14px; height: 14px; }
+.cmp-app--phone .cmp-tabs > button + button::before,
+.cmp-app--phone .cmp-tabs > .cmp-more::before { display: block; left: -4px; }
+
+/* ---------- Tab row: airy on both. The dots are their own items (CompanionPanel), so they always sit
+   halfway between two tabs. Computer: up to 7 items with room between them; phone: up to 5, spread
+   over the whole width. ---------- */
+.cmp-tabs > button + button::before, .cmp-tabs > .cmp-more::before { content: none !important; display: none !important; }
+.cmp-tabs__sep { flex: none; color: var(--text-tertiary, var(--cmp-muted)); opacity: 0.8; font-size: 15px; line-height: 1; user-select: none; pointer-events: none; }
+.cmp-app:not(.cmp-app--phone) .cmp-tabs { justify-content: space-between; column-gap: 4px; }
+.cmp-app:not(.cmp-app--phone) :is(.cmp-tabs > button, .cmp-more > button) { padding: 0 8px; font-size: 15.5px; }
+.cmp-app--phone .cmp-tabs { justify-content: space-between; column-gap: 0; padding: 0 4px; }
+.cmp-app--phone :is(.cmp-tabs > button, .cmp-more > button) { padding: 0 4px; }
+.cmp-app--phone :is(.cmp-tabs > button, .cmp-more > button)[data-on]::after { left: 4px; right: 4px; }

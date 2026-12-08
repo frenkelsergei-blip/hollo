@@ -35,6 +35,8 @@ import { CompanionPicker } from '../settings/CompanionPicker';
 import { DEFAULT_COMPANION } from '../avatar/companion/looks';
 import { normalizeAppearance } from '../../utils/themeColors';
 import { AssistantNameContext, assistantNameOf } from '../../utils/assistantName';
+import { useWakeWord } from '../../hooks/useWakeWord';
+import { playEarcon } from '../../hooks/useVoice';
 
 const IC = { size: 18, strokeWidth: 1.6 } as const;
 
@@ -69,8 +71,11 @@ const POLICIES: Array<{ id: RoutingPolicy | 'cloud_only'; title: string; detail:
   { id: 'frontier_max', title: 'Best quality', detail: 'Prefer the strongest cloud models for the most accurate answers.', icon: <Cloud {...IC} />, tone: 'lilac' },
 ];
 
-type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'features' | 'models' | 'voice';
-const STEPS: StepKey[] = ['welcome', 'you', 'name', 'character', 'apps', 'features', 'models', 'voice'];
+type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'features' | 'models' | 'voice' | 'wake';
+const ALL_STEPS: StepKey[] = ['welcome', 'you', 'name', 'character', 'apps', 'features', 'models', 'voice', 'wake'];
+// "Hey <name>" listens with this computer's microphone: not a step on the phone
+const IS_REMOTE = typeof window !== 'undefined' && Boolean((window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+const STEPS: StepKey[] = IS_REMOTE ? ALL_STEPS.filter((s) => s !== 'wake') : ALL_STEPS;
 
 const Toggle: React.FC<{ on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }> = ({ on, label, onChange, disabled }) => (
   <button type="button" className="ob-switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
@@ -92,6 +97,124 @@ const Row: React.FC<{ icon: React.ReactNode; tone: string; title: string; detail
 function prefersDark(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 }
+
+/** Setup's "Hey <name>" step: turn the wake phrase on and check that it hears you, right here. */
+const WakeTest: React.FC<{ self: string; voice: VoiceSettings }> = ({ self, voice }) => {
+  const bridge = window.hollo;
+  const phrase = voice.wakePhrase?.trim() || (/[a-z]/i.test(self) ? `Hey ${self}` : 'Hey Hollo');
+  const [phase, setPhase] = useState<'idle' | 'downloading' | 'testing'>('idle');
+  const [progress, setProgress] = useState(0);
+  const [problem, setProblem] = useState('');
+  const [heard, setHeard] = useState(0);
+  const [waitedLong, setWaitedLong] = useState(false);
+  const sensitivity = voice.wakeSensitivity || 'normal';
+
+  const wake = useWakeWord({
+    enabled: phase === 'testing' && Boolean(voice.wakeWord),
+    busy: false,
+    // A new round after each success, so it can be tried again
+    configKey: `${self}|${voice.wakePhrase || ''}|${sensitivity}|${heard}`,
+    onWake: (take) => {
+      take();
+      playEarcon('listen');
+      setHeard((n) => n + 1);
+    },
+  });
+
+  // Nothing heard for a while: offer the easier setting
+  useEffect(() => {
+    setWaitedLong(false);
+    if (phase !== 'testing' || wake.state !== 'listening') return;
+    const t = window.setTimeout(() => setWaitedLong(true), 12_000);
+    return () => window.clearTimeout(t);
+  }, [phase, wake.state, heard, sensitivity]);
+
+  useEffect(() => bridge?.onLocalModelProgress?.((st) => {
+    if (st.id === 'wakeword' && st.progress !== undefined) setProgress(st.progress);
+  }), [bridge]);
+
+  const start = async () => {
+    if (!bridge?.updateVoice) return;
+    setProblem('');
+    await bridge.updateVoice({ wakeWord: true });
+    const models = await bridge.localModelsStatus?.().catch(() => null);
+    if (models && !models.wakeword.installed) {
+      setPhase('downloading');
+      const st = await bridge.localModelDownload?.('wakeword').catch((err: unknown) => ({ installed: false, error: String(err) }));
+      if (!st?.installed) {
+        setPhase('idle');
+        setProblem(`The download didn’t finish${st && 'error' in st && st.error ? ` (${st.error})` : ''}. You can try again later in Settings → Voice.`);
+        return;
+      }
+    }
+    setPhase('testing');
+  };
+
+  if (!voice.wakeWord || phase === 'idle') {
+    return (
+      <div className="ob-voice">
+        <span className="ob-glyph ob-glyph--rose ob-glyph--lg">
+          <Mic size={22} strokeWidth={1.6} />
+        </span>
+        <div className="ob-voice__controls">
+          <button type="button" className="ob-btn ob-btn--primary" onClick={() => void start()}>
+            Turn on and try it
+          </button>
+          {voice.wakeWord && (
+            <button type="button" className="ob-btn" onClick={() => void bridge?.updateVoice({ wakeWord: false })}>
+              Turn off
+            </button>
+          )}
+        </div>
+        <p className="ob-note ob-note--tight">
+          {problem ||
+            `${self} listens only for “${phrase}”, on this computer, and keeps no recording. Your microphone stays on while ${self} is open. You can skip this and turn it on later in Settings → Voice.`}
+        </p>
+      </div>
+    );
+  }
+
+  const listening = phase === 'testing' && wake.state === 'listening';
+  return (
+    <div className="ob-voice">
+      <span className="ob-glyph ob-glyph--rose ob-glyph--lg">
+        <Mic size={22} strokeWidth={1.6} />
+      </span>
+      <span className="ob-status" data-tone={heard ? 'speaking' : listening ? 'listening' : 'thinking'} aria-live="polite">
+        <i />
+        {phase === 'downloading'
+          ? `Getting ready… ${Math.round(progress * 100)}%`
+          : heard
+          ? `Heard you${heard > 1 ? ` (${heard}×)` : ''}! “${phrase}” works.`
+          : listening
+          ? `Listening… say “${phrase}”`
+          : wake.state === 'needs-model'
+          ? 'Getting ready…'
+          : wake.state === 'error'
+          ? `The microphone didn’t open${wake.error ? `: ${wake.error}` : ''}`
+          : 'Starting…'}
+      </span>
+      {!heard && waitedLong && sensitivity !== 'easy' && (
+        <div className="ob-voice__controls">
+          <p className="ob-note ob-note--tight">Not hearing it? Speak a little closer, or let it react more easily.</p>
+          <button type="button" className="ob-btn" onClick={() => void bridge?.updateVoice({ wakeSensitivity: 'easy' })}>
+            Hear me more easily
+          </button>
+        </div>
+      )}
+      {heard > 0 && (
+        <p className="ob-note ob-note--tight">
+          From now on, say “{phrase}” and then your request, in one breath if you like. Change the phrase or turn it off in Settings → Voice.
+        </p>
+      )}
+      <div className="ob-voice__controls">
+        <button type="button" className="ob-btn" onClick={() => { setPhase('idle'); void bridge?.updateVoice({ wakeWord: false }); }}>
+          Turn off
+        </button>
+      </div>
+    </div>
+  );
+};
 
 export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void }> = ({ state, onDone }) => {
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
@@ -227,12 +350,13 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const COPY: Record<StepKey, [string, string, string]> = {
     welcome: ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
     you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you and where you live — I use it for greetings, weather and anything “near me”.'],
-    name: ['Name your assistant', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me.'],
+    name: ['Name your assistant', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
     apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
-    features: ['Choose your features', 'Pick what you’ll use.', `Turn on what fits you. What needs an app from the last step can be switched on once that app is on. Change it any time in Settings → Plugins.`],
+    features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
     models: ['Choose how I think', 'Private, or powerful?', 'Models on this computer keep everything private; cloud models help with the hard questions.'],
     voice: ['Find your voice', `Say hello to ${self}.`, 'Choose a language and a voice, then try a short preview.'],
+    wake: ['Hands-free', `Just say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`, `Start talking to ${self} without a click. Try it now: turn it on and say the phrase.`],
   };
   const [eyebrow, title, detail] = COPY[key];
 
@@ -429,6 +553,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         {voiceNote && <p className="ob-note ob-note--tight">{voiceNote}</p>}
       </div>
     );
+
+  if (key === 'wake') content = <WakeTest self={self} voice={voice} />;
 
   const isMac = typeof navigator !== 'undefined' && !(window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__ && /Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform || navigator.userAgent);
 

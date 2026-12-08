@@ -43,7 +43,7 @@ The first launch opens a short setup:
 2. **Your companion**: pick one of the characters and dress it. Settings → Appearance changes it
    later.
 3. **AI**: pick at least one model (next section).
-4. **Choose your features**: the plugins you want. Anything you skip can be turned on later.
+4. **Plugins**: turn on the plugins that come with Hollo. Anything you skip can be turned on later.
 
 Hollo then stays in the menu bar (macOS) or the system tray (Windows). Closing the window hides it;
 quit from the tray icon. **Cmd+Shift+Space** (macOS) or **Ctrl+Shift+Space** (Windows) opens the
@@ -122,6 +122,11 @@ marked private, and every turn of it stays on local models.
 Press the microphone to say one thing, or start a **call** to talk hands-free. In a call Hollo
 listens, waits for you to finish, answers aloud, and listens again.
 
+Hollo starts speaking as soon as the first words of its answer are written, and keeps reading while
+the rest arrives. While it listens, talks or is in a call, the microphone button turns into a square
+**Stop** button: press it to send what you said, to stop Hollo talking, or to end the call. Stopping
+before you said anything just closes the mic.
+
 **Listening** (speech to text), in the order Hollo tries them:
 
 | Engine | Where | Notes |
@@ -145,6 +150,21 @@ Voice → Listening → Speech server.
 
 **Speaking** (text to speech): your system's voices, Microsoft Edge voices (free, online), Azure,
 OpenAI, Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
+
+**Local English voice (Kokoro)**: under Settings → Voice → On this computer, press **Download**
+(334 MB, once). [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open voice model
+(Apache-2.0) that runs offline on the CPU. Each character speaks with its own voice, the same one
+you hear on the website. With the voice engine on *Auto*, English replies use Kokoro and Hebrew
+replies keep using Azure (or Edge). You can pick one Kokoro voice for every character instead.
+
+**"Hey Hollo"**: turn it on under Settings → Voice → On this computer (it downloads a 17 MB model).
+While Hollo is open and idle it listens for the phrase, then opens the mic as if you had pressed it.
+You can say the request in the same breath: "Hey Hollo, what's the weather?". The phrase defaults
+to "Hey" plus your assistant's name; any phrase of two or more English words works, with no
+training. Detection runs offline (a 3.3M-parameter keyword spotter from
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), about 2% of one CPU core) and nothing is
+recorded. Because the microphone stays open, macOS and Windows show their microphone indicator.
+*Strict* sensitivity starts by mistake less often; *Easy* hears quieter speech.
 
 **End of speech in calls**: *Smart* uses a small voice-activity model to tell a pause from the end
 of a sentence; *Basic* waits for a moment of silence. **Interrupting** (barge-in) lets you talk
@@ -182,7 +202,8 @@ cards. The phone keeps its own order.
 
 **Discover** brings recent posts, videos, episodes and news on your topics. Follow topics from
 your profile or by asking ("follow Formula 1"). YouTube channels, X accounts and podcasts are
-added in Connections → Feeds. Discover packs from the plugin catalog add ready-made topics.
+added in Connections → Feeds. Topics are part of Discover itself: follow or drop one there
+(Discover → Follow a topic) or in your profile.
 
 **Routines** run a prompt on a schedule: a morning brief, an evening wrap-up, a check on an X
 account. Each routine has a schedule (presets such as "every day at 08:00", or a cron line), the
@@ -199,15 +220,25 @@ More → Watches, or ask "what are you watching?".
 
 ## 8. Plugins
 
-Settings → Plugins lists what is built in, what you installed, and a catalog.
+Hollo has a small **core** that is always there: Today, Discover (and its topics), Routines &
+Watches, History, Memory, Help and Connections (add any connection or MCP server there).
+Everything else is a **plugin**, and all plugins are one kind. Settings → Plugins has three parts:
+
+- **Installed**: every plugin you have, each with an on/off switch and its own icon (tap the icon to
+  pick another). Your own plugins (made by you, added from a file) are grouped under **Personal**.
+  Plugins that come with Hollo can be removed: they go back to the Store.
+- **Store**: what you haven't installed, with search and suggestions first ("Because you follow AI
+  in Discover"). An installed plugin is never listed here. More arrive from the community.
+- **Make your own**: three questions: what it should do, what it connects to, and whether it gets a
+  screen of its own (and how it looks). The AI on this computer writes simple ones; a coding agent
+  (Claude Code, Codex) builds ones that need code or a screen. You review it before it's installed.
 
 | Plugin | What it adds | Shows when |
 |---|---|---|
 | **Needs you** | Who is waiting for your reply, what came up in groups you follow, picks from channels | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
 | **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
-| **Mac apps** | Reading Calendar, Reminders, Notes, Contacts and Mail when you ask | macOS, with Mac Control on |
-| **Discover packs** | Topic packs for Discover (tech, sports, world, science) | Installed from the catalog |
-| **Hacker News, Wikipedia** | Search from chat | Installed from the catalog |
+| **Computer apps** | Reading the calendar, reminders, contacts and mail when you ask (Apple's apps on a Mac, Outlook on Windows) | With Computer Control on |
+| **Hacker News, Wikipedia** | Search from chat | Installed from the plugin store |
 
 A plugin whose source isn't connected stays hidden and Settings says what it is waiting for.
 Turning a plugin off hides it and keeps its data.
@@ -221,8 +252,8 @@ project (a git worktree under `~/.hollo/worktrees`) on a new branch. Your workin
 touched and nothing is pushed. You see each step live, and at the end the list of changes.
 **Continue** gives the job another instruction.
 
-**Add your own**: **Add plugin** asks what you want in words, has your AI write it, and shows a
-review before anything is installed. **Install from file** takes a `plugin.json`. Plugins you add
+**Make your own**: **Describe it** asks what you want in words, has your AI write it, and shows a
+review before anything is installed. **From a file** takes a `plugin.json`. Plugins you add
 are kept in `~/.hollo/plugins` and start turned off. How to write one by hand is in
 [PLUGINS.md](PLUGINS.md).
 
@@ -315,7 +346,7 @@ your computer is opened to the internet.
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
 | **Navigation** | Which screens are tabs, on the computer and on the phone |
-| **Plugins** | Built-in, installed and catalog plugins; Add plugin; Install from file; Choose your features |
+| **Plugins** | Installed (each on or off, with its icon), Plugin store, Make your own (describe it or from a file) |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |

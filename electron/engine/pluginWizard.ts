@@ -77,14 +77,16 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
   const access: string[] = [];
   const topics = (p.discoverTopics || []).map((t) => (typeof t === 'string' ? t : t.label));
   if (topics.length) adds.push(`Discover topics: ${topics.join(', ')}`);
+  if (p.screen) adds.push(`A screen of its own, “${p.screen.label}” (in Plugins; you can pin it)`);
   if (p.http) {
     for (const a of p.http.actions) adds.push(`Chat action "${a.name}": ${a.description}`);
     const site = p.http.baseUrl ? new URL(p.http.baseUrl).host : 'an address you set in Connections';
     access.push(`Calls ${site} only, and only with the ${p.http.actions.length === 1 ? 'action' : `${p.http.actions.length} actions`} above (${p.http.actions.map((a) => `${a.method || 'POST'} ${a.path || '/'}`).join(', ')}).`);
-    access.push('Each call waits for your OK in chat.');
+    access.push(p.screen ? 'From chat, each call waits for your OK. Its screen can only read (GET actions), through Hollo.' : 'Each call waits for your OK in chat.');
   } else {
-    access.push('Calls nothing: it only adds topics to Discover.');
+    access.push(p.screen ? 'Calls nothing.' : 'Calls nothing: it only adds topics to Discover.');
   }
+  if (p.screen) access.push('Its screen runs closed off: no internet of its own and no access to the rest of Hollo.');
   access.push('Installed turned off; you turn it on in Settings → Plugins.');
   if (p.ignored?.length) access.push(`Left out: ${p.ignored.join('; ')}.`);
   return { title: `${p.name} ${p.version}`, adds, access };

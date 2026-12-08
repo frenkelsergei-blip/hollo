@@ -47,12 +47,17 @@ export interface CommandOptions {
   model?: string;
   /** Codex: folders outside the work folder it may write too (the repository's .git, to commit) */
   writableDirs?: string[];
+  /** May read the web (plugin workshop jobs check the API they use): WebFetch and curl for Claude Code */
+  allowWeb?: boolean;
 }
+
+/** Plugin workshop jobs check the web API they build on */
+export const CLAUDE_WEB_TOOLS = ['WebFetch', 'Bash(curl *)'].join(',');
 
 /** The arguments for one run of a coding agent. The process runs with `cwd` = the job's folder. */
 export function buildAgentArgs(tool: CodingTool, o: CommandOptions): string[] {
   if (tool === 'claude') {
-    const args = ['-p', o.prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', CLAUDE_ALLOWED_TOOLS];
+    const args = ['-p', o.prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', o.allowWeb ? `${CLAUDE_ALLOWED_TOOLS},${CLAUDE_WEB_TOOLS}` : CLAUDE_ALLOWED_TOOLS];
     if (o.resumeId) args.push('--resume', o.resumeId);
     if (o.model) args.push('--model', o.model);
     return args;

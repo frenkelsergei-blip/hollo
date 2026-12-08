@@ -1,19 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LifeBuoy, MessageSquare, Plug, Puzzle, Search, Settings, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Brain, ChevronDown, FolderGit2, Hash, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Plug, Search, Settings, X } from 'lucide-react';
 import type { Conversation, NavView } from '../../types/hollo';
 
-/** The tabs always on top of the panel, and the screens each one shows. */
+/** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
+ *  their own: you pin the ones you use (Plugins screen), so the bar stays short however many you add. */
 export const PANEL_TABS: Array<{ label: string; view: NavView; also?: NavView[] }> = [
   { label: 'Today', view: 'dashboard' },
   { label: 'Discover', view: 'discover' },
-  { label: 'Routines', view: 'automations' },
-  { label: 'Watches', view: 'watches' },
+  { label: 'Routines', view: 'automations', also: ['watches'] },
 ];
+/** How many plugin screens can be pinned next to the fixed tabs */
+/** Pinned plugin tabs: up to 5 on the computer; the phone's bar shows up to 3, and what doesn't fit goes into More. */
+export const PIN_LIMIT = 5;
+export const PHONE_PIN_LIMIT = 3;
 
-/** Screens in the More menu. Plugin screens (manifest `nav`) are added after these. */
+/** The More menu: always this short list. Every plugin screen lives under Plugins. */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
-  { label: 'Needs you', view: 'needs', icon: Inbox },
-  { label: 'Projects', view: 'projects', icon: FolderGit2 },
+  { label: 'Plugins', view: 'plugins', icon: LayoutGrid },
   { label: 'History', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
@@ -21,10 +24,29 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
   { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
 ];
 
+/** A plugin's screen: opened from the Plugins grid or pinned as a tab. */
+export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean }
+
+/** Icons for the built-in plugins' screens (extension screens bring their own). */
+export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2 };
+
+/** The pinned plugin screens, in order: your choice, or the plugins' own default until you choose. */
+export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true) => {
+  const shown = screens.filter((x) => !hidden.includes(x.view));
+  const chosen = pinned ? pinned.map((v) => shown.find((x) => x.view === v)).filter((x): x is PluginScreen => Boolean(x)) : [];
+  // The phone keeps its short bar (Today, Discover, Routines, one pin, More): only what you chose
+  if (!autofill) return (pinned ? chosen : shown.filter((x) => x.defaultTab)).slice(0, limit);
+  // The computer's bar is never left half empty: your pins first, then the plugins' own default tabs
+  // and the next plugin screens, until three are showing (pin or hide them in Plugins)
+  const rest = shown.filter((x) => !chosen.includes(x));
+  return [...chosen, ...rest.filter((x) => x.defaultTab), ...rest.filter((x) => !x.defaultTab)].slice(0, Math.max(chosen.length, Math.min(limit, 3)));
+};
+
 /** Every screen you can hide from the panel (Settings → Navigation). */
 export const PANEL_DESTINATIONS: Array<{ id: NavView; label: string }> = [
   ...PANEL_TABS.map((t) => ({ id: t.view, label: t.label })),
-  ...MORE.filter((m) => m.view !== 'system').map((m) => ({ id: m.view, label: m.label })),
+  { id: 'watches', label: 'Watches' },
+  ...MORE.filter((m) => m.view !== 'system' && m.view !== 'plugins').map((m) => ({ id: m.view, label: m.label })),
 ];
 
 interface CompanionPanelProps {
@@ -32,8 +54,8 @@ interface CompanionPanelProps {
   phone: boolean;
   hidden: NavView[];
   needsCount: number;
-  /** Screens that plugins add (their manifest `nav`): a tab when `tab` is set, else in More */
-  extraScreens?: Array<{ view: NavView; label: string; tab?: boolean; icon?: React.ElementType }>;
+  /** Plugin screens: all of them are on the Plugins screen; these are the ones pinned as tabs */
+  pinned?: PluginScreen[];
   onNavigate: (view: NavView) => void;
   onClose: () => void;
   children: React.ReactNode;
@@ -43,21 +65,47 @@ interface CompanionPanelProps {
  * Everything that isn't the conversation opens here: beside the chat on the computer, as a pull-up sheet
  * on the phone (a sheet: its grab bar swipes up to full screen and down to close).
  */
-/** The panel's tabs, in order: the built-in ones and any extension screen shown as a tab. */
-export const panelTabs = (hidden: NavView[], extraScreens: NonNullable<CompanionPanelProps['extraScreens']> = []) =>
-  [...PANEL_TABS, ...extraScreens.filter((x) => x.tab).map((x) => ({ label: x.label, view: x.view }))].filter((t) => !hidden.includes(t.view));
+/** The panel's tabs, in order: the fixed ones, then the plugin screens you pinned. */
+export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = []) =>
+  [...PANEL_TABS, ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
-export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, extraScreens = [], onNavigate, onClose, children }) => {
+export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], onNavigate, onClose, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const tabs = panelTabs(hidden, extraScreens);
-  const more = [...extraScreens.filter((x) => !x.tab).map((x) => ({ label: x.label, view: x.view, icon: x.icon || Puzzle, also: undefined })), ...MORE]
-    .filter((m) => !hidden.includes(m.view));
-  const inMore = more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')));
+  // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
+  const pinKey = pinned.map((x) => x.view).join();
+  const [fit, setFit] = useState(pinned.length);
+  // At most 7 items on the computer (3 fixed tabs, 3 pins, More) and 5 on the phone, so the row stays
+  // airy; further pins, and any that don't fit the width, are listed at the top of More
+  const cap = Math.min(fit, phone ? 1 : 3);
+  const shownPins = pinned.slice(0, cap);
+  const overflowPins = pinned.slice(cap).filter((x) => !hidden.includes(x.view));
+  const tabs = panelTabs(hidden, shownPins);
+  const more = [...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })), ...MORE.filter((m) => !hidden.includes(m.view))];
+  // A plugin screen that isn't pinned shows as "Plugins" being open
+  const onTab = tabs.find((t) => t.view === view || t.also?.includes(view));
+  const inMore = onTab ? undefined : more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')))
+    ?? (view === 'needs' || view === 'projects' || view.startsWith('ext:') ? MORE[0] : undefined);
+  const needsBadge = needsCount > 0 && !tabs.some((t) => t.view === 'needs');
 
   const [drag, setDrag] = useState(0);
   const [full, setFull] = useState(false);
   const start = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  // start from all pins when they change or the panel resizes, then drop the last until the row fits
+  useEffect(() => {
+    setFit(pinned.length);
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    let w = nav.clientWidth;
+    const ro = new ResizeObserver(() => { if (Math.abs(nav.clientWidth - w) > 2) { w = nav.clientWidth; setFit(pinned.length); } });
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [phone, pinKey, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || fit <= 0) return;
+    if (nav.scrollWidth > nav.clientWidth + 1) setFit((f) => Math.max(0, f - 1));
+  });
   useEffect(() => {
     if (!phone) return;
     // scroll only the tab row (scrollIntoView also scrolled the page sideways)
@@ -101,13 +149,20 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
       <header className="cmp-panel__top">
         <nav className="cmp-tabs" ref={navRef}>
           {tabs.map((t) => (
-            <button key={t.view} type="button" data-on={view === t.view ? 'true' : undefined} onClick={() => onNavigate(t.view)}>
-              {t.label}
-            </button>
+            <React.Fragment key={t.view}>
+              <button type="button" data-on={t === onTab ? 'true' : undefined} onClick={() => onNavigate(t.view)}>
+                {t.label}
+                {t.view === 'needs' && needsCount > 0 && <em className="cmp-tabs__badge">{needsCount}</em>}
+              </button>
+              {/* the dot between tabs is its own item, so it sits exactly halfway however the row is spaced */}
+              <span className="cmp-tabs__sep" aria-hidden>·</span>
+            </React.Fragment>
           ))}
           <div className="cmp-more" onPointerDown={(e) => e.stopPropagation()}>
             <button type="button" data-on={inMore ? 'true' : undefined} aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-              {inMore ? inMore.label : 'More'} <ChevronDown size={16} strokeWidth={1.8} />
+              {inMore ? inMore.label : 'More'}
+              {needsBadge && !menuOpen && <i className="cmp-more__dot" aria-label={`${needsCount} need you`} />}
+              <ChevronDown size={16} strokeWidth={1.8} />
             </button>
             {menuOpen && (
               <div className="cmp-menu" role="menu">
@@ -117,7 +172,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
                     <button key={m.view} type="button" role="menuitem" onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
                       <Icon size={18} strokeWidth={1.6} />
                       {m.label}
-                      {m.view === 'needs' && needsCount > 0 && <em>{needsCount}</em>}
+                      {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
                     </button>
                   );
                 })}

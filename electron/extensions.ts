@@ -142,10 +142,28 @@ export function extensionStateDefaults(): Record<string, unknown> {
 
 /** Your day from the first extension that has one (null when no calendar source is connected). */
 export async function myDay(state: HolloAppState, refresh: boolean): Promise<DayAgenda | null> {
-  for (const x of extensions()) {
-    if (!x.myDay) continue;
-    const day = await x.myDay(state, refresh).catch(() => null);
-    if (day) return day;
-  }
-  return null;
+  // Every calendar together: each extension that brings one (e.g. a family hub) and Apple Calendar
+  // (which holds the Google / iCloud / Exchange calendars added on the Mac), when it is on for Today
+  const { computerCalendarDay } = await import('./connectors/builtin/macSystem');
+  const days = (await Promise.all([
+    ...extensions().filter((x) => x.myDay).map((x) => x.myDay!(state, refresh).catch(() => null)),
+    computerCalendarDay(state.connectorEnabled?.mac_system === false ? undefined : state.connectorConfigs?.mac_system, refresh).catch(() => null),
+  ])).filter((d): d is DayAgenda => Boolean(d));
+  if (!days.length) return null;
+  if (days.length === 1) return days[0];
+  const seen = new Set<string>();
+  const events = days.flatMap((d) => d.events).filter((e) => {
+    const key = `${e.date || ''}|${e.time || ''}|${e.title.trim().toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).sort((a, b) => `${a.date || ''} ${a.time || '00:00'}`.localeCompare(`${b.date || ''} ${b.time || '00:00'}`));
+  return {
+    source: days.map((d) => d.source).join(' + '),
+    live: days.every((d) => d.live),
+    events,
+    tasks: days.flatMap((d) => d.tasks),
+    note: days.map((d) => d.note).filter(Boolean).join(' ') || undefined,
+    view: days.find((d) => d.view)?.view,
+  };
 }

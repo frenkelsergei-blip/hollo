@@ -36,11 +36,16 @@ const holloApi = {
   rotateRemotePin: () => ipcRenderer.invoke('orion:rotateRemotePin'),
   remoteEnableHttps: () => ipcRenderer.invoke('orion:remoteEnableHttps'),
   setPluginEnabled: (id: string, enabled: boolean): Promise<HolloAppState> => ipcRenderer.invoke('orion:setPluginEnabled', id, enabled),
+  setPluginSuggests: (id: string, on: boolean): Promise<HolloAppState> => ipcRenderer.invoke('orion:setPluginSuggests', id, on),
+  setPluginIcon: (id: string, icon: string | null): Promise<HolloAppState> => ipcRenderer.invoke('orion:setPluginIcon', id, icon),
+  setBuiltinInstalled: (id: string, installed: boolean): Promise<HolloAppState> => ipcRenderer.invoke('orion:setBuiltinInstalled', id, installed),
+  pluginScreen: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginScreen', id),
+  runPluginAction: (id: string, action: string, params?: Record<string, unknown>) => ipcRenderer.invoke('orion:runPluginAction', id, action, params),
   listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
   reloadPlugins: (): Promise<boolean> => ipcRenderer.invoke('orion:reloadPlugins'),
   openPluginsFolder: (): Promise<string> => ipcRenderer.invoke('orion:openPluginsFolder'),
   draftPlugin: (description: string): Promise<{ ok: boolean; json?: string; error?: string }> => ipcRenderer.invoke('orion:draftPlugin', description),
-  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean }): Promise<{ ok: boolean; id?: string; error?: string }> => ipcRenderer.invoke('orion:installPlugin', json, opts),
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string }): Promise<{ ok: boolean; id?: string; error?: string }> => ipcRenderer.invoke('orion:installPlugin', json, opts),
   pluginFile: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginFile', id),
   uninstallPlugin: (id: string, deleteData?: boolean): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('orion:uninstallPlugin', id, deleteData),
   helpInfo: () => ipcRenderer.invoke('orion:helpInfo'),
@@ -108,6 +113,23 @@ const holloApi = {
   unfollowSource: (platform: 'youtube' | 'x', target: string) => ipcRenderer.invoke('orion:unfollowSource', platform, target),
   sttTranscribe: (wav: Uint8Array, language?: 'en-US') => ipcRenderer.invoke('orion:stt:transcribe', wav, language),
   cancelMessage: (requestId: string) => ipcRenderer.invoke('orion:cancelMessage', requestId),
+  localModelsStatus: () => ipcRenderer.invoke('orion:localModels:status'),
+  localModelDownload: (id: 'kokoro' | 'wakeword') => ipcRenderer.invoke('orion:localModels:download', id),
+  localModelRemove: (id: 'kokoro' | 'wakeword') => ipcRenderer.invoke('orion:localModels:remove', id),
+  onLocalModelProgress: (cb: (ev: { id: 'kokoro' | 'wakeword'; installed: boolean; sizeMb: number; progress?: number; error?: string }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: Parameters<typeof cb>[0]) => cb(ev);
+    ipcRenderer.on('orion:localModels:progress', handler);
+    return () => ipcRenderer.removeListener('orion:localModels:progress', handler);
+  },
+  wakeStart: () => ipcRenderer.invoke('orion:wake:start'),
+  wakeReset: () => ipcRenderer.invoke('orion:wake:reset'),
+  wakeStop: () => ipcRenderer.invoke('orion:wake:stop'),
+  wakeAudio: (samples: Float32Array) => ipcRenderer.send('orion:wake:audio', samples),
+  onWakeHeard: (cb: (ev: { phrase: string }) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, ev: { phrase: string }) => cb(ev);
+    ipcRenderer.on('orion:wake:heard', handler);
+    return () => ipcRenderer.removeListener('orion:wake:heard', handler);
+  },
   sttStatus: () => ipcRenderer.invoke('orion:stt:status'),
   sttRestart: () => ipcRenderer.invoke('orion:stt:restart'),
   ensureMic: () => ipcRenderer.invoke('orion:ensureMic'),

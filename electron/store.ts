@@ -1,3 +1,6 @@
+import crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -257,7 +260,7 @@ const INITIAL_CONVERSATION: Conversation = {
 
 const INITIAL_MISSIONS: Mission[] = [];
 
-export const STATE_SCHEMA_VERSION = 17;
+export const STATE_SCHEMA_VERSION = 18;
 
 export const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -542,6 +545,11 @@ function migrateState(state: HolloAppState): HolloAppState {
     // so; every other app is Only chosen, and reminders about people you didn't choose are dropped.
     state.inbox.items = pruneUnchosenNudges(state.inbox.items, { ...state.privacy, importantChats: state.privacy.importantChats || [] });
   }
+  if (version < 18 && state.assistantName === 'Orion') {
+    // v18: installs from before the rename kept "Orion"; the assistant is called Hollo now.
+    // A name the user chose themselves (anything but the old default) stays.
+    state.assistantName = 'Hollo';
+  }
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -735,6 +743,24 @@ class HolloStore {
     const dir = app.getPath('userData');
     this.filePath = path.join(dir, 'orion-state.json');
     this.state = this.load();
+    // Saved before the rename? Then the keys are sealed with the old app's Keychain item. Ask for it
+    // in the background (macOS shows its own Allow prompt) so the app opens right away meanwhile.
+    if (this.lockedSecrets) void this.unlockLegacyKeys(this.lockedSecrets);
+  }
+
+  private async unlockLegacyKeys(sealed: string): Promise<void> {
+    const text = await decryptWithLegacyKeychain(sealed);
+    if (!text || this.lockedSecrets !== sealed) return;
+    applySecrets(this.state, JSON.parse(text) as SecretMap);
+    // Seal them again with this app's own key. If this app can't encrypt right now, the file keeps
+    // the old sealed copy (never written in the clear) and the keys still work for this session.
+    if (canEncrypt()) {
+      this.lockedSecrets = null;
+      this.sealedSecrets = null;
+      this.save();
+    }
+    console.log('[HolloStore] Opened the keys saved before the rename and sealed them again.');
+    keysUnlockedListener?.();
   }
 
   private load(): HolloAppState {
@@ -795,8 +821,7 @@ class HolloStore {
               ? parsed.routingRules
               : defaults.routingRules,
           hostPlatform: process.platform,
-          // Installs from before the rename keep the name their assistant had
-          assistantName: parsed.assistantName || 'Orion',
+          assistantName: parsed.assistantName || 'Hollo',
         });
       }
     } catch (err) {
@@ -858,6 +883,49 @@ class HolloStore {
       console.error('[HolloStore] Failed to persist state:', err);
     }
   }
+}
+
+/**
+ * Keys saved by the app when it was still called Orion are sealed with the Keychain item
+ * "Orion Safe Storage"; after the rename Electron looks for "Hollo Safe Storage", so they can't be
+ * opened and every saved key (models, connections…) looks missing. Open them once with the old item
+ * (macOS asks you to allow it) the way Chromium seals them: "v10" + AES-128-CBC, key from PBKDF2.
+ */
+async function decryptWithLegacyKeychain(sealed: string): Promise<string | null> {
+  if (process.platform !== 'darwin') return null;
+  const buf = Buffer.from(sealed, 'base64');
+  if (buf.subarray(0, 3).toString() !== 'v10') return null;
+  // Electron names the item after the app's name at the time: the package name first (what this app
+  // was really called before the rename), then plain Electron (dev runs), then "Orion"
+  const items: Array<[service: string, account: string]> = [
+    ['orion-personal-assistant Safe Storage', 'orion-personal-assistant Key'],
+    ['Electron Safe Storage', 'Electron Key'],
+    ['Orion Safe Storage', 'Orion Key'],
+    ['Orion Safe Storage', 'Orion'],
+  ];
+  for (const [service, account] of items) {
+    try {
+      const { stdout } = await execFileAsync('/usr/bin/security', ['find-generic-password', '-w', '-s', service, '-a', account],
+        { encoding: 'utf8', timeout: 10 * 60_000 });
+      const password = stdout.trim();
+      if (!password) continue;
+      const key = crypto.pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1');
+      const decipher = crypto.createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '));
+      const text = Buffer.concat([decipher.update(buf.subarray(3)), decipher.final()]).toString('utf8');
+      JSON.parse(text);
+      return text;
+    } catch {
+      /* not this one */
+    }
+  }
+  return null;
+}
+
+const execFileAsync = promisify(execFile);
+let keysUnlockedListener: (() => void) | null = null;
+/** Called when keys saved before the rename have been opened (to refresh the windows). */
+export function onKeysUnlocked(listener: () => void): void {
+  keysUnlockedListener = listener;
 }
 
 let singleton: HolloStore | null = null;

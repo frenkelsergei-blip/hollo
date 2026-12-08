@@ -116,6 +116,7 @@ const CATALOG: Record<CoreWidgetType, WidgetMeta> = {
   conversations: { title: 'Recent chats', description: 'Jump back into a conversation', icon: MessageSquare, tone: 'rose', defaultSize: 's' },
   memory: { title: 'Memory', description: 'Pinned notes {assistant} keeps in mind', icon: BookOpen, tone: 'lilac', defaultSize: 's' },
   connections: { title: 'Connections', description: 'What {assistant} is connected to', icon: Plug, tone: 'sage', defaultSize: 's' },
+  calendar: { title: 'Coming up', description: 'Your calendars together: the next events from every calendar you connected', icon: CalendarDays, tone: 'rose', defaultSize: 'm' },
   clock: { title: 'World clock', description: 'Local time and other cities', icon: Clock, tone: 'sand', defaultSize: 's', config: [{ key: 'zones', label: 'Cities (time zones, comma separated)', placeholder: 'America/New_York, Europe/London' }] },
 };
 
@@ -1021,12 +1022,23 @@ const ClockWidget: React.FC<{ w: HomeWidget; glance?: boolean }> = ({ w, glance 
 /** Phone glance for the private inbox: who is waiting, and the newest item. */
 const InboxGlance: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const items = pendingInbox(state);
+  // The three most urgent (replies and group events come before picks), each one line
   return (
-    <GlanceBody
-      value={items.length ? `${items.length} waiting` : 'All caught up'}
-      detail={items[0] ? items[0].title : 'New replies, group events and picks appear here'}
-      data={items[0] ? [`${items[0].source === 'telegram' ? 'Telegram' : 'WhatsApp'} · ${items[0].chatName}`] : []}
-    />
+    <div className="dash-inbox-glance">
+      <strong className="dash-inbox-glance__count">{items.length ? `${items.length} waiting` : 'All caught up'}</strong>
+      {items.length ? (
+        <ul>
+          {items.slice(0, 3).map((i) => (
+            <li key={i.id}>
+              <bdi>{i.title}</bdi>
+              <small dir="auto">{i.source === 'telegram' ? 'Telegram' : 'WhatsApp'} · {i.chatName}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span className="dash-muted">New replies, group events and picks appear here</span>
+      )}
+    </div>
   );
 };
 
@@ -1126,6 +1138,111 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
   );
 };
 
+/**
+ * The side panel's Today, as in the Companion concept: the date, "Today in <city>" with the weather,
+ * the brief buttons, then "Coming up" as a quiet timeline. Replaces the page title and the Today card there.
+ */
+const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weatherCity?: string; onNavigate: DashboardProps['onNavigate']; tools: React.ReactNode }> = ({ state, onSendPrompt, weatherCity, onNavigate, tools }) => {
+  const weather = useWidgetData<WeatherData>('weather', weatherParams(weatherCity), 10 * 60_000).data;
+  const [open, setOpen] = useState(false);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const todayBrief = todaysBrief(state.dailyBrief);
+  const city = (weather?.location || weatherCity || state.profile?.city || '').split(',')[0];
+  const WeatherIcon = weatherIconOf(weather?.current.condition);
+  const brief = async () => {
+    setOpen(true);
+    setBriefBusy(!todayBrief);
+    try {
+      await playTodayBrief();
+    } finally {
+      setBriefBusy(false);
+    }
+  };
+  return (
+    <>
+      <header className="today-head">
+        <div className="today-head__top">
+          <span className="dash-eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          <div className="today-head__tools">{tools}</div>
+        </div>
+        <h1 className="today-head__title">{city ? <>Today in <bdi>{city}</bdi></> : 'Today'}</h1>
+        {weather && (
+          <p className="today-head__weather">
+            <WeatherIcon size={20} strokeWidth={SW} aria-hidden="true" />
+            <span>{Math.round(weather.current.temperature)}°</span>
+            <span>· {weather.current.condition.toLowerCase()}</span>
+            <span>· feels {Math.round(weather.current.feelsLike)}°</span>
+          </p>
+        )}
+        <div className="today-head__actions">
+          <Button
+            size="sm"
+            variant="primary"
+            icon={briefBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={SW} /> : <Sparkles className="w-3.5 h-3.5" strokeWidth={SW} />}
+            disabled={briefBusy}
+            onClick={() => (open && todayBrief?.text ? setOpen(false) : void brief())}
+          >
+            {briefBusy ? 'Writing brief…' : open && todayBrief?.text ? 'Hide brief' : 'Brief me'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void onSendPrompt('What should I focus on next?', { voiceMode: true })}>
+            What’s next?
+          </Button>
+        </div>
+        {open && todayBrief?.text && <p className="today-head__brief" dir="auto">{todayBrief.text}</p>}
+      </header>
+    </>
+  );
+};
+
+/** Coming up: the next events from every connected calendar, as a quiet timeline (a card you can hide). */
+const ComingUp: React.FC<{ onNavigate: DashboardProps['onNavigate']; bare?: boolean }> = ({ onNavigate, bare }) => {
+  const day = useWidgetData<DayAgenda | null>('day', undefined, 5 * 60_000).data;
+  const todayKey = localDay();
+  const upcoming = (day?.events || []).filter((e) => !e.date || e.date >= todayKey).slice(0, 4);
+  const dayLabel = (date?: string) => {
+    if (!date || date === todayKey) return 'Today';
+    const d = new Date(`${date}T12:00:00`);
+    return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  return (
+    <>
+      {!day && (
+        <section className={`today-sec${bare ? ' today-sec--bare' : ''}`} aria-label="Coming up">
+          <div className="today-sec__head">
+            <Glyph icon={CalendarDays} tone="rose" />
+            <h2>Coming up</h2>
+          </div>
+          <p className="today-empty">
+            Your calendar shows here.{' '}
+            <button type="button" className="today-sec__link" onClick={() => onNavigate('connections')}>Connect a calendar</button>
+          </p>
+        </section>
+      )}
+      {day && (
+        <section className={`today-sec${bare ? ' today-sec--bare' : ''}`} aria-label="Coming up">
+          <div className="today-sec__head">
+            <Glyph icon={CalendarDays} tone="rose" />
+            <h2>Coming up</h2>
+            {day.view && <button type="button" className="today-sec__link" onClick={() => onNavigate(day.view as NavView)}>Calendar</button>}
+          </div>
+          {upcoming.length ? (
+            <ol className="today-timeline">
+              {upcoming.map((event, i) => (
+                <li key={`${event.date}-${event.time}-${i}`}>
+                  <time>{event.time || 'All day'}</time>
+                  <span><bdi>{event.title}</bdi><small>{dayLabel(event.date)}</small></span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="today-empty">Your calendar is clear.</p>
+          )}
+        </section>
+      )}
+    </>
+  );
+};
+
 // ---------- Frame & board ----------
 
 const WidgetConfigEditor: React.FC<{ w: HomeWidget; onSave: (config: Record<string, string>) => void; onClose: () => void }> = ({ w, onSave, onClose }) => {
@@ -1196,7 +1313,7 @@ function sourceLine(w: HomeWidget, state: HolloAppState): { text: string; fromPr
 
 const CORE_H: Record<CoreWidgetType, number> = {
   briefing: 4, discover: 7, foryou: 6, inbox: 4, weather: 5, news: 6, feeds: 6, sports: 6, markets: 6, quick_actions: 5, automations: 5,
-  system: 5, conversations: 5, memory: 5, connections: 5, clock: 5,
+  system: 5, conversations: 5, memory: 5, connections: 5, clock: 5, calendar: 5,
 };
 const DEFAULT_H = new Proxy({} as Record<string, number>, {
   get: (_t, type: string) => (CORE_H as Record<string, number>)[type] ?? extensionWidgets()[type]?.height ?? 5,
@@ -1286,6 +1403,10 @@ function withGrid(widgets: HomeWidget[]): HomeWidget[] {
 }
 
 function dashboardWidgets(layout: HomeLayout): HomeWidget[] {
+  // Coming up shows by default until you edit the dashboard (then it stays only if you kept it)
+  if (!layout.calendarChosen && !layout.widgets.some((w) => w.type === 'calendar')) {
+    layout = { ...layout, widgets: [{ id: 'w-calendar', type: 'calendar', size: 'm', grid: { x: 0, y: 0, w: 8, h: 5 } }, ...layout.widgets.map((w) => (w.grid ? { ...w, grid: { ...w.grid, y: w.grid.y + 5 } } : w))] };
+  }
   if (layout.dashboardVersion === 1) return withGrid(layout.widgets);
   const ordered = withGrid(layout.widgets).sort((a, b) => a.grid!.y - b.grid!.y || a.grid!.x - b.grid!.x);
   const today = ordered.find((widget) => widget.type === 'briefing') || { id: 'w-briefing', type: 'briefing', size: 'l' } as const;
@@ -1340,10 +1461,12 @@ const DashDialog: React.FC<{ title: string; onClose: () => void; children: React
 };
 
 /** On the phone the dashboard is the concept's two-column glance grid; these cards take the full row. */
+/** Cards that have a whole screen of their own open it, instead of a pop-up copy of the card */
+const OWN_SCREEN: Partial<Record<WidgetType, NavView>> = { inbox: 'needs', automations: 'automations', conversations: 'conversations', memory: 'knowledge', connections: 'connections', discover: 'discover', foryou: 'discover' };
 const WIDE_ON_PHONE = new Set<WidgetType>(['briefing', 'discover', 'weather', 'quick_actions', 'inbox', 'foryou']);
 const wideOnPhone = (w: HomeWidget) => w.config?.phoneWidth ? w.config.phoneWidth === 'wide' : WIDE_ON_PHONE.has(w.type) || Boolean(extensionWidgets()[w.type]?.wideOnPhone);
 
-export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => void; onOpenConversation: (id: string) => void; discovery?: React.ReactNode }> = ({ state, connectors, onSendPrompt, onNavigate, onOpenProfile, onOpenConversation, discovery }) => {
+export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => void; onOpenConversation: (id: string) => void; discovery?: React.ReactNode; discoveryList?: React.ReactNode }> = ({ state, connectors, onSendPrompt, onNavigate, onOpenProfile, onOpenConversation, discovery, discoveryList }) => {
   const name = assistantNameOf(state);
   const layout: HomeLayout = state.home;
   const widgets = useMemo(() => dashboardWidgets(layout), [layout]);
@@ -1364,7 +1487,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
   const { width, containerRef, mounted } = useContainerWidth();
   const addRef = useRef<HTMLDivElement>(null);
 
-  const save = useCallback((next: HomeWidget[]) => window.hollo?.updateHome({ ...layout, dashboardVersion: 1, widgets: next }), [layout]);
+  const save = useCallback((next: HomeWidget[]) => window.hollo?.updateHome({ ...layout, dashboardVersion: 1, calendarChosen: true, widgets: next }), [layout]);
   const update = (id: string, patch: Partial<HomeWidget>) => save(widgets.map((w) => (w.id === id ? { ...w, ...patch } : w)));
   const move = (id: string, direction: number) => {
     const index = phoneWidgets.findIndex((widget) => widget.id === id);
@@ -1372,7 +1495,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
     if (index < 0 || target < 0 || target >= phoneWidgets.length) return;
     const next = [...phoneWidgets];
     [next[index], next[target]] = [next[target], next[index]];
-    void window.hollo?.updateHome({ ...layout, dashboardVersion: 1, widgets, phoneOrder: [...next.map((widget) => widget.id), ...(layout.phoneOrder || []).filter((id) => !next.some((w) => w.id === id))] });
+    void window.hollo?.updateHome({ ...layout, dashboardVersion: 1, calendarChosen: true, widgets, phoneOrder: [...next.map((widget) => widget.id), ...(layout.phoneOrder || []).filter((id) => !next.some((w) => w.id === id))] });
   };
   const remove = (id: string) => save(widgets.filter((w) => w.id !== id));
   const add = (type: WidgetType) => {
@@ -1380,7 +1503,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
     save([...widgets, { id: `w-${type}-${Date.now()}`, type, size: metaOf(type)!.defaultSize, grid: { x: 0, y: bottom, w: SIZE_W[metaOf(type)!.defaultSize], h: DEFAULT_H[type] }, config: {} }]);
   };
   const onLayoutChange = (next: Layout) => {
-    if (!editing || (width > 0 && width < 640)) return;
+    if (!editing || (width > 0 && width < 1100)) return;
     const byId = new Map(next.map((l) => [l.i, l]));
     const changed = widgets.some((w) => {
       const l = byId.get(w.id);
@@ -1400,6 +1523,8 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
         return <DayBanner state={state} onSendPrompt={onSendPrompt} weatherCity={weatherCity} onNavigate={onNavigate} />;
       case 'discover':
         return discovery;
+      case 'calendar':
+        return <ComingUp onNavigate={onNavigate} bare />;
       case 'foryou':
         return glance ? <ForYouGlance /> : <ForYou bare onSendPrompt={(p) => void onSendPrompt(p)} onEditInterests={onOpenProfile} />;
       case 'inbox':
@@ -1542,7 +1667,8 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
     const meta = metaOf(w.type);
     if (!meta) return <div key={w.id} />;
     if (w.type === 'quick_actions' || w.type === 'briefing' || w.type === 'discover' || editing) return renderCard(w, true);
-    const open = editing ? undefined : () => setDetail(w.id);
+    const screen = OWN_SCREEN[w.type] || extensionWidgets()[w.type]?.screen;
+    const open = editing ? undefined : screen ? () => onNavigate(screen as NavView) : () => setDetail(w.id);
     return (
       <div
         key={w.id}
@@ -1582,12 +1708,42 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
   };
 
   // Narrow screens (phone): two-column glance grid in reading order, no dragging
-  const stacked = mounted && width > 0 && width < 640;
+  // the phone app (same breakpoint as App's isPhone); a narrow panel on the computer is not the phone
+  const onPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
+  const phone = mounted && width > 0 && (onPhone || width < 420);
+  // The side panel (desktop): the concept's Today head, "For you" as rows, then the other cards as glance cards
+  // The phone uses the same Today as the panel on the computer (one design on both)
+  const compact = mounted && width > 0 && (phone || width < 1100);
+  const stacked = phone || compact;
+  const headTypes: WidgetType[] = compact ? ['briefing', 'discover', 'foryou', 'weather', 'calendar'] : [];
+  const glanceWidgets = editing ? phoneWidgets : phoneWidgets.filter((w) => !headTypes.includes(w.type));
   const gridLayout: Layout = shownWidgets.map((w) => ({ i: w.id, x: w.grid!.x, y: w.grid!.y, w: w.grid!.w, h: w.grid!.h, minW: 3, minH: 2 }));
   const detailWidget = stacked && detail ? widgets.find((w) => w.id === detail) : undefined;
 
   return (
     <Page wide className="dash-page">
+      {compact && !editing ? (
+        <>
+          <TodayHead
+            state={state}
+            onSendPrompt={onSendPrompt}
+            weatherCity={weatherCity}
+            onNavigate={onNavigate}
+            tools={
+              <>
+                <IconBtn title="Profile & interests" onClick={onOpenProfile}><UserRound strokeWidth={SW} /></IconBtn>
+                <IconBtn title="Refresh all" onClick={() => setRefreshKey((k) => k + 1)}><RefreshCw strokeWidth={SW} /></IconBtn>
+                <IconBtn title="Customize" onClick={() => { setEditing(true); setConfiguring(null); }}><SlidersHorizontal strokeWidth={SW} /></IconBtn>
+              </>
+            }
+          />
+          {shownWidgets.some((w) => w.type === 'calendar') && <ComingUp onNavigate={onNavigate} />}
+          {/* For you: the Discover carousel (swipe or arrows through picks, with pictures) */}
+          {(discovery || discoveryList) && shownWidgets.some((w) => w.type === 'discover') && (
+            <section className="today-sec today-sec--foryou" aria-label="For you today">{discovery || discoveryList}</section>
+          )}
+        </>
+      ) : (
       <PageHeader
         title="Your dashboard"
         subtitle={
@@ -1643,9 +1799,11 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
           </div>
         }
       />
+      )}
 
+      {compact && !editing && glanceWidgets.length > 0 && <h2 className="today-more">On your dashboard</h2>}
       <div ref={containerRef} key={refreshKey} className={`dash-grid ${editing ? 'orion-grid-editing' : ''}`}>
-        {stacked && <div className="dash-phone-grid">{phoneWidgets.map((w) => renderGlance(w))}</div>}
+        {stacked && <div className={`dash-phone-grid ${compact ? 'dash-phone-grid--panel' : ''}`}>{glanceWidgets.map((w) => renderGlance(w))}</div>}
         {mounted && !stacked && (
           <ReactGridLayout
             layout={gridLayout}

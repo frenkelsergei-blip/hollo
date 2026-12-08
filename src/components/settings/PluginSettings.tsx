@@ -1,111 +1,175 @@
 /**
- * Settings → Plugins, a plugin manager:
- * - Built-in: ship with Hollo; on or off, never removed.
- * - Installed: plugins you added (~/.hollo/plugins); on or off, details, edit, uninstall.
- * - Available: ready-made plugins that ship with Hollo as templates; Install shows the review.
- * Add plugin (the AI writes one from your description) and Install from file open the same review;
- * nothing is installed until you press Install, and a new plugin starts off. docs/PLUGINS.md.
+ * Settings → Plugins. Hollo is a small core plus plugins:
+ * - Core is always there: Today, Discover (and the topics it follows), Routines & Watches, History,
+ *   Memory, Help, and Connections (where you add any connection or MCP server). Not listed here.
+ * - Plugins are all one kind. The page has three tabs:
+ *   1. Installed: everything installed, each on or off, with its own icon (tap it to pick another).
+ *      Yours (made by you, from a file, or part of your own build) are grouped under Personal.
+ *      Ones that come with Hollo can be removed: they go back to the Store.
+ *   2. Store: what is not installed (ready-made plugins, and removed ones that come with Hollo),
+ *      suggestions first, with search. An installed plugin is never listed there.
+ *   3. Make your own: three questions (PluginWizard), or a file.
+ * Nothing is installed until you press Install in the review; a new plugin starts off. docs/PLUGINS.md.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Blocks, ChevronDown, FileUp, FolderOpen, Package, Plus, Puzzle, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ChevronDown, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
 import { Button, TextArea } from '../ui';
-import type { HolloAppState, PluginList } from '../../types/hollo';
-import { pluginStatuses, type PluginStatus } from '../../../electron/engine/plugins';
+import type { HolloAppState, NavView, PluginList } from '../../types/hollo';
+import { BUILTIN_PLUGINS, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
+import { isPluginIcon, PLUGIN_ICON_NAMES } from '../../../electron/engine/pluginIcons';
+import { extensionPlugins } from '../../extensions';
 import { parseUserPlugin } from '../../../electron/engine/userPluginManifest';
 import { reviewPlugin } from '../../../electron/engine/pluginWizard';
-import { PLUGIN_CATALOG } from '../../../electron/engine/pluginCatalog';
-import { Chip, IC, ICs, Note, Panel, Row, Rows, Toggle } from './SettingsKit';
-import { FeaturePicker } from './FeaturePicker';
+import { PLUGIN_CATALOG, type CatalogEntry } from '../../../electron/engine/pluginCatalog';
+import { Chip, IC, ICs, Note, Panel, Toggle } from './SettingsKit';
+import { PLUGIN_ICON_DRAWINGS, pluginIconDrawing } from './pluginIcons';
+import { PluginFromFile, PluginWizard } from './PluginWizard';
 
 const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and houseplant tips to Discover', 'Let me search Hacker News from chat'];
 
-export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string } | null;
+export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string; /** Its screen page, from the workshop */ screen?: string } | null;
 
-function statusChip(p: PluginStatus) {
-  if (p.active) return <Chip tone="sage" dot>On</Chip>;
-  if (p.enabled) return <Chip tone="sand" dot title={p.note}>{p.waitingShort ? `Waiting for ${p.waitingShort}` : 'Waiting'}</Chip>;
-  return <Chip dot>Off</Chip>;
+const CORE = ['Today', 'Discover', 'Routines & Watches', 'History', 'Memory', 'Help', 'Connections'];
+const norm = (v: string) => v.normalize('NFKC').toLowerCase().trim();
+
+/** Where a plugin shows up in Hollo, in a few words: "Discover · Chat" */
+export function landsIn(m: Pick<PluginManifest, 'nav' | 'widgets' | 'discoverTopics' | 'actions' | 'connectors'> & { http?: unknown }): string[] {
+  return [
+    ...(m.nav || []).map((n) => `${n.label} screen`),
+    ...(m.widgets?.length ? ['Today card'] : []),
+    ...(m.discoverTopics?.length ? ['Discover'] : []),
+    ...(m.actions?.length || m.connectors?.length || m.http ? ['Chat'] : []),
+  ];
 }
 
-function Details({ p }: { p: PluginStatus }) {
+function LandsIn({ where }: { where: string[] }) {
+  if (!where.length) return null;
+  return <span className="pm-lands">Shows in {where.map((w, i) => <b key={w}>{i ? ' · ' : ''}{w}</b>)}</span>;
+}
+
+/** A plugin's icon tile; a button when you may pick another */
+function PluginIcon({ name, on, onClick, label }: { name?: string; on?: boolean; onClick?: () => void; label?: string }) {
+  const Icon = pluginIconDrawing(name);
+  const inner = <Icon size={20} strokeWidth={1.6} />;
+  return onClick ? (
+    <button type="button" className="pm-icon" data-on={on ? 'true' : undefined} onClick={onClick} title={label} aria-label={label}>{inner}</button>
+  ) : (
+    <span className="pm-icon" data-on={on ? 'true' : undefined} aria-hidden="true">{inner}</span>
+  );
+}
+
+function IconPicker({ current, own, onPick }: { current: string; own?: string; onPick: (name: string | null) => void }) {
   return (
-    <div className="pm-details">
-      <span>{p.note}</span>
-      {p.site && <span>Calls: {p.site}, and only with its own actions; each one waits for your OK.</span>}
-      {p.actions?.length ? <span>Actions: {p.actions.join(', ')}</span> : null}
-      {p.topics?.length ? <span>Discover topics: {p.topics.join(', ')}</span> : null}
-      {p.ignored?.length ? <span>Left out: {p.ignored.join('; ')}</span> : null}
-      {p.file && <span>File: {p.file}</span>}
+    <div className="pm-picker" role="group" aria-label="Pick an icon">
+      {PLUGIN_ICON_NAMES.map((n) => {
+        const Icon = PLUGIN_ICON_DRAWINGS[n];
+        return (
+          <button key={n} type="button" aria-pressed={n === current} title={n} onClick={() => onPick(n === own ? null : n)}>
+            <Icon size={18} strokeWidth={1.6} />
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 function PluginRow({
   p,
-  phone,
+  ownIcon,
+  onOpen,
   onEdit,
   onUninstall,
 }: {
   p: PluginStatus;
-  phone?: boolean;
+  ownIcon?: string;
+  onOpen?: () => void;
   onEdit?: () => void;
   onUninstall?: (deleteData: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
-  const user = p.source === 'user';
+  const where = landsIn({ nav: p.screens?.map((label) => ({ view: label, label })), widgets: p.card ? ['card'] : undefined, discoverTopics: p.topics, actions: p.actions });
   return (
-    <Row
-      icon={user ? <Package {...IC} /> : <Puzzle {...IC} />}
-      tone={p.active ? 'sage' : p.enabled ? 'sand' : 'plain'}
-      title={
-        <>
-          {p.name} <span className="pm-meta">{p.version} · {user ? 'Installed' : 'Built-in'}</span>
-        </>
-      }
-      hint={p.description}
-      below={
-        <>
-          {open && <Details p={p} />}
+    <div className="pm-item" data-off={p.enabled ? undefined : 'true'}>
+      <div className="pm-item__row">
+        <PluginIcon name={p.icon} on={p.active} onClick={() => setPicking(!picking)} label={`Change the icon of ${p.name}`} />
+        <div className="pm-item__copy">
+          <strong dir="auto">
+            {p.name}
+          </strong>
+          <span>{p.description}</span>
+          <span className="pm-item__foot">
+            {p.enabled && !p.available && <Chip tone="sand" dot>{p.waitingShort ? `Waiting for ${p.waitingShort}` : 'Waiting for its source'}</Chip>}
+            <LandsIn where={where} />
+            {onOpen && <button type="button" className="pm-link pm-link--open" onClick={onOpen}>Open</button>}
+            <button type="button" className="pm-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+              More <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} />
+            </button>
+          </span>
+        </div>
+        <Toggle checked={p.enabled} onChange={(v) => window.hollo?.setPluginEnabled(p.id, v)} label={`Turn ${p.name} on or off`} />
+      </div>
+      {picking && (
+        <IconPicker
+          current={p.icon}
+          own={ownIcon}
+          onPick={(name) => {
+            void window.hollo?.setPluginIcon?.(p.id, name);
+            setPicking(false);
+          }}
+        />
+      )}
+      {open && (
+        <div className="pm-more">
+          {p.suggests && (
+            <label className="pm-suggest">
+              <Toggle checked={p.suggestOn !== false} onChange={(v) => window.hollo?.setPluginSuggests(p.id, v)} label={`Let Hollo bring up ${p.name} in the chat`} />
+              <span><b>Suggest in chat.</b> {p.suggests} {p.suggestOn === false ? 'Now quiet: it still answers when you ask.' : ''}</span>
+            </label>
+          )}
+          <div className="pm-details">
+            <span>{p.note}</span>
+            {p.site && <span>Calls: {p.site}, and only with its own actions; each one waits for your OK.</span>}
+            {p.actions?.length ? <span>Actions: {p.actions.join(', ')}</span> : null}
+            {p.topics?.length ? <span>Discover topics: {p.topics.join(', ')}</span> : null}
+            {p.ignored?.length ? <span>Left out: {p.ignored.join('; ')}</span> : null}
+            {p.file && <span>File: {p.file}</span>}
+            <span>Version {p.version} · {p.source === 'personal' ? 'Only on this computer' : p.source === 'user' ? (p.personal ? 'Made or added by you' : 'From the plugin store') : 'Comes with Hollo'}</span>
+          </div>
           {confirming && onUninstall && (
             <div className="pm-confirm">
-              <span>Uninstall {p.name}? Its file goes to the Trash, so you can put it back.</span>
-              <label>
-                <input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} /> Also delete its data (its settings and keys in Hollo)
-              </label>
+              <span>{p.source === 'builtin' ? `Remove ${p.name}? It goes back to the Store, where you can install it again; its settings are kept.` : `Uninstall ${p.name}? Its file goes to the Trash, so you can put it back.`}</span>
+              {p.source !== 'builtin' && (
+                <label>
+                  <input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} /> Also delete its data (its settings and keys in Hollo)
+                </label>
+              )}
               <div className="pm-actions">
-                <Button size="sm" onClick={() => { setConfirming(false); onUninstall(deleteData); }}>
-                  Uninstall
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-                  Cancel
-                </Button>
+                <Button size="sm" onClick={() => { setConfirming(false); onUninstall(deleteData); }}>{p.source === 'builtin' ? 'Remove' : 'Uninstall'}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
               </div>
             </div>
           )}
           <div className="pm-actions">
-            <button type="button" className="pm-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-              Details <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} />
-            </button>
-            {user && !phone && onEdit && (
-              <button type="button" className="pm-link" onClick={onEdit}>
-                Edit
-              </button>
-            )}
-            {user && !phone && onUninstall && (
-              <button type="button" className="pm-link pm-link--danger" onClick={() => setConfirming(true)}>
-                Uninstall
-              </button>
-            )}
+            <button type="button" className="pm-link" onClick={() => setPicking(!picking)}>Change icon</button>
+            {onEdit && <button type="button" className="pm-link" onClick={onEdit}>Edit</button>}
+            {onUninstall && <button type="button" className="pm-link pm-link--danger" onClick={() => setConfirming(true)}>{p.source === 'builtin' ? 'Remove' : 'Uninstall'}</button>}
           </div>
-        </>
-      }
-    >
-      {statusChip(p)}
-      {phone ? null : <Toggle checked={p.enabled} onChange={(v) => window.hollo?.setPluginEnabled(p.id, v)} label={`Turn ${p.name} on or off`} />}
-    </Row>
+        </div>
+      )}
+    </div>
   );
+}
+
+/** Why the store suggests this one to you, or '' */
+function suggestionReason(e: CatalogEntry, following: string[], connectorOn: Record<string, boolean> | undefined): string {
+  const topic = e.suggestFor?.topics?.find((t) => following.some((f) => norm(f) === norm(t)));
+  if (topic) return `Because you follow ${topic} in Discover`;
+  const conn = e.suggestFor?.connectors?.find((c) => connectorOn?.[c]);
+  if (conn) return `Because ${conn} is connected`;
+  return '';
 }
 
 /** The review before Install: what it adds and reaches, and the file itself (editable). */
@@ -113,6 +177,7 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
   const [description, setDescription] = useState(editor.description || '');
   const [busy, setBusy] = useState(false);
   const [json, setJson] = useState(editor.json);
+  const [showFile, setShowFile] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => setJson(editor.json), [editor.json]);
   let checked: ReturnType<typeof parseUserPlugin> | null = null;
@@ -133,11 +198,11 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
     else setError(res?.error || 'Something went wrong. Try again.');
   };
   const install = async () => {
-    const res = await window.hollo?.installPlugin(json, { replace: editor.replace }).catch(() => null);
-    if (res?.ok) onInstalled(editor.replace ? `Saved “${review?.title}”.` : `Installed “${review?.title}”. It is off: turn it on under Installed.`);
+    const res = await window.hollo?.installPlugin(json, { replace: editor.replace, screenHtml: editor.screen }).catch(() => null);
+    if (res?.ok) onInstalled(editor.replace ? `Saved “${review?.title}”.` : `Installed “${review?.title}”. It is off: turn it on in Installed.`);
     else setError(res?.error || 'Could not install it.');
   };
-  const heading = editor.from === 'ai' ? 'Add plugin' : editor.from === 'file' ? 'Install from file' : editor.from === 'catalog' ? 'Install a ready-made plugin' : editor.from === 'built' ? 'Review the plugin the agent built' : 'Edit plugin';
+  const heading = editor.from === 'ai' ? 'Your plugin, ready to review' : editor.from === 'file' ? 'Add a plugin file' : editor.from === 'catalog' ? 'Install from the plugin store' : editor.from === 'built' ? 'Review the plugin the agent built' : 'Edit plugin';
   return (
     <Panel title={heading} aside={<Button size="sm" variant="ghost" onClick={onClose} disabled={busy}>Close</Button>}>
       <div className="flex flex-col gap-3">
@@ -173,7 +238,8 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
             ) : (
               <Note tone="rose">Can’t install this yet: {checked && 'error' in checked ? checked.error : ''}</Note>
             )}
-            <TextArea rows={12} value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} aria-label="The plugin file (plugin.json)" style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12 }} />
+            {(editor.from === 'edit' || showFile) && <TextArea rows={12} value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} aria-label="The plugin file (plugin.json)" style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12 }} />}
+            {editor.from !== 'edit' && <button type="button" className="pm-link" onClick={() => setShowFile(!showFile)}>{showFile ? 'Hide the plugin file' : 'Show the plugin file'}</button>}
             <div>
               <Button size="sm" onClick={() => void install()} disabled={!review || busy}>
                 {editor.replace ? 'Save' : 'Install'}
@@ -186,124 +252,196 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
   );
 }
 
-export function PluginSettings({ state, phone }: { state: HolloAppState; phone?: boolean }) {
+type Tab = 'installed' | 'store' | 'own';
+
+export function PluginSettings({ state, phone, onNavigate }: { state: HolloAppState; phone?: boolean; onNavigate?: (v: NavView) => void }) {
   // The Mac reads ~/.hollo/plugins; until it answers, the built-in list is known here
   const [list, setList] = useState<PluginList | null>(null);
-  const [editor, setEditor] = useState<Editor>(null);
-  const [features, setFeatures] = useState(false);
+  const [tab, setTab] = useState<Tab>('installed');
+  const [review, setReview] = useState<Editor>(null);
+  const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
   const refresh = useCallback(() => {
     void window.hollo?.listPlugins?.().then(setList).catch(() => undefined);
   }, []);
-  useEffect(refresh, [refresh, state.plugins]);
-  const all = list?.plugins || pluginStatuses(state);
-  const builtin = all.filter((p) => p.source !== 'user');
-  const mine = all.filter((p) => p.source === 'user');
-  const available = PLUGIN_CATALOG.filter((e) => !mine.some((p) => p.id === e.manifest.id));
+  useEffect(refresh, [refresh, state.plugins, state.pluginIcons, state.pluginsRemoved]);
+  const manifests = [...BUILTIN_PLUGINS, ...extensionPlugins()];
+  const fallback = pluginStatuses(state, manifests);
+  const all = (Array.isArray(list?.plugins) ? list!.plugins : fallback)
+    .filter((p) => !state.pluginsRemoved?.includes(p.id) || p.source !== 'builtin')
+    .map((p) => {
+      const picked = state.pluginIcons?.[p.id];
+      return isPluginIcon(picked) ? { ...p, icon: picked } : p;
+    });
+  const ownIcon = (id: string) => manifests.find((m) => m.id === id)?.icon;
+  const shared = all.filter((p) => !p.personal);
+  const personal = all.filter((p) => p.personal);
+  const installed = new Set(all.map((p) => p.id));
+  // The rule: installed is under Installed; everything else (store plugins, and ones that come with
+  // Hollo that you removed) is in the store
+  const following = Array.isArray(list?.discoverTopics) ? list!.discoverTopics! : [];
+  const removed = removedBuiltins(state, manifests);
+  const catalog = PLUGIN_CATALOG.filter((e) => !installed.has(String(e.manifest.id)));
+  const q = norm(query);
+  const matches = (m: { name?: unknown; description?: unknown }) => !q || norm(`${String(m.name)} ${String(m.description)}`).includes(q);
+  const rated = catalog.filter((e) => matches(e.manifest)).map((e) => ({ e, why: suggestionReason(e, following, state.connectorEnabled) }));
+  const suggested = rated.filter((r) => r.why);
+  const rest = rated.filter((r) => !r.why);
+  const removedShown = removed.filter(matches);
+  const storeCount = catalog.length + removed.length;
   const errors = list?.errors || [];
 
-  const openFile = async (file?: File) => {
-    if (!file) return;
-    setEditor({ from: 'file', json: await file.text() });
-  };
   const edit = async (id: string) => {
     const json = await window.hollo?.pluginFile(id);
-    if (json) setEditor({ from: 'edit', json, replace: true });
+    if (json) {
+      setTab('own');
+      setReview({ from: 'edit', json, replace: true });
+    }
   };
   const uninstall = async (p: PluginStatus, deleteData: boolean) => {
-    const res = await window.hollo?.uninstallPlugin(p.id, deleteData);
-    setMessage(res?.ok ? `${p.name} is uninstalled${deleteData ? ', with its data' : ' (its settings are kept)'}. Its file is in the Trash.` : res?.error || 'Could not uninstall it.');
+    if (p.source === 'builtin') {
+      await window.hollo?.setBuiltinInstalled(p.id, false);
+      setMessage(`${p.name} is removed. It waits in the Store if you want it back.`);
+    } else {
+      const res = await window.hollo?.uninstallPlugin(p.id, deleteData);
+      setMessage(res?.ok ? `${p.name} is uninstalled${deleteData ? ', with its data' : ' (its settings are kept)'}. Its file is in the Trash.` : res?.error || 'Could not uninstall it.');
+    }
     refresh();
   };
-  const top = editor ? null : (
-    <div className="pm-toolbar">
-      {!phone && (
-        <>
-          <Button size="sm" variant="primary" icon={<Plus {...ICs} />} onClick={() => { setFeatures(false); setEditor({ from: 'ai', json: '', describe: true }); }}>
-            Add plugin
-          </Button>
-          <Button size="sm" variant="ghost" icon={<FileUp {...ICs} />} onClick={() => fileRef.current?.click()}>
-            Install from file
-          </Button>
-          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ''; }} />
-          <Button size="sm" variant="ghost" icon={<Blocks {...ICs} />} onClick={() => setFeatures(!features)} aria-expanded={features}>
-            Choose your features
-          </Button>
-          <Button size="sm" variant="ghost" icon={<RefreshCw {...ICs} />} onClick={() => void window.hollo?.reloadPlugins().then(refresh)}>
-            Reload
-          </Button>
-          <Button size="sm" variant="ghost" icon={<FolderOpen {...ICs} />} onClick={() => void window.hollo?.openPluginsFolder()}>
-            Open folder
-          </Button>
-        </>
-      )}
-      {phone && <span className="text-xs" style={{ color: 'var(--muted)' }}>Add, install and remove plugins on your computer.</span>}
-    </div>
+  const installed_ = (msg: string) => {
+    setReview(null);
+    setMessage(msg);
+    setTab('installed');
+    void window.hollo?.reloadPlugins().then(refresh);
+  };
+  const row = (p: PluginStatus) => (
+    <PluginRow
+      key={p.id}
+      p={p}
+      ownIcon={ownIcon(p.id)}
+      onOpen={p.screenView && p.active && onNavigate ? () => onNavigate(p.screenView as NavView) : undefined}
+      onEdit={p.source === 'user' && !phone ? () => void edit(p.id) : undefined}
+      onUninstall={(p.source === 'user' || p.source === 'builtin') && !phone ? (d) => void uninstall(p, d) : undefined}
+    />
   );
+  const storeRow = ({ e, why }: { e: CatalogEntry; why: string }) => {
+    const m = e.manifest as unknown as PluginManifest & { http?: unknown };
+    return (
+      <StoreItem key={String(m.id)} icon={m.icon} name={String(m.name)} why={why} description={String(m.description)} where={landsIn(m)} phone={phone}
+        onInstall={() => setReview({ from: 'catalog', json: JSON.stringify(e.manifest, null, 2) })} />
+    );
+  };
 
   return (
     <>
-      {top}
+      <p className="pm-core">
+        <b>Always there:</b> {CORE.join(' · ')}. <b>Plugins</b> add the rest: a screen, a Today card, topics in Discover, or things Hollo can do in chat.
+      </p>
+      <div className="cmp-subtabs pm-tabs" role="tablist" aria-label="Plugins">
+        {([['installed', 'Installed', all.length], ['store', 'Store', storeCount], ['own', 'Make your own', 0]] as const).map(([id, label, n]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} data-on={tab === id ? 'true' : undefined} onClick={() => { setTab(id); setMessage(''); }}>
+            {label}{n ? <span className="pm-tabs__n">{n}</span> : null}
+          </button>
+        ))}
+      </div>
       {message && <Note>{message}</Note>}
-      {editor && (
-        <PluginEditor
-          editor={editor}
-          onClose={() => setEditor(null)}
-          onInstalled={(msg) => {
-            setEditor(null);
-            setMessage(msg);
-            void window.hollo?.reloadPlugins().then(refresh);
-          }}
-        />
+
+      {tab === 'installed' && (
+        <>
+          <Panel title="Installed" description="On or off, any time: off hides it and deletes nothing. Tap an icon to choose another.">
+            <div className="pm-list">{shared.map(row)}</div>
+          </Panel>
+          {personal.length > 0 && (
+            <Panel title="Personal" description="Your own plugins: made by you, added from a file, or part of your own build. Only on this computer, never in the Store.">
+              <div className="pm-list">{personal.map(row)}</div>
+            </Panel>
+          )}
+          {errors.length > 0 && (
+            <Panel title="Couldn’t load">
+              <div className="pm-list">
+                {errors.map((e) => (
+                  <div key={e.file} className="pm-item">
+                    <div className="pm-item__row">
+                      <span className="pm-icon pm-icon--warn"><TriangleAlert {...IC} /></span>
+                      <div className="pm-item__copy">
+                        <strong>{e.name || e.id || e.file.split('/').slice(-2).join('/')}</strong>
+                        <span>{e.reason} · {e.file}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
+          {!phone && (
+            <div className="pm-quiet">
+              <button type="button" className="pm-link" onClick={() => void window.hollo?.openPluginsFolder()}><FolderOpen {...ICs} /> Plugins folder</button>
+              <button type="button" className="pm-link" onClick={() => void window.hollo?.reloadPlugins().then(refresh)}><RefreshCw {...ICs} /> Reload</button>
+            </div>
+          )}
+        </>
       )}
-      {features && (
-        <Panel title="Choose your features" description="Turn on what you want. Built-in features that need a source (like WhatsApp or Telegram) can be switched on once it is set up.">
-          <FeaturePicker state={state} />
+
+      {tab === 'store' && (
+        <Panel>
+          <label className="pm-search">
+            <Search {...ICs} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search plugins" aria-label="Search plugins" dir="auto" />
+          </label>
+          {review?.from === 'catalog' && <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />}
+          {!suggested.length && !rest.length && !removedShown.length ? (
+            <p className="pm-empty">{q ? 'No plugin matches that.' : 'You have everything in the Store installed.'}</p>
+          ) : (
+            <div className="pm-list">
+              {suggested.length > 0 && <p className="pm-sub">Suggested for you</p>}
+              {suggested.map(storeRow)}
+              {removedShown.length > 0 && <p className="pm-sub">Comes with Hollo</p>}
+              {removedShown.map((m) => (
+                <StoreItem key={m.id} icon={m.icon} name={m.name} description={m.description} where={landsIn(m)} phone={phone}
+                  onInstall={() => { void window.hollo?.setBuiltinInstalled(m.id, true).then(() => { setMessage(`${m.name} is installed again and on.`); setTab('installed'); refresh(); }); }} />
+              ))}
+              {rest.length > 0 && <p className="pm-sub">{suggested.length || removedShown.length ? 'More plugins' : 'Plugins'}</p>}
+              {rest.map(storeRow)}
+            </div>
+          )}
+          <p className="pm-foot">More plugins come from the community: anyone can add one to the Store with a pull request.</p>
         </Panel>
       )}
-      <Panel title="Built-in" description="Ship with Hollo. Turn them on or off; they can’t be removed. Each shows only when what it needs is connected.">
-        <Rows>
-          {builtin.map((p) => (
-            <PluginRow key={p.id} p={p} phone={phone} />
-          ))}
-        </Rows>
-      </Panel>
-      <Panel title="Installed" description={<>Plugins you added, kept in <code>{list?.folder || '~/.hollo/plugins'}</code>. New ones start off; their actions wait for your OK in chat.</>}>
-        {mine.length ? (
-          <Rows>
-            {mine.map((p) => (
-              <PluginRow key={p.id} p={p} phone={phone} onEdit={() => void edit(p.id)} onUninstall={(d) => void uninstall(p, d)} />
-            ))}
-          </Rows>
-        ) : (
-          <Note>Nothing installed yet. Pick one below, or press Add plugin.</Note>
-        )}
-        {errors.length > 0 && (
-          <Rows>
-            {errors.map((e) => (
-              <Row key={e.file} icon={<TriangleAlert {...IC} />} tone="rose" title={e.name || e.id || e.file.split('/').slice(-2).join('/')} hint={`${e.reason} · ${e.file}`}>
-                <Chip tone="rose">Not loaded</Chip>
-              </Row>
-            ))}
-          </Rows>
-        )}
-      </Panel>
-      {available.length > 0 && (
-        <Panel title="Available" description="Ready-made plugins that come with Hollo. Install shows what each one adds and reaches first.">
-          <Rows>
-            {available.map((e) => (
-              <Row key={String(e.manifest.id)} icon={<Package {...IC} />} title={<>{String(e.manifest.name)} <span className="pm-meta">{String(e.manifest.version)}</span></>} hint={String(e.manifest.description)}>
-                {!phone && (
-                  <Button size="sm" variant="ghost" onClick={() => { setFeatures(false); setEditor({ from: 'catalog', json: JSON.stringify(e.manifest, null, 2) }); }}>
-                    Install
-                  </Button>
-                )}
-              </Row>
-            ))}
-          </Rows>
-        </Panel>
+
+      {tab === 'own' && (
+        <>
+          {review && review.from !== 'catalog' ? (
+            <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />
+          ) : (
+            <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is installed; it shows under Installed → Personal.">
+              <PluginWizard state={state} phone={phone} onInstalled={installed_} onNavigate={onNavigate} />
+            </Panel>
+          )}
+          {!phone && (
+            <div className="pm-quiet">
+              <PluginFromFile onInstalled={installed_} />
+              <button type="button" className="pm-link" onClick={() => void window.hollo?.openPluginsFolder()}><FolderOpen {...ICs} /> Plugins folder</button>
+            </div>
+          )}
+        </>
       )}
     </>
+  );
+}
+
+function StoreItem({ icon, name, why, description, where, phone, onInstall }: { icon?: string; name: string; why?: string; description: string; where: string[]; phone?: boolean; onInstall: () => void }) {
+  return (
+    <div className="pm-item">
+      <div className="pm-item__row">
+        <PluginIcon name={icon} />
+        <div className="pm-item__copy">
+          <strong dir="auto">{name}</strong>
+          {why && <span className="pm-why"><Sparkles size={12} strokeWidth={1.8} /> {why}</span>}
+          <span>{description}</span>
+          <span className="pm-item__foot"><LandsIn where={where} /></span>
+        </div>
+        {phone ? <span className="pm-phone-hint">On your computer</span> : <Button size="sm" variant="ghost" onClick={onInstall}>Install</Button>}
+      </div>
+    </div>
   );
 }

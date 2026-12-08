@@ -44,9 +44,12 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'reloadPlugins', 'openPluginsFolder', 'draftPlugin', 'installPlugin', 'pluginFile', 'uninstallPlugin', 'buildPlugin', 'pluginBuildResults', 'installBuiltServer',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'pluginScreen', 'runPluginAction', 'reloadPlugins', 'openPluginsFolder', 'draftPlugin', 'installPlugin', 'pluginFile', 'uninstallPlugin', 'buildPlugin', 'pluginBuildResults', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
   'ensureMic', 'openMicSettings', 'toggleWidget', 'hideWidget', 'setWidgetPinned', 'openMainWindow',
+  // Offline voice models (downloads to this computer) and "Hey Hollo" (this computer's microphone)
+  'localModelsStatus', 'localModelDownload', 'localModelRemove', 'onLocalModelProgress',
+  'wakeStart', 'wakeReset', 'wakeStop', 'wakeAudio', 'onWakeHeard',
 ]);
 
 /** Whether a paired phone may call this bridge method. Unknown methods: no. */

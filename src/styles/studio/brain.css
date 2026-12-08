@@ -230,12 +230,120 @@
 .brain-row--journal .brain-row__copy > span { font-size: 0.86rem; color: var(--b-ink); opacity: 0.86; }
 
 /* ---------- Graph ---------- */
-.brain-graph-layout { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 16px; align-items: start; }
-.brain-graph-stats { margin: -4px 0 12px; }
-.brain-frame {
-  position: relative; overflow: hidden;
-  height: clamp(420px, calc(100vh - 470px), 780px);
-  border: 1px solid var(--b-rule); border-radius: 12px; background: var(--b-paper);
+/* The graph is the hero: a full-width stage, its controls float on top, details open in a drawer over it. */
+.brain-graph-wrap { position: relative; container-type: inline-size; }
+.brain-stage {
+  position: relative; overflow: hidden; isolation: isolate;
+  height: clamp(540px, calc(100vh - 270px), 1000px);
+  border-radius: 26px;
+  background:
+    radial-gradient(60% 55% at 50% 50%, color-mix(in srgb, var(--b-accent) 8%, transparent), transparent 75%),
+    linear-gradient(180deg, #fffaf3 0%, #fbf1e6 100%);
+  box-shadow: var(--card-shadow, none);
+}
+.brain-graph-wrap[data-mode='dark'] .brain-stage {
+  background:
+    radial-gradient(55% 50% at 50% 50%, color-mix(in srgb, var(--b-accent) 17%, transparent), transparent 72%),
+    radial-gradient(42% 46% at 10% 90%, rgba(196, 166, 255, 0.08), transparent 70%),
+    radial-gradient(40% 42% at 92% 8%, rgba(143, 184, 255, 0.07), transparent 70%),
+    linear-gradient(180deg, #1c1411 0%, #130d0b 100%);
+}
+.brain-stage__canvas { position: absolute; inset: 0; z-index: 0; }
+
+/* floating chrome: glass pills, no rules or focus rings */
+.brain-stage__head {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+  padding: 22px 24px; pointer-events: none; transition: right 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.brain-stage__head > * { pointer-events: auto; }
+.brain-stage__title { min-width: 0; flex: 1 1 auto; }
+.brain-stage__title h2 {
+  white-space: nowrap;
+  font-family: var(--font-display, inherit); font-weight: var(--font-display-weight, 400);
+  font-size: 2rem; line-height: 1.04; letter-spacing: -0.01em; color: var(--b-ink);
+}
+.brain-stage__title p { margin-top: 5px; font-size: 0.84rem; color: var(--b-muted); font-variant-numeric: tabular-nums; }
+.brain-stage__title .brain-stage__hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 0.76rem; opacity: 0.75; }
+.brain-stage__tools { flex: none; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.brain-stage__search, .brain-stage__btn, .brain-stage__legend button {
+  border: 0; outline: none;
+  background: color-mix(in srgb, var(--bg-panel) 74%, transparent);
+  backdrop-filter: blur(14px) saturate(1.15); -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: 0 8px 22px -14px rgba(60, 20, 0, 0.45);
+  color: var(--b-ink);
+}
+.brain-graph-wrap[data-mode='dark'] :is(.brain-stage__search, .brain-stage__btn, .brain-stage__legend button) {
+  background: color-mix(in srgb, var(--bg-panel) 62%, transparent);
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+}
+.brain-stage__search { display: flex; align-items: center; gap: 8px; height: 40px; width: 210px; padding: 0 14px; border-radius: 999px; color: var(--b-muted); }
+.brain-stage__search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--b-ink); font-size: 0.86rem; }
+.brain-stage__search input::placeholder { color: var(--b-muted); }
+.brain-stage__search button { display: grid; place-items: center; color: var(--b-muted); }
+.brain-stage__btn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; cursor: pointer;
+  transition: background 160ms, color 160ms, transform 160ms;
+}
+.brain-stage__btn:hover:not(:disabled):not([aria-pressed='true']) { color: var(--b-accent); transform: translateY(-1px); }
+.brain-stage__btn:disabled { opacity: 0.5; cursor: default; }
+.brain-stage__btn--label { display: inline-flex; align-items: center; gap: 7px; width: auto; padding: 0 15px; font-size: 0.84rem; font-weight: 650; }
+.brain-graph-wrap .brain-stage__btn[aria-pressed='true'] { background: var(--b-accent); color: var(--accent-on, #fff); }
+.brain-stage :is(button, input):focus-visible { outline: none; }
+
+/* topic legend: glowing dots, doubles as the topic filter */
+.brain-stage__legend {
+  position: absolute; left: 20px; right: 20px; bottom: 18px; z-index: 2;
+  display: flex; flex-wrap: wrap; gap: 7px; pointer-events: none; transition: right 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.brain-graph-wrap .brain-stage__legend button {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 999px;
+  font-size: 0.76rem; font-weight: 600; cursor: pointer; transition: background 160ms, transform 160ms;
+}
+.brain-stage__legend button:hover { transform: translateY(-1px); }
+.brain-stage__legend button i { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--dot); box-shadow: 0 0 10px var(--dot); }
+.brain-stage__legend button span { font-weight: 650; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.brain-stage__legend button[aria-pressed='true'] { background: color-mix(in srgb, var(--dot, var(--b-accent)) 26%, var(--bg-panel)); }
+.brain-stage__legend button:first-child[aria-pressed='true'] { background: var(--b-accent); color: var(--accent-on, #fff); }
+
+/* drawer: the selected note (or the brain's summary) floats over the right of the stage */
+.brain-drawer {
+  position: absolute; top: 76px; right: 12px; max-height: calc(100% - 88px); z-index: 3; width: 368px;
+  overflow-y: auto; scrollbar-width: thin; padding: 22px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+  backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: 0 28px 60px -28px rgba(60, 20, 0, 0.5);
+  opacity: 0; transform: translateX(calc(100% + 24px)); pointer-events: none;
+  transition: transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s;
+}
+.brain-graph-wrap[data-mode='dark'] .brain-drawer { background: color-mix(in srgb, var(--bg-panel) 80%, transparent); box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.8); }
+.brain-graph-wrap[data-drawer] .brain-drawer { opacity: 1; transform: none; pointer-events: auto; }
+.brain-graph-wrap[data-drawer] .brain-stage__legend { right: 392px; }
+.brain-graph-wrap[data-drawer] .brain-stage__legend {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+.brain-graph-wrap[data-drawer] .brain-stage__legend::-webkit-scrollbar { display: none; }
+.brain-graph-wrap .brain-stage__legend button { flex: none; }
+.brain-drawer .brain-quote { border: 0; background: color-mix(in srgb, var(--b-ink) 5%, transparent); }
+.brain-drawer .brain-section-head h2 { font-size: 1.7rem; }
+
+@container (max-width: 700px) {
+  .brain-stage { height: 470px; border-radius: 20px; }
+  .brain-stage__head { flex-direction: column; padding: 14px; gap: 10px; }
+  .brain-stage__title h2 { font-size: 1.7rem; }
+  .brain-stage__title .brain-stage__hint { display: none; }
+  .brain-stage__tools { width: 100%; flex-wrap: nowrap; justify-content: flex-start; }
+  .brain-stage__search { flex: 1; width: auto; }
+  .brain-stage__btn--label span { display: none; }
+  .brain-stage__btn--label { width: 40px; padding: 0; justify-content: center; }
+  .brain-stage__legend { left: 12px; right: 12px; bottom: 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .brain-stage__legend::-webkit-scrollbar { display: none; }
+  .brain-stage__legend button { flex: none; }
+  .brain-drawer { position: relative; inset: auto; width: auto; margin-top: 14px; display: none; transform: none; background: var(--bg-panel); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .brain-graph-wrap[data-drawer] .brain-drawer { display: block; }
+  .brain-graph-wrap[data-drawer] .brain-stage__legend { right: 12px; }
 }
 .brain-frame__center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 24px; pointer-events: none; color: var(--b-ink); }
 .brain-frame__center button { pointer-events: auto; }
@@ -245,7 +353,6 @@
   border: 1px solid var(--b-rule); background: var(--b-surface); color: var(--b-ink); font-size: 0.75rem; white-space: nowrap;
 }
 .brain-frame__status svg { color: var(--b-accent); }
-.brain-side { position: sticky; top: 16px; max-height: calc(100vh - 110px); overflow-y: auto; scrollbar-width: thin; }
 
 /* node / side panel */
 .brain-node { display: grid; gap: 18px; align-content: start; }
@@ -334,10 +441,6 @@ textarea.brain-input { min-height: 88px; resize: vertical; line-height: 1.45; }
 .brain-interview__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1180px) {
-  .brain-graph-layout { grid-template-columns: 1fr; }
-  .brain-side { position: static; max-height: none; }
-}
 @media (max-width: 950px) {
   .brain-two { grid-template-columns: 1fr; }
 }
@@ -371,10 +474,7 @@ textarea.brain-input { min-height: 88px; resize: vertical; line-height: 1.45; }
   .brain-panel > .brain-section-head:has(.brain-search) > h2 { flex: 1; }
   .brain-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .brain-filters::-webkit-scrollbar { display: none; }
-  .brain-graph-panel .brain-section-head .brain-head-actions { width: 100%; flex-wrap: nowrap; }
-  .brain-graph-panel .brain-section-head .brain-search { flex: 1; width: auto; }
   .brain-map__node span { display: none; }
-  .brain-frame { height: 420px; }
   .brain-menu { right: auto; left: 0; width: min(310px, calc(100vw - 28px)); }
   .brain-row--journal .brain-row__end { display: none; }
 }

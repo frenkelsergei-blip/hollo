@@ -95,8 +95,10 @@ front page?". Hollo shows the call it wants to make and waits for your OK.
 | `name` | yes | Shown in Settings and in chat |
 | `description` | | One or two sentences; the model reads it too |
 | `version` | | Your plugin's own version |
-| `discoverTopics` | one of these two | Up to 12 topics for Discover: a known topic name (`"Startups"`, `"Tech"`) or `{ "label", "query", "terms" }` with a search of its own. `terms` are words that mark a story as on-topic. |
-| `http` | one of these two | Actions on one web API (below) |
+| `icon` | | Its icon, one of the names in `electron/engine/pluginIcons.ts` (`"leaf"`, `"music"`, `"trophy"`…). Users can pick another after installing. |
+| `discoverTopics` | one of these | Up to 12 topics for Discover: a known topic name (`"Startups"`, `"Tech"`) or `{ "label", "query", "terms" }` with a search of its own. `terms` are words that mark a story as on-topic. |
+| `http` | one of these | Actions on one web API (below) |
+| `screen` | one of these | A screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` . Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
 
 ### HTTP actions
 
@@ -118,7 +120,7 @@ never goes in `plugin.json`, so a plugin file is always safe to share.
 
 ### What a plugin you add can't do
 
-It can't add screens, dashboard cards or phone methods, use other connectors, call any site but
+It can add a screen of its own (`screen`), but not dashboard cards or phone methods; it can't use other connectors, call any site but
 its own, or run code. Those parts of a manifest are ignored, and Settings says which were left
 out. A plugin that breaks a rule (a secret in a header, a path off its site, an `apiVersion` newer
 than the app) is listed with the reason and not loaded.
@@ -133,9 +135,9 @@ no `apiVersion`) still loads.
 
 ### Sharing a plugin
 
-Send the `plugin.json`. The receiver uses Settings → Plugins → **Install from file**, which shows
-the same review as the wizard. Ready-made plugins can also go in the catalog
-(`electron/engine/pluginCatalog.ts`): open a pull request.
+Send the `plugin.json`. The receiver uses Settings → Plugins → Make your own → **From a file**, which
+shows the same review as the wizard. Ready-made plugins can also go in the plugin store
+(`electron/engine/pluginCatalog.ts`, with `suggestFor` topics or connectors for suggestions): open a pull request.
 
 ## 2. The Add plugin wizard
 

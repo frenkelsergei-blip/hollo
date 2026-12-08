@@ -1,5 +1,6 @@
 import { setSpeechAnalyser } from '../components/avatar/speechTap';
 import { isDuplicateSubmission, isFillerTranscript, SILENT_MIC_SPEAK_GAP_MS, silentMicMessage } from '../../electron/engine/turnTaking';
+import { takeSentences } from '../../electron/engine/speechStream';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SignatureKind, SpeechLang, TtsResult, VoiceSettings } from '../types/hollo';
 import { connectVoiceInput } from './connectVoiceInput';
@@ -72,6 +73,8 @@ export function cleanForSpeech(raw: string): string {
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(MARKDOWN_LINK_LABEL, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
+    // Tables are for reading, not hearing (a row being written is dropped too, so offsets stay put)
+    .replace(/^[ \t]*\|.*$/gm, '')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
     .replace(/[*_~`>#]/g, '')
@@ -271,6 +274,22 @@ export interface ListenOptions {
    *  'error': the mic or the transcription failed. */
   /** 'mic': the microphone sends silence (muted or wrong input): retrying won't help */
   onIdle?: (reason: 'silence' | 'error' | 'mic') => void;
+  /** Sound already heard before the mic opened (16 kHz mono): what was said right after "Hey Hollo" */
+  preroll?: () => Float32Array;
+}
+
+/** 16 kHz samples -> the capture's own rate (linear interpolation; speech only needs it to sound right) */
+function resampleFrom16k(input: Float32Array, rate: number): Float32Array {
+  if (rate === 16000 || input.length === 0) return input;
+  const ratio = 16000 / rate;
+  const out = new Float32Array(Math.floor(input.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const pos = i * ratio;
+    const j = Math.floor(pos);
+    const frac = pos - j;
+    out[i] = input[j] * (1 - frac) + (input[Math.min(j + 1, input.length - 1)] ?? 0) * frac;
+  }
+  return out;
 }
 
 export function useVoice(
@@ -625,6 +644,11 @@ export function useVoice(
      *  once and hit the Azure free tier's rate limit, which switched voices mid-reply) */
     audio: Array<Promise<TtsResult> | undefined>;
     consumed: number;
+    /** The cleaned text already queued (to match it against the final reply) */
+    consumedText: string;
+    /** Characters queued so far, and the most to say before pointing to the screen */
+    spokenChars: number;
+    maxChars: number;
     ended: boolean;
     lang: SpeechLang;
     wake: (() => void) | null;
@@ -754,7 +778,7 @@ export function useVoice(
   );
 
   /** Start speaking a reply that is still being written. Returns false if voice is off. */
-  const beginSpeechStream = useCallback((force = false) => {
+  const beginSpeechStream = useCallback((force = false, maxChars = 900) => {
     if (!voiceSettings.ttsEnabled && !force) return false;
     // A short phrase that is playing ("One moment…") finishes first — the queue waits for it.
     // Anything else (an older reply) is cut off now.
@@ -771,7 +795,7 @@ export function useVoice(
     }
     queueRef.current?.wake?.();
     const gen = ++playGenRef.current;
-    queueRef.current = { gen, items: [], langs: [], audio: [], consumed: 0, ended: false, lang: 'en', wake: null, running: false, next: 0 };
+    queueRef.current = { gen, items: [], langs: [], audio: [], consumed: 0, consumedText: '', spokenChars: 0, maxChars, ended: false, lang: 'en', wake: null, running: false, next: 0 };
     if (!phrasePlaying) {
       // Nothing is audible until the first sentence's voice arrives
       stopOutputMeter();
@@ -792,32 +816,58 @@ export function useVoice(
       const clean = cleanForSpeech(fullText);
       if (q.consumed === 0 && clean) q.lang = lastLangRef.current = detectLang(clean);
       const pending = clean.slice(q.consumed);
-      const sentences: string[] = [];
+      let sentences: string[] = [];
       let used = 0;
       if (final) {
         if (pending.trim()) sentences.push(...splitForSpeech(pending));
         used = pending.length;
       } else {
-        // take complete sentences; keep the first one short so speech starts fast
-        const re = /[^.!?…\n]+[.!?…]+["')\]]*(?=\s)|[^\n]+\n/g;
-        let m: RegExpExecArray | null;
-        let buf = '';
-        while ((m = re.exec(pending))) {
-          buf += m[0];
-          used = re.lastIndex;
-          const minLen = q.items.length === 0 && sentences.length === 0 ? 12 : 60;
-          if (buf.trim().length >= minLen) {
-            sentences.push(buf);
-            buf = '';
-          }
-        }
-        if (buf) used -= buf.length; // incomplete group stays pending
+        const taken = takeSentences(pending, q.items.length === 0);
+        sentences = taken.pieces;
+        used = taken.used;
       }
+      q.consumedText += clean.slice(q.consumed, q.consumed + used);
       q.consumed += used;
+      // A long written answer: say the opening and point to the screen, like a person would
+      const capped: string[] = [];
+      let overLimit = false;
+      for (const sentence of sentences) {
+        if (q.spokenChars > 0 && q.spokenChars + sentence.length > q.maxChars) {
+          overLimit = true;
+          break;
+        }
+        q.spokenChars += sentence.length;
+        capped.push(sentence);
+      }
+      if (overLimit) {
+        capped.push(detectLang(clean) === 'he' ? 'הפרטים המלאים על המסך.' : 'The full details are on screen.');
+        q.ended = true;
+      }
       if (final === true) q.ended = true;
-      if (sentences.length > 0 || final === true) enqueue(q, sentences);
+      if (capped.length > 0 || q.ended) enqueue(q, capped);
     },
     [enqueue]
+  );
+
+  /**
+   * The reply is complete: speak what's left of it. The finished message can differ from what was
+   * streamed (notes added, a tool result written up): if it no longer starts with what was already
+   * said, the rest of the stream is dropped rather than read from a wrong offset.
+   */
+  const finishSpeechStream = useCallback(
+    (finalText: string) => {
+      const q = queueRef.current;
+      if (!q || q.ended || q.gen !== playGenRef.current) return;
+      const clean = cleanForSpeech(finalText);
+      if (q.consumed === 0 || clean.startsWith(q.consumedText)) {
+        q.consumed = q.consumedText.length;
+        pushSpeechStream(finalText, true);
+        return;
+      }
+      q.ended = true;
+      enqueue(q, []);
+    },
+    [enqueue, pushSpeechStream]
   );
 
   /** True while a streamed reply is still being spoken (false once you interrupted it). */
@@ -834,16 +884,22 @@ export function useVoice(
    * it is dropped and silenced now. Returns false when there is no live stream to continue.
    */
   const restartSpeechStream = useCallback(
-    (oldText: string, keepOld: boolean) => {
+    (_oldText: string, keepOld: boolean) => {
       const q = queueRef.current;
       if (!q || q.ended || q.gen !== playGenRef.current) return false;
-      if (!keepOld) return beginSpeechStream(true);
-      if (oldText) pushSpeechStream(oldText, 'flush');
+      if (!keepOld) return beginSpeechStream(true, q.maxChars);
+      // Let the sentence being heard finish ("Let me check…"), drop the rest of the old text, and
+      // start reading the new text from its beginning
+      const keep = Math.min(q.items.length, q.next + (speakingRef.current || q.running ? 1 : 0));
+      q.items.length = keep;
+      q.langs.length = keep;
+      q.audio.length = keep;
       q.consumed = 0;
+      q.consumedText = '';
       return true;
     },
-    [beginSpeechStream, pushSpeechStream]
-  );
+    [beginSpeechStream]
+  )
 
   /**
    * Speak a finished reply. Text is cleaned for speech (long written answers are shortened with
@@ -854,7 +910,7 @@ export function useVoice(
       if (!voiceSettings.ttsEnabled && !opts?.force) return;
       const prepared = prepareSpokenText(rawText, opts?.maxChars);
       if (!prepared.text) return;
-      if (!beginSpeechStream(opts?.force)) return;
+      if (!beginSpeechStream(opts?.force, Infinity)) return;
       pushSpeechStream(prepared.text, true);
     },
     [voiceSettings.ttsEnabled, beginSpeechStream, pushSpeechStream]
@@ -1062,7 +1118,9 @@ export function useVoice(
         opts?.onIdle?.('error');
         return;
       }
-      if (clipPeak < 0.003) {
+      // A mic that sends digital silence is worth a warning, but not when you pressed Stop right away
+      // without trying to talk: that's just stopping
+      if (clipPeak < 0.003 && !(submit && recordedMs < 3000)) {
         setInterimTranscript('');
         const label = stream.getAudioTracks()[0]?.label || '';
         const said = silentMicMessage(label, lastLangRef.current);
@@ -1076,9 +1134,11 @@ export function useVoice(
         opts?.onIdle?.('mic');
         return;
       }
-      if (!heardSpeech && !(submit && chunks.length)) {
+      // Stopped by you before saying anything (the Stop button): end quietly, nothing went wrong
+      const stoppedSilent = submit && !heardSpeech && clipPeak < 0.02;
+      if (!heardSpeech && (!(submit && chunks.length) || stoppedSilent)) {
         setInterimTranscript('');
-        if (!opts?.auto) setSttError(`I didn't hear anything — tap ${nameRef.current} and try again.`);
+        if (!opts?.auto && !submit) setSttError(`I didn't hear anything — tap ${nameRef.current} and try again.`);
         opts?.onIdle?.('silence');
         return;
       }
@@ -1103,11 +1163,12 @@ export function useVoice(
             lastSubmittedRef.current = { text: transcript, at: now };
             lastLangRef.current = detectLang(transcript);
             (opts?.onTranscript ?? onTranscriptRef.current)(transcript);
-          } else if (res.error === 'no-speech') {
-            setSttError("I couldn't make that out — please try again.");
+          } else if (res.error === 'no-speech' || (res.ok && !transcript)) {
+            // No words in it. Only worth a message if you were clearly talking
+            if (heardSpeech) setSttError("I couldn't make that out — please try again.");
             opts?.onIdle?.('silence');
           } else {
-            setSttError(res.error || 'Transcription failed.');
+            setSttError(res.error ? `Couldn't turn your words into text: ${res.error}` : "Couldn't turn your words into text. Please try again.");
             opts?.onIdle?.('error');
           }
         } catch (err) {
@@ -1128,6 +1189,25 @@ export function useVoice(
         sampleRate = rate;
         setInterimTranscript('');
         if (!opts?.call) playEarcon('listen');
+        // After "Hey Hollo": the words said before this mic opened come first in the recording
+        const pre = opts?.preroll?.();
+        if (pre && pre.length) {
+          chunks.push(resampleFrom16k(pre, rate));
+          let voiced = 0;
+          for (let i = 0; i + 320 <= pre.length; i += 320) {
+            let e = 0;
+            for (let k = i; k < i + 320; k++) e += pre[k] * pre[k];
+            const rms = Math.sqrt(e / 320);
+            clipPeak = Math.max(clipPeak, rms);
+            if (rms > 0.01) voiced += 20;
+          }
+          // Speech already started: the turn ends after the usual pause, not after waiting for more
+          if (voiced >= 160) {
+            energyHeard = true;
+            heardSpeech = true;
+            setUserSpeaking(true);
+          }
+        }
       }
 
       // Audio time is independent of delayed or batched worklet messages. Evaluate short
@@ -1314,6 +1394,7 @@ export function useVoice(
     speak,
     beginSpeechStream,
     pushSpeechStream,
+    finishSpeechStream,
     restartSpeechStream,
     hasSpeechStream,
     playSignature,

@@ -40,10 +40,10 @@ connected stays out of sight.
 |---|---|
 | **A companion, not a window full of tabs** | The chat is always there. Today, Discover, Routines and everything else open beside it as a panel (or a sheet on the phone), and the companion comments on what is shown. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
-| **Voice** | Hands-free calls with turn-taking and barge-in. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. Voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
+| **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
 | **A Brain you can read** | Facts from your conversations, projects from your code folder, and imports from ChatGPT or notes, written as linked Markdown pages (Obsidian-friendly). |
 | **On your phone** | Hollo serves its own interface to your phone over Wi-Fi or [Tailscale](https://tailscale.com), paired with a PIN. Nothing is opened to the internet. |
-| **Plugins** | Needs you (who is waiting for your reply on WhatsApp or Telegram), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Discover packs, Mac apps, plus your own. Describe a plugin in words and the AI writes it for you, with a review before anything is installed. |
+| **Plugins** | Needs you (who is waiting for your reply on WhatsApp or Telegram), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Computer apps, a plugin store (Hacker News, Wikipedia, more from the community), plus your own. Describe a plugin in words and the AI writes it for you, with a review before anything is installed. |
 | **MCP** | Connect any Model Context Protocol server (stdio or HTTP) and its tools become actions Hollo can use, each with your OK. |
 | **Day and night** | Two palettes, Ember by day and Lantern by night, with adjustable colours. |
 
@@ -137,3 +137,5 @@ opening a pull request, and keep personal data out of fixtures and screenshots.
 ## License
 
 [MIT](LICENSE). The bundled fonts (Fraunces, Inter and others) are under the SIL Open Font License.
+The local voice and wake word use sherpa-onnx, whose native library includes eSpeak NG (GPL-3.0-or-later).
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

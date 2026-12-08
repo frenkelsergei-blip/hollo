@@ -5,9 +5,10 @@ import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
 import { execFileSync } from 'child_process';
 import os from 'os';
-import { pluginStatuses } from './engine/plugins';
+import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses } from './engine/plugins';
 import { allPlugins, loadUserPlugins, LOCAL_PLUGINS_DIR, reloadUserPlugins } from './connectors/localPlugins';
-import { PLUGIN_CATALOG } from './engine/pluginCatalog';
+import { PLUGIN_CATALOG, RETIRED_TOPIC_PACKS } from './engine/pluginCatalog';
+import { isPluginIcon } from './engine/pluginIcons';
 import { writeTtsSamples } from './voice/ttsSamples';
 import { chatOpenUrl } from './engine/replyRules';
 import path from 'path';
@@ -28,7 +29,7 @@ import {
   session,
   Tray,
 } from 'electron';
-import { getStore } from './store';
+import { getStore, onKeysUnlocked } from './store';
 import {
   AutomationSettings,
   ChatMessage,
@@ -84,7 +85,7 @@ import { continueWithTools } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
 import { extensionForConnector, extensions } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
-import { discoverPreferencePatch } from './engine/discoverTopics';
+import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
 import { invalidateRecommendations, startRecommendationRefresher } from './engine/recommendations';
 import { getMacInfo } from './engine/macInfo';
 import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
@@ -110,6 +111,9 @@ import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, remov
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
 import crypto from 'crypto';
 import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts } from './voice/tts';
+import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
+import { warmUpKokoro } from './voice/kokoro';
+import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -542,10 +546,70 @@ function registerIpcHandlers(): void {
     return getStore().getState();
   });
 
+  handleIpc('orion:setPluginSuggests', (_e, id: string, on: boolean) => {
+    if (!allPlugins().some((p) => p.id === id)) throw new Error(`Unknown plugin: ${id}`);
+    getStore().updateState((d) => {
+      d.pluginSuggestions = { ...(d.pluginSuggestions || {}), [id]: Boolean(on) };
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  // The icon you picked for a plugin (null puts its own back)
+  handleIpc('orion:setPluginIcon', (_e, id: string, icon: string | null) => {
+    if (!allPlugins().some((p) => p.id === id)) throw new Error(`Unknown plugin: ${id}`);
+    getStore().updateState((d) => {
+      const next = { ...(d.pluginIcons || {}) };
+      if (icon && isPluginIcon(icon)) next[id] = icon;
+      else delete next[id];
+      d.pluginIcons = next;
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  // Remove a plugin that comes with Hollo (it goes back to the store), or install it again
+  handleIpc('orion:setBuiltinInstalled', (_e, id: string, installed: boolean) => {
+    if (!BUILTIN_PLUGINS.some((p) => p.id === id)) throw new Error(`Not a plugin that comes with Hollo: ${id}`);
+    getStore().updateState((d) => {
+      const removed = new Set(d.pluginsRemoved || []);
+      if (installed) removed.delete(id);
+      else removed.add(id);
+      d.pluginsRemoved = [...removed];
+      // Installed again, it starts on, like on a new install
+      if (installed) d.plugins = { ...(d.plugins || {}), [id]: true };
+    });
+    broadcastState();
+    return getStore().getState();
+  });
+
+  // A plugin's own screen: its page (shown in a sandbox), and its GET actions, the only calls it can make
+  handleIpc('orion:pluginScreen', (_e, id: string) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p?.screen) return null;
+    const page = path.join(path.dirname(p.file), p.screen.file);
+    try {
+      return fs.readFileSync(page, 'utf-8');
+    } catch {
+      return null;
+    }
+  });
+  handleIpc('orion:runPluginAction', async (_e, id: string, action: string, params: Record<string, unknown> = {}) => {
+    const st = getStore().getState();
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !pluginStatuses(st, [p])[0]?.active) return { ok: false, summary: 'This plugin is off.' };
+    const spec = p.http?.actions.find((a) => a.name === action);
+    if (!spec || (spec.method || 'POST') !== 'GET') return { ok: false, summary: `A screen can only read: "${String(action).slice(0, 40)}" is not one of ${p.name}'s GET actions.` };
+    const safe = params && typeof params === 'object' && !Array.isArray(params) ? params : {};
+    return executeConnectorAction(pluginConnectorId(id), action, safe);
+  });
+
   // Settings → Plugins: built-in ones, the ones you added, and the ones that couldn't load
   handleIpc('orion:listPlugins', () => {
     const { errors } = loadUserPlugins();
-    return { plugins: pluginStatuses(getStore().getState(), allPlugins()), errors: errors.map((e) => ({ ...e, file: e.file.replace(os.homedir(), '~') })), folder: LOCAL_PLUGINS_DIR.replace(os.homedir(), '~') };
+    const st = getStore().getState();
+    const following = discoverTopics(st.profile, st.memories, pluginDiscoverTopics(st, allPlugins())).map((t) => t.label);
+    return { plugins: pluginStatuses(st, allPlugins()), discoverTopics: following, errors: errors.map((e) => ({ ...e, file: e.file.replace(os.homedir(), '~') })), folder: LOCAL_PLUGINS_DIR.replace(os.homedir(), '~') };
   });
   handleIpc('orion:reloadPlugins', () => {
     reloadUserPlugins();
@@ -563,7 +627,7 @@ function registerIpcHandlers(): void {
     return { ok: true, json: JSON.stringify(manifest, null, 2) };
   });
   // Install (from the wizard, a file, or the catalog), or save an edit of one you added (replace)
-  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean } = {}) => {
+  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string } = {}) => {
     let raw: unknown;
     try {
       raw = JSON.parse(String(json || ''));
@@ -581,6 +645,10 @@ function registerIpcHandlers(): void {
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
+    // Its screen page (from the workshop), next to plugin.json
+    if (parsed.plugin.screen && typeof opts.screenHtml === 'string' && opts.screenHtml.length < 500_000) {
+      fs.writeFileSync(path.join(path.dirname(file), parsed.plugin.screen.file), opts.screenHtml);
+    }
     reloadUserPlugins();
     // A new install starts off unless you asked for it on (a switch kept from an earlier install
     // of the same id doesn't count); editing one keeps its switch as it was
@@ -973,6 +1041,37 @@ function registerIpcHandlers(): void {
     broadcastState();
     return { ok: res.youtube.length + res.x.length > 0 };
   });
+  // ---------- Offline voice models (Kokoro voice, wake word) ----------
+  const isLocalModel = (id: unknown): id is LocalModelId => id === 'kokoro' || id === 'wakeword';
+  handleIpc('orion:localModels:status', () => ({ kokoro: localModelStatus('kokoro'), wakeword: localModelStatus('wakeword') }));
+  handleIpc('orion:localModels:download', async (e, id: LocalModelId) => {
+    if (!isLocalModel(id)) return null;
+    const sender = e?.sender as Electron.WebContents | undefined;
+    const status = await downloadLocalModel(id, (st) => {
+      if (sender && !sender.isDestroyed()) sender.send('orion:localModels:progress', st);
+    });
+    if (id === 'kokoro' && status.installed) {
+      warmUpKokoro();
+      broadcastState();
+    }
+    return status;
+  });
+  handleIpc('orion:localModels:remove', (_e, id: LocalModelId) => (isLocalModel(id) ? removeLocalModel(id) : null));
+
+  // ---------- "Hey Hollo" (desktop window only: the phone has its own assistant button) ----------
+  handleIpc('orion:wake:start', () => {
+    const state = getStore().getState();
+    if (!state.voice.wakeWord) return { ok: false, error: 'off' };
+    return startWakeWord(wakePhrases(state.voice.wakePhrase, assistantNameOf(state)), state.voice.wakeSensitivity || 'normal');
+  });
+  handleIpc('orion:wake:reset', () => resetWakeWord());
+  handleIpc('orion:wake:stop', () => stopWakeWord());
+  ipcMain.on('orion:wake:audio', (e, samples: Float32Array) => {
+    if (!(samples instanceof Float32Array) || samples.length > 16000) return;
+    const heard = feedWakeAudio(samples);
+    if (heard && !e.sender.isDestroyed()) e.sender.send('orion:wake:heard', { phrase: heard });
+  });
+
   handleIpc('orion:stt:status', () => localWhisperStatus());
   handleIpc('orion:stt:restart', () => restartLocalWhisper());
 
@@ -2265,27 +2364,47 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => openMainWindow());
 }
 
-/** The Discover packs used to be built in; one you had switched on is installed for you, still on. */
-function migrateCatalogPlugins(): void {
+/**
+ * The Discover topic packs left the plugin store: following a topic is part of Discover. Once, a
+ * pack you had on (installed, or switched on back when packs were built in) becomes topics you
+ * follow, and an installed pack's file moves to ~/.hollo/plugins-retired (nothing is deleted).
+ */
+function retireTopicPacks(): void {
   try {
-    const on = getStore().getState().plugins || {};
-    const installed = new Set(loadUserPlugins().plugins.map((p) => p.id));
-    let wrote = false;
-    for (const entry of PLUGIN_CATALOG) {
-      const id = String(entry.manifest.id);
-      if (on[id] !== true || installed.has(id) || fs.existsSync(path.join(LOCAL_PLUGINS_DIR, id))) continue;
-      fs.mkdirSync(path.join(LOCAL_PLUGINS_DIR, id), { recursive: true });
-      fs.writeFileSync(path.join(LOCAL_PLUGINS_DIR, id, 'plugin.json'), JSON.stringify(entry.manifest, null, 2) + '\n');
-      wrote = true;
+    const st = getStore().getState();
+    if (st.topicPacksRetired) return;
+    const installed = loadUserPlugins().plugins;
+    const follow: string[] = [];
+    for (const pack of RETIRED_TOPIC_PACKS) {
+      const mine = installed.find((p) => p.id === pack.id);
+      if (st.plugins?.[pack.id] === true) follow.push(...pack.topics);
+      if (mine) {
+        const from = path.basename(mine.file) === 'plugin.json' ? path.dirname(mine.file) : mine.file;
+        const to = path.join(APP_HOME, 'plugins-retired', path.basename(from));
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        if (!fs.existsSync(to)) fs.renameSync(from, to);
+      }
     }
-    if (wrote) reloadUserPlugins();
+    getStore().updateState((d) => {
+      const interests = String(d.profile.interests || '').split(/[,;\n،]/).map((x) => x.trim()).filter(Boolean);
+      const key = (v: string) => v.normalize('NFKC').toLowerCase().trim();
+      for (const t of follow) if (!interests.some((x) => key(x) === key(t))) interests.push(t);
+      d.profile.interests = interests.join(', ');
+      const plugins = { ...(d.plugins || {}) };
+      for (const pack of RETIRED_TOPIC_PACKS) delete plugins[pack.id];
+      d.plugins = plugins;
+      d.topicPacksRetired = true;
+    });
+    reloadUserPlugins();
   } catch (err) {
     console.warn('[Hollo plugins] could not carry over a Discover pack:', err);
   }
 }
 
 app.whenReady().then(() => {
-  migrateCatalogPlugins();
+  // keys saved before the rename open after macOS asks: refresh the windows then
+  onKeysUnlocked(() => broadcastState());
+  retireTopicPacks();
   // Coding jobs report progress to every window; jobs cut off by the last quit are marked stopped
   setCodingJobsListener(broadcastState);
   markInterruptedJobs();

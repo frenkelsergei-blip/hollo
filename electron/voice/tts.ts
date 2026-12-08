@@ -10,6 +10,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { HolloAppState, SpeechLang, TtsProviderId, TtsResult } from '../types';
 import { detectSpeechLang } from '../engine/persona';
 import { elevenBase, pcmToWav, toneInstruction, voiceStudioBase } from './ttsFormats';
+import { characterVoice, kokoroInstalled, synthKokoro, warmUpKokoro } from './kokoro';
 
 const execFileAsync = promisify(execFile);
 
@@ -153,10 +154,12 @@ async function synthEdge(state: HolloAppState, text: string, lang: SpeechLang): 
 
 /** Open the Edge voice connections in the background so the first reply speaks without delay. */
 export function warmUpTts(state: HolloAppState): void {
-  if (resolveTtsProvider(state) !== 'edge') return;
-  for (const voice of [state.voice.voiceHe || 'he-IL-AvriNeural', state.voice.voiceEn || 'en-GB-RyanNeural']) {
-    getEdgeClient(voice).catch(() => undefined);
-  }
+  if (resolveTtsProvider(state, 'en') === 'kokoro') warmUpKokoro();
+  const voices = [
+    ...(resolveTtsProvider(state, 'he') === 'edge' ? [state.voice.voiceHe || 'he-IL-AvriNeural'] : []),
+    ...(resolveTtsProvider(state, 'en') === 'edge' ? [state.voice.voiceEn || 'en-GB-RyanNeural'] : []),
+  ];
+  for (const voice of voices) getEdgeClient(voice).catch(() => undefined);
 }
 
 // ---------- ElevenLabs (premium; used for cached signature phrases) ----------
@@ -267,14 +270,31 @@ async function synthVoiceStudio(state: HolloAppState, text: string, lang: Speech
 
 // ---------- Public API ----------
 
-export function resolveTtsProvider(state: HolloAppState): Exclude<TtsProviderId, 'auto'> {
+/** The engine for a reply in `lang`. Auto: Kokoro for English once it's downloaded (free, offline), else Azure, else Edge. */
+export function resolveTtsProvider(state: HolloAppState, lang?: SpeechLang): Exclude<TtsProviderId, 'auto'> {
   const chosen = state.voice.ttsProvider || 'auto';
+  // Kokoro has no Hebrew: Hebrew replies go to the cloud voices even when Kokoro is chosen
+  if (chosen === 'kokoro' && lang === 'he') return resolveTtsProvider({ ...state, voice: { ...state.voice, ttsProvider: 'auto' } }, lang);
   if (chosen !== 'auto') return chosen;
+  if (lang !== 'he' && kokoroInstalled()) return 'kokoro';
   if (state.credentials.azureSpeechKey && state.credentials.azureSpeechRegion) return 'azure';
   return 'edge';
 }
 
+function kokoroOptions(state: HolloAppState) {
+  return {
+    preset: state.appearance?.companion?.preset,
+    voiceOverride: state.voice.kokoroVoice || undefined,
+    rate: state.voice.rate,
+    pitch: state.voice.pitch,
+  };
+}
+
 export async function runProvider(state: HolloAppState, provider: ConcreteProvider, text: string, lang: SpeechLang): Promise<{ audio: Buffer; voice: string; mime?: string }> {
+  if (provider === 'kokoro') {
+    if (lang === 'he') throw new Error('Kokoro has no Hebrew voice');
+    return synthKokoro(text, kokoroOptions(state));
+  }
   if (provider === 'azure') return synthAzure(state, text, lang);
   if (provider === 'elevenlabs') return synthEleven(state, text);
   if (provider === 'openai') return synthOpenAI(state, text, lang);
@@ -293,7 +313,7 @@ export async function synthesizeSpeech(state: HolloAppState, rawText: string, op
   const lang = opts.lang || detectSpeechLang(text);
   if (!text) return { ok: false, lang, error: 'Nothing to say' };
 
-  const preferred = opts.provider || resolveTtsProvider(state);
+  const preferred = opts.provider === 'kokoro' && lang === 'he' ? resolveTtsProvider(state, lang) : opts.provider || resolveTtsProvider(state, lang);
   if (preferred === 'system') return { ok: false, lang, provider: 'system', error: 'System voice selected' };
 
   const chain: ConcreteProvider[] = [preferred];
@@ -302,7 +322,12 @@ export async function synthesizeSpeech(state: HolloAppState, rawText: string, op
   const uniqueChain = Array.from(new Set(chain));
 
   const voiceIdOf = (provider: ConcreteProvider) =>
-    provider === 'elevenlabs'
+    provider === 'kokoro'
+      ? (() => {
+          const v = characterVoice(state.appearance?.companion?.preset, state.voice.kokoroVoice || undefined);
+          return `${v.voice}+${v.lift}`;
+        })()
+      : provider === 'elevenlabs'
       ? `${state.voice.elevenVoiceId}:${state.voice.elevenModelId}`
       : provider === 'openai'
       ? `${state.voice.openaiTtsModel || ''}:${state.voice.openaiTtsVoice || ''}`
@@ -319,7 +344,7 @@ export async function synthesizeSpeech(state: HolloAppState, rawText: string, op
   if (opts.cache) {
     for (const provider of uniqueChain) {
       const hit = readCache(keyOf(provider));
-      if (hit) return { ok: true, audio: new Uint8Array(hit), mime: MP3, lang, provider, voice: voiceIdOf(provider), cached: true };
+      if (hit) return { ok: true, audio: new Uint8Array(hit), mime: provider === 'kokoro' || isWav(hit) ? 'audio/wav' : MP3, lang, provider, voice: voiceIdOf(provider), cached: true };
     }
   }
 
@@ -348,11 +373,24 @@ export async function synthesizeSpeech(state: HolloAppState, rawText: string, op
   return { ok: false, lang, error: errors.join(' · ') };
 }
 
+function isWav(buf: Buffer): boolean {
+  return buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE';
+}
+
 /** Engines that just failed with an auth/quota error, skipped until the time given. */
 const providerCooldown = new Map<ConcreteProvider, { until: number; reason: string }>();
 
 export async function testTtsProvider(state: HolloAppState, provider: Exclude<TtsProviderId, 'auto'>) {
   if (provider === 'system') return { ok: true, detail: 'The system’s built-in voice (offline fallback)' };
+  if (provider === 'kokoro') {
+    try {
+      const started = Date.now();
+      const en = await runProvider(state, provider, 'Hollo voice check.', 'en');
+      return { ok: true, detail: `Kokoro OK · ${en.voice} · ${Date.now() - started} ms (English only: Hebrew uses Azure or Edge)` };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
   try {
     // Both languages: a wrong Hebrew voice name used to pass a test that only spoke English
     const started = Date.now();

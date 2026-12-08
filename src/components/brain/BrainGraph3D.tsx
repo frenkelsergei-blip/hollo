@@ -52,6 +52,8 @@ export interface BrainThemeColors {
   bg: 'dark' | 'light';
   /** Studio look: quiet paper, solid ink/tomato/sage/sand/lilac dots, thin rules — no glow, no nebula. */
   flat?: boolean;
+  /** Companion look (Ember / Lantern): glowing topic clusters, solid cores, readable labels. */
+  companion?: boolean;
 }
 
 /** Studio palette per topic (day / night) — the concept's ink, tomato, sage, sand and lilac family. */
@@ -82,7 +84,41 @@ const STUDIO_PALETTE: Record<'light' | 'dark', Record<MemoryCategory, string>> =
   },
 };
 
+/** Companion palette per topic (Ember day / Lantern night): warm, distinct hues that glow on paper and on espresso. */
+const COMPANION_PALETTE: Record<'light' | 'dark', Record<MemoryCategory, string>> = {
+  // Day: quiet, earthy tones that sit on warm paper (no neon)
+  light: {
+    identity: '#d9623a',
+    family: '#7e9c6c',
+    work: '#6f86a6',
+    projects: '#c99a4b',
+    routine: '#9a86b4',
+    preferences: '#c97a72',
+    health: '#5f9a8f',
+    interests: '#a57a98',
+    goals: '#b59358',
+    other: '#a89a8c',
+  },
+  dark: {
+    identity: '#ff9a6b',
+    family: '#9fd58e',
+    work: '#8fb8ff',
+    projects: '#ffc65c',
+    routine: '#c4a6ff',
+    preferences: '#ff8fb0',
+    health: '#6fe0cc',
+    interests: '#f0a0e0',
+    goals: '#f2cf7a',
+    other: '#bfae9e',
+  },
+};
+
 const SRGB = THREE.SRGBColorSpace;
+
+/** Companion by day: clean dots and pencil-thin warm links instead of glow, so the graph reads calm on paper. */
+const isCalmDay = (t: BrainThemeColors) => !!t.companion && t.bg === 'light';
+const DAY_LINK = '#cdb8a4';
+const DAY_MUTED_TEXT = '#8a7869';
 
 /**
  * A harmonious palette anchored on the accent: 'identity' gets the accent hue itself, the others
@@ -92,6 +128,7 @@ const SRGB = THREE.SRGBColorSpace;
 export function categoryPalette(theme: BrainThemeColors): Record<MemoryCategory, string> {
   const light = theme.bg === 'light';
   if (theme.flat) return { ...STUDIO_PALETTE[theme.bg], identity: theme.accent, preferences: theme.accent2 };
+  if (theme.companion) return { ...COMPANION_PALETTE[theme.bg], identity: theme.accent };
   const hsl = { h: 0, s: 0, l: 0 };
   new THREE.Color(theme.accent).getHSL(hsl, SRGB);
   const out = {} as Record<MemoryCategory, string>;
@@ -159,6 +196,10 @@ interface NodeRec {
   parts: Part[];
   label?: Part;
   labelText: string;
+  /** Whether emphasis wants the label shown (the declutter pass may still hide it). */
+  labelWant?: boolean;
+  /** Emphasis level, used to rank labels when they collide. */
+  level?: Level;
 }
 
 interface LinkRec {
@@ -191,6 +232,8 @@ export interface BrainGraph3DProps {
   themeColors: BrainThemeColors;
   /** Gentle idle rotation (default on; always off with reduced motion). */
   autoRotate?: boolean;
+  /** Pixels on the right covered by an overlay (the detail drawer): the view's centre shifts left to stay visible. */
+  insetRight?: number;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -349,7 +392,7 @@ function shellForce(radiusFor: (n: BNode) => number | null, strengthFor: (n: BNo
 // ---------------------------------------------------------------------------------------
 
 export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(function BrainGraph3D(
-  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, autoRotate = true, className, style },
+  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, autoRotate = true, insetRight = 0, className, style },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -364,6 +407,27 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   themeRef.current = themeColors;
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
+  const insetRef = useRef(insetRight);
+  insetRef.current = insetRight;
+  /** Small brains: every note carries its name, not only the hovered one. */
+  const allLabelsRef = useRef(false);
+  /** One soft colour cloud per topic, following the centre of that topic's notes. */
+  const nebulaRef = useRef<Map<MemoryCategory, { sprite: THREE.Sprite; mat: THREE.SpriteMaterial; ids: string[] }>>(new Map());
+  const nebulaGroupRef = useRef<THREE.Group | null>(null);
+  /** Companion labels keep the same on-screen size at any zoom (rescaled when the canvas resizes). */
+  const screenLabels = useRef<Array<{ sprite: THREE.Sprite; px: number; aspect: number }>>([]);
+  const screenLabelKey = useRef('');
+  const labelSize = useRef(new WeakMap<THREE.Object3D, { px: number; aspect: number }>());
+  const declutterAt = useRef(0);
+  /** Makes a label a fixed number of CSS pixels tall (text ≈ px / 1.7), whatever the camera distance. */
+  const pinLabelSize = (sprite: THREE.Sprite, mat: THREE.SpriteMaterial, textPx: number) => {
+    if (!themeRef.current.companion) return;
+    mat.sizeAttenuation = false;
+    const aspect = sprite.scale.x / sprite.scale.y;
+    screenLabels.current.push({ sprite, px: textPx * 1.7, aspect });
+    labelSize.current.set(sprite, { px: textPx * 1.7, aspect });
+    screenLabelKey.current = '';
+  };
   const selectedRef = useRef<string | null>(selectedId);
   const hoverRef = useRef<string | null>(null);
   const filterRef = useRef<{ category: MemoryCategory | 'all'; search: string }>({ category: highlightCategory, search });
@@ -445,9 +509,11 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   const ensureMemoryLabel = (rec: NodeRec) => {
     if (rec.label) return rec.label;
     const theme = themeRef.current;
-    const color = theme.flat ? theme.text : theme.bg === 'light' ? mixHex(rec.color, theme.text, 0.55) : mixHex(rec.color, '#ffffff', 0.55);
-    const { sprite, mat, tex } = makeLabel(truncate(rec.labelText, 38), color, theme, 3.4, 500);
-    sprite.position.set(0, -rec.size * 0.45, 0);
+    const color = theme.flat ? theme.text : isCalmDay(theme) ? DAY_MUTED_TEXT : theme.bg === 'light' ? mixHex(rec.color, theme.text, 0.62) : mixHex(rec.color, '#ffffff', 0.6);
+    const big = !!theme.companion;
+    const { sprite, mat, tex } = makeLabel(truncate(rec.labelText, big ? 30 : 38), color, theme, big ? 4.6 : 3.4, big ? 550 : 500);
+    sprite.position.set(0, -rec.size * (big ? 0.42 : 0.45), 0);
+    pinLabelSize(sprite, mat, 11.5);
     rec.group.add(sprite);
     buildResources.current.push(mat, tex);
     rec.label = { obj: sprite, mat, baseOpacity: 0.95, baseScale: 1 };
@@ -460,20 +526,25 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     rec.group.scale.setScalar(rec.type === 'me' ? 1 : fx.scale);
     for (const p of rec.parts) p.mat.opacity = Math.min(1, p.baseOpacity * fx.op);
     const e = emphasisRef.current;
+    rec.level = level;
     if (rec.type === 'memory') {
       const show =
         level === 'focus' ||
         (level === 'near' && !!selectedRef.current) ||
-        (level === 'match' && e.matches > 0 && e.matches <= 14);
+        (level === 'match' && e.matches > 0 && e.matches <= 14) ||
+        (allLabelsRef.current && !e.focus && level !== 'dim');
       if (show) {
         const label = ensureMemoryLabel(rec);
         label.obj.visible = true;
-        label.mat.opacity = level === 'focus' ? 1 : 0.85;
+        rec.labelWant = true;
+        label.mat.opacity = level === 'focus' ? 1 : level === 'normal' ? 0.72 : 0.85;
       } else if (rec.label) {
         rec.label.obj.visible = false;
+        rec.labelWant = false;
       }
     } else if (rec.label) {
       rec.label.obj.visible = true;
+      rec.labelWant = level !== 'dim';
       rec.label.mat.opacity = level === 'dim' ? 0.14 : rec.label.baseOpacity;
     }
   };
@@ -522,6 +593,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       if (l.kind === 'related') return theme.accent2;
       return theme.bg === 'light' ? '#cbbfae' : '#5e5348';
     }
+    if (isCalmDay(theme)) return l.kind === 'related' ? mixHex(DAY_LINK, theme.accent, 0.25) : DAY_LINK;
     if (l.kind === 'related') return theme.bg === 'light' ? mixHex(theme.accent2, theme.text, 0.25) : mixHex(theme.accent2, '#ffffff', 0.15);
     const s = nodeById.current.get(endId(l.source));
     const t = nodeById.current.get(endId(l.target));
@@ -536,7 +608,13 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const light = themeRef.current.bg === 'light';
     const flat = !!themeRef.current.flat;
     const isMeLink = endId(l.source) === meIdOf() || endId(l.target) === meIdOf();
-    const baseOpacity = flat
+    const baseOpacity = isCalmDay(themeRef.current)
+      ? l.kind === 'related'
+        ? 0.45
+        : isMeLink
+          ? 0.75
+          : 0.6
+      : flat
       ? l.kind === 'related'
         ? 0.7
         : isMeLink
@@ -679,24 +757,69 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         ringSprite(paper, size * 1.1, 0);
         core(size * 0.3, color);
       }
+    } else if (isCalmDay(theme)) {
+      // Day: solid dots with a paper rim, a thin ring for topics, one soft halo for you — no glow
+      const paper = '#fffaf4';
+      const plain = (tex: THREE.Texture, col: string, scale: number, opacity: number) => {
+        const mat = new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(col), transparent: true, opacity, depthWrite: false });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(scale, scale, 1);
+        group.add(sp);
+        res.push(mat);
+        parts.push({ obj: sp, mat, baseOpacity: opacity, baseScale: scale });
+        return sp;
+      };
+      if (n.type === 'me') {
+        size = 14;
+        const halo = plain(sh.halo, theme.accent, 46, 0.32);
+        plain(sh.glowLight, paper, 15, 1);
+        core(5.4, theme.accent);
+        meRef.current = { halo, haloScale: 46 };
+        const lbl = makeLabel(n.label || 'You', theme.text, theme, 8.4, 650);
+        lbl.sprite.position.set(0, -8, 0);
+        pinLabelSize(lbl.sprite, lbl.mat, 15.5);
+        group.add(lbl.sprite);
+        res.push(lbl.mat, lbl.tex);
+        label = { obj: lbl.sprite, mat: lbl.mat, baseOpacity: 1, baseScale: 1 };
+      } else if (n.type === 'category') {
+        size = 11;
+        plain(sh.ring, color, 14, 0.5);
+        plain(sh.glowLight, paper, 9.5, 1);
+        core(3.6, color);
+        const lbl = makeLabel(n.label || (cat ? CATEGORY_LABEL[cat] : 'Topic'), theme.text, theme, 6.4, 650);
+        lbl.sprite.position.set(0, -6, 0);
+        pinLabelSize(lbl.sprite, lbl.mat, 13);
+        group.add(lbl.sprite);
+        res.push(lbl.mat, lbl.tex);
+        label = { obj: lbl.sprite, mat: lbl.mat, baseOpacity: 0.95, baseScale: 1 };
+      } else {
+        const deg = adjacency.current.get(n.id)?.size || 1;
+        size = (5.2 + Math.min(5, deg - 1) * 0.55 + (n.pinned ? 2.4 : 0)) * 1.1;
+        if (n.pinned) plain(sh.ring, color, size * 1.05, 0.55);
+        plain(sh.glowLight, paper, size * 0.95, 0.95);
+        core(size * 0.3, color);
+      }
     } else if (n.type === 'me') {
       size = 14;
       sprite(sh.halo, theme.accent2, 92, light ? 0.22 : 0.3);
       const halo = sprite(glowTex, theme.accent, 40, light ? 0.55 : 0.95);
       core(5.6, light ? theme.accent : mixHex(theme.accent, '#ffffff', 0.55));
       meRef.current = { halo, haloScale: 40 };
-      const lbl = makeLabel(n.label || 'You', light ? theme.text : '#ffffff', theme, 6.2, 650);
-      lbl.sprite.position.set(0, -9, 0);
+      const lbl = makeLabel(n.label || 'You', light ? theme.text : '#ffffff', theme, theme.companion ? 8.4 : 6.2, 650);
+      lbl.sprite.position.set(0, theme.companion ? -8 : -9, 0);
+      pinLabelSize(lbl.sprite, lbl.mat, 15.5);
       group.add(lbl.sprite);
       res.push(lbl.mat, lbl.tex);
       label = { obj: lbl.sprite, mat: lbl.mat, baseOpacity: 1, baseScale: 1 };
     } else if (n.type === 'category') {
-      size = 9;
-      sprite(glowTex, color, 22, light ? 0.5 : 0.6);
-      core(3, light ? color : mixHex(color, '#ffffff', 0.35));
-      const txt = light ? mixHex(color, theme.text, 0.45) : mixHex(color, '#ffffff', 0.45);
-      const lbl = makeLabel(n.label || (cat ? CATEGORY_LABEL[cat] : 'Topic'), txt, theme, 3.6, 600);
-      lbl.sprite.position.set(0, -6.2, 0);
+      size = theme.companion ? 11 : 9;
+      if (theme.companion) sprite(sh.halo, color, 46, light ? 0.3 : 0.4);
+      sprite(glowTex, color, theme.companion ? 26 : 22, light ? 0.5 : 0.6);
+      core(theme.companion ? 3.8 : 3, light ? color : mixHex(color, '#ffffff', 0.35));
+      const txt = light ? mixHex(color, theme.text, 0.5) : mixHex(color, '#ffffff', 0.5);
+      const lbl = makeLabel(n.label || (cat ? CATEGORY_LABEL[cat] : 'Topic'), txt, theme, theme.companion ? 6.4 : 3.6, 650);
+      lbl.sprite.position.set(0, theme.companion ? -5.6 : -6.2, 0);
+      pinLabelSize(lbl.sprite, lbl.mat, 13);
       group.add(lbl.sprite);
       res.push(lbl.mat, lbl.tex);
       label = { obj: lbl.sprite, mat: lbl.mat, baseOpacity: 0.92, baseScale: 1 };
@@ -704,7 +827,11 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       const deg = adjacency.current.get(n.id)?.size || 1;
       size = 5.2 + Math.min(5, deg - 1) * 0.55 + (n.pinned ? 2.4 : 0);
       if (n.pinned) sprite(sh.halo, color, size * 2.2, light ? 0.3 : 0.35);
-      sprite(glowTex, light ? color : mixHex(color, '#ffffff', 0.12), size, light ? 0.88 : 0.95);
+      if (theme.companion) {
+        size *= 1.15;
+        sprite(glowTex, color, size * 1.9, light ? 0.55 : 0.7);
+        core(size * 0.27, light ? color : mixHex(color, '#ffffff', 0.25));
+      } else sprite(glowTex, light ? color : mixHex(color, '#ffffff', 0.12), size, light ? 0.88 : 0.95);
     }
 
     const rec: NodeRec = { id: n.id, type: n.type, color, size, group, parts, label, labelText: n.label || '' };
@@ -725,7 +852,89 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     buildResources.current = [];
     nodeRecs.current.clear();
     linkRecs.current.clear();
+    screenLabels.current = [];
+    screenLabelKey.current = '';
     meRef.current = null;
+  };
+
+  const declutterLabels = () => {
+    const fg = fgRef.current;
+    if (!fg) return;
+    const cam = fg.camera();
+    const W = fg.width();
+    const H = fg.height();
+    const rank = (r: NodeRec) =>
+      r.level === 'focus' ? 0 : r.type === 'me' ? 1 : r.level === 'near' || r.level === 'match' ? 2 : r.type === 'category' ? 3 : 4;
+    const cands: Array<{ rec: NodeRec; rank: number; deg: number }> = [];
+    nodeRecs.current.forEach((rec) => {
+      if (rec.label && rec.labelWant) cands.push({ rec, rank: rank(rec), deg: adjacency.current.get(rec.id)?.size || 0 });
+    });
+    cands.sort((a, b) => a.rank - b.rank || b.deg - a.deg);
+    const placed: Array<[number, number, number, number]> = [];
+    const v = new THREE.Vector3();
+    for (const { rec } of cands) {
+      const obj = rec.label!.obj;
+      const size = labelSize.current.get(obj);
+      if (!size) {
+        obj.visible = true;
+        continue;
+      }
+      obj.getWorldPosition(v);
+      v.project(cam);
+      if (v.z > 1) {
+        obj.visible = false;
+        continue;
+      }
+      const sx = ((v.x + 1) / 2) * W;
+      const sy = ((1 - v.y) / 2) * H;
+      const scale = rec.group.scale.x;
+      const h = size.px * scale * 0.62;
+      const w = size.px * size.aspect * scale * 0.82;
+      const box: [number, number, number, number] = [sx - w / 2, sy + size.px * scale * 0.18, sx + w / 2, sy + size.px * scale * 0.18 + h];
+      const hit = placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
+      obj.visible = !hit;
+      if (!hit) placed.push(box);
+    }
+  };
+
+  /** Topic clouds: one large soft glow per topic, coloured like it, placed by the frame loop. */
+  const buildNebulae = (nodes: BNode[]) => {
+    const group = nebulaGroupRef.current;
+    if (!group) return;
+    nebulaRef.current.forEach((n) => {
+      group.remove(n.sprite);
+      n.mat.dispose();
+    });
+    nebulaRef.current.clear();
+    const theme = themeRef.current;
+    group.visible = !!theme.companion;
+    if (!theme.companion) return;
+    const light = theme.bg === 'light';
+    const sh = getShared();
+    const members = new Map<MemoryCategory, string[]>();
+    for (const n of nodes) {
+      if (n.type === 'me') continue;
+      const c = nodeCategory(n);
+      if (!c) continue;
+      if (!members.has(c)) members.set(c, []);
+      members.get(c)!.push(n.id);
+    }
+    members.forEach((ids, c) => {
+      const mat = new THREE.SpriteMaterial({
+        map: light ? sh.halo : sh.glowDark,
+        color: new THREE.Color(paletteRef.current[c]),
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        depthTest: false,
+        blending: light ? THREE.NormalBlending : THREE.AdditiveBlending,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.raycast = () => undefined;
+      sprite.renderOrder = -10;
+      group.add(sprite);
+      nebulaRef.current.set(c, { sprite, mat, ids });
+    });
   };
 
   /** (Re)builds data + objects, keeping positions of nodes that already exist. */
@@ -771,10 +980,12 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
 
     const memCount = nodes.filter((n) => n.type === 'memory').length;
     const mem = 80 + Math.sqrt(Math.max(1, memCount)) * 9.5;
-    radiiRef.current = { mem, cat: mem * 0.42 };
+    radiiRef.current = { mem, cat: mem * (themeRef.current.companion ? 0.56 : 0.42) };
     if (shellRef.current) shellRef.current.scale.setScalar(mem * 1.22);
 
     disposeBuild();
+    allLabelsRef.current = !!themeRef.current.companion && memCount <= 36;
+    buildNebulae(nodes);
     computeEmphasis();
 
     // New accessor identities force three-forcegraph to recreate node/link objects.
@@ -922,9 +1133,13 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         shell.add(cloud);
       }
     }
-    shell.visible = !themeRef.current.flat;
+    shell.visible = !themeRef.current.flat && !isCalmDay(themeRef.current);
     shellRef.current = shell;
     fg.scene().add(shell);
+
+    const nebulaGroup = new THREE.Group();
+    nebulaGroupRef.current = nebulaGroup;
+    fg.scene().add(nebulaGroup);
 
     // Selection ring
     const ringMat = new THREE.SpriteMaterial({
@@ -1031,6 +1246,10 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
 
     // Per-frame touches: auto-rotate gating, core pulse, selection ring, slow atmosphere drift
     let raf = 0;
+    let viewOff = 0;
+    let appliedOff = 0;
+    let appliedW = 0;
+    let appliedH = 0;
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       const red = isReducedMotion();
@@ -1054,6 +1273,69 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         ring.scale.set(base * k, base * k, 1);
         ringMat.color.set(rec.color);
       } else ring.visible = false;
+
+      // Topic clouds follow their notes; they fade when another topic is in focus
+      if (nebulaRef.current.size) {
+        const light = themeRef.current.bg === 'light';
+        const filter = filterRef.current.category;
+        const focusCat = n ? nodeCategory(n) : undefined;
+        nebulaRef.current.forEach((neb, c) => {
+          let cx = 0, cy = 0, cz = 0, k = 0;
+          for (const id of neb.ids) {
+            const m = nodeById.current.get(id);
+            if (!m || m.x == null) continue;
+            cx += m.x; cy += m.y || 0; cz += m.z || 0; k++;
+          }
+          if (!k) return;
+          cx /= k; cy /= k; cz /= k;
+          let spread = 0;
+          for (const id of neb.ids) {
+            const m = nodeById.current.get(id);
+            if (!m || m.x == null) continue;
+            spread = Math.max(spread, Math.hypot(m.x - cx, (m.y || 0) - cy, (m.z || 0) - cz));
+          }
+          neb.sprite.position.set(cx, cy, cz);
+          const sc = Math.max(46, spread * 2.5 + 24);
+          neb.sprite.scale.set(sc, sc, 1);
+          let op = light ? 0.12 : 0.2;
+          if (filter !== 'all' && filter !== c) op *= 0.25;
+          if (sel && focusCat && focusCat !== c) op *= 0.35;
+          neb.mat.opacity += (op - neb.mat.opacity) * 0.08;
+        });
+      }
+
+      // Fixed-size labels: rescale when the canvas height or the label set changes
+      if (screenLabels.current.length) {
+        const camP = fg.camera() as THREE.PerspectiveCamera;
+        const hh = Math.max(1, fg.height());
+        const key = `${hh}|${camP.fov}|${screenLabels.current.length}`;
+        if (key !== screenLabelKey.current) {
+          screenLabelKey.current = key;
+          const unit = (2 * Math.tan(((camP.fov || 40) * Math.PI) / 360)) / hh;
+          for (const l of screenLabels.current) l.sprite.scale.set(l.px * unit * l.aspect, l.px * unit, 1);
+        }
+      }
+
+      // Declutter: when labels overlap on screen, keep the more important one (you > topics > notes)
+      if (themeRef.current.companion && t - declutterAt.current > 140) {
+        declutterAt.current = t;
+        declutterLabels();
+      }
+
+      // Keep the brain centred in the part of the canvas the drawer does not cover
+      const want = insetRef.current / 2;
+      viewOff += (want - viewOff) * (red ? 1 : 0.12);
+      if (Math.abs(want - viewOff) < 0.5) viewOff = want;
+      const cam = fg.camera() as THREE.PerspectiveCamera;
+      const cw = fg.width();
+      const chh = fg.height();
+      if (viewOff !== appliedOff || cw !== appliedW || chh !== appliedH) {
+        appliedOff = viewOff;
+        appliedW = cw;
+        appliedH = chh;
+        if (Math.abs(viewOff) < 0.5) cam.clearViewOffset();
+        else cam.setViewOffset(cw, chh, viewOff, 0, cw, chh);
+      }
     };
     raf = requestAnimationFrame(loop);
 
@@ -1073,6 +1355,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       try {
         fg.scene().remove(shell);
         fg.scene().remove(ring);
+        fg.scene().remove(nebulaGroup);
         fg.pauseAnimation();
         fg._destructor();
       } catch {
@@ -1081,6 +1364,9 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       shellGeo.dispose();
       shellMat.dispose();
       ringMat.dispose();
+      nebulaRef.current.forEach((nb) => nb.mat.dispose());
+      nebulaRef.current.clear();
+      nebulaGroupRef.current = null;
       disposeBuild();
       const s = shared.current;
       s.glowDark?.dispose();
@@ -1116,7 +1402,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
 
-  const themeKey = `${themeColors.accent}|${themeColors.accent2}|${themeColors.text}|${themeColors.bg}|${themeColors.flat ? 1 : 0}`;
+  const themeKey = `${themeColors.accent}|${themeColors.accent2}|${themeColors.text}|${themeColors.bg}|${themeColors.flat ? 1 : 0}|${themeColors.companion ? 1 : 0}`;
   const firstTheme = useRef(true);
   useEffect(() => {
     if (firstTheme.current) {
@@ -1134,7 +1420,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       m.opacity = light ? 0.22 : 0.28;
       m.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
       m.needsUpdate = true;
-      shellRef.current.visible = !themeColors.flat;
+      shellRef.current.visible = !themeColors.flat && !isCalmDay(themeColors);
     }
     if (ringRef.current) {
       ringRef.current.material.blending = light || themeColors.flat ? THREE.NormalBlending : THREE.AdditiveBlending;
@@ -1161,13 +1447,40 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       dir = fg.camera().position.clone().sub(controls.target);
     }
     dir.normalize();
-    const dist = n.type === 'me' ? radiiRef.current.mem * 1.9 : n.type === 'category' ? 120 : 72;
-    const cam = pos.clone().add(dir.multiplyScalar(dist));
+    if (themeRef.current.companion && n.type !== 'me') {
+      // Look at the node from a little to the side, so the centre ("you") doesn't hide behind it
+      const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0));
+      if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+      dir.add(side.normalize().multiplyScalar(0.75)).normalize();
+    }
+    const { mem } = radiiRef.current;
+    let target = pos;
+    let dist = n.type === 'me' ? mem * 1.9 : n.type === 'category' ? 120 : 72;
+    if (themeRef.current.companion) {
+      if (n.type === 'me') dist = mem * 2.6;
+      else {
+        // Frame the node together with its neighbours, in the part of the canvas the drawer leaves free
+        const pts = [pos];
+        adjacency.current.get(n.id)?.forEach((id) => {
+          const m = nodeById.current.get(id);
+          if (m && m.type !== 'me' && m.x != null) pts.push(new THREE.Vector3(m.x, m.y || 0, m.z || 0));
+        });
+        target = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length);
+        const r = Math.max(14, ...pts.map((p) => p.distanceTo(target)));
+        const camP = fg.camera() as THREE.PerspectiveCamera;
+        const tv = Math.tan(((camP.fov || 40) * Math.PI) / 360);
+        const h = Math.max(1, fg.height());
+        const visW = Math.max(160, fg.width() - insetRef.current);
+        const t = Math.min(tv, (tv * visW) / h);
+        dist = Math.min(mem * 2.6, Math.max(mem * 0.55, (r / t) * 1.25));
+      }
+    }
+    const cam = target.clone().add(dir.multiplyScalar(dist));
     // nudge up a little so the node sits slightly above centre and its neighbours are visible
     cam.y += dist * 0.18;
     interaction.current.userMoved = true;
     interaction.current.last = performance.now();
-    fg.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: pos.x, y: pos.y, z: pos.z }, isReducedMotion() ? 0 : 1300);
+    fg.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: target.x, y: target.y, z: target.z }, isReducedMotion() ? 0 : 1300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -1210,7 +1523,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
               }
             : {
                 background: light ? 'rgba(255,253,250,0.94)' : 'rgba(10,14,13,0.82)',
-                border: '1px solid var(--border-strong)',
+                border: themeColors.companion ? '0' : '1px solid var(--border-strong)',
                 color: 'var(--text-primary)',
                 backdropFilter: 'blur(14px)',
                 WebkitBackdropFilter: 'blur(14px)',

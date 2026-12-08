@@ -270,3 +270,9 @@
 .discover-feedback .discover-link[aria-pressed='true'] { color: var(--discover-accent); opacity: 1; }
 .discover-load-more { margin: 18px auto 0; display: flex; }
 .discover-status { margin: 0 0 10px; color: var(--discover-muted); font-size: .83rem; }
+/* A chosen or focused card: a soft glow, not a hard 2px frame (it looked pixelated) */
+.discover-carousel :focus-visible, .discover-page :focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--discover-accent) 28%, transparent); border-radius: 12px; }
+.discover-page :focus:not(:focus-visible), .discover-carousel :focus:not(:focus-visible) { outline: none; }
+/* Hover / chosen card: lift with a shadow instead of an orange border */
+.discover-up-next button:hover, .discover-browse-card:hover, .discover-browse-card:focus-within { border-color: var(--discover-rule); box-shadow: 0 10px 26px -16px rgba(0, 0, 0, 0.5); transform: translateY(-1px); }
+.discover-browse-card, .discover-up-next button { transition: transform 160ms, box-shadow 160ms; }

@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User } from 'lucide-react';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
-import { SourceChips } from '../SourceChips';
 import { PendingActionCards } from '../PendingActionCards';
 import { MicErrorText } from '../MicErrorText';
 import { HolloMark } from '../HolloMark';
@@ -27,6 +26,8 @@ export interface CompanionChatProps {
   orbStatus: OrbStatus;
   audioLevel: number;
   isListening: boolean;
+  /** The mic button is a Stop button: listening, speaking, or in a call */
+  voiceActive?: boolean;
   interimTranscript: string;
   sttError?: string | null;
   notice?: string | null;
@@ -61,7 +62,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
     <span className="cmp-msg__mark" aria-hidden><HolloMark size={22} color="currentColor" /></span>
     <div className="cmp-msg__body" dir="auto">
       <MarkdownText content={msg?.content ?? text ?? ''} />
-      {msg && <SourceChips sources={msg.sources} collapsed />}
+      {/* no sources or tool names under answers: the chat is questions and answers (ask for the source if you want it) */}
       {msg && conversationId && <PendingActionCards message={msg} conversationId={conversationId} />}
       {msg?.timestamp ? <time className="cmp-time" dateTime={new Date(msg.timestamp).toISOString()}>{stamp(msg.timestamp, RTL.test(msg.content))}</time> : null}
     </div>
@@ -73,7 +74,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
  * and clear, suggestions sit just above the input, and the companion stands next to the input.
  */
 export const CompanionChat: React.FC<CompanionChatProps> = ({
-  state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, interimTranscript,
+  state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
   sttError, notice, sendError, night, panelOpen, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, sheetNames = 'Today · Discover · Routines',
 }) => {
   const [draft, setDraft] = useState('');
@@ -130,8 +131,12 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     if (!vv || !document.querySelector('.cmp-app--phone')) return;
     const root = document.documentElement;
     const apply = () => {
-      root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-      root.toggleAttribute('data-kb', vv.height < window.innerHeight * 0.8); // the keyboard is up
+      // Only while the keyboard is up: iOS (home-screen app especially) can report a visual viewport a
+      // status bar shorter than the screen otherwise, which left an empty strip under the app
+      const kb = vv.height < window.innerHeight * 0.8;
+      if (kb) root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      else root.style.removeProperty('--vvh');
+      root.toggleAttribute('data-kb', kb); // the keyboard is up
       if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
     };
     apply();
@@ -196,7 +201,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
       <header className="cmp-top">
         <div className="cmp-brand">
           <HolloMark size={30} color="currentColor" />
-          <span className="cmp-word">{name}<i>.</i></span>
+          <span className="cmp-word">Hollo<i>.</i></span>
         </div>
         <div className="cmp-top__actions">
           <button type="button" className="cmp-ghost cmp-ghost--icon" onClick={onNewChat} title="New conversation" aria-label="New conversation">
@@ -287,6 +292,14 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         <div className="cmp-ask-row">
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
+            {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}
+            <span className="cmp-nametag" aria-hidden>
+              <span className="cmp-nametag__name" dir="auto">{name}</span>
+              <svg className="cmp-nametag__arrow" viewBox="0 0 60 44" fill="none">
+                <path d="M54 6C40 4 22 10 12 30" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                <path d="M6 24l6 7 8-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
           </div>
           <form className="cmp-ask" onSubmit={(e) => { e.preventDefault(); void submit(draft); }}>
             <input
@@ -297,9 +310,10 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
               autoComplete="off"
               dir="auto"
             />
-            <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} onClick={onToggleListen}
-              aria-label={isListening ? 'Stop listening' : `Talk to ${name}`}>
-              <Mic size={27} strokeWidth={1.6} />
+            {/* While Hollo listens, talks or is in a call this is a Stop button, like in other chat apps */}
+            <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} data-stop={voiceActive || isListening ? 'true' : undefined}
+              onClick={onToggleListen} aria-label={voiceActive || isListening ? 'Stop' : `Talk to ${name}`} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
+              {voiceActive || isListening ? <Square size={20} fill="currentColor" strokeWidth={0} /> : <Mic size={27} strokeWidth={1.6} />}
             </button>
             {draft.trim() && (
               <button type="submit" className="cmp-ask__send" disabled={busy} aria-label="Send">

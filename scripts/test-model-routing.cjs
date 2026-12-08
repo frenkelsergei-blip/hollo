@@ -1034,13 +1034,64 @@ test('plugins step 2: actions and Discover topics come and go with their plugin'
   assert.deepEqual(labels([]), ['Cooking']);
   const { PLUGIN_CATALOG } = require('../dist-electron/engine/pluginCatalog');
   const { parseUserPlugin } = require('../dist-electron/engine/userPluginManifest');
-  const tech = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'discover-tech').manifest, 'f').plugin;
-  const withTech = pluginDiscoverTopics({ ...on, plugins: { 'discover-tech': true } }, [tech]);
-  assert.ok(labels(withTech).includes('AI') && labels(withTech).includes('Cooking'));
+  const hnPlugin = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'hacker-news').manifest, 'f').plugin;
+  const withHn = pluginDiscoverTopics({ ...on, plugins: { 'hacker-news': true } }, [hnPlugin]);
+  assert.ok(labels(withHn).includes('Startups') && labels(withHn).includes('Cooking'));
   // A pack's own topic, and a topic you already typed isn't doubled
   assert.deepEqual(labels(['Cooking', { label: 'Gardening', query: 'gardening tips' }]), ['Cooking', 'Gardening']);
-  const sports = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'discover-sports').manifest, 'f').plugin;
-  assert.match(pluginStatuses({ ...on, plugins: { 'discover-sports': true } }, [sports])[0].note, /3 Discover topics/);
+  assert.match(pluginStatuses({ ...on, plugins: { 'hacker-news': true } }, [hnPlugin])[0].note, /2 Discover topics/);
+  // Topic packs left the store (following a topic is part of Discover); none of their ids is offered
+  const { RETIRED_TOPIC_PACKS } = require('../dist-electron/engine/pluginCatalog');
+  for (const pack of RETIRED_TOPIC_PACKS) assert.ok(!PLUGIN_CATALOG.some((e) => e.manifest.id === pack.id), pack.id);
+});
+
+test('plugins that come with Hollo can be removed (back to the store); your own can have a screen', () => {
+  const { BUILTIN_PLUGINS, pluginStatuses, pluginHiddenViews, removedBuiltins } = require('../dist-electron/engine/plugins');
+  const { parseUserPlugin } = require('../dist-electron/engine/userPluginManifest');
+  const { reviewPlugin } = require('../dist-electron/engine/pluginWizard');
+  const st = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsRemoved: ['projects'] };
+  assert.ok(!pluginStatuses(st).some((p) => p.id === 'projects'));
+  assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects']);
+  assert.ok(pluginHiddenViews(st).includes('projects'));
+  const shot = parseUserPlugin({ apiVersion: 1, id: 'league', name: 'League', screen: { label: 'League' }, http: { baseUrl: 'https://x.test', actions: [{ name: 'table', method: 'GET', path: '/t' }] } }, 'f').plugin;
+  assert.deepEqual(shot.screen, { label: 'League', file: 'screen.html' });
+  assert.deepEqual(shot.nav, [{ view: 'plugin:league', label: 'League' }]);
+  assert.equal(pluginStatuses({ plugins: { league: true } }, [shot])[0].screenView, 'plugin:league');
+  assert.ok(reviewPlugin(shot).adds.some((a) => /screen of its own/.test(a)));
+  // A screen alone is enough; a page outside the plugin's folder is refused
+  assert.ok(parseUserPlugin({ apiVersion: 1, id: 'notes', name: 'Notes', screen: { label: 'Notes' } }, 'f').plugin);
+  assert.match(parseUserPlugin({ apiVersion: 1, id: 'bad', name: 'Bad', screen: { file: '../x.html' } }, 'f').error, /\.html file next to plugin\.json/);
+});
+
+test('plugin icons and the Personal tag', () => {
+  const { BUILTIN_PLUGINS, pluginIcon, pluginStatuses } = require('../dist-electron/engine/plugins');
+  const { PLUGIN_ICON_NAMES } = require('../dist-electron/engine/pluginIcons');
+  const { PLUGIN_CATALOG } = require('../dist-electron/engine/pluginCatalog');
+  const { parseUserPlugin } = require('../dist-electron/engine/userPluginManifest');
+  // Every built-in and store plugin has an icon of its own, and they differ
+  const icons = [...BUILTIN_PLUGINS.map((m) => m.icon), ...PLUGIN_CATALOG.map((e) => e.manifest.icon)];
+  assert.ok(icons.every((i) => PLUGIN_ICON_NAMES.includes(i)), icons.join());
+  assert.equal(new Set(icons).size, icons.length);
+  // The one you pick wins; a name Hollo doesn't know is ignored
+  const needs = BUILTIN_PLUGINS.find((m) => m.id === 'needs-you');
+  assert.equal(pluginIcon({}, needs), 'inbox');
+  assert.equal(pluginIcon({ pluginIcons: { 'needs-you': 'heart' } }, needs), 'heart');
+  assert.equal(pluginIcon({ pluginIcons: { 'needs-you': 'nope' } }, needs), 'inbox');
+  // A manifest's icon is kept; an unknown one is left out (puzzle piece) and said so
+  const mine = parseUserPlugin({ apiVersion: 1, id: 'garden', name: 'Garden', icon: 'leaf', discoverTopics: ['Gardening'] }, 'f').plugin;
+  assert.equal(mine.icon, 'leaf');
+  const odd = parseUserPlugin({ apiVersion: 1, id: 'garden', name: 'Garden', icon: 'tractor', discoverTopics: ['Gardening'] }, 'f').plugin;
+  assert.equal(odd.icon, undefined);
+  assert.ok(odd.ignored.some((x) => /icon/.test(x)));
+  // Personal: one you made or added from a file; a store plugin and a built-in are not
+  const store = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'wikipedia').manifest, 'f').plugin;
+  const st = pluginStatuses({}, [...BUILTIN_PLUGINS, mine, store, { ...needs, id: 'family-hub', source: 'personal' }]);
+  const by = (id) => st.find((p) => p.id === id);
+  assert.equal(by('garden').personal, true);
+  assert.equal(by('family-hub').personal, true);
+  assert.equal(by('wikipedia').personal, false);
+  assert.equal(by('needs-you').personal, false);
+  assert.equal(by('wikipedia').icon, 'book');
 });
 
 test('plugins you add: checked manifests, off by default, one site only', () => {
@@ -1135,4 +1186,19 @@ test('the assistant answers to its own name, its spellings and Hollo', () => {
   assert.equal(hebrewNameOf('Hollo'), 'הולו');
   const { buildSearchQuery } = require('../dist-electron/connectors/builtin/webSearch');
   assert.ok(!/nova/i.test(buildSearchQuery('Nova, weather in Paris', 'Nova')));
+});
+
+test('plugins: "suggest in chat" is on by default, off when you say so, and never for an inactive plugin', () => {
+  const { BUILTIN_PLUGINS, pluginSuggests, pluginStatuses } = require('../dist-electron/engine/plugins');
+  const needs = BUILTIN_PLUGINS.find((p) => p.id === 'needs-you');
+  const on = { privacy: { whatsappEnabled: true } };
+  assert.equal(pluginSuggests(on, needs), true);
+  assert.equal(pluginSuggests({ ...on, pluginSuggestions: { 'needs-you': false } }, needs), false);
+  assert.equal(pluginSuggests({ ...on, plugins: { 'needs-you': false } }, needs), false);
+  assert.equal(pluginSuggests({}, needs), false, 'waiting for WhatsApp/Telegram: nothing to suggest');
+  const projects = BUILTIN_PLUGINS.find((p) => p.id === 'projects');
+  assert.equal(pluginSuggests({}, projects), false, 'a plugin that suggests nothing has no switch');
+  const st = pluginStatuses({ ...on, pluginSuggestions: { 'needs-you': false } }).find((p) => p.id === 'needs-you');
+  assert.equal(st.suggestOn, false);
+  assert.ok(st.suggests);
 });

@@ -1,0 +1,220 @@
+/**
+ * Make your own plugin, as three questions on the page (Settings → Plugins → Make your own, and
+ * Help → Build a plugin): what it should do, what it connects to, and whether it gets a screen of
+ * its own (and how that screen looks). Then Hollo makes it:
+ * - the AI on this computer writes a plugin file, when it needs no code and no screen (a minute);
+ * - otherwise a coding agent (Claude Code, Codex…) builds it in the plugin workshop, on its own
+ *   branch, screen included.
+ * Either way the result is reviewed right here, and nothing is installed until you press Install.
+ */
+import React, { useEffect, useState } from 'react';
+import { Bot, FileUp, Hammer, Package, Server, Sparkles } from 'lucide-react';
+import type { CodingJob, HolloAppState, NavView } from '../../types/hollo';
+import type { WorkshopResults } from '../../../electron/engine/pluginWorkshop';
+import { Button, TextArea } from '../ui';
+import { IC, ICs, Note, Panel, Row, Rows } from './SettingsKit';
+import { PluginEditor, type Editor } from './PluginSettings';
+import { CodingJobCard, TOOL_NAME } from '../CodingJobCard';
+
+type Connects = 'nothing' | 'web' | 'computer';
+type Screen = 'no' | 'yes';
+
+const EXAMPLES = ['Show Premier League results and the table', 'Track my running from Strava', 'Look up words in the Free Dictionary'];
+
+export const isWorkshopJob = (j: CodingJob) => j.project === 'Plugin workshop';
+
+/** The words the AI or the agent gets: your description and your two answers. */
+export function wizardBrief(what: string, connects: Connects, address: string, screen: Screen, look: string): string {
+  return [
+    what.trim(),
+    connects === 'nothing'
+      ? 'It connects to nothing: it only adds topics to Discover.'
+      : connects === 'web'
+        ? `It connects to a website or web API${address.trim() ? `: ${address.trim()}` : ' (find a real, documented one)'}.`
+        : 'It needs an app or files on this computer (write it as code: an MCP server).',
+    screen === 'yes'
+      ? `It gets a screen of its own in Hollo (screen.html next to plugin.json, "screen" in the manifest). How the screen should look: ${look.trim() || 'clean and simple, in Hollo’s style'}.`
+      : 'No screen of its own: Discover and the chat are enough.',
+  ].join('\n');
+}
+
+function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ id: T; title: string; hint: string }>; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="pw-choices" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.id} type="button" role="radio" aria-checked={o.id === value} data-on={o.id === value ? 'true' : undefined} onClick={() => onChange(o.id)}>
+          <b>{o.title}</b>
+          <span>{o.hint}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = '' }: {
+  state: HolloAppState;
+  phone?: boolean;
+  onInstalled: (msg: string) => void;
+  onNavigate?: (v: NavView) => void;
+  initial?: string;
+}) {
+  const [what, setWhat] = useState(initial);
+  const [connects, setConnects] = useState<Connects>('nothing');
+  const [address, setAddress] = useState('');
+  const [screen, setScreen] = useState<Screen>('no');
+  const [look, setLook] = useState('');
+  const [agents, setAgents] = useState<string[]>([]);
+  const [tool, setTool] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [editor, setEditor] = useState<Editor>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [results, setResults] = useState<WorkshopResults | null>(null);
+  const [serverNote, setServerNote] = useState('');
+  useEffect(() => setWhat((w) => w || initial), [initial]);
+  useEffect(() => {
+    void window.hollo?.helpInfo?.().then((i) => setAgents(i?.codingAgents || [])).catch(() => undefined);
+  }, []);
+
+  const jobs = (state.codingJobs || []).filter(isWorkshopJob);
+  const job = jobId ? jobs.find((j) => j.id === jobId) : undefined;
+  const running = job && (job.status === 'running' || job.status === 'starting');
+  const doneKey = job && !running ? `${job.id}:${job.endedAt}` : '';
+  useEffect(() => {
+    setResults(null);
+    if (!doneKey || !job) return;
+    void window.hollo?.pluginBuildResults(job.id).then(setResults).catch(() => undefined);
+  }, [doneKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A plugin file is enough for topics and one web API; code or a screen needs a coding agent
+  const needsAgent = connects === 'computer' || screen === 'yes';
+  const chosen = tool || agents[0] || '';
+  const ready = what.trim().length >= 8 && !busy && !running;
+  const brief = wizardBrief(what, connects, address, screen, look);
+
+  const make = async () => {
+    setError('');
+    setEditor(null);
+    setBusy(true);
+    if (needsAgent) {
+      const r = await window.hollo?.buildPlugin(brief, (chosen || undefined) as CodingJob['tool'] | undefined).catch((e) => ({ ok: false, summary: String(e), jobId: undefined }));
+      if (r?.ok && r.jobId) setJobId(r.jobId);
+      else setError(r?.summary || 'Could not start the build.');
+    } else {
+      const r = await window.hollo?.draftPlugin(brief).catch(() => null);
+      if (r?.ok && r.json) setEditor({ from: 'ai', json: r.json });
+      else setError(r?.error || 'Something went wrong. Try again.');
+    }
+    setBusy(false);
+  };
+  const installServer = async (serverId: string, name: string) => {
+    if (!job) return;
+    const r = await window.hollo?.installBuiltServer(job.id, serverId);
+    if (!r?.ok) setServerNote(r?.error || 'Could not add it.');
+    else setServerNote(`Added “${name}” to Connections → MCP servers.${r.needsKeys?.length ? ` Fill in ${r.needsKeys.join(', ')} there,` : ''} then press Discover tools to use it.`);
+  };
+
+  if (phone) return <Note>Make plugins on your computer, in Settings → Plugins → Make your own.</Note>;
+
+  return (
+    <div className="pw">
+      <ol className="pw-steps">
+        <li>
+          <h3><span>1</span> What should it do?</h3>
+          <TextArea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="In any language, e.g. show Premier League results and the table" aria-label="What the plugin should do" dir="auto" />
+          <div className="pw-examples">
+            {EXAMPLES.map((x) => <button key={x} type="button" onClick={() => setWhat(x)}>{x}</button>)}
+          </div>
+        </li>
+        <li>
+          <h3><span>2</span> What does it connect to?</h3>
+          <Choice label="What it connects to" value={connects} onChange={setConnects} options={[
+            { id: 'nothing', title: 'Nothing', hint: 'Only topics for Discover' },
+            { id: 'web', title: 'A website or web API', hint: 'Like a sports or weather service' },
+            { id: 'computer', title: 'Something on this computer', hint: 'An app or files; built as code' },
+          ]} />
+          {connects === 'web' && (
+            <input className="orion-input pw-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Its address, if you know it (https://…)" aria-label="The website or API address" dir="ltr" />
+          )}
+        </li>
+        <li>
+          <h3><span>3</span> Does it get its own screen?</h3>
+          <Choice label="Its own screen" value={screen} onChange={setScreen} options={[
+            { id: 'no', title: 'No', hint: 'The chat and Discover are enough' },
+            { id: 'yes', title: 'Yes, a screen of its own', hint: 'In Plugins, and you can pin it to the tabs' },
+          ]} />
+          {screen === 'yes' && (
+            <TextArea rows={3} value={look} onChange={(e) => setLook(e.target.value)} placeholder="How should it look? e.g. a table of the league on top, the next match as a big card, results below" aria-label="How the screen should look" dir="auto" />
+          )}
+        </li>
+      </ol>
+
+      <div className="pw-go">
+        <p>
+          {needsAgent
+            ? <><Bot {...ICs} /> A coding agent builds it{screen === 'yes' ? ', screen included' : ''}, in a few minutes. It works in a folder of its own; you review it before anything is installed.</>
+            : <><Sparkles {...ICs} /> The AI on this computer writes it, in about a minute. You review it before anything is installed.</>}
+        </p>
+        {needsAgent && !agents.length ? (
+          <Note tone="sand">
+            Building with code needs Claude Code or Codex on this computer. Install one, then come back.{' '}
+            {onNavigate && <button type="button" className="pm-link" onClick={() => onNavigate('settings:models' as NavView)}>Settings → AI models</button>}
+          </Note>
+        ) : (
+          <div className="pw-go__row">
+            {needsAgent && agents.length > 1 && (
+              <select className="orion-input help-select" value={chosen} onChange={(e) => setTool(e.target.value)} aria-label="Coding agent">
+                {agents.map((a) => <option key={a} value={a}>{TOOL_NAME[a as CodingJob['tool']] || a}</option>)}
+              </select>
+            )}
+            <Button size="sm" variant="primary" icon={needsAgent ? <Hammer {...ICs} /> : <Sparkles {...ICs} />} disabled={!ready} onClick={() => void make()}>
+              {busy ? (needsAgent ? 'Starting…' : 'Writing… (up to a minute)') : needsAgent ? `Build it with ${TOOL_NAME[chosen as CodingJob['tool']] || 'the agent'}` : 'Write it'}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {error && <Note tone="rose">{error}</Note>}
+
+      {job && (
+        <Panel title="Building your plugin" description="The agent works in a separate folder and never changes Hollo until you install what it made.">
+          <CodingJobCard job={job} />
+          {results && (results.plugins.length > 0 || results.servers.length > 0) && (
+            <Rows>
+              {results.plugins.map((p) => (
+                <Row key={p.id} icon={<Package {...IC} />} tone="sage" title={<>Plugin <span className="pm-meta">{p.id}</span></>} hint={p.screen ? 'A plugin with a screen of its own. Review shows what it adds and which site it may call.' : 'A plugin file. Review shows what it adds and which site it may call.'}>
+                  <Button size="sm" variant="primary" onClick={() => setEditor({ from: 'built', json: p.json, screen: p.screen, })}>Review & install</Button>
+                </Row>
+              ))}
+              {results.servers.map((s) => (
+                <Row key={s.id} icon={<Server {...IC} />} tone="lilac" title={<>MCP server: {s.name}</>} hint={<>{s.description}{s.env.length ? ` Needs: ${s.env.join(', ')}.` : ''} Runs on the Node.js inside Hollo; each of its actions waits for your OK.</>}>
+                  <Button size="sm" variant="primary" onClick={() => void installServer(s.id, s.name)}>Add to Connections</Button>
+                </Row>
+              ))}
+            </Rows>
+          )}
+          {results && !results.plugins.length && !results.servers.length && !running && (
+            <Note tone="sand">The agent didn’t leave a plugin this time. Add more detail above and build again.</Note>
+          )}
+          {results?.problems.map((p) => <Note key={p} tone="rose">{p}</Note>)}
+          {serverNote && <Note tone="sage">{serverNote}{onNavigate && <> <button type="button" className="pm-link" onClick={() => onNavigate('connections')}>Open Connections</button></>}</Note>}
+        </Panel>
+      )}
+
+      {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
+    </div>
+  );
+}
+
+/** "From a file": a plugin.json someone shared, with the same review. */
+export function PluginFromFile({ onInstalled }: { onInstalled: (msg: string) => void }) {
+  const [editor, setEditor] = useState<Editor>(null);
+  const ref = React.useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add a plugin file someone shared</button>
+      <input ref={ref} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then((json) => setEditor({ from: 'file', json })); }} />
+      {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
+    </>
+  );
+}

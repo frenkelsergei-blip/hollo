@@ -119,3 +119,12 @@
   .proj-card { min-height: 0; }
   .proj-search { max-width: none; }
 }
+/* Cards read as cards in the Companion layout too (its paper has no --surface), and the loading
+   placeholders look like the cards they stand for */
+.cmp-app .proj-card { background: color-mix(in srgb, var(--text-primary) 4%, transparent); border-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.cmp-app .proj-card:hover { border-color: color-mix(in srgb, var(--text-primary) 18%, transparent); }
+.cmp-app .proj-card:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 25%, transparent); }
+.proj-card--ghost i { display: block; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.proj-card--ghost i:first-child { width: 45%; height: 16px; }
+.proj-card--ghost i:nth-child(2) { width: 90%; }
+.proj-card--ghost i:nth-child(3) { width: 65%; }

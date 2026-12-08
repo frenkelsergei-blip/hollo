@@ -425,3 +425,144 @@ html[data-mode='dark'] .orion-widget__status[data-tone='speaking'] i {
 .orion-widget__hint { opacity: 0.65; font-size: 0.72em; margin-inline-start: 0.25rem; white-space: nowrap; }
 
 .orion-widget__interim.orion-caption { font-style: normal; opacity: 1; }
+
+/* ---------- Companion look (the same as the main window) ----------
+   The card is a .cmp-app: your background's gradient (Ember, Rose, Dusk…) behind the title bar and the
+   companion, Lantern at night (deep tones of the same hue, the lantern in its hand, a warm pool on the
+   floor). The conversation sits on a paper sheet that rises over the bottom of the stage. */
+.orion-widget .cmp-widget {
+  flex-direction: column;
+  display: flex;
+  border: 0;
+  color: var(--on-grad);
+  font-family: var(--cmp-sans);
+  box-shadow: 0 10px 24px -10px rgba(90, 25, 5, 0.45);
+  background:
+    radial-gradient(70% 30% at 30% 30%, rgba(255, 230, 200, 0.16), transparent 70%),
+    linear-gradient(178deg, var(--g1) 0%, var(--g2) 20%, var(--g3) 36%, var(--g4) 46%, var(--g5) 56%, var(--cmp-paper) 56.2%);
+}
+.orion-widget .cmp-widget[data-night] {
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.6);
+  background:
+    radial-gradient(42% 18% at 26% 44%, rgba(255, 140, 45, 0.24), transparent 70%),
+    linear-gradient(176deg, var(--g1), var(--g2) 26%, var(--g3) 52%, var(--cmp-paper) 52.2%);
+}
+.cmp-widget .orion-widget__head { border-bottom: 0; }
+.cmp-widget .orion-widget__brand strong { font: 600 1.15rem/1 var(--cmp-serif); letter-spacing: -0.01em; color: var(--on-grad); }
+.cmp-widget .orion-widget__mark { background: transparent; color: var(--on-grad); }
+.cmp-widget .orion-widget__head .orion-widget__icon-btn { color: color-mix(in srgb, var(--on-grad) 82%, transparent); }
+.cmp-widget .orion-widget__head .orion-widget__icon-btn:hover { background: rgba(255, 244, 232, 0.16); color: var(--on-grad); }
+.cmp-widget .orion-widget__head .model-mode-switch { background: rgba(255, 244, 232, 0.18); border-color: rgba(255, 244, 232, 0.34); color: var(--on-grad); }
+.cmp-widget .orion-widget__head .model-mode-switch:hover { background: rgba(255, 244, 232, 0.26); }
+.cmp-widget .orion-widget__head .model-mode-switch select { color: var(--on-grad); background: transparent; }
+.cmp-widget .orion-widget__head .model-mode-switch > svg { color: var(--on-grad) !important; }
+.cmp-widget .orion-widget__head .model-mode-switch option { color: #2a1d15; }
+
+/* the stage: the companion standing on its floor, with the app's soft contact shadow */
+.cmp-widget .orion-widget__buddy.cmp-buddy::before { display: none; }
+.cmp-app.cmp-widget[data-night] .orion-widget__buddy.cmp-buddy { width: auto; }
+.cmp-widget .orion-widget__mic[data-on='true'] { background: var(--cmp-accent); color: #fff; }
+.cmp-app.cmp-widget[data-night] .orion-widget__mic[data-on='true'] { color: #1b1210; }
+.cmp-widget .orion-widget__interim { color: var(--on-grad); }
+
+/* the conversation: a paper sheet, like the main window's panel */
+.cmp-widget .orion-widget__sheet {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; z-index: 2;
+  background: var(--cmp-paper); color: var(--cmp-ink); border-radius: 22px 22px 0 0;
+  box-shadow: 0 -10px 24px -18px rgba(90, 25, 5, 0.5);
+}
+.cmp-app.cmp-widget[data-night] .orion-widget__sheet { box-shadow: 0 -10px 24px -16px rgba(0, 0, 0, 0.7); border-top: 1px solid rgba(255, 190, 120, 0.12); }
+.cmp-widget .orion-widget__sheet .orion-widget__thread { padding-top: 14px; }
+.cmp-widget .orion-widget__user { background: var(--cmp-paper-2); color: var(--cmp-ink); border: 0; }
+.cmp-widget .orion-widget__reply { color: var(--cmp-ink); }
+.cmp-widget .orion-widget__compose { border-color: var(--cmp-rule); }
+.cmp-widget .orion-widget__send { background: var(--cmp-accent); color: #fff; }
+.cmp-app.cmp-widget[data-night] .orion-widget__send { color: #1b1210; }
+.cmp-widget .orion-widget__foot { border-color: var(--cmp-rule); }
+
+/* ---------- Round 2: the stage, the composer and the footer as one design ----------
+   The companion stands in the middle of the stage (tap it to talk) with one quiet line under it, no
+   pill. The mic lives in the composer, like the main window's pill: mic while it's empty, send once
+   you type. The footer is the jumps on a soft tray and "Open Hollo" as a real button. */
+.cmp-widget .orion-widget__stage {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
+  min-height: 0; padding: 0 16px 12px; background: transparent; position: relative; z-index: 1; }
+.cmp-widget .orion-widget__stage .orion-widget__buddy.cmp-buddy { --bh: 138px; height: 138px; width: 170px; margin: -6px 0 0; padding: 0; }
+.cmp-app.cmp-widget[data-night] .orion-widget__stage .orion-widget__buddy.cmp-buddy { width: 200px; }
+.cmp-widget .orion-widget__stage .orion-widget__status {
+  border: 0; background: none; box-shadow: none; padding: 0; min-height: 20px; gap: 7px;
+  color: var(--on-grad); font: 500 12.5px/1.2 var(--cmp-sans); letter-spacing: 0.01em; }
+.cmp-widget .orion-widget__stage .orion-widget__status i { background: #9bd07c; box-shadow: 0 0 0 3px rgba(155, 208, 124, 0.18); }
+.cmp-widget .orion-widget__stage .orion-widget__status[data-tone='listening'] i,
+.cmp-widget .orion-widget__stage .orion-widget__status[data-tone='thinking'] i { background: #ffc27a; box-shadow: 0 0 0 3px rgba(255, 194, 122, 0.22); }
+.cmp-widget .orion-widget__stage .orion-widget__hint { font-size: 1em; opacity: 0.7; margin: 0; }
+.cmp-widget .orion-widget__stage .orion-widget__wave { height: 16px !important; color: var(--on-grad); }
+.cmp-widget .orion-widget__stage .orion-widget__interim { max-width: 100%; text-align: center; margin: 4px 0 0; font-size: 13px; }
+
+/* composer: the main window's pill, small */
+.cmp-widget .orion-widget__compose {
+  margin: 4px 12px 10px; height: 46px; padding: 0 6px 0 16px; border-radius: 999px; gap: 4px;
+  background: var(--cmp-paper-2); border: 1px solid var(--cmp-rule); }
+.cmp-widget .orion-widget__compose:focus-within { border-color: color-mix(in srgb, var(--cmp-accent) 55%, transparent); }
+.cmp-widget .orion-widget__compose input { font-size: 14px; color: var(--cmp-ink); }
+.cmp-widget .orion-widget__compose input::placeholder { color: var(--cmp-muted); }
+.cmp-widget .orion-widget__compose :is(.orion-widget__mic, .orion-widget__send) {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 0; box-shadow: none; }
+.cmp-widget .orion-widget__compose .orion-widget__mic { background: color-mix(in srgb, var(--cmp-accent) 14%, transparent); color: var(--cmp-accent); }
+.cmp-widget .orion-widget__compose .orion-widget__mic:hover { background: color-mix(in srgb, var(--cmp-accent) 22%, transparent); }
+.cmp-widget .orion-widget__compose .orion-widget__mic[data-on='true'] { background: var(--cmp-accent); color: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--cmp-accent) 22%, transparent); }
+.cmp-app.cmp-widget[data-night] .orion-widget__compose .orion-widget__mic[data-on='true'] { color: #1b1210; }
+
+/* the next suggestions, as small chips over the composer */
+.cmp-widget .orion-widget__chips { display: flex; gap: 6px; padding: 2px 12px 2px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.cmp-widget .orion-widget__chips::-webkit-scrollbar { display: none; }
+.cmp-widget .orion-widget__chips button { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; height: 30px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--cmp-rule); background: var(--cmp-paper); color: var(--cmp-ink); font: 500 12.5px/1 var(--cmp-sans); cursor: pointer; }
+.cmp-widget .orion-widget__chips button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-widget .orion-widget__chips button svg { color: var(--cmp-accent); flex: none; }
+.cmp-widget .orion-widget__chips button:hover { background: var(--cmp-paper-2); }
+
+/* a suggestion in the thread: Hollo's line and a small card with its two buttons */
+.cmp-widget .orion-widget__nudge { display: grid; gap: 7px; }
+.cmp-widget .orion-widget__nudge > p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--cmp-ink); }
+.cmp-widget .orion-widget__nudge-card { display: flex; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--cmp-rule); background: var(--cmp-paper-2); }
+.cmp-widget .orion-widget__nudge-icon { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--cmp-accent) 14%, transparent); color: var(--cmp-accent); }
+.cmp-widget .orion-widget__nudge-card > div { display: grid; gap: 2px; min-width: 0; }
+.cmp-widget .orion-widget__nudge-card small { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 650; color: var(--cmp-muted); }
+.cmp-widget .orion-widget__nudge-card strong { font-size: 13.5px; font-weight: 600; color: var(--cmp-ink); }
+.cmp-widget .orion-widget__nudge-card span { font-size: 12.5px; color: var(--cmp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-widget .orion-widget__nudge-card em { font-style: normal; font-size: 12.5px; color: var(--cmp-accent); display: inline-flex; gap: 5px; align-items: center; margin-top: 4px; }
+.cmp-widget .orion-widget__nudge-actions { display: flex; gap: 6px; margin-top: 7px; }
+.cmp-widget .orion-widget__nudge-actions button { height: 28px; padding: 0 12px; border-radius: 999px; font: 600 12px/1 var(--cmp-sans); cursor: pointer;
+  border: 1px solid var(--cmp-rule); background: transparent; color: var(--cmp-ink); }
+.cmp-widget .orion-widget__nudge-actions button[data-primary] { background: var(--cmp-accent); border-color: transparent; color: #fff; }
+.cmp-app.cmp-widget[data-night] .orion-widget__nudge-actions button[data-primary] { color: #1b1210; }
+
+/* footer: jumps on a soft tray, "Open Hollo" as a button */
+.cmp-widget .orion-widget__foot { padding: 8px 12px 10px; border-top: 1px solid var(--cmp-rule); gap: 10px; }
+.cmp-widget .orion-widget__jumps { gap: 2px; padding: 3px; border-radius: 999px; background: var(--cmp-paper-2); }
+.cmp-widget .orion-widget__jumps .orion-widget__icon-btn { width: 30px; height: 30px; border-radius: 50%; color: var(--cmp-muted); }
+.cmp-widget .orion-widget__jumps .orion-widget__icon-btn:hover { color: var(--cmp-ink); background: var(--cmp-paper); }
+.cmp-widget .orion-widget__open {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; min-height: 0; padding: 0 14px 0 12px; border-radius: 999px;
+  background: var(--cmp-paper-2); color: var(--cmp-ink); font: 600 13px/1 var(--cmp-sans); border: 1px solid var(--cmp-rule); }
+.cmp-widget .orion-widget__open svg { color: var(--cmp-accent); }
+.cmp-widget .orion-widget__open:hover { text-decoration: none; background: color-mix(in srgb, var(--cmp-accent) 12%, var(--cmp-paper-2)); }
+
+/* the stage takes what the sheet leaves; the gradient's seam follows it */
+.orion-widget .cmp-widget { background:
+    radial-gradient(70% 30% at 50% 22%, rgba(255, 230, 200, 0.16), transparent 70%),
+    linear-gradient(178deg, var(--g1) 0%, var(--g2) 14%, var(--g3) 26%, var(--g4) 34%, var(--g5) 40%, var(--g5) 100%); }
+.orion-widget .cmp-widget[data-night] { background:
+    radial-gradient(46% 16% at 50% 30%, rgba(255, 140, 45, 0.22), transparent 70%),
+    linear-gradient(176deg, var(--g1), var(--g2) 20%, var(--g3) 40%); }
+
+/* The Hollo wordmark in the title bar (the app's name, with the dot), like the main window */
+.cmp-widget .orion-widget__word { font-size: 1.3rem; line-height: 1; color: var(--on-grad); }
+/* Status under the companion: one centred line in the language you last wrote in */
+.cmp-widget .orion-widget__stage .orion-widget__status { justify-content: center; text-align: center; max-width: 100%; }
+.cmp-widget .orion-widget__stage .orion-widget__status > span { white-space: nowrap; }
+/* Suggestion chips wrap onto a second row inside the widget instead of running off its edge */
+.cmp-widget .orion-widget__chips { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+.cmp-widget .orion-widget__chips button { max-width: calc(100% - 4px); }

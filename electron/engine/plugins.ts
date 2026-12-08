@@ -1,3 +1,6 @@
+import { isPluginIcon, type PluginIconName } from './pluginIcons';
+import { catalogEntry } from './pluginCatalog';
+
 /**
  * The plugin registry (docs/PLUGINS.md). A plugin is described by a manifest: what it adds (screens,
  * dashboard cards, phone tabs) and what it needs connected to show. It appears only when it is
@@ -8,6 +11,9 @@
 /** The plugin API this core speaks. Plugins written for this version or the one before load. */
 export const PLUGIN_API_VERSION = 1;
 
+/** Where a plugin comes from: shipped with Hollo, added by you, or private to this build */
+export type PluginSource = 'builtin' | 'user' | 'personal';
+
 export type PluginRequirement = { connector: string } | { source: 'whatsapp' | 'telegram' };
 
 export interface PluginManifest {
@@ -16,6 +22,8 @@ export interface PluginManifest {
   name: string;
   description: string;
   version: string;
+  /** Its icon (one of PLUGIN_ICON_NAMES); you can pick another in Settings → Plugins */
+  icon?: PluginIconName;
   defaultEnabled: boolean;
   /** Shows only when at least one of these is connected (none listed = always available) */
   requires?: PluginRequirement[];
@@ -31,14 +39,18 @@ export interface PluginManifest {
   actions?: string[];
   /** Topics it adds to Discover: a known topic name ("Tech") or a search of its own */
   discoverTopics?: Array<string | { label: string; query: string; terms?: string[] }>;
+  /** What Hollo brings up from it on its own in the chat (in words). Each such plugin gets a
+   *  "Suggest in chat" switch in Settings → Plugins; on unless you turn it off. */
+  suggests?: string;
   /** Bridge methods a paired phone may call for it */
   phoneMethods?: string[];
   /** Said in Settings when it is on but waiting for a source */
   waitingFor?: string;
   /** The source it waits for, short ("WhatsApp or Telegram"), for the status chip */
   waitingShort?: string;
-  /** 'user' for a plugin you added (~/.hollo/plugins); built-in otherwise */
-  source?: 'builtin' | 'user';
+  /** 'user' for a plugin you added (~/.hollo/plugins); 'personal' for one that lives only in this
+   *  build (electron/personal, never exported); built-in otherwise */
+  source?: PluginSource;
   /** Parts of the manifest that were left out, in words */
   ignored?: string[];
 }
@@ -51,11 +63,13 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     name: 'Needs you',
     description: 'Who is waiting for your reply, what came up in the groups you follow, and picks from your channels. Read on this computer by local models only.',
     version: '1.0.0',
+    icon: 'inbox',
     defaultEnabled: true,
     requires: [{ source: 'whatsapp' }, { source: 'telegram' }],
     nav: [{ view: 'needs', label: 'Needs you', phoneTab: true }],
     widgets: ['inbox'],
     phoneMethods: ['inboxScan', 'inboxAction', 'updateMessagePreferences'],
+    suggests: 'Who is waiting for your reply, events from the groups you follow, and deals or posts from your channels.',
     waitingFor: 'Shows when WhatsApp or Telegram is turned on (Settings → Messages privacy).',
     waitingShort: 'WhatsApp or Telegram',
   },
@@ -65,6 +79,7 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     name: 'Projects',
     description: 'All your projects in one place (this computer and GitHub) with their status. Ask about any project, and hand coding jobs to Claude Code, Codex, Antigravity or a local model; each works on a new branch in its own folder.',
     version: '1.0.0',
+    icon: 'folder',
     defaultEnabled: true,
     nav: [{ view: 'projects', label: 'Projects' }],
     connectors: ['projects'],
@@ -72,15 +87,16 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
   {
     apiVersion: 1,
     id: 'mac-apps',
-    name: 'Mac apps',
-    description: 'Lets Hollo read your Calendar, Reminders, Notes, Contacts and Mail on this computer when you ask (“what’s on tomorrow?”). Mail is answered by local models only. macOS asks before the first use of each app.',
+    name: 'Computer apps',
+    description: 'Lets Hollo read the calendar, reminders, contacts and mail on this computer when you ask (“what’s on tomorrow?”): Apple’s apps on a Mac (and Notes), the Outlook app on Windows. Mail is answered by local models only. Nothing is changed.',
     version: '1.0.0',
+    icon: 'laptop',
     defaultEnabled: true,
     requires: [{ connector: 'mac_system' }],
-    platforms: ['darwin'],
+    platforms: ['darwin', 'win32'],
     actions: ['mac_system.calendar_events', 'mac_system.list_reminders', 'mac_system.search_notes', 'mac_system.find_contact', 'mac_system.read_mail'],
-    waitingFor: 'Shows when Mac Control is on (Connections).',
-    waitingShort: 'Mac Control',
+    waitingFor: 'Shows when Computer Control is on (Connections).',
+    waitingShort: 'Computer Control',
   },
 ];
 
@@ -91,6 +107,32 @@ export interface PluginStateLike {
   privacy?: { whatsappEnabled?: boolean; telegramEnabled?: boolean };
   /** process.platform of the computer the app runs on */
   hostPlatform?: string;
+  /** Plugins you told not to bring things up in the chat (false = quiet) */
+  pluginSuggestions?: Record<string, boolean>;
+  /** Icons you picked for plugins (Settings → Plugins) */
+  pluginIcons?: Record<string, string>;
+  /** Plugins that come with Hollo which you removed: they wait in the plugin store */
+  pluginsRemoved?: string[];
+}
+
+/** A plugin that comes with Hollo and that you removed (it is then in the store, not installed). */
+export const pluginRemoved = (state: PluginStateLike, m: Pick<PluginManifest, 'id' | 'source'>) =>
+  (m.source || 'builtin') === 'builtin' && Boolean(state.pluginsRemoved?.includes(m.id));
+
+/** The plugins that come with Hollo which you removed, for the store. */
+export function removedBuiltins(state: PluginStateLike, plugins: PluginManifest[] = BUILTIN_PLUGINS): PluginManifest[] {
+  return plugins.filter((m) => pluginRemoved(state, m) && pluginOnThisPlatform(state, m));
+}
+
+/** The icon a plugin shows: the one you picked, else its own, else the puzzle piece. */
+export function pluginIcon(state: PluginStateLike, m: Pick<PluginManifest, 'id' | 'icon'>): PluginIconName {
+  const mine = state.pluginIcons?.[m.id];
+  return isPluginIcon(mine) ? mine : isPluginIcon(m.icon) ? m.icon : 'puzzle';
+}
+
+/** Whether Hollo may bring up this plugin's things in the chat on its own: on, active, and not told to keep quiet. */
+export function pluginSuggests(state: PluginStateLike, m: PluginManifest): boolean {
+  return Boolean(m.suggests) && pluginActive(state, m) && state.pluginSuggestions?.[m.id] !== false;
 }
 
 /** Why a manifest can't be loaded by this core, or null when it can. */
@@ -105,7 +147,7 @@ export function manifestProblem(m: Partial<PluginManifest>): string | null {
 }
 
 /** Turned on: your choice, else the manifest's default. */
-export const pluginEnabled = (state: PluginStateLike, m: PluginManifest) => state.plugins?.[m.id] ?? m.defaultEnabled;
+export const pluginEnabled = (state: PluginStateLike, m: PluginManifest) => !pluginRemoved(state, m) && (state.plugins?.[m.id] ?? m.defaultEnabled);
 
 /** What it needs is connected (any one of `requires`). */
 /** False for a plugin made for another operating system (it is then not listed at all) */
@@ -135,19 +177,31 @@ export interface PluginStatus {
   active: boolean;
   /** One line for Settings: what it adds, or what it is waiting for */
   note: string;
-  source: 'builtin' | 'user';
+  source: PluginSource;
+  /** Yours: private to this build, or one you made or added from a file (not from the plugin store) */
+  personal: boolean;
+  /** Its icon: the one you picked, else the manifest's */
+  icon: PluginIconName;
   ignored?: string[];
   /** "Waiting for WhatsApp or Telegram" */
   waitingShort?: string;
+  /** What it brings up in the chat, and whether it may */
+  suggests?: string;
+  suggestOn?: boolean;
   /** Details: the site it may call, its actions, its Discover topics, where its file is */
   site?: string;
   actions?: string[];
   topics?: string[];
   file?: string;
+  /** Where it shows: the screens it adds, and whether it adds a Today card */
+  screens?: string[];
+  card?: boolean;
+  /** The view of its own screen, for a plugin you added that has one ("plugin:<id>") */
+  screenView?: string;
 }
 
 /** What a plugin reaches and adds, for its details in Settings. */
-function pluginDetails(m: PluginManifest): Pick<PluginStatus, 'site' | 'actions' | 'topics' | 'file'> {
+function pluginDetails(m: PluginManifest): Pick<PluginStatus, 'site' | 'actions' | 'topics' | 'file' | 'screens' | 'card' | 'screenView'> {
   const http = (m as { http?: { baseUrl?: string; actions?: Array<{ name: string; method?: string; path?: string }> } }).http;
   let site: string | undefined;
   try {
@@ -160,11 +214,14 @@ function pluginDetails(m: PluginManifest): Pick<PluginStatus, 'site' | 'actions'
     actions: http?.actions?.map((a) => `${a.name} (${a.method || 'POST'} ${(a.path || '/').split('?')[0]})`) ?? m.actions?.map((a) => a.split('.')[1]),
     topics: m.discoverTopics?.map((t) => (typeof t === 'string' ? t : t.label)),
     file: (m as { file?: string }).file,
+    screens: m.nav?.map((n) => n.label),
+    card: Boolean(m.widgets?.length),
+    screenView: m.nav?.find((n) => n.view.startsWith('plugin:'))?.view,
   };
 }
 
 export function pluginStatuses(state: PluginStateLike, plugins: PluginManifest[] = BUILTIN_PLUGINS): PluginStatus[] {
-  return plugins.filter((m) => pluginOnThisPlatform(state, m)).map((m) => {
+  return plugins.filter((m) => pluginOnThisPlatform(state, m) && !pluginRemoved(state, m)).map((m) => {
     const enabled = pluginEnabled(state, m);
     const available = pluginAvailable(state, m);
     const adds = [
@@ -174,7 +231,10 @@ export function pluginStatuses(state: PluginStateLike, plugins: PluginManifest[]
       ...(m.discoverTopics?.length ? [`${m.discoverTopics.length} Discover topics (${m.discoverTopics.map((t) => (typeof t === 'string' ? t : t.label)).join(', ')})`] : []),
     ];
     const note = !enabled ? (m.nav?.length || m.widgets?.length ? 'Off: its screens and cards are hidden. Nothing is deleted.' : m.discoverTopics?.length ? 'Off.' : 'Off: Hollo doesn’t use it. Nothing is deleted.') : !available ? m.waitingFor || 'Waiting for its source to be connected.' : adds.length ? `Adds ${adds.join(' and ')}.` : 'On.';
-    return { id: m.id, name: m.name, description: m.description, version: m.version, enabled, available, active: enabled && available, note, source: m.source || 'builtin', ignored: m.ignored, waitingShort: m.waitingShort,
+    return { id: m.id, name: m.name, description: m.description, version: m.version, enabled, available, active: enabled && available, note, source: m.source || 'builtin',
+      personal: m.source === 'personal' || (m.source === 'user' && !catalogEntry(m.id)),
+      icon: pluginIcon(state, m), ignored: m.ignored, waitingShort: m.waitingShort,
+      suggests: m.suggests, suggestOn: m.suggests ? state.pluginSuggestions?.[m.id] !== false : undefined,
       ...pluginDetails(m),
     };
   });

@@ -78,8 +78,24 @@ export function useBrainThemeColors(state: HolloAppState): BrainThemeColors {
   const mode = resolveMode(state.appearance?.mode);
   return useMemo(() => {
     const { primary, secondary } = resolveAccentColors(state.theme, state.accent, mode);
-    return { accent: primary, accent2: secondary, text: mode === 'light' ? '#27221e' : '#f5ece1', bg: mode, flat: true };
+    return { accent: primary, accent2: secondary, text: mode === 'light' ? '#2a1d15' : '#f5e7d6', bg: mode, companion: true };
   }, [state.theme, state.accent, mode]);
+}
+
+/** Width the drawer covers on the stage (drawer + its gap), so the graph re-centres beside it. */
+const DRAWER_INSET = 392;
+
+/** The drawer floats over the graph only when the panel is wide; narrower, it sits below it. */
+function useWideStage(): boolean {
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const el = document.querySelector('.brain-graph-wrap');
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWide((e?.contentRect.width || 0) > 700));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  return wide;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -97,6 +113,8 @@ export const BrainView: React.FC<{
   const [category, setCategory] = useState<MemoryCategory | 'all'>(focusCategory || 'all');
   const [search, setSearch] = useState('');
   const [autoRotate, setAutoRotate] = useState(true);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const wideStage = useWideStage();
   const [tending, setTending] = useState(false);
   const [tendResult, setTendResult] = useState<BrainJournalEntry | null>(null);
   const [tendError, setTendError] = useState<string | null>(null);
@@ -187,6 +205,7 @@ export const BrainView: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       setSelectedId(null);
+      setOverviewOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -228,15 +247,45 @@ export const BrainView: React.FC<{
   const presentCategories = CATEGORY_ORDER.filter((c) => (stats.perCat.get(c) || 0) > 0);
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+  const drawerOpen = !!selected || overviewOpen;
+  const closeDrawer = () => {
+    setSelectedId(null);
+    setOverviewOpen(false);
+  };
+
   return (
-    <div className="brain-graph-layout">
-      {/* ---------- Knowledge graph panel ---------- */}
-      <section className="brain-panel brain-graph-panel">
-        <div className="brain-section-head">
-          <h2>Knowledge graph</h2>
-          <div className="brain-head-actions">
-            <label className="brain-search">
-              <Search size={15} strokeWidth={1.6} />
+    <div className="brain-graph-wrap" data-drawer={drawerOpen || undefined} data-mode={themeColors.bg}>
+      {/* ---------- Knowledge graph stage: the graph fills it, controls float on top ---------- */}
+      <section className="brain-stage" aria-label="Knowledge graph">
+        <div className="brain-stage__canvas">
+          {graph && hasMemories && (
+            <BrainGraph3D
+              ref={graphRef}
+              graph={graph}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              highlightCategory={category}
+              search={search}
+              themeColors={themeColors}
+              autoRotate={autoRotate}
+              insetRight={drawerOpen && wideStage ? DRAWER_INSET : 0}
+              className="absolute inset-0"
+            />
+          )}
+        </div>
+
+        <header className="brain-stage__head">
+          <div className="brain-stage__title">
+            <h2>Knowledge graph</h2>
+            <p>
+              {plural(stats.memories, 'memory', 'memories')} · {plural(stats.topics, 'topic', 'topics')} · {plural(stats.connections, 'connection', 'connections')}
+              {search.trim() && graph ? ` · ${countMatches(graph, search, category)} matching` : ''}
+            </p>
+            {hasMemories && <p className="brain-stage__hint">Click a dot to read it · drag to turn · scroll to zoom</p>}
+          </div>
+          <div className="brain-stage__tools">
+            <label className="brain-stage__search">
+              <Search size={15} strokeWidth={1.7} />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -251,70 +300,62 @@ export const BrainView: React.FC<{
                 </button>
               )}
             </label>
-            <button type="button" className="brain-icon-btn" title="Reset view" aria-label="Reset view" onClick={resetView}>
-              <LocateFixed size={17} strokeWidth={1.6} />
+            <button type="button" className="brain-stage__btn" title="Reset view" aria-label="Reset view" onClick={resetView}>
+              <LocateFixed size={17} strokeWidth={1.7} />
             </button>
             <button
               type="button"
-              className="brain-icon-btn"
+              className="brain-stage__btn"
               title={reduced ? 'Auto-rotate is off (reduced motion)' : autoRotate ? 'Pause rotation' : 'Auto-rotate'}
               aria-label={autoRotate && !reduced ? 'Pause rotation' : 'Auto-rotate'}
-              data-on={(autoRotate && !reduced) || undefined}
               disabled={reduced}
               onClick={() => setAutoRotate((v) => !v)}
             >
-              {autoRotate && !reduced ? <Pause size={17} strokeWidth={1.6} /> : <Rotate3d size={17} strokeWidth={1.6} />}
+              {autoRotate && !reduced ? <Pause size={17} strokeWidth={1.7} /> : <Rotate3d size={17} strokeWidth={1.7} />}
+            </button>
+            <button
+              type="button"
+              className="brain-stage__btn brain-stage__btn--label"
+              data-brain-drawer-toggle
+              aria-pressed={overviewOpen && !selected}
+              onClick={() => {
+                if (selected) setSelectedId(null);
+                setOverviewOpen((v) => (selected ? true : !v));
+              }}
+            >
+              <Brain size={16} strokeWidth={1.7} />
+              <span>Your brain</span>
             </button>
           </div>
-        </div>
-        <p className="brain-muted brain-small brain-graph-stats">
-          {plural(stats.memories, 'memory', 'memories')} · {plural(stats.topics, 'topic', 'topics')} · {plural(stats.connections, 'connection', 'connections')}
-          {search.trim() && graph ? ` · ${countMatches(graph, search, category)} matching` : ''}
-        </p>
+        </header>
 
-        <div className="brain-frame">
-          {graph && hasMemories && (
-            <BrainGraph3D
-              ref={graphRef}
-              graph={graph}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              highlightCategory={category}
-              search={search}
-              themeColors={themeColors}
-              autoRotate={autoRotate}
-              className="absolute inset-0"
-            />
-          )}
-
-          {(loading || (!graph && !loadError)) && (
-            <div className="brain-frame__center">
-              <Loader2 size={20} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
-              <span className="brain-muted brain-small">Waking up your brain…</span>
-            </div>
-          )}
-          {loadError && !graph && (
-            <div className="brain-frame__center">
-              <strong>Couldn’t load your brain</strong>
-              <span className="brain-muted brain-small" dir="auto">
-                {loadError}
-              </span>
-              <Button size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            </div>
-          )}
-          {tending && (
-            <div className="brain-frame__status">
-              <Loader2 size={13} className="animate-spin" />
-              Tending — linking notes, updating your portrait…
-            </div>
-          )}
-        </div>
+        {(loading || (!graph && !loadError)) && (
+          <div className="brain-frame__center">
+            <Loader2 size={20} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
+            <span className="brain-muted brain-small">Waking up your brain…</span>
+          </div>
+        )}
+        {loadError && !graph && (
+          <div className="brain-frame__center">
+            <strong>Couldn’t load your brain</strong>
+            <span className="brain-muted brain-small" dir="auto">
+              {loadError}
+            </span>
+            <Button size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {tending && (
+          <div className="brain-frame__status">
+            <Loader2 size={13} className="animate-spin" />
+            Tending — linking notes, updating your portrait…
+          </div>
+        )}
 
         {/* legend / topic filter */}
         {presentCategories.length > 0 && (
-          <div className="brain-legend" role="group" aria-label="Highlight a topic">
+          <div className="brain-stage__legend" role="group" aria-label="Highlight a topic">
             <button
               type="button"
               aria-pressed={category === 'all'}
@@ -330,15 +371,16 @@ export const BrainView: React.FC<{
                 key={c}
                 type="button"
                 aria-pressed={category === c}
+                style={{ '--dot': palette[c] } as React.CSSProperties}
                 onClick={() => {
-                  // Fly to the topic and list its notes in the side panel
+                  // Fly to the topic and list its notes in the drawer
                   const next = category === c ? 'all' : c;
                   setCategory(next);
                   const hub = graph?.nodes.find((n) => n.type === 'category' && nodeCategory(n) === c);
                   setSelectedId(next === 'all' ? null : hub?.id || `cat:${c}`);
                 }}
               >
-                <i style={{ background: palette[c] }} />
+                <i />
                 {CATEGORY_LABEL[c]}
                 <span>{stats.perCat.get(c) || 0}</span>
               </button>
@@ -347,8 +389,8 @@ export const BrainView: React.FC<{
         )}
       </section>
 
-      {/* ---------- Side panel ---------- */}
-      <aside className="brain-panel brain-side">
+      {/* ---------- Drawer: the selected note, or the brain's summary ---------- */}
+      <aside className="brain-drawer orion-scroll" aria-hidden={!drawerOpen} inert={!drawerOpen || undefined}>
         {selected ? (
           <NodePanel
             key={selected.id}
@@ -359,7 +401,7 @@ export const BrainView: React.FC<{
             nodeMap={nodeMap}
             neighbors={adjacency.get(selected.id) || []}
             onSelect={setSelectedId}
-            onClose={() => setSelectedId(null)}
+            onClose={closeDrawer}
             onChanged={load}
           />
         ) : (
@@ -371,6 +413,7 @@ export const BrainView: React.FC<{
             tendError={tendError}
             onTend={tend}
             onOpenMemories={onOpenMemories}
+            onClose={closeDrawer}
           />
         )}
       </aside>
@@ -699,7 +742,8 @@ const OverviewPanel: React.FC<{
   tendError: string | null;
   onTend: () => void;
   onOpenMemories: () => void;
-}> = ({ state, stats, tending, tendResult, tendError, onTend, onOpenMemories }) => {
+  onClose: () => void;
+}> = ({ state, stats, tending, tendResult, tendError, onTend, onOpenMemories, onClose }) => {
   const assistant = assistantNameOf(state);
   const journal = [...(state.brain?.journal || [])].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
   const lastTended = state.brain?.lastTendedAt;
@@ -708,6 +752,9 @@ const OverviewPanel: React.FC<{
     <div className="brain-node">
       <div className="brain-section-head">
         <h2>Your brain</h2>
+        <button type="button" onClick={onClose} title="Close (Esc)" aria-label="Close" className="brain-icon-btn">
+          <X size={17} strokeWidth={1.6} />
+        </button>
       </div>
       <div className="brain-rows">
         <div className="brain-row">

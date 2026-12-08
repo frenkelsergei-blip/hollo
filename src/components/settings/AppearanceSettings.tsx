@@ -12,7 +12,10 @@ import type { CompanionLook } from '../../types/hollo';
 import { matchingPreset } from '../avatar/companion/looks';
 import { Switch } from '../ui';
 import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
-import { COMPANION_PALETTES, paletteSwatch } from '../companion/palettes';
+import { COMPANION_PALETTES, paletteOf, paletteSwatch } from '../companion/palettes';
+import { QUICK_JUMPS } from '../WidgetView';
+import { extensionPlugins, extensionScreens } from '../../extensions';
+import { BUILTIN_PLUGINS, pluginHiddenViews } from '../../../electron/engine/plugins';
 
 // ---------------------------------------------------------------------------------------
 // Static option metadata
@@ -66,6 +69,22 @@ const ThemeSample: React.FC<{ colors: SampleColors; split?: SampleColors }> = ({
     <i />
   </span>
 );
+
+/** The mode as the Companion looks in it: the background's gradient with a chat line, and the paper panel. */
+const ModeSample: React.FC<{ canvas?: string; mode: NonNullable<Appearance['mode']> }> = ({ canvas, mode }) => {
+  const half = (night: boolean) => (
+    <span className="st-mode__half" data-night={night ? '' : undefined} style={{ background: night ? `linear-gradient(176deg, ${paletteOf(canvas).night.join(', ')})` : paletteSwatch(canvas || 'ember') }}>
+      <i className="st-mode__line" /><i className="st-mode__line st-mode__line--short" /><i className="st-mode__dot" />
+      <b className="st-mode__panel"><i /><i /><i /></b>
+    </span>
+  );
+  return (
+    <span className="st-mode" data-split={mode === 'auto' || mode === 'system' ? '' : undefined} aria-hidden>
+      {mode === 'dark' ? half(true) : half(false)}
+      {(mode === 'auto' || mode === 'system') && half(true)}
+    </span>
+  );
+};
 
 const Row: React.FC<{ title: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; wide?: boolean }> = ({ title, hint, children, wide }) => (
   <div className={`st-row${wide ? ' st-row--wide' : ''}`}>
@@ -232,7 +251,7 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
               className="st-theme"
               onClick={() => update({ mode: m.id }, true)}
             >
-              <ThemeSample colors={m.id === 'dark' ? NIGHT_SAMPLE : DAY_SAMPLE} split={m.id === 'auto' || m.id === 'system' ? NIGHT_SAMPLE : undefined} />
+              <ModeSample canvas={draft.canvas} mode={m.id} />
               <span>
                 {modeLabel(m).label}
                 <small>{modeLabel(m).hint}</small>
@@ -322,7 +341,43 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
           </Row>
         </div>
       </section>
+
+      {!ON_PHONE && <WidgetSettings state={state} />}
     </div>
+  );
+};
+
+/** The menu-bar widget: whether Hollo suggests things there, and which shortcuts its footer shows. */
+const WidgetSettings: React.FC<{ state: HolloAppState }> = ({ state }) => {
+  const [widget, setWidget] = useState(state.appearance.widget || {});
+  const shortcuts = [...QUICK_JUMPS, ...extensionScreens().map((x) => ({ label: x.label, view: x.view }))]
+    .filter((x) => !pluginHiddenViews(state, [...BUILTIN_PLUGINS, ...extensionPlugins()]).includes(x.view));
+  const save = (next: NonNullable<Appearance['widget']>) => {
+    setWidget(next);
+    void window.hollo?.updateAppearance({ widget: next });
+  };
+  const chosen = widget.shortcuts || shortcuts.map((x) => x.view);
+  return (
+    <section className="st-panel">
+      <div className="st-head">
+        <h2>Menu bar widget</h2>
+      </div>
+      <div className="st-list">
+        <Row title="Suggestions" hint="Hollo’s suggestions for your day (a reply that waits, a game tonight) show in the widget too.">
+          <Switch checked={widget.suggestions !== false} onChange={(v) => save({ ...widget, suggestions: v })} />
+        </Row>
+        <Row title="Shortcuts" hint="The screens you can open from the bottom of the widget." wide>
+          <div className="st-toggles" role="group" aria-label="Widget shortcuts">
+            {shortcuts.map((x) => (
+              <button key={x.view} type="button" aria-pressed={chosen.includes(x.view)}
+                onClick={() => save({ ...widget, shortcuts: chosen.includes(x.view) ? chosen.filter((c) => c !== x.view) : [...chosen, x.view] })}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+        </Row>
+      </div>
+    </section>
   );
 };
 

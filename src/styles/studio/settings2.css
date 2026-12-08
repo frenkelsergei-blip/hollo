@@ -359,15 +359,105 @@ html:root .orion-cascader select:focus { border-color: var(--accent-primary) !im
 /* Settings → Plugins (plugin manager) */
 .pm-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .pm-meta { font-weight: 400; font-size: 0.74rem; color: var(--muted); margin-left: 4px; }
+.pm-lands { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+.pm-lands b { font-weight: 600; color: var(--ink-2, var(--ink)); }
 .pm-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 6px; }
 .pm-link { display: inline-flex; align-items: center; gap: 3px; font-size: 0.78rem; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
 .pm-link:hover { color: var(--ink); }
 .pm-link--danger:hover { color: var(--accent-primary); }
 .pm-details { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-size: 0.78rem; color: var(--muted); word-break: break-word; }
+.pm-suggest { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--muted) 8%, transparent); font-size: 0.82rem; line-height: 1.45; color: var(--muted); cursor: pointer; }
+.pm-suggest b { color: var(--ink, inherit); font-weight: 600; }
+.pm-suggest > :first-child { flex: none; margin-top: 1px; }
 .pm-confirm { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; font-size: 0.82rem; }
 .pm-confirm label { display: flex; gap: 8px; align-items: center; color: var(--muted); }
 
-/* Choose your features (Settings and first-run setup) */
+/* Plugins: Installed, Plugin store, Make your own */
+.pm-core { margin: 0 0 14px; font-size: 0.84rem; line-height: 1.5; color: var(--muted); }
+.pm-core b { color: var(--ink, var(--text-primary)); font-weight: 650; }
+.pm-count { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; font: 600 0.72rem/1 var(--cmp-sans, inherit); background: var(--paper, var(--pill-bg)); color: var(--muted); vertical-align: middle; }
+.s2-title svg { display: inline; vertical-align: -3px; margin-right: 4px; }
+.pm-list { display: flex; flex-direction: column; }
+.pm-item { padding: 12px 0; }
+.pm-item + .pm-item { border-top: 1px solid var(--rule, var(--border-subtle)); }
+.pm-item__row { display: flex; gap: 12px; align-items: flex-start; }
+.pm-item__row > .s2-switch, .pm-item__row > .orion-btn, .pm-item__row > .pm-phone-hint { flex: none; margin-top: 8px; }
+.pm-item__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.pm-item__copy > strong { font-size: 0.93rem; font-weight: 650; line-height: 1.3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pm-item__copy > span { font-size: 0.78rem; line-height: 1.45; color: var(--muted); }
+.pm-item__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 2px; }
+.pm-item__foot .pm-lands { margin: 0; }
+.pm-item[data-off] .pm-item__copy > strong { color: var(--muted); }
+.pm-item[data-off] .pm-icon { opacity: 0.55; }
+.pm-icon {
+  display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 13px; border: 0; padding: 0;
+  background: var(--paper, var(--pill-bg)); color: var(--muted, var(--text-secondary)); cursor: default; transition: background-color .15s, transform .15s;
+}
+button.pm-icon { cursor: pointer; }
+button.pm-icon:hover { transform: scale(1.06); }
+.pm-icon[data-on] { background: color-mix(in srgb, var(--accent-primary) 16%, transparent); color: var(--accent-primary); }
+.cmp-app[data-night] .pm-icon[data-on] { background: color-mix(in srgb, var(--accent-primary) 26%, transparent); color: #ffd9b0; }
+.pm-icon--warn { background: var(--accent-soft, var(--accent-glow)); color: var(--accent-primary); }
+.pm-tag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 650; letter-spacing: .02em;
+  background: color-mix(in srgb, #8a6fd1 16%, transparent); color: #5b45a0; }
+.cmp-app[data-night] .pm-tag { background: rgba(178, 156, 255, 0.2); color: #d9ccff; }
+.pm-why { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-primary) !important; font-weight: 600; }
+.pm-sub { margin: 4px 0 0; font-size: 0.72rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pm-sub + .pm-item { border-top: 0; }
+.pm-empty, .pm-phone-hint { margin: 0; font-size: 0.8rem; color: var(--muted); }
+.pm-more { padding: 4px 0 0 54px; }
+.pm-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; margin: 10px 0 0 54px; padding: 10px; border-radius: 14px; background: color-mix(in srgb, var(--muted) 8%, transparent); }
+.pm-picker button { display: grid; place-items: center; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
+.pm-picker button:hover { background: var(--hl-hover, rgba(0,0,0,.05)); color: var(--ink, var(--text-primary)); }
+.pm-picker button[aria-pressed='true'] { background: var(--hl-chosen, #fff); color: var(--accent-primary); box-shadow: var(--hl-chosen-shadow, none); }
+.pm-own { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.pm-own__card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; border: 0; border-radius: 16px; text-align: start; cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 8%, transparent); color: var(--ink, var(--text-primary)); transition: background-color .15s; }
+.pm-own__card:hover { background: var(--hl-hover, color-mix(in srgb, var(--muted) 14%, transparent)); }
+.pm-own__card svg { color: var(--accent-primary); margin-bottom: 4px; }
+.pm-own__card b { font-size: 0.9rem; font-weight: 650; }
+.pm-own__card span { font-size: 0.76rem; color: var(--muted); }
+.pm-actions--quiet { margin-top: 12px; gap: 16px; }
+.cmp-app--phone .pm-more, .cmp-app--phone .pm-picker { padding-left: 0; margin-left: 0; }
+.cmp-app--phone .pm-icon { width: 38px; height: 38px; }
+
+/* Plugins: tabs, search, quiet links, the Make your own wizard */
+.pm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.pm-tabs button { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; background: transparent; }
+.pm-tabs__n { font-size: 0.72rem; font-weight: 600; opacity: .7; }
+.pm-search { display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 42px; margin-bottom: 6px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 9%, transparent); color: var(--muted); }
+.pm-search input { flex: 1; min-width: 0; height: 100%; border: 0 !important; background: transparent; outline: none; box-shadow: none !important; color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.88rem; }
+.pm-quiet { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 4px 4px 0; }
+.pm-quiet .pm-link { font-size: 0.76rem; gap: 5px; }
+.pm-foot { margin: 12px 0 0; font-size: 0.76rem; color: var(--muted); }
+.pm-link--open { color: var(--accent-primary); font-weight: 600; }
+.pw { display: flex; flex-direction: column; gap: 14px; }
+.pw-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.pw-steps li { display: flex; flex-direction: column; gap: 10px; padding-left: 34px; min-width: 0; }
+.pw-steps li > * { box-sizing: border-box; max-width: 100%; }
+.pw-steps h3 { margin-left: -34px !important; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 0.95rem; font-weight: 650; }
+.pw-steps h3 span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; font-size: 0.78rem; background: color-mix(in srgb, var(--accent-primary) 16%, transparent); color: var(--accent-primary); }
+.pw-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+button.pw-chip, .pw .pw-examples button { display: inline-flex; padding: 6px 12px; border: 0; border-radius: 999px; font-size: 0.76rem; cursor: pointer; background: color-mix(in srgb, var(--muted) 9%, transparent); color: var(--muted); }
+.pw .pw-examples button:hover { background: var(--hl-hover, color-mix(in srgb, var(--muted) 15%, transparent)); color: var(--ink, var(--text-primary)); }
+.pw-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.pw-choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 11px 14px; border: 0; border-radius: 14px; text-align: start; cursor: pointer;
+  background: color-mix(in srgb, var(--muted) 8%, transparent); color: var(--ink, var(--text-primary)); transition: background-color .15s; }
+.pw-choices button:hover { background: var(--hl-hover, color-mix(in srgb, var(--muted) 14%, transparent)); }
+.pw-choices button[data-on] { background: color-mix(in srgb, var(--accent-primary) 15%, transparent); }
+.cmp-app[data-night] .pw-choices button[data-on] { background: color-mix(in srgb, var(--accent-primary) 26%, transparent); }
+.pw-choices b { font-size: 0.86rem; font-weight: 650; }
+.pw-choices span { font-size: 0.74rem; color: var(--muted); }
+.pw .pw-address { max-width: 520px; height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: color-mix(in srgb, var(--muted) 8%, transparent); color: var(--ink, var(--text-primary)); }
+.pw-go { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--muted) 6%, transparent); }
+.pw-go p { margin: 0; display: flex; gap: 8px; align-items: flex-start; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+.pw-go p svg { flex: none; margin-top: 2px; color: var(--accent-primary); }
+.pw-go__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cmp-app--phone .pw-steps li { padding-left: 0; }
+.cmp-app--phone .pw-steps h3 { margin-left: 0 !important; }
+.plugin-screen { display: block; width: 100%; height: calc(100vh - 170px); min-height: 420px; border: 0; border-radius: 18px; background: transparent; }
+
+/* Plugins step of the first-run setup */
 .fp-list { display: flex; flex-direction: column; }
 .fp-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .fp-row:last-of-type { border-bottom: 0; }

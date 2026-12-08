@@ -128,19 +128,28 @@ body.mode-widget {
     outline-offset: 2px;
   }
 
+  /* Fields: no ring of their own (it drew a square inside rounded fields); a bordered field just
+     tints its border, and the field's frame shows focus with :focus-within */
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
     outline: none;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--accent-primary) 55%, transparent),
-      0 0 0 4px color-mix(in srgb, var(--accent-primary) 14%, transparent),
-      0 0 calc(18px * var(--glow)) -4px var(--glow-color);
+    box-shadow: none;
+    border-color: color-mix(in srgb, var(--accent-primary) 60%, transparent);
   }
 
   input[type='range']:focus-visible {
     box-shadow: none;
   }
+}
+
+/* iOS Home Screen app: fill the real screen. iOS reports the viewport a status bar short there, which
+   left an empty strip at the bottom; main.tsx measures the screen into --app-h. (This rule was lost in
+   the open-source cleanup on 7.12; keep it.) */
+html.orion-standalone,
+html.orion-standalone body,
+html.orion-standalone #root {
+  height: var(--app-h, 100%);
 }
 
 .orion-drag {

@@ -384,6 +384,9 @@ export interface MemoryItem {
 
 export interface AppearanceSettings {
   hiddenNavigation?: string[];
+  pinnedTabs?: string[];
+  /** The menu-bar widget: Hollo's suggestions there (default on) and the shortcuts in its footer (default: all) */
+  widget?: { suggestions?: boolean; shortcuts?: string[] };
   /** Font id — see FONT_OPTIONS in the renderer (rubik, heebo, orbitron, …) */
   font: string;
   /** Text scale, 0.9–1.2 */
@@ -559,7 +562,7 @@ export interface SystemTelemetry {
   tailscaleIp?: string;
 }
 
-export type TtsProviderId = 'auto' | 'azure' | 'edge' | 'elevenlabs' | 'openai' | 'gemini' | 'voicestudio' | 'system';
+export type TtsProviderId = 'auto' | 'kokoro' | 'azure' | 'edge' | 'elevenlabs' | 'openai' | 'gemini' | 'voicestudio' | 'system';
 export type SpeechLang = 'he' | 'en';
 export type SignatureKind =
   | 'wake'
@@ -605,6 +608,14 @@ export interface VoiceSettings {
   /** A speech-to-text server with the OpenAI API (/v1/audio/transcriptions), used when local Whisper isn't running */
   sttServerUrl?: string;
   sttServerModel?: string;
+  /** Kokoro (offline English voice): a voice id to use instead of the character's own ('' = the character's) */
+  kokoroVoice?: string;
+  /** Listen for the wake phrase ("Hey Hollo") whenever the app is open and idle. Off by default */
+  wakeWord?: boolean;
+  /** The wake phrase(s), comma-separated; empty = "Hey <assistant name>" */
+  wakePhrase?: string;
+  /** How readily the wake phrase fires: 'strict' (fewer false starts) to 'easy' (hears softer voices) */
+  wakeSensitivity?: 'strict' | 'normal' | 'easy';
 }
 
 export type WidgetType =
@@ -624,6 +635,8 @@ export type WidgetType =
   | 'memory'
   | 'connections'
   | 'clock'
+  /** Coming up: every connected calendar together */
+  | 'calendar'
   /** A card an extension adds (see electron/extensions.ts, src/extensions.ts) */
   | `ext:${string}`;
 
@@ -699,6 +712,8 @@ export interface HomeLayout {
   widgets: HomeWidget[];
   dashboardVersion?: number;
   phoneOrder?: string[];
+  /** Set once the dashboard was edited after Coming up arrived (until then it shows by default) */
+  calendarChosen?: boolean;
 }
 
 export type PersonaStyle = 'companion' | 'jarvis' | 'friendly' | 'minimal';
@@ -925,6 +940,14 @@ export interface HolloAppState {
   connectorEnabled: Record<string, boolean>;
   /** Plugins you turned on or off (Settings → Plugins); missing = the plugin's default */
   plugins?: Record<string, boolean>;
+  /** Per plugin: may Hollo bring up its things in the chat (absent = yes) */
+  pluginSuggestions?: Record<string, boolean>;
+  /** Icons you picked for plugins (Settings → Plugins), by plugin id */
+  pluginIcons?: Record<string, string>;
+  /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
+  pluginsRemoved?: string[];
+  /** The Discover topic packs were carried over into topics you follow */
+  topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
   customConnectors: CustomConnectorDefinition[];
 }

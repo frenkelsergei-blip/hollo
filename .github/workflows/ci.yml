@@ -1,0 +1,29 @@
+name: Build and test (Windows and Mac)
+
+# Hollo must work the same on Windows and macOS: every push and pull request builds it and runs the
+# tests on both, so something that only works on one of them is caught right away.
+on:
+  push:
+    branches: [main, oss-prep]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:model-routing
+      - run: npm run test:coding
+      - run: npm run test:help
+      - run: npm run build

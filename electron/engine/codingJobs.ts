@@ -372,6 +372,7 @@ function commandFor(job: CodingJob, prompt: string, state: HolloAppState): { bin
     model: job.tool === 'local' ? String(cfg.localModel || '') || undefined : undefined,
     // A worktree's .git lives in the main repository, outside Codex's sandbox: let it commit there
     writableDirs: tool === 'codex' && job.branch ? gitCommonDir(job.workdir) : undefined,
+    allowWeb: job.project === 'Plugin workshop',
   });
   if (job.tool === 'local') {
     // Codex on the LM Studio server Hollo already uses

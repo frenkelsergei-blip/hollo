@@ -15,13 +15,14 @@ import {
   Cpu,
   Plug,
   Maximize2,
+  Check,
   Pin,
   PinOff,
   X,
-  Check,
-  AlertCircle,
-  ChevronRight,
 } from 'lucide-react';
+import { NUDGE_ICON, useNudges } from './companion/Nudges';
+import type { Nudge, NudgeAction } from '../utils/nudges';
+import { paletteStyle } from './companion/palettes';
 import { Character } from './Character';
 import { HolloMark } from './HolloMark';
 import { VoiceWaveform } from './VoiceWaveform';
@@ -50,7 +51,7 @@ interface WidgetViewProps {
 }
 
 
-const QUICK_JUMPS = [
+export const QUICK_JUMPS = [
   { label: 'Conversations', icon: MessageSquare, view: 'conversations' },
   { label: 'Model router', icon: Cpu, view: 'router' },
   { label: 'Connections', icon: Plug, view: 'connections' },
@@ -90,10 +91,16 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
     return -1;
   })();
   const busy = Boolean(streamingText) || sending;
+  // Hollo's own suggestions, the same ones (and the same pacing log) as the main window's chat
+  const suggestionsOn = state.appearance.widget?.suggestions !== false;
+  const shortcutsChosen = state.appearance.widget?.shortcuts;
+  const nudges = useNudges(state, !suggestionsOn || busy || isListening || Boolean(input.trim()), (prompt) => void onSendPrompt(prompt));
+  const lastAt = recentMessages.length ? recentMessages[recentMessages.length - 1].timestamp : 0;
+  const shownNudges = suggestionsOn ? nudges.shown.filter((x) => x.at >= lastAt || !recentMessages.length) : [];
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [recentMessages.length, sending, streamingText]);
+  }, [recentMessages.length, sending, streamingText, shownNudges.length]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,19 +120,28 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
   const lastUser = [...recentMessages].reverse().find((m) => m.role === 'user')?.content || '';
   const lang = /[\u0590-\u05FF]/.test(lastUser) ? 'he' : 'en';
   const label = turnLabel(tone, lang, name);
+  // Direction: the widget follows the language you last wrote in (Hebrew → right to left), like its
+  // status line and suggestion chips; each message keeps its own direction (dir="auto")
+  const dir = lang === 'he' ? 'rtl' : 'ltr';
   const action = mainButtonAction(tone);
+  // night as in the main window: your choice, else the computer's light/dark
+  const night = state.appearance.mode === 'dark' ? true : state.appearance.mode === 'light' ? false
+    : typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark';
   const ActionIcon = action === 'send' ? ArrowUp : action === 'cancel' ? X : action === 'stop' ? Square : Mic;
 
   return (
     <div className="orion-widget">
-      <article className="orion-widget__card">
+      {/* The same Companion look as the main window: your background's gradient behind the companion
+          (Lantern at night, with the lantern in its hand), and the conversation on a paper sheet below */}
+      <article className="orion-widget__card cmp-app cmp-widget" data-night={night ? 'true' : undefined} style={paletteStyle(state.appearance.canvas, night)}>
         {/* Title bar — drag handle */}
         <header className="orion-widget__head orion-drag">
           <div className="orion-widget__brand">
+            {/* the app is always Hollo (the companion's own name is on the stage and in "Message …") */}
             <span className="orion-widget__mark">
-              <HolloMark size={22} />
+              <HolloMark size={22} color="currentColor" />
             </span>
-            <strong>{name}</strong>
+            <span className="cmp-word orion-widget__word">Hollo<i>.</i></span>
           </div>
           <div className="orion-widget__tools orion-no-drag">
             <ModelModeSwitch mode={state.modelRoutingMode} />
@@ -170,9 +186,9 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
           </div>
         </header>
 
-        {/* Voice stage — companion + turn line + mic */}
-        <div className="orion-widget__voice">
-          <div className="orion-widget__buddy" title={`Tap to talk to ${name}`}>
+        {/* Stage: the companion in the middle (tap it to talk), one quiet line under it */}
+        <div className="orion-widget__voice orion-widget__stage">
+          <div className="orion-widget__buddy cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character
               status={orbStatus}
               audioLevel={audioLevel}
@@ -180,47 +196,30 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
               className="w-full h-full"
             />
           </div>
-          <div className="orion-widget__voice-side">
-            <span className="orion-widget__status" data-tone={tone} aria-live="polite">
-              <i />
-              <span dir="auto">{label.status}</span>
-              <small className="orion-widget__hint" dir="auto">· {label.hint}</small>
-            </span>
-            <div className="orion-widget__voice-row">
-              <button
-                type="button"
-                onClick={onToggleListen}
-                className="orion-widget__mic"
-                data-on={isListening}
-                data-action={action}
-                title={label.hint}
-                aria-label={label.hint}
-                aria-pressed={isListening}
-              >
-                <ActionIcon size={action === 'stop' ? 13 : 19} strokeWidth={ICON_STROKE} fill={action === 'stop' ? 'currentColor' : 'none'} />
-              </button>
-              {(isListening || isSpeaking) && (
-                <VoiceWaveform active level={audioLevel} bars={9} className="orion-widget__wave" />
-              )}
+          <span className="orion-widget__status" data-tone={tone} aria-live="polite" dir={dir} lang={lang}>
+            <i />
+            <span>{label.status}</span>
+            <small className="orion-widget__hint">· {label.hint}</small>
+            {(isListening || isSpeaking) && <VoiceWaveform active level={audioLevel} bars={7} className="orion-widget__wave" />}
+          </span>
+          {isListening && interimTranscript && (
+            <p className="orion-widget__interim" dir="auto">
+              “{interimTranscript}”
+            </p>
+          )}
+          {!isListening && isSpeaking && spokenLine && (
+            <p key={spokenLine.text} className="orion-widget__interim orion-caption" dir={spokenLine.lang === 'he' ? 'rtl' : 'ltr'} lang={spokenLine.lang} aria-live="polite">
+              {spokenLine.text}
+            </p>
+          )}
+          {sttError && (
+            <div className="orion-widget__error">
+              <MicErrorText error={sttError} />
             </div>
-            {isListening && interimTranscript && (
-              <p className="orion-widget__interim" dir="auto">
-                “{interimTranscript}”
-              </p>
-            )}
-            {!isListening && isSpeaking && spokenLine && (
-              <p key={spokenLine.text} className="orion-widget__interim orion-caption" dir={spokenLine.lang === 'he' ? 'rtl' : 'ltr'} lang={spokenLine.lang} aria-live="polite">
-                {spokenLine.text}
-              </p>
-            )}
-            {sttError && (
-              <div className="orion-widget__error">
-                <MicErrorText error={sttError} />
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
+        <div className="orion-widget__sheet">
         {/* Conversation — the latest reply reads like the concept's single line; earlier turns sit above it */}
         <div className="orion-widget__thread orion-scroll select-text">
           {recentMessages.length === 0 && !busy ? (
@@ -244,24 +243,14 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
                 <div key={msg.id} className="orion-widget__reply" data-latest={latest} dir="auto">
                   <MarkdownText content={msg.content} />
                   <PendingActionCards message={msg} conversationId={state.activeConversationId} />
-                  {msg.toolTrace && msg.toolTrace.length > 0 && (
-                    <div className="orion-widget__trace">
-                      {msg.toolTrace.map((t, i) => (
-                        <span key={i} data-status={t.status}>
-                          {t.status === 'ok' ? (
-                            <Check size={12} strokeWidth={2} />
-                          ) : (
-                            <AlertCircle size={12} strokeWidth={ICON_STROKE} />
-                          )}
-                          {t.connectorId}.{t.action}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               );
             })
           )}
+          {/* Suggestions that came after the last message, as small cards with their buttons */}
+          {!busy && shownNudges.map((x) => (
+            <WidgetNudge key={x.nudge.key} nudge={x.nudge} result={nudges.done[x.nudge.key]} onAction={(n, a) => void nudges.run(n, a)} />
+          ))}
           {streamingText ? (
             <div className="orion-widget__reply" data-latest="true" dir="auto">
               <MarkdownText content={streamingText} />
@@ -279,7 +268,22 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
           <div ref={chatBottomRef} />
         </div>
 
-        {/* Composer */}
+        {/* The next suggestions, one tap each */}
+        {suggestionsOn && !busy && nudges.chips.length > 0 && (
+          <div className="orion-widget__chips" dir={dir}>
+            {nudges.chips.map((n) => {
+              const Icon = NUDGE_ICON[n.icon];
+              return (
+                <button key={n.key} type="button" dir="auto" onClick={() => void nudges.run(n, n.actions[0])}>
+                  <Icon size={14} strokeWidth={1.8} />
+                  <span>{n.chip}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Composer: type, or talk (the same pill as the main window: mic, and send once you type) */}
         <form onSubmit={handleSubmit} className="orion-widget__compose">
           <input
             value={input}
@@ -288,19 +292,30 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             aria-label={`Message ${name}`}
             dir="auto"
           />
-          <button type="submit" disabled={sending} className="orion-widget__send" aria-label="Send message">
-            <ArrowUp size={19} strokeWidth={1.7} />
-          </button>
+          {input.trim() ? (
+            <button type="submit" disabled={sending} className="orion-widget__send" aria-label="Send message">
+              <ArrowUp size={18} strokeWidth={1.8} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleListen}
+              className="orion-widget__mic"
+              data-on={isListening}
+              data-action={action}
+              title={label.hint}
+              aria-label={label.hint}
+              aria-pressed={isListening}
+            >
+              <ActionIcon size={action === 'stop' ? 12 : 18} strokeWidth={1.7} fill={action === 'stop' ? 'currentColor' : 'none'} />
+            </button>
+          )}
         </form>
 
-        {/* Footer — open Hollo + quick jumps */}
+        {/* Footer: quick jumps into the main window, and the main window itself */}
         <footer className="orion-widget__foot">
-          <button type="button" className="orion-widget__open" onClick={() => window.hollo?.openMainWindow('home')}>
-            Open Hollo
-            <ChevronRight size={15} strokeWidth={ICON_STROKE} />
-          </button>
           <nav className="orion-widget__jumps" aria-label="Jump to">
-            {[...QUICK_JUMPS, ...extensionScreens().map((x) => ({ label: x.label, icon: x.icon, view: x.view }))].filter((item) => !pluginHiddenViews(state, ALL_PLUGINS).includes(item.view)).map((item) => {
+            {[...QUICK_JUMPS, ...extensionScreens().map((x) => ({ label: x.label, icon: x.icon, view: x.view }))].filter((item) => !pluginHiddenViews(state, ALL_PLUGINS).includes(item.view) && (!shortcutsChosen || shortcutsChosen.includes(item.view))).map((item) => {
               const Icon = item.icon;
               return (
                 <button
@@ -316,8 +331,41 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
               );
             })}
           </nav>
+          <button type="button" className="orion-widget__open" onClick={() => window.hollo?.openMainWindow('home')}>
+            <HolloMark size={14} color="currentColor" />
+            Open {name}
+          </button>
         </footer>
+        </div>
       </article>
+    </div>
+  );
+};
+
+/** A suggestion in the widget: what it is, and its buttons (the main thing and "not now"). */
+const WidgetNudge: React.FC<{ nudge: Nudge; result?: string; onAction: (n: Nudge, a: NudgeAction) => void }> = ({ nudge, result, onAction }) => {
+  const Icon = NUDGE_ICON[nudge.icon];
+  const main = nudge.actions.find((a) => 'primary' in a && a.primary) ?? nudge.actions[0];
+  const no = nudge.actions.find((a) => a !== main && (a.kind === 'dismiss' || (a.kind === 'inbox' && a.action === 'dismiss')));
+  return (
+    <div className="orion-widget__nudge" dir={nudge.rtl ? 'rtl' : 'ltr'}>
+      <p dir="auto">{nudge.text}</p>
+      <div className="orion-widget__nudge-card">
+        <span className="orion-widget__nudge-icon"><Icon size={15} strokeWidth={1.8} /></span>
+        <div>
+          <small dir="auto">{nudge.eyebrow}</small>
+          {nudge.card && <strong dir="auto">{nudge.card.title}</strong>}
+          {nudge.card?.sub && <span dir="auto">{nudge.card.sub}</span>}
+          {result ? (
+            <em><Check size={13} strokeWidth={2} /> {result}</em>
+          ) : (
+            <div className="orion-widget__nudge-actions">
+              {main && <button type="button" data-primary="true" onClick={() => onAction(nudge, main)}>{main.label}</button>}
+              {no && <button type="button" onClick={() => onAction(nudge, no)}>{no.label}</button>}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

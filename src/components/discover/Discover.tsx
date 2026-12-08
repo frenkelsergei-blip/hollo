@@ -147,6 +147,30 @@ export function DiscoverCarousel({ items, index, loading, failed, onStep, onOpen
   );
 }
 
+/** The concept's "For you today": a few picks as quiet rows (icon, source, title, a small tag). */
+export function DiscoverList({ items, loading, failed, onOpen, limit = 4 }: { items: DiscoverItem[]; loading: boolean; failed: boolean; onOpen: (item?: DiscoverItem) => void; limit?: number }) {
+  const shown = items.slice(0, limit);
+  if (!shown.length) return <p className="today-empty" role="status">{loading ? 'Finding recent items…' : failed ? 'Recent items could not be loaded.' : 'Nothing new from your sources yet.'}</p>;
+  return (
+    <ul className="today-list" aria-label="For you today">
+      {shown.map((item) => {
+        const Icon = FILTER_ICON[item.sports ? 'sports' : item.source];
+        const from = item.author || SOURCE[item.source].label;
+        const tag = item.sports ? 'Sport' : item.topic || SOURCE[item.source].label;
+        return (
+          <li key={item.url}>
+            <button type="button" onClick={() => onOpen(item)}>
+              <span className="today-list__icon" aria-hidden="true"><Icon size={15} /></span>
+              <span className="today-list__text"><bdi className="today-list__title">{item.title}</bdi><small dir="auto">{from}</small></span>
+              <span className="today-tag">{tag}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function DiscoverView({
   items, loading, failed, selected, onSelect, onRefresh, onAsk, updatedAt, suggestion,
   preferences, onPreference, onManageInterests, feedNote,

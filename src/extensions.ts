@@ -48,6 +48,8 @@ export interface ExtensionWidget {
   /** Grid rows it starts with */
   height: number;
   wideOnPhone?: boolean;
+  /** The screen this card belongs to: tapping its glance card opens it */
+  screen?: string;
   /** Offered under "Add a card" (when its plugin is on) */
   addable?: boolean;
   /** The "where this comes from" line under the card */
@@ -77,6 +79,8 @@ export interface ExtensionEvent {
   time?: string;
   title: string;
   location?: string;
+  /** The plugin it comes from (filled in from the extension's first plugin) */
+  plugin?: string;
 }
 
 const found = import.meta.glob<{ extensions?: RendererExtension[] }>('./personal/index.tsx', { eager: true });
@@ -90,4 +94,5 @@ export const extensionScreen = (view: string): ExtensionScreen | undefined => ex
 export const extensionWidgets = (): Record<string, ExtensionWidget> => Object.assign({}, ...loaded.map((x) => x.widgets || {}));
 export const extensionConnectorLooks = () => Object.assign({}, ...loaded.map((x) => x.connectorLooks || {})) as NonNullable<RendererExtension['connectorLooks']>;
 export const extensionSourceLabels = (): Record<string, string> => Object.assign({}, ...loaded.map((x) => x.sourceLabels || {}));
-export const extensionCalendarEvents = (state: HolloAppState): ExtensionEvent[] => loaded.flatMap((x) => x.calendarEvents?.(state) || []);
+export const extensionCalendarEvents = (state: HolloAppState): ExtensionEvent[] =>
+  loaded.flatMap((x) => (x.calendarEvents?.(state) || []).map((e) => ({ plugin: x.plugins?.[0]?.id, ...e })));

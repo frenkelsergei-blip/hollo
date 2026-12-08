@@ -25,7 +25,34 @@ one web API. The full format is in HOLLO_PLUGINS.md (section "Plugin manifests")
 - \`http.baseUrl\` is the only site it may call; action paths start with \`/\`.
 - Never put keys, tokens or passwords in it. If the API needs a key, Hollo asks the user for it
   (sent as \`Authorization: Bearer <key>\`).
-- Only use real, documented APIs. Check the API answers the way you expect (curl it) when you can.
+- Only use real, documented APIs. Check the API answers the way you expect (WebFetch or curl it) and that its data is current; say in the description if it is not live.
+
+### A screen of its own
+
+When the user wants the plugin to have its own screen, add \`"screen": { "label": "Short name",
+"file": "screen.html" }\` to plugin.json and write \`plugins/<id>/screen.html\`: one self-contained
+HTML page (inline CSS and JS, no external files, fonts or scripts). Hollo shows it in a sandbox:
+
+- It has no network access of its own. Get data with \`await hollo.call("<action>", { ...params })\`,
+  which runs one of this plugin's own GET actions through Hollo and returns the parsed JSON
+  (it throws on failure). So the data the screen needs must come from \`http.actions\` with
+  \`"method": "GET"\`.
+- Use Hollo's design kit, which Hollo puts into every plugin page (fonts, colours for day and night,
+  and ready classes). Build the page from these classes rather than your own styles, so it looks
+  like the rest of Hollo; add your own CSS only for what they don't cover:
+  - page: \`.h-page\` (wrap everything), \`.h-eyebrow\` (small caps label), \`.h-title\` (big serif
+    heading), \`.h-lede\` (one line under it), \`.h-section\` (section label)
+  - cards: \`.h-card\` (white rounded card; an h2 inside is its heading), \`.h-hero\` (one big accent
+    card for the most important thing), \`.h-grid\` (cards side by side), \`.h-stat\` (a big number in
+    \`<b>\` and its label in \`<span>\`)
+  - lists: \`<ul class="h-list">\` with \`<li>\`, or \`.h-row\` with \`.h-row__main\` (\`<b>\` title,
+    \`<span>\` detail) and \`.h-row__end\` (a number or a button); plain \`<table>\` is styled too
+  - actions: \`.h-button\`, \`.h-button--ghost\`, \`.h-chip\` (filters; \`.h-chip--on\` when chosen)
+  - text: \`.h-muted\`, \`.h-accent\`, \`.h-empty\` (nothing to show / loading), \`.h-note\`
+  - variables, if you need them: \`--hollo-bg\`, \`--hollo-card\`, \`--hollo-ink\`, \`--hollo-muted\`,
+    \`--hollo-accent\`, \`--hollo-on-accent\`, \`--hollo-rule\`, \`--hollo-tint\`, \`--hollo-font\`, \`--hollo-serif\`.
+  Keep it calm: generous spacing, rounded cards, no borders around chosen items, no other fonts.
+- It must work from 360px (a phone) to 1000px wide. Show a friendly line while loading and when a call fails.
 
 ## 2. An MCP server (when it needs code)
 
@@ -66,6 +93,8 @@ export interface WorkshopPlugin {
   id: string;
   /** The manifest, as written */
   json: string;
+  /** Its screen page, when it has one */
+  screen?: string;
 }
 
 export interface WorkshopServer {
@@ -102,8 +131,10 @@ export function readWorkshopResults(workdir: string): WorkshopResults {
     if (!fs.existsSync(file)) continue;
     const json = fs.readFileSync(file, 'utf-8');
     try {
-      JSON.parse(json);
-      out.plugins.push({ id, json });
+      const m = JSON.parse(json) as { screen?: { file?: unknown } };
+      const page = m.screen ? path.join(workdir, 'plugins', id, typeof m.screen.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.html$/.test(m.screen.file) ? m.screen.file : 'screen.html') : '';
+      if (page && !fs.existsSync(page)) out.problems.push(`plugins/${id}: its screen page is missing`);
+      out.plugins.push({ id, json, screen: page && fs.existsSync(page) ? fs.readFileSync(page, 'utf-8').slice(0, 400_000) : undefined });
     } catch {
       out.problems.push(`plugins/${id}/plugin.json isn’t valid JSON`);
     }

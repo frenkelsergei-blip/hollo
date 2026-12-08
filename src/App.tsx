@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { setBriefPlayer, todaysBrief } from './utils/brief';
 import { useHolloStore } from './hooks/useHolloStore';
 import { detectLang, primeVoiceAudio, useVoice } from './hooks/useVoice';
+import { stripWakePhrase, useWakeWord } from './hooks/useWakeWord';
+import { holdStreamedSpeech } from '../electron/engine/speechStream';
 import { parseChatTrackingIntent } from '../electron/engine/chatTrackingIntent';
 import { parseYouTubeTrackingIntent } from '../electron/engine/youtubeTrackingIntent';
 import { parseXTrackingIntent } from '../electron/engine/xTrackingIntent';
@@ -13,12 +15,26 @@ import { OnboardingView } from './components/views/OnboardingView';
 import { NeedsView } from './components/views/NeedsView';
 import { ProjectsView } from './components/views/ProjectsView';
 import { pendingInbox } from './components/PrivateInboxCard';
-import { BUILTIN_PLUGINS, pluginHiddenViews } from '../electron/engine/plugins';
+import { BUILTIN_PLUGINS, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
+import { pluginIconDrawing } from './components/settings/pluginIcons';
+import { isPluginIcon } from '../electron/engine/pluginIcons';
+import { PluginScreenFrame } from './components/views/PluginScreenFrame';
+import type { PluginStatus } from '../electron/engine/plugins';
 import { extensionPlugins, extensionScreen, extensionScreens } from './extensions';
 
 const ALL_PLUGINS = [...BUILTIN_PLUGINS, ...extensionPlugins()];
-const EXTRA_SCREENS = extensionScreens().map((x) => ({ view: x.view, label: x.label, tab: x.tab, icon: x.icon }));
-import { DiscoverCarousel, DiscoverView } from './components/discover/Discover';
+// Every screen a plugin adds (built-in plugins' `nav`, then extension screens), for the Plugins grid
+const PLUGIN_SCREENS: PluginScreen[] = (() => {
+  const ext = extensionScreens();
+  const out: PluginScreen[] = [];
+  for (const p of ALL_PLUGINS) for (const n of p.nav || []) {
+    const x = ext.find((e) => e.view === n.view);
+    if (!out.some((o) => o.view === n.view)) out.push({ view: n.view as NavView, label: n.label, icon: x?.icon || PLUGIN_ICONS[n.view] || Puzzle, description: p.description, defaultTab: x?.tab });
+  }
+  for (const x of ext) if (!out.some((o) => o.view === x.view)) out.push({ view: x.view, label: x.label, icon: x.icon, defaultTab: x.tab });
+  return out;
+})();
+import { DiscoverCarousel, DiscoverList, DiscoverView } from './components/discover/Discover';
 import { useDiscover, type DiscoverItem } from './components/discover/useDiscover';
 import { WidgetView } from './components/WidgetView';
 import { DashboardView } from './components/HomeDashboard';
@@ -33,7 +49,9 @@ import { VoiceCallDialog } from './components/VoiceCallDialog';
 import { EnglishTracker } from './components/views/EnglishTracker';
 import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
 import { CompanionChat } from './components/companion/CompanionChat';
-import { CompanionPanel, ConversationPicker, panelTabs } from './components/companion/CompanionPanel';
+import { CompanionPanel, ConversationPicker, panelTabs, pinnedScreens, PHONE_PIN_LIMIT, PIN_LIMIT, PLUGIN_ICONS, type PluginScreen } from './components/companion/CompanionPanel';
+import { PluginsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
+import { Puzzle } from 'lucide-react';
 import { paletteStyle } from './components/companion/palettes';
 
 const DEFAULT_VOICE: VoiceSettings = {
@@ -91,8 +109,12 @@ function timeOfDayGreeting(): SignatureKind {
   return 'greeting_night';
 }
 
-/** Voice: speak each answer once it is complete, never the half-written stream (owner, 6 Dec 2026). */
-const SPEAK_FINAL_ONLY = true;
+/**
+ * Voice replies start as soon as the first sentence is written (owner, 7 Dec 2026), instead of after
+ * the whole answer. What made streaming sound wrong before is handled: an answer that the router will
+ * redo ("I can't check live data…") is held back (holdStreamedSpeech), and when tools run, the
+ * sentence being heard finishes and the new answer is read from its start (restartSpeechStream).
+ */
 
 export const App: React.FC = () => {
   const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -135,6 +157,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (pluginHidden.includes(activeView)) setActiveView('home');
   }, [activeView, pluginHiddenKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Plugins you added that have a screen of their own (read from the Mac, again when switches change)
+  const [userScreens, setUserScreens] = useState<PluginStatus[]>([]);
+  useEffect(() => {
+    void window.hollo?.listPlugins?.().then((l) => setUserScreens((l?.plugins || []).filter((p) => p.source === 'user' && p.screenView))).catch(() => undefined);
+  }, [state?.plugins, state?.pluginsRemoved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (activeView.startsWith('plugin:') && !userScreens.some((p) => p.active && p.screenView === activeView) && userScreens.length) setActiveView('home');
+  }, [activeView, userScreens]);
   const hiddenNavigation = useMemo(
     () => [...(state?.appearance.hiddenNavigation || []), ...(pluginHidden as NavView[])],
     [state?.appearance.hiddenNavigation, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
@@ -224,6 +254,8 @@ export const App: React.FC = () => {
   const activeRequestRef = React.useRef<{
     voiceMode: boolean;
     willSpeak: boolean;
+    /** What you asked (to recognize an answer that will be redone) */
+    prompt: string;
     conversationId?: string;
     streamId?: string;
     callAudio?: () => boolean;
@@ -257,10 +289,6 @@ export const App: React.FC = () => {
       const replaced = !phaseChanged && prevText !== '' && !ev.text.startsWith(prevText) && !(ev.text && prevText.startsWith(ev.text));
       req.phase = ev.phase;
       req.lastText = ev.text;
-      // Spoken answers wait for the finished text. Speaking the stream meant Hollo said half an answer,
-      // went off to search, then started again ("thinking" in the middle of a sentence, parts said
-      // twice). The whole answer is spoken once it is complete (see the reply below).
-      if (SPEAK_FINAL_ONLY) return;
       if (req.speaking && !voice.hasSpeechStream()) {
         // Hollo was interrupted (orb tap) — stay quiet for the rest of this answer
         req.speaking = false;
@@ -274,7 +302,9 @@ export const App: React.FC = () => {
         req.speaking = voice.restartSpeechStream(prevText, phaseChanged);
       }
       if (!ev.text) return;
-      if (!req.speaking) req.speaking = voice.beginSpeechStream(Boolean(req.callAudio));
+      // Looks like an answer that will be thrown away and redone: say nothing of it yet
+      if (ev.phase === 'answer' && holdStreamedSpeech(ev.text, req.prompt)) return;
+      if (!req.speaking) req.speaking = voice.beginSpeechStream(Boolean(req.callAudio), 900);
       if (req.speaking) voice.pushSpeechStream(ev.text);
     });
     return () => unsub?.();
@@ -308,6 +338,7 @@ export const App: React.FC = () => {
       const request = {
         voiceMode: Boolean(opts?.voiceMode),
         willSpeak,
+        prompt: text,
         conversationId: opts?.conversationId ?? (opts?.fromHome ? undefined : stateRef.current?.activeConversationId),
         callAudio: opts?.callAudio,
         streamId: `reply-${crypto.randomUUID?.() ?? Date.now()}`,
@@ -359,7 +390,7 @@ export const App: React.FC = () => {
         if (reply?.content && willSpeak && !request.muted && (!opts?.callAudio || opts.callAudio())) {
           if (request.speaking) {
             // Already speaking the streamed reply: queue whatever is left
-            voice.pushSpeechStream(reply.content, true);
+            voice.finishSpeechStream(reply.content);
           } else {
             // Typed questions can get long written answers: speak the gist, leave details on screen
             void voice.speak(reply.content, { maxChars: opts?.voiceMode ? 900 : 420, force: Boolean(opts?.callAudio) });
@@ -432,6 +463,39 @@ export const App: React.FC = () => {
     sendGeneral: (text, conversationId, callAudio) => sendRegularPrompt(text, { conversationId, voiceMode: true, callAudio }),
   });
 
+  // "Hey Hollo" (Settings → Voice; off by default): the main window listens while nothing else is going on
+  // Not during setup: its own "say Hey <name>" test step listens then
+  const inSetup = setupMode === 'force' || (setupMode === 'auto' && Boolean(state) && !(state as { setupCompletedAt?: number }).setupCompletedAt);
+  const wakeEnabled = Boolean(state?.voice.wakeWord) && !isWidgetMode && !inSetup;
+  const wakePhraseList = (state?.voice.wakePhrase?.trim() || `Hey ${assistantName}`).split(/[,;\n]/).map((p) => p.trim()).filter(Boolean);
+  const wake = useWakeWord({
+    enabled: wakeEnabled,
+    busy: voice.isListening || voice.isSpeaking || voice.isTranscribing || isThinking || isDelegating || Boolean(conversationCall.call),
+    configKey: `${state?.voice.wakePhrase || ''}|${state?.voice.wakeSensitivity || ''}|${assistantName}`,
+    onWake: (takePreroll) => {
+      if (voice.isListeningNow() || voice.isSpeakingNow() || thinkingRef.current) return;
+      lastTalkAtRef.current = Date.now();
+      void voice.startListening({
+        auto: true,
+        preroll: takePreroll,
+        onTranscript: (text) => {
+          const request = stripWakePhrase(text, wakePhraseList);
+          if (!request) {
+            // Only the name: listen for the request itself
+            void voice.startListening({ auto: true });
+            return;
+          }
+          void sendPromptRef.current?.(request, { voiceMode: true, fromHome: !isWidgetMode && activeView === 'home' }).catch((error) => {
+            setVoiceNotice(error instanceof Error ? error.message : 'Could not send this voice message.');
+          });
+        },
+      });
+    },
+  });
+  useEffect(() => {
+    if (wake.state === 'error' && wake.error) setVoiceNotice(`Wake word paused: ${wake.error}`);
+  }, [wake.state, wake.error]);
+
   const continuing = (opts?: SendOptions): SendOptions | undefined => {
     if (!opts?.fromHome) return opts;
     const id = stateRef.current?.activeConversationId;
@@ -499,6 +563,13 @@ export const App: React.FC = () => {
   const handleOrbTap = useCallback(() => {
     primeVoiceAudio(); // must happen inside the tap on iPhone, before anything async
     voiceTurnRef.current = false;
+    // In a call the button is Stop: it ends the call, whether or not you said anything
+    if (conversationCall.call) {
+      conversationCall.endCall();
+      voice.stopListening();
+      voice.stopSpeaking();
+      return;
+    }
     const tap = ++tapSeqRef.current;
     // One state, one obvious action (shared with the main window): Speaking → stop talking ·
     // Listening → send now · Thinking → cancel the answer · Idle → listen
@@ -582,7 +653,7 @@ export const App: React.FC = () => {
       if (tap !== tapSeqRef.current || voice.isListeningNow() || thinkingRef.current) return;
       void voice.startListening();
     })();
-  }, [voice, lastUserLang]);
+  }, [voice, lastUserLang, conversationCall]);
 
   // "Listen again after an answer" (orb and widget): after a spoken answer to a voice request the
   // mic opens once for your reply. Nobody talks within ~5s → it closes quietly. The voice call
@@ -696,6 +767,20 @@ export const App: React.FC = () => {
 
   // The same list Needs you shows (sources that are on, picks still fresh), so the badge matches the page
   const needsCount = pendingInbox(state).length;
+  // Each plugin screen wears its plugin's icon (the one you picked in Settings → Plugins, else its own)
+  const pluginScreens = [
+    ...PLUGIN_SCREENS.map((x) => {
+      const m = ALL_PLUGINS.find((p) => p.nav?.some((n) => n.view === x.view));
+      return m ? { ...x, icon: pluginIconDrawing(pluginIcon(state, m)) } : x;
+    }),
+    // Screens of plugins you added, while they are on
+    ...userScreens.filter((p) => p.active && p.screenView).map((p) => ({
+      view: p.screenView as NavView, label: p.screens?.[0] || p.name, description: p.description,
+      icon: pluginIconDrawing(isPluginIcon(state.pluginIcons?.[p.id]) ? state.pluginIcons?.[p.id] : p.icon),
+    })),
+  ];
+  const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
+  const pinned = pinnedScreens(pluginScreens, state.appearance.pinnedTabs, hiddenNavigation, isPhone ? PHONE_PIN_LIMIT : PIN_LIMIT, !isPhone);
   const runningMissions = state.missions.filter((m) => m.status === 'running').length;
   // What the orb shows, most urgent first: your turn, Hollo talking, Hollo working, resting
   const orbStatus: OrbStatus = voice.isListening
@@ -753,14 +838,17 @@ export const App: React.FC = () => {
   const discoveryCard = <DiscoverCarousel items={picks} index={pickIndex}
     loading={discovery.loading} failed={discovery.failed} onStep={(step) => setFeaturedIndex((index) => index + step)}
     onOpen={openDiscover} />;
+  const discoveryList = <DiscoverList items={picks} loading={discovery.loading} failed={discovery.failed} onOpen={openDiscover} />;
 
   const ExtensionScreen = extensionScreen(activeView)?.Component;
+  const userScreenId = activeView.startsWith('plugin:') ? activeView.slice(7) : '';
   const screens = (
     <>
           {activeView === 'dashboard' && (
             <DashboardView
               state={state}
               discovery={discoveryCard}
+              discoveryList={discoveryList}
               connectors={connectors}
               onSendPrompt={(text, options) => handleSendPrompt(text, { ...options, fromHome: true })}
               onNavigate={navigate}
@@ -783,10 +871,16 @@ export const App: React.FC = () => {
             <ConnectionsHub state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />
           )}
           {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
+          {userScreenId && <PluginScreenFrame key={userScreenId} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
           {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
+          {(activeView === 'automations' || activeView === 'watches') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
           {activeView === 'watches' && <WatchesView state={state} />}
+          {activeView === 'plugins' && (
+            <PluginsView screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
+              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
+          )}
           {activeView === 'help' && (
             <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
               onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
@@ -824,7 +918,7 @@ export const App: React.FC = () => {
           style={paletteStyle(state.appearance.canvas, nightMode)}>
           <CompanionChat
             state={state}
-            sheetNames={panelTabs(hiddenNavigation, EXTRA_SCREENS).slice(0, 3).map((t) => t.label).join(' · ')}
+            sheetNames={panelTabs(hiddenNavigation, pinned).slice(0, 3).map((t) => t.label).join(' · ')}
             name={assistantName}
             conversation={chatConv}
             streamingText={streaming && (!chatConv || streaming.conversationId === chatConv.id) ? streaming.text : undefined}
@@ -833,6 +927,7 @@ export const App: React.FC = () => {
             orbStatus={orbStatus}
             audioLevel={voice.audioLevel}
             isListening={voice.isListening}
+            voiceActive={voice.isListening || voice.isSpeaking || voice.isTranscribing || Boolean(conversationCall.call)}
             interimTranscript={voice.interimTranscript}
             sttError={voice.sttError}
             notice={voiceNotice}
@@ -847,7 +942,7 @@ export const App: React.FC = () => {
             onEverything={() => navigate('dashboard')}
           />
           {panelView && (
-            <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} extraScreens={EXTRA_SCREENS}
+            <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
               onNavigate={navigate} onClose={() => navigate('home')}>
               {panelView === 'conversations'
                 ? <ConversationPicker conversations={state.conversations} activeId={chatConv?.id}

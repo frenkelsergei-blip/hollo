@@ -90,3 +90,10 @@ test('branch names are short and git-friendly', () => {
   assert.match(branchName('תבנה לי משהו'), /^orion\/job-\d{4}-\d{4}$/);
   assert.equal(describeToolUse('Bash', { command: 'npm   run  build' }), 'Run npm run build');
 });
+
+test('plugin workshop jobs may read the web to check their API; other jobs may not', () => {
+  const { buildAgentArgs } = require('../dist-electron/engine/codingAgents');
+  const tools = (o) => buildAgentArgs('claude', { prompt: 'x', workdir: '/w', ...o })[buildAgentArgs('claude', { prompt: 'x', workdir: '/w', ...o }).indexOf('--allowedTools') + 1];
+  assert.ok(!/WebFetch|curl/.test(tools({})));
+  assert.ok(/WebFetch/.test(tools({ allowWeb: true })) && /Bash\(curl \*\)/.test(tools({ allowWeb: true })));
+});

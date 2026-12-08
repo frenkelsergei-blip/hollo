@@ -14,6 +14,7 @@ import { PrivateSettings } from '../settings/PrivateSettings';
 import { PluginSettings } from '../settings/PluginSettings';
 import { Page, PageHeader } from '../ui';
 import { PANEL_DESTINATIONS } from '../companion/CompanionPanel';
+import { Panel, Row, Rows, Toggle } from '../settings/SettingsKit';
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
@@ -126,7 +127,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
           {tab === 'navigation' && <NavigationSettings state={state} />}
           {tab === 'appearance' && <AppearanceSettings state={state} />}
-          {tab === 'plugins' && <PluginSettings state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
+          {tab === 'plugins' && <PluginSettings state={state} onNavigate={onNavigate} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
         </div>
       </div>
     </Page>
@@ -153,19 +154,23 @@ function NavigationSettings({ state }: { state: HolloAppState }) {
     }
   }
 
+  const plugins = extensionScreens().map((x) => ({ id: x.view, label: x.label }));
+  const list = (items: Array<{ id: NavView; label: string }>) => (
+    <Rows>
+      {items.map(({ id, label }) => (
+        <Row key={id} title={label}>
+          <Toggle checked={!hidden.includes(id)} disabled={saving} label={`Show ${label}`} onChange={() => void toggle(id)} />
+        </Row>
+      ))}
+    </Rows>
+  );
   return (
-    <section aria-labelledby="navigation-settings-title" className="space-y-4">
-      <h2 id="navigation-settings-title" className="text-xl font-semibold">Navigation shortcuts</h2>
-      <p className="text-sm">Choose which screens appear in the panel's tabs and More menu, on the computer and on your phone.</p>
-      <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
-        {[...PANEL_DESTINATIONS, ...extensionScreens().map((x) => ({ id: x.view, label: x.label }))].map(({ id, label }) => (
-          <label key={id} className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] p-3">
-            <input type="checkbox" checked={!hidden.includes(id)} onChange={() => void toggle(id)} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      {error && <p role="alert">Could not save your shortcuts. Try again.</p>}
-    </section>
+    <div className="st-stack">
+      <Panel title="Screens" description="Choose which screens Hollo shows in the panel and the More menu, on the computer and on your phone.">
+        {list(PANEL_DESTINATIONS)}
+      </Panel>
+      {plugins.length > 0 && <Panel title="Plugin screens">{list(plugins)}</Panel>}
+      {error && <p role="alert" className="s2-desc">Could not save your choice. Try again.</p>}
+    </div>
   );
 }

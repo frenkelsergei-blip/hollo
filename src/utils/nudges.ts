@@ -1,4 +1,5 @@
-import { extensionCalendarEvents } from '../extensions';
+import { extensionCalendarEvents, extensionPlugins } from '../extensions';
+import { BUILTIN_PLUGINS, pluginSuggests } from '../../electron/engine/plugins';
 import type { InboxItem, HolloAppState } from '../types/hollo';
 import { pendingInbox } from '../components/PrivateInboxCard';
 
@@ -124,6 +125,13 @@ function fromInbox(item: InboxItem): Nudge | null {
 }
 
 /** Everything worth bringing up right now, best first. */
+/** May this plugin bring things up in the chat (Settings → Plugins → Suggest in chat)? Core things always may. */
+function suggestsFrom(state: HolloAppState, pluginId?: string): boolean {
+  if (!pluginId) return true;
+  const m = [...BUILTIN_PLUGINS, ...extensionPlugins()].find((p) => p.id === pluginId);
+  return !m || pluginSuggests(state, m);
+}
+
 export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now = Date.now()): Nudge[] {
   const out: Nudge[] = [];
   const he = (state.dailyBrief?.lang ?? 'en') === 'he';
@@ -142,7 +150,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
 
   // What's next on the calendar, within the next three hours
   for (const e of extensionCalendarEvents(state)) {
-    if (!e.time || (e.date && e.date !== ymd)) continue;
+    if (!e.time || (e.date && e.date !== ymd) || !suggestsFrom(state, e.plugin)) continue;
     const [h, m] = e.time.split(':').map(Number);
     if (Number.isNaN(h)) continue;
     const at = new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m || 0).getTime();
@@ -184,7 +192,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
   // Messages: someone waiting, an event from a group, a deal or a post from a followed channel.
   // Only the newest post: a busy channel shouldn't fill the chat.
   let posts = 0;
-  for (const item of pendingInbox(state)) {
+  for (const item of suggestsFrom(state, 'needs-you') ? pendingInbox(state) : []) {
     if (item.kind === 'group_note') continue;
     const n = fromInbox(item);
     if (!n) continue;

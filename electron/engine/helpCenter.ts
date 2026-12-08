@@ -94,6 +94,26 @@ export const HELP_FEATURES: HelpFeature[] = [
     guide: '5. Voice',
   },
   {
+    id: 'wake-word',
+    title: 'Say "Hey Hollo"',
+    summary: 'Start talking without a click: say the wake phrase and ask in the same breath. It listens on this computer only and records nothing.',
+    tryIt: ['Hey Hollo, what\'s the weather today?'],
+    place: 'settings:voice',
+    howTo: 'Settings → Voice → On this computer: turn on the wake phrase (a 17 MB download). Change the phrase or the sensitivity there.',
+    keywords: ['hey hollo', 'wake word', 'wake phrase', 'hands-free', 'hands free', 'hotword', 'היי הולו', 'מילת הפעלה', 'בלי ידיים'],
+    guide: '5. Voice',
+  },
+  {
+    id: 'local-voice',
+    title: 'A free local voice for each character',
+    summary: 'Kokoro speaks English replies offline, and each character has its own voice. Hebrew replies keep using Azure or Edge.',
+    tryIt: ['Settings → Voice → On this computer → Try'],
+    place: 'settings:voice',
+    howTo: 'Settings → Voice → On this computer: Download the local English voice (334 MB, once). With the voice engine on Auto, English replies use it.',
+    keywords: ['kokoro', 'local voice', 'offline voice', 'character voice', 'free voice', 'קול מקומי', 'קול של הדמות', 'קוקורו'],
+    guide: '5. Voice',
+  },
+  {
     id: 'memory',
     title: 'Remember you',
     summary: 'The Brain keeps what Hollo learns about you as linked notes in a folder you own: people, projects, preferences.',
@@ -311,7 +331,7 @@ export function pickSections(question: string, sections: GuideSection[], max = 3
 export interface HelpStatus {
   platform?: string;
   /** Plugins with their state ("On", "Off", "Waiting for WhatsApp or Telegram") */
-  plugins: Array<{ id: string; name: string; state: string; source: 'builtin' | 'user' }>;
+  plugins: Array<{ id: string; name: string; state: string; source: 'builtin' | 'user' | 'personal' }>;
   /** Ready-made plugins not installed yet */
   catalog: Array<{ id: string; name: string; description: string }>;
   connectors: Array<{ id: string; name: string; enabled: boolean; status: string }>;

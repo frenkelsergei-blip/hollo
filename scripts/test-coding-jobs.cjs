@@ -9,6 +9,7 @@ const { execFileSync } = require('child_process');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orion-jobs-'));
 process.env.HOME = tmp; // worktrees go under ~/.hollo
+process.env.USERPROFILE = tmp; // (os.homedir() reads this one on Windows)
 const projectsDir = path.join(tmp, 'projects');
 const repo = path.join(projectsDir, 'demo');
 fs.mkdirSync(repo, { recursive: true });

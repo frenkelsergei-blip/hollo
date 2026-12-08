@@ -1,11 +1,25 @@
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
+import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
+import { extensionPlugins } from '../extensions';
+import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, samplePlugin } from './samplePlugin';
 import type { AutomationRule, AutomationSettings } from '../types/hollo';
 /**
  * Dev-only stand-in for the Electron bridge so the UI can be previewed in a plain browser
  * (`npm run dev:vite`, then open http://localhost:5173). Uses sample data from mockData.json —
  * no real keys, conversations or services. Never loaded in the packaged app.
  */
-import mock from './mockData.json';
+import publicMock from './mockData.json';
+
+// This build's own sample data, when a personal folder is here
+const personalMock = Object.values(import.meta.glob('../personal/mockData.json', { eager: true, import: 'default' }))[0] as
+  | { connectors?: unknown[]; state?: Record<string, unknown>; widgets?: Record<string, unknown> }
+  | undefined;
+const mock = {
+  ...publicMock,
+  connectors: [...(personalMock?.connectors || []), ...publicMock.connectors] as typeof publicMock.connectors,
+  state: { ...publicMock.state, ...(personalMock?.state || {}) } as typeof publicMock.state,
+  widgets: { ...publicMock.widgets, ...(personalMock?.widgets || {}) } as typeof publicMock.widgets,
+};
 import type { ChatMessage, Conversation, EnglishPracticeSession, EnglishTracker, ModelRoutingMode, RoutingPolicy } from '../types/hollo';
 import { modelModeReply, parseModelModeCommand } from '../../electron/engine/modelMode';
 import { parseHelpAnswer, pickSections, splitGuide } from '../../electron/engine/helpCenter';
@@ -13,6 +27,8 @@ import userGuide from '../../docs/USER_GUIDE.md?raw';
 import pluginsGuide from '../../docs/PLUGINS.md?raw';
 
 type Listener = (state: unknown) => void;
+
+const mockWake = { chunks: 0, listeners: new Set<(ev: { phrase: string }) => void>() };
 
 export function installMockBridge(): void {
   if ((window as unknown as { hollo?: unknown }).hollo) return;
@@ -39,14 +55,37 @@ export function installMockBridge(): void {
     { id: 'm3', title: 'Fitness goal', content: 'Training for a half marathon in March.', category: 'goals', source: 'conversation', pinned: false, tags: [], createdAt: Date.now() },
     { id: 'm4', title: 'Project: rift-arena', content: 'A tactical top-down 3v3 arena shooter with several game modes.', category: 'projects', source: 'projects', pinned: false, tags: [], createdAt: Date.now() },
     ...(state.memories || []),
+    // A fuller (fictional) brain so the Graph preview looks like a lived-in one
+    ...([
+      ['Partner', 'Partner Sam works in design.', 'family'],
+      ['Kids schedule', 'Kindergarten pickup at 16:30 on weekdays.', 'family'],
+      ['Grandparents', 'Sunday lunch with the grandparents most weeks.', 'family'],
+      ['Day job', 'Frontend lead at a small travel startup.', 'work'],
+      ['Team standup', 'Daily standup at 9:30.', 'work'],
+      ['Stack', 'TypeScript, React, Electron, a bit of Python.', 'work'],
+      ['Project: home dashboard', 'An offline-first family dashboard on a wall tablet.', 'projects'],
+      ['Project: plant watering', 'Small ESP32 sensor that pings when the plants are dry.', 'projects'],
+      ['Project: recipe box', 'A tiny app for the family recipes.', 'projects'],
+      ['Morning run', 'Runs 5 km three mornings a week.', 'health'],
+      ['Sleep', 'Tries to sleep before 23:30.', 'health'],
+      ['Coffee', 'Flat white, no sugar.', 'preferences'],
+      ['Short answers', 'Prefers short, direct answers.', 'preferences'],
+      ['Football', 'Supports Harbor City FC.', 'interests'],
+      ['Sci-fi books', 'Reading a lot of sci-fi lately.', 'interests'],
+      ['Board games', 'Friday board-game night with friends.', 'interests'],
+      ['Learn Portuguese', 'Wants to hold a conversation in Portuguese by summer.', 'goals'],
+      ['Grocery day', 'Big grocery run on Thursdays.', 'routine'],
+      ['Gym', 'Gym is 10 minutes from home.', 'routine'],
+    ] as const).map(([title, content, category], i) => ({ id: `mx${i}`, title, content, category, source: 'conversation', pinned: i === 3, tags: [], createdAt: Date.now() - i * 86400000 })),
   ];
   state.profile = state.profile || { city: 'Lisbon', teams: [{ name: 'Harbor City FC' }], newsEdition: 'en', interests: 'AI, football' };
   // Preview look from the URL (?canvas=rose&mode=dark), used for the website screenshots.
   if (typeof location !== 'undefined') {
     const q = new URLSearchParams(location.search);
-    const canvas = q.get('canvas'); const mode = q.get('mode');
+    const canvas = q.get('canvas'); const mode = q.get('look') || q.get('mode');
     if (canvas) state.appearance = { ...state.appearance, canvas };
     if (mode === 'dark' || mode === 'light') state.appearance = { ...state.appearance, mode };
+    if (q.get('sample') === 'plugin') state.plugins = { ...(state.plugins || {}), 'league-table': true };
   }
   // Preview counts as set up unless the URL asks for the first-run flow (?onboarding=1).
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
@@ -102,6 +141,13 @@ export function installMockBridge(): void {
   });
   const changed = () => { state = { ...state, conversations: [...state.conversations], englishTracker: { ...sampleTracker } }; emit(); };
   const api: Record<string, unknown> = {
+    // Settings → Plugins: no list from disk here (the page falls back to the plugins it knows), and the topics Discover follows
+    listPlugins: async () => {
+      const sample = new URLSearchParams(location.search).get('sample') === 'plugin' ? samplePlugin() : null;
+      return { plugins: sample ? pluginStatuses(state, [...BUILTIN_PLUGINS, ...extensionPlugins(), sample]) : undefined, errors: [], folder: '~/.hollo/plugins', discoverTopics: ['Sports', 'AI', 'Tech', 'Claude', 'Coding', 'World news'] };
+    },
+    pluginScreen: async (id: string) => (id === SAMPLE_MANIFEST.id ? SAMPLE_SCREEN : null),
+    runPluginAction: async (id: string, action: string) => (id === SAMPLE_MANIFEST.id && action === 'table' ? { ok: true, summary: 'League table · table', data: SAMPLE_DATA } : { ok: false, summary: 'Not in the preview' }),
     addAutomation: async (settings: AutomationSettings) => {
       state = { ...state, automations: [{ ...applyAutomationSettings(settings), id: crypto.randomUUID() }, ...state.automations] };
       emit();
@@ -198,6 +244,27 @@ export function installMockBridge(): void {
         : 'Hollo has three ready-made plugins you haven’t installed yet, and you can make your own:\n1. **Install a ready-made one**: Help → Plugins & connections → Install. It starts off; turn it on after the review.\n2. **Describe a new one**: Build a plugin → Write it. The AI on this computer writes it.\n3. **Need code?** Build it with Claude Code, which is installed here.\n[[install:wikipedia]]\n[[build]]\n[[open:settings:plugins]]';
       const parsed = parseHelpAnswer(answer, ['wikipedia', 'hacker-news']);
       return { ok: true, ...parsed, sections };
+    },
+    setBuiltinInstalled: async (id: string, installed: boolean) => {
+      const removed = new Set(state.pluginsRemoved || []);
+      if (installed) removed.delete(id); else removed.add(id);
+      state.pluginsRemoved = [...removed];
+      if (installed) state.plugins = { ...(state.plugins || {}), [id]: true };
+      changed();
+      return state;
+    },
+    setPluginIcon: async (id: string, icon: string | null) => {
+      const next = { ...(state.pluginIcons || {}) };
+      if (icon) next[id] = icon;
+      else delete next[id];
+      state.pluginIcons = next;
+      changed();
+      return state;
+    },
+    setPluginSuggests: async (id: string, on: boolean) => {
+      state.pluginSuggestions = { ...(state.pluginSuggestions || {}), [id]: on };
+      changed();
+      return state;
     },
     buildPlugin: async (description: string, tool = 'claude') => {
       const now = Date.now();
@@ -314,7 +381,24 @@ export function installMockBridge(): void {
       const links = [
         ...cats.map((c) => ({ source: 'me', target: `cat:${c}`, kind: 'category' })),
         ...mems.map((m) => ({ source: `cat:${m.category || 'other'}`, target: m.id, kind: 'category' })),
-        ...(mems.length > 2 ? [{ source: mems[0].id, target: mems[2].id, kind: 'related', strength: 0.74 }] : []),
+        ...(() => {
+          // Deterministic "similar meaning" links: mostly inside a topic, a few across topics
+          const out: Array<{ source: string; target: string; kind: 'related'; strength: number }> = [];
+          const seen = new Set<string>();
+          const h = (s: string) => { let x = 2166136261; for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619); return (x >>> 0) / 4294967296; };
+          mems.forEach((a, i) => {
+            mems.forEach((b, j) => {
+              if (j <= i) return;
+              const same = (a.category || 'other') === (b.category || 'other');
+              const r = h(`${a.id}|${b.id}`);
+              if ((same && r < 0.55) || (!same && r < 0.07)) {
+                const k = `${a.id}|${b.id}`;
+                if (!seen.has(k)) { seen.add(k); out.push({ source: a.id, target: b.id, kind: 'related', strength: 0.4 + r }); }
+              }
+            });
+          });
+          return out;
+        })(),
       ];
       return { nodes, links };
     },
@@ -345,6 +429,22 @@ export function installMockBridge(): void {
       state = { ...state, assistantName: clean || 'Hollo' };
       emit();
       return state;
+    },
+    // Offline voice models and "Hey Hollo": the mock "hears" the phrase after ~3 s of audio
+    localModelsStatus: async () => ({ kokoro: { id: 'kokoro', installed: false, sizeMb: 334 }, wakeword: { id: 'wakeword', installed: true, sizeMb: 17 } }),
+    localModelDownload: async (id: 'kokoro' | 'wakeword') => ({ id, installed: true, sizeMb: id === 'kokoro' ? 334 : 17 }),
+    localModelRemove: async (id: 'kokoro' | 'wakeword') => ({ id, installed: false, sizeMb: id === 'kokoro' ? 334 : 17 }),
+    onLocalModelProgress: () => () => undefined,
+    wakeStart: async () => ({ ok: true, phrases: ['Hey Hollo'] }),
+    wakeReset: async () => { mockWake.chunks = 0; },
+    wakeStop: async () => undefined,
+    wakeAudio: () => {
+      mockWake.chunks += 1;
+      if (mockWake.chunks === 30) mockWake.listeners.forEach((cb) => cb({ phrase: 'Hey Hollo' }));
+    },
+    onWakeHeard: (cb: (ev: { phrase: string }) => void) => {
+      mockWake.listeners.add(cb);
+      return () => mockWake.listeners.delete(cb);
     },
     completeSetup: async () => { state = { ...state, setupCompletedAt: Date.now() }; emit(); return state; },
     toggleModel: async (modelId: string, enabled: boolean) => {

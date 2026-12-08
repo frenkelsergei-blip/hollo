@@ -7,6 +7,7 @@
  * connectors. Manifests in the older connector-only format (no apiVersion) still load.
  */
 import { BUILTIN_PLUGINS, manifestProblem, type PluginManifest } from './plugins';
+import { isPluginIcon } from './pluginIcons';
 
 export interface PluginHttpAction {
   name: string;
@@ -30,9 +31,21 @@ export interface UserPlugin extends PluginManifest {
   /** Where it was read from */
   file: string;
   http?: PluginHttp;
+  /** Its own screen: an HTML page next to plugin.json, shown in a sandbox (no network, no access
+   *  to Hollo); it can only call this plugin's own GET actions through Hollo */
+  screen?: PluginScreenSpec;
   /** Parts of the manifest that were left out, in words */
   ignored?: string[];
 }
+
+export interface PluginScreenSpec {
+  label: string;
+  /** The page, next to plugin.json */
+  file: string;
+}
+
+/** The view a plugin's own screen opens as */
+export const pluginScreenView = (id: string) => `plugin:${id}` as const;
 
 export type ParsedPlugin = { plugin: UserPlugin } | { error: string; id?: string; name?: string };
 
@@ -88,8 +101,9 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
 
   const ignored: string[] = [];
   for (const key of ['nav', 'widgets', 'phoneMethods'] as const) {
-    if (raw[key] !== undefined) ignored.push(`${key} (only built-in plugins add screens, cards or phone methods)`);
+    if (raw[key] !== undefined) ignored.push(`${key} (a plugin you add gets a screen with "screen"; cards and phone methods are for built-in plugins)`);
   }
+  if (raw.icon !== undefined && !isPluginIcon(raw.icon)) ignored.push(`icon "${String(raw.icon).slice(0, 30)}" (not one of Hollo's plugin icons; it shows the puzzle piece, and you can pick one)`);
 
   let discoverTopics: UserPlugin['discoverTopics'];
   if (raw.discoverTopics !== undefined) {
@@ -143,7 +157,17 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
     http = { baseUrl, healthEndpoint: health, headers, actions };
   }
 
-  if (!http && !discoverTopics?.length) return fail('The plugin adds nothing: give it "discoverTopics" or "http" actions');
+  let screen: PluginScreenSpec | undefined;
+  if (raw.screen !== undefined) {
+    const sc = raw.screen as { label?: unknown; file?: unknown } | null;
+    if (!sc || typeof sc !== 'object') return fail('screen must be { "label": "…", "file": "screen.html" }');
+    const label = typeof sc.label === 'string' && sc.label.trim() ? sc.label.trim().slice(0, 30) : String(name || id);
+    const file = sc.file === undefined ? 'screen.html' : String(sc.file);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.html$/.test(file)) return fail('screen.file must be an .html file next to plugin.json, like "screen.html"');
+    screen = { label, file };
+  }
+
+  if (!http && !discoverTopics?.length && !screen) return fail('The plugin adds nothing: give it "discoverTopics", "http" actions or a "screen"');
 
   return {
     plugin: {
@@ -152,9 +176,12 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       name: name!,
       description: String(raw.description || '').slice(0, 400),
       version: String(raw.version || '0.0.0'),
+      icon: isPluginIcon(raw.icon) ? raw.icon : undefined,
       // A plugin dropped into the folder never turns itself on
       defaultEnabled: false,
       discoverTopics,
+      nav: screen ? [{ view: pluginScreenView(id!), label: screen.label }] : undefined,
+      screen,
       connectors: http ? [pluginConnectorId(id!)] : undefined,
       source: 'user',
       file,

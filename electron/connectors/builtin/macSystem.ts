@@ -3,6 +3,7 @@ import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { ConnectorActionResult, HolloConnector } from '../types';
+import { outlookCalendarScript, outlookContactsScript, outlookErrorMessage, outlookEvents, outlookMailScript, outlookTasksScript, parseOutlookJson, powershellArgs } from '../../engine/outlookData';
 import { appleErrorMessage, calendarScript, CalEvent, contactsScript, dayWindow, expandRecurring, formatEvents, mailScript, notesSearchScript, parseScriptJson, remindersScript } from '../../engine/appleData';
 import { SystemTelemetry } from '../../types';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
@@ -147,14 +148,22 @@ export const macSystemConnector: HolloConnector = {
     : 'Actions on this computer: open apps and web pages, timers, file search in your home folder, clipboard, music, and live telemetry.',
   configSchema: [
     { key: 'allowAppleScript', label: isMac ? 'Allow macOS App Launch & AppleScript Actions' : 'Allow opening apps on this computer', type: 'boolean' },
+    ...(isMac ? [{ key: 'calendarInToday', label: 'Show Apple Calendar in Today (with the Google and iCloud calendars added on this Mac)', type: 'boolean' as const }] : []),
+    ...(isWindows ? [{ key: 'calendarInToday', label: 'Show your Outlook calendar in Today (the Outlook app on this PC)', type: 'boolean' as const }] : []),
   ],
   get actions() {
-    return ALL_ACTIONS.filter((a) => isMac || !MAC_ONLY_ACTIONS.has(a.name));
+    return ALL_ACTIONS.filter((a) => isMac || !MAC_ONLY_ACTIONS.has(a.name) || (isWindows && WINDOWS_READS[a.name])).map((a) =>
+      isWindows && WINDOWS_READS[a.name] ? { ...a, description: WINDOWS_DESCRIPTIONS[a.name] || a.description } : a
+    );
   },
   async healthCheck() {
     return { status: 'online', detail: `${os.hostname().replace(/\.local$/, '')} (${os.arch()})` };
   },
   async execute(action, params, config) {
+    if (isWindows && WINDOWS_READS[action]) {
+      if (config?.allowAppleScript === false) return { ok: false, summary: 'Reading apps on this computer is turned off in settings' };
+      return WINDOWS_READS[action](params);
+    }
     if (!isMac && MAC_ONLY_ACTIONS.has(action)) return { ok: false, summary: 'This works on a Mac only.' };
     return execute(action, params, config);
   },
@@ -369,6 +378,85 @@ async function jxa(script: string, timeoutMs = 25000): Promise<string> {
   const { stdout } = await execFileAsync('osascript', ['-l', 'JavaScript', '-e', script], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
   return stdout.trim();
 }
+
+/**
+ * Today's "Coming up" from this computer's own calendar: Apple Calendar on a Mac (which also holds the
+ * Google / iCloud / Exchange calendars added there), the Outlook app on Windows. Only when you turned
+ * it on (the first read asks macOS for permission). Cached for 10 minutes.
+ */
+let calendarDayCache: { at: number; day: { source: string; live: boolean; events: Array<{ date?: string; time?: string; title: string }>; tasks: Array<{ title: string }> } } | null = null;
+export async function computerCalendarDay(config: Record<string, unknown> | undefined, refresh = false) {
+  if (!(isMac || isWindows) || !config?.calendarInToday || config.allowAppleScript === false) return null;
+  if (!refresh && calendarDayCache && Date.now() - calendarDayCache.at < 10 * 60_000) return calendarDayCache.day;
+  const from = new Date(); from.setHours(0, 0, 0, 0);
+  const to = new Date(from); to.setDate(to.getDate() + 7);
+  const raw = isMac ? expandRecurring(parseScriptJson<CalEvent>(await jxa(calendarScript(from, to), 40000)), from, to) : outlookEvents(await powershell(outlookCalendarScript(from, to), 40000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const events = raw
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map((e) => {
+      const d = new Date(e.start);
+      return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: e.allDay ? undefined : `${pad(d.getHours())}:${pad(d.getMinutes())}`, title: e.title };
+    });
+  const day = { source: isMac ? 'Apple Calendar' : 'Outlook', live: true, events, tasks: [] };
+  calendarDayCache = { at: Date.now(), day };
+  return day;
+}
+/** @deprecated the old name, kept for callers */
+export const appleCalendarDay = computerCalendarDay;
+
+/** Runs a PowerShell script (Windows) and returns what it printed. */
+async function powershell(script: string, timeoutMs = 25000): Promise<string> {
+  const { stdout } = await execFileAsync('powershell.exe', powershellArgs(script), { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+  return stdout;
+}
+
+/** The same reads on Windows, from the Outlook app (Notes has no Windows counterpart, so it stays Mac-only). */
+const WINDOWS_DESCRIPTIONS: Record<string, string> = {
+  calendar_events: 'Read events from the Outlook calendar on this PC: day "today" or "tomorrow", or days = how many days ahead',
+  list_reminders: 'Read open (not completed) Outlook tasks (the same list as Microsoft To Do when it syncs)',
+  find_contact: 'Find a person in Outlook contacts: phone numbers, emails, birthday',
+  read_mail: 'Read the newest messages in the Outlook inbox (sender, subject, preview). Private: answered by a local model only',
+};
+const WINDOWS_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  async calendar_events(params) {
+    const win = dayWindow(params);
+    try {
+      const events = outlookEvents(await powershell(outlookCalendarScript(win.from, win.to), 40000));
+      return { ok: true, summary: events.length ? `${events.length} event${events.length === 1 ? '' : 's'} in Outlook ${win.label}` : `Nothing in Outlook ${win.label}`, data: { window: win.label, events: formatEvents(events) || 'none' } };
+    } catch (err) {
+      return { ok: false, summary: outlookErrorMessage('calendar', err) };
+    }
+  },
+  async list_reminders() {
+    try {
+      const items = parseOutlookJson<{ list: string; title: string; due: string; notes: string }>(await powershell(outlookTasksScript(40)));
+      items.sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+      return { ok: true, summary: items.length ? `${items.length} open task${items.length === 1 ? '' : 's'}` : 'No open tasks', data: items };
+    } catch (err) {
+      return { ok: false, summary: outlookErrorMessage('tasks', err) };
+    }
+  },
+  async find_contact(params) {
+    const name = String(params.name || '').trim().slice(0, 80);
+    if (!name) return { ok: false, summary: 'Whose details should I look up?' };
+    try {
+      const people = parseOutlookJson<{ name: string }>(await powershell(outlookContactsScript(name, 5), 40000));
+      return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
+    } catch (err) {
+      return { ok: false, summary: outlookErrorMessage('contacts', err) };
+    }
+  },
+  async read_mail(params) {
+    const count = Math.max(1, Math.min(20, Math.round(Number(params.count) || 8)));
+    try {
+      const mail = parseOutlookJson<{ subject: string }>(await powershell(outlookMailScript(count, params.unreadOnly === true || params.unreadOnly === 'true'), 40000));
+      return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : 'The inbox is empty', data: mail };
+    } catch (err) {
+      return { ok: false, summary: outlookErrorMessage('mail', err) };
+    }
+  },
+};
 
 /** Reading Calendar, Reminders, Notes, Contacts and Mail (read-only; the first use asks macOS for permission). */
 const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {

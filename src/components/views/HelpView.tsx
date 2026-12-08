@@ -7,19 +7,18 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUp, BookOpen, Bot, Hammer, LifeBuoy, Package, Plug, Puzzle, Search, Server, Sparkles, Wand2,
+  ArrowUp, BookOpen, Hammer, LifeBuoy, Package, Plug, Puzzle, Search, Server, Sparkles, Wand2,
 } from 'lucide-react';
-import type { CodingJob, ConnectorSummary, HelpAction, HelpTurn, HolloAppState, NavView, PluginList } from '../../types/hollo';
+import type { ConnectorSummary, HelpAction, HelpTurn, HolloAppState, NavView, PluginList } from '../../types/hollo';
 import { CONNECT_HOW, featureState, HELP_FEATURES, HELP_PLACES, type HelpFeature } from '../../../electron/engine/helpCenter';
 import { pluginStatuses, type PluginStatus } from '../../../electron/engine/plugins';
 import { PLUGIN_CATALOG } from '../../../electron/engine/pluginCatalog';
-import type { WorkshopResults } from '../../../electron/engine/pluginWorkshop';
 import { BUILTIN_PLUGINS } from '../../../electron/engine/plugins';
 import { extensionPlugins } from '../../extensions';
-import { Button, Page, PageHeader, TextArea } from '../ui';
+import { Button, Page, PageHeader } from '../ui';
 import { Chip, IC, ICs, Note, Panel, Row, Rows, Segmented, Toggle } from '../settings/SettingsKit';
 import { PluginEditor, type Editor } from '../settings/PluginSettings';
-import { CodingJobCard, TOOL_NAME } from '../CodingJobCard';
+import { PluginWizard } from '../settings/PluginWizard';
 import { MarkdownText } from '../MarkdownText';
 import { assistantNameOf } from '../../utils/assistantName';
 import '../../styles/help.css';
@@ -29,12 +28,6 @@ type Section = { heading: string; doc: string; text: string };
 type Turn = HelpTurn & { actions?: HelpAction[]; sections?: Section[]; error?: boolean };
 
 const SUGGESTIONS = ['How do I add a plugin?', 'Connect my Google Calendar', 'Use Hollo from my phone', 'Make Hollo talk in Hebrew'];
-const BUILD_EXAMPLES = [
-  'Show Premier League results in Discover',
-  'Tell me when my GitHub pull requests get a review',
-  'Look up words in the Free Dictionary API',
-  'Read the CSV files in my Downloads folder and answer questions about them',
-];
 
 const ALL_BUILTIN = [...BUILTIN_PLUGINS, ...extensionPlugins()];
 
@@ -160,7 +153,7 @@ export const HelpView: React.FC<{
             <Rows>
               {plugins.filter((p) => match(p.name, p.description)).map((p) => (
                 <Row key={p.id} icon={p.source === 'user' ? <Package {...IC} /> : <Puzzle {...IC} />} tone={p.active ? 'sage' : p.enabled ? 'sand' : 'plain'}
-                  title={<>{p.name} <span className="pm-meta">{p.source === 'user' ? 'Installed' : 'Built-in'}</span></>}
+                  title={<>{p.name} <span className="pm-meta">{p.source === 'user' ? 'Installed' : p.source === 'personal' ? 'Personal' : 'Built-in'}</span></>}
                   hint={<>{p.description}{p.enabled && !p.available ? <><br /><em className="help-how">How to connect: {p.note}</em></> : null}</>}>
                   {pluginChip(p)}
                   {p.enabled && !p.available && (
@@ -202,7 +195,7 @@ export const HelpView: React.FC<{
               <Row icon={<Wand2 {...IC} />} title="Describe it, or have an agent build it" hint="Say what you want in a sentence. Hollo writes a plugin, or a coding agent builds one with code.">
                 <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Build a plugin</Button>
               </Row>
-              <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Settings → Plugins → Install from file shows the same review first.">
+              <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Settings → Plugins → Make your own → From a file shows the same review first.">
                 <Button size="sm" variant="ghost" onClick={() => onNavigate('settings:plugins')}>Open Plugins</Button>
               </Row>
             </Rows>
@@ -211,8 +204,10 @@ export const HelpView: React.FC<{
       )}
 
       {tab === 'build' && (
-        <BuildPlugin state={state} phone={phone} agents={info?.codingAgents || []} text={buildText} setText={setBuildText}
-          onNavigate={onNavigate} onInstalled={(msg) => { setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
+        <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. The same as Settings → Plugins → Make your own.">
+          <PluginWizard state={state} phone={phone} initial={buildText} onNavigate={onNavigate}
+            onInstalled={(msg) => { setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
+        </Panel>
       )}
     </Page>
   );
@@ -323,125 +318,6 @@ function HelpChat({ assistant, connectors, onAction, onBuild }: { assistant: str
         </div>
       )}
     </section>
-  );
-}
-
-const isWorkshopJob = (j: CodingJob) => j.project === 'Plugin workshop';
-
-/** Build a plugin: in a sentence (a manifest), or by a coding agent (a manifest or an MCP server). */
-function BuildPlugin({ state, phone, agents, text, setText, onNavigate, onInstalled }: {
-  state: HolloAppState; phone?: boolean; agents: string[]; text: string; setText: (t: string) => void;
-  onNavigate: (v: NavView) => void; onInstalled: (msg: string) => void;
-}) {
-  const [editor, setEditor] = useState<Editor>(null);
-  const [tool, setTool] = useState<string>('');
-  const [error, setError] = useState('');
-  const [starting, setStarting] = useState(false);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [results, setResults] = useState<WorkshopResults | null>(null);
-  const [serverNote, setServerNote] = useState('');
-  const jobs = (state.codingJobs || []).filter(isWorkshopJob);
-  const job = jobs.find((j) => j.id === jobId) || jobs[0];
-  const running = job && (job.status === 'running' || job.status === 'starting');
-  const chosen = tool || agents[0] || '';
-
-  // When the job's turn ends, see what it made
-  const doneKey = job && !running ? `${job.id}:${job.endedAt}` : '';
-  useEffect(() => {
-    setResults(null);
-    if (!doneKey || !job) return;
-    void window.hollo?.pluginBuildResults(job.id).then(setResults).catch(() => undefined);
-  }, [doneKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const build = async () => {
-    setError('');
-    setStarting(true);
-    const r = await window.hollo?.buildPlugin(text, (chosen || undefined) as 'claude' | 'codex' | 'antigravity' | 'local' | undefined).catch((e) => ({ ok: false, summary: String(e), jobId: undefined }));
-    setStarting(false);
-    if (r?.ok && r.jobId) setJobId(r.jobId);
-    else setError(r?.summary || 'Could not start the job.');
-  };
-  const installServer = async (serverId: string, name: string) => {
-    if (!job) return;
-    const r = await window.hollo?.installBuiltServer(job.id, serverId);
-    if (!r?.ok) setServerNote(r?.error || 'Could not add it.');
-    else setServerNote(`Added “${name}” to Connections → MCP servers.${r.needsKeys?.length ? ` Fill in ${r.needsKeys.join(', ')} there,` : ''} then press Discover tools to use it.`);
-  };
-
-  if (phone) return <Note>Plugins are built on your computer. Open Help there to describe one.</Note>;
-
-  return (
-    <>
-      <Panel title="Describe the plugin you want" description="Say what it should do, in any language. Then pick how to make it.">
-        <TextArea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. show Premier League results in Discover" aria-label="What the plugin should do" dir="auto" />
-        <div className="help-suggest">
-          {BUILD_EXAMPLES.map((x) => (
-            <button key={x} type="button" className="dash-chip" onClick={() => setText(x)}>{x}</button>
-          ))}
-        </div>
-      </Panel>
-
-      <div className="help-ways">
-        <section className="help-way">
-          <h3><Sparkles {...ICs} /> Write it now</h3>
-          <p>The AI on this computer writes a plugin file in about a minute. Good for Discover topics and actions on one public web API. No code runs.</p>
-          <Button size="sm" variant="ghost" disabled={text.trim().length < 8} onClick={() => setEditor({ from: 'ai', json: '', describe: true, description: text })}>Write it</Button>
-        </section>
-        <section className="help-way">
-          <h3><Bot {...ICs} /> Build it with a coding agent</h3>
-          <p>A coding agent builds it in Hollo’s plugin workshop, on its own branch: a plugin file, or a small MCP server when it needs code (logic, several sites, files on this computer). You review it before anything is installed.</p>
-          {agents.length ? (
-            <div className="help-way__row">
-              {agents.length > 1 && (
-                <select className="orion-input help-select" value={chosen} onChange={(e) => setTool(e.target.value)} aria-label="Coding agent">
-                  {agents.map((a) => <option key={a} value={a}>{TOOL_NAME[a as CodingJob['tool']] || a}</option>)}
-                </select>
-              )}
-              <Button size="sm" variant="primary" icon={<Hammer {...ICs} />} disabled={text.trim().length < 8 || starting || Boolean(running)} onClick={() => void build()}>
-                {starting ? 'Starting…' : `Build with ${TOOL_NAME[chosen as CodingJob['tool']] || 'the agent'}`}
-              </Button>
-            </div>
-          ) : (
-            <Note tone="sand">
-              No coding agent found on this computer. Install Claude Code or Codex (or set its path), then come back.{' '}
-              <button type="button" className="pm-link" onClick={() => onNavigate('settings:models')}>Settings → AI models</button>
-            </Note>
-          )}
-        </section>
-      </div>
-
-      {error && <Note tone="rose">{error}</Note>}
-
-      {job && (
-        <Panel title="Plugin workshop" description={`The latest build. Jobs work in a separate folder and never change Hollo until you install.`}>
-          <CodingJobCard job={job} />
-          {results && (results.plugins.length > 0 || results.servers.length > 0) && (
-            <Rows>
-              {results.plugins.map((p) => (
-                <Row key={p.id} icon={<Package {...IC} />} tone="sage" title={<>Plugin <span className="pm-meta">{p.id}</span></>} hint="A plugin file. Review shows what it adds and which site it may call.">
-                  <Button size="sm" variant="primary" onClick={() => setEditor({ from: 'built', json: p.json })}>Review & install</Button>
-                </Row>
-              ))}
-              {results.servers.map((s) => (
-                <Row key={s.id} icon={<Server {...IC} />} tone="lilac" title={<>MCP server: {s.name}</>} hint={<>{s.description}{s.env.length ? ` Needs: ${s.env.join(', ')}.` : ''} Runs on the Node.js inside Hollo; each of its actions waits for your OK. Files: {s.dir}</>}>
-                  <Button size="sm" variant="primary" onClick={() => void installServer(s.id, s.name)}>Add to Connections</Button>
-                </Row>
-              ))}
-            </Rows>
-          )}
-          {results && !results.plugins.length && !results.servers.length && !running && (
-            <Note tone="sand">The agent didn’t leave a plugin this time. Continue the job in the chat with more detail, or describe it again.</Note>
-          )}
-          {results?.problems.map((p) => <Note key={p} tone="rose">{p}</Note>)}
-          {serverNote && (
-            <Note tone="sage">
-              {serverNote} <button type="button" className="pm-link" onClick={() => onNavigate('connections')}>Open Connections</button>
-            </Note>
-          )}
-        </Panel>
-      )}
-      {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
-    </>
   );
 }
 

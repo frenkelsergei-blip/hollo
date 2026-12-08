@@ -142,6 +142,12 @@ function shimTarget(shim: string): string | null {
 
 /** What to start for `bin args…`: unchanged everywhere except a Windows batch file */
 export function commandFor(bin: string, args: string[]): { file: string; args: string[]; verbatim: boolean } {
+  // Windows can't run a script file by itself: a CLI given as its .js file (a path set by hand, or a
+  // shim's target) runs with node
+  if (isWindows && /\.[cm]?js$/i.test(bin)) {
+    const node = findExecutable('node');
+    if (node) return { file: node, args: [bin, ...args], verbatim: false };
+  }
   if (!isWindows || !/\.(cmd|bat)$/i.test(bin)) return { file: bin, args, verbatim: false };
   const script = shimTarget(bin);
   const node = script ? findExecutable('node') : null;
