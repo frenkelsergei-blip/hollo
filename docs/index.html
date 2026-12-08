@@ -594,7 +594,7 @@
     .actor.lead .bub { max-width: 190px; transform: translate(-24%, 10px) scale(.9); }
     .actor.lead.talk .bub { transform: translate(-24%, 0) scale(1); }
     /* the Explore tabs: two neat rows that fit the screen, nothing running off the edge */
-    .xnav-wrap { top: 60px; margin: 30px 0 0; padding: 0; }
+    .xnav-wrap { top: 60px; margin: 30px 0 0; padding: 0 12px; }
     .xnav { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; border-radius: 22px; gap: 4px; overflow: visible; }
     .xnav a { padding: 8px 4px; text-align: center; font-size: .84rem; }
     .wide-only { display: none; }
@@ -673,7 +673,7 @@
 <div class="showcase plain">
   <div class="wrap">
     <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
-    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#spaces">Spaces</a><a href="#plugins">Plugins</a><a href="#more">More</a><a href="#phone">Phone &amp; colours</a></nav>
+    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#spaces">Spaces</a><a href="#plugins">Plugins</a><a href="#phone">Phone &amp; colours</a><a href="#more">More</a></nav>
   </div>
 </div>
 
@@ -897,7 +897,7 @@
     <h2 class="words">Everything else, <span class="soft">one tap away.</span></h2>
     <p class="lede rv" style="margin-inline:auto">Pick what you want to see. Nothing here is required reading.</p>
   </div>
-  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="true">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-more" href="#more" aria-controls="more" aria-selected="false">More</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> &amp; colours</span></a></nav></div>
+  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="true">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> &amp; colours</span></a><a role="tab" id="tab-more" href="#more" aria-controls="more" aria-selected="false">More</a></nav></div>
 <div class="xpanel" id="spaces" role="tabpanel" aria-labelledby="tab-spaces">
   
   <div class="wrap">
@@ -1054,40 +1054,6 @@
     <div class="cta" style="justify-content:center; margin-top: 56px"><a class="btn btn-solid" href="plugins.html">The plugin guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
   </div>
 </div>
-<div class="xpanel" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>
-  
-  <div class="wrap">
-    <div class="eyebrow rv">And more</div>
-    <h2 class="words">The small things <span class="soft">add up.</span></h2>
-    <p class="lede rv">Meetings, chats that remember, voices, pictures and the little touches that make it feel like yours.</p>
-    <div class="news-big">
-      <article class="shot-card rv" style="--i:0">
-        <div class="shot"><img data-app="meetings" src="images/app/meetings-light.jpg" alt="The Meetings screen: start recording, the computer's sound switch, import a recording, and finished meeting notes" loading="lazy"></div>
-        <div class="txt"><span class="badge">Plugin</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
-      </article>
-      <article class="shot-card rv" style="--i:1">
-        <div class="shot"><img data-app="chats" src="images/app/chats-light.jpg" alt="The Chats screen: search, people and tags, stories grouped by week, and a story with what Hollo knows so far and linked chats" loading="lazy"></div>
-        <div class="txt"><h3>Chats that link up</h3><p>Your talks become stories: one about a trip, one about a party, each with who, when and what is still open, linked to the chats that belong to it. Search everything, and <em>Continue</em> right where you left off.</p></div>
-      </article>
-      <article class="shot-card rv" style="--i:2">
-        <div class="shot"><img data-app="usage" src="images/app/usage-light.jpg" alt="The Usage screen: calls, tokens, cost and how much ran on this computer, tokens over time, top models and top uses" loading="lazy"></div>
-        <div class="txt"><h3>Usage</h3><p>Every call to every model, local and cloud: tokens, time, cost, and how much ran on your own computer. Only the numbers, never what you asked.</p></div>
-      </article>
-      <article class="shot-card rv" style="--i:3">
-        <div class="shot"><img data-app="updates" src="images/app/updates-light.jpg" alt="Settings, Updates: a new version with what's new, a Download button, automatic updates and a Go back section" loading="lazy"></div>
-        <div class="txt"><h3>Updates you can undo</h3><p>Hollo updates itself from GitHub, backs up your settings first, and goes back to the version before with one press.</p></div>
-      </article>
-    </div>
-    <div class="news">
-      <div class="card rv" style="--i:0"><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing. Setup lets you try it right away.</p></div>
-      <div class="card rv" style="--i:1"><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
-      <div class="card rv" style="--i:2"><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
-      <div class="card rv" style="--i:3"><h3>Panels your size</h3><p>Open a screen beside the chat, wide, or full. Drag its edge and it snaps; in full, the chat folds into a slim rail with your companion.</p></div>
-      <div class="card rv" style="--i:4"><h3>Your tabs, your order</h3><p>Pin the screens you use every day as tabs on top: up to seven on the computer and five on the phone, the rest one tap away in More.</p></div>
-    </div>
-  </div>
-  
-</div>
 <div class="xpanel" id="phone" role="tabpanel" aria-labelledby="tab-phone" hidden>
   
   <div class="wrap phone">
@@ -1123,6 +1089,40 @@
       </figure>
     </div>
   </div>
+</div>
+<div class="xpanel" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>
+  
+  <div class="wrap">
+    <div class="eyebrow rv">And more</div>
+    <h2 class="words">The small things <span class="soft">add up.</span></h2>
+    <p class="lede rv">Meetings, chats that remember, voices, pictures and the little touches that make it feel like yours.</p>
+    <div class="news-big">
+      <article class="shot-card rv" style="--i:0">
+        <div class="shot"><img data-app="meetings" src="images/app/meetings-light.jpg" alt="The Meetings screen: start recording, the computer's sound switch, import a recording, and finished meeting notes" loading="lazy"></div>
+        <div class="txt"><span class="badge">Plugin</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
+      </article>
+      <article class="shot-card rv" style="--i:1">
+        <div class="shot"><img data-app="chats" src="images/app/chats-light.jpg" alt="The Chats screen: search, people and tags, stories grouped by week, and a story with what Hollo knows so far and linked chats" loading="lazy"></div>
+        <div class="txt"><h3>Chats that link up</h3><p>Your talks become stories: one about a trip, one about a party, each with who, when and what is still open, linked to the chats that belong to it. Search everything, and <em>Continue</em> right where you left off.</p></div>
+      </article>
+      <article class="shot-card rv" style="--i:2">
+        <div class="shot"><img data-app="usage" src="images/app/usage-light.jpg" alt="The Usage screen: calls, tokens, cost and how much ran on this computer, tokens over time, top models and top uses" loading="lazy"></div>
+        <div class="txt"><h3>Usage</h3><p>Every call to every model, local and cloud: tokens, time, cost, and how much ran on your own computer. Only the numbers, never what you asked.</p></div>
+      </article>
+      <article class="shot-card rv" style="--i:3">
+        <div class="shot"><img data-app="updates" src="images/app/updates-light.jpg" alt="Settings, Updates: a new version with what's new, a Download button, automatic updates and a Go back section" loading="lazy"></div>
+        <div class="txt"><h3>Updates you can undo</h3><p>Hollo updates itself from GitHub, backs up your settings first, and goes back to the version before with one press.</p></div>
+      </article>
+    </div>
+    <div class="news">
+      <div class="card rv" style="--i:0"><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing. Setup lets you try it right away.</p></div>
+      <div class="card rv" style="--i:1"><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
+      <div class="card rv" style="--i:2"><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
+      <div class="card rv" style="--i:3"><h3>Panels your size</h3><p>Open a screen beside the chat, wide, or full. Drag its edge and it snaps; in full, the chat folds into a slim rail with your companion.</p></div>
+      <div class="card rv" style="--i:4"><h3>Your tabs, your order</h3><p>Pin the screens you use every day as tabs on top: up to seven on the computer and five on the phone, the rest one tap away in More.</p></div>
+    </div>
+  </div>
+  
 </div>
   <div class="edge bottom"></div>
 </section>
@@ -1261,6 +1261,21 @@ npm start</pre>
     // Explore: one panel at a time; links to #spaces, #plugins… open their tab
     var xtabs = Array.prototype.slice.call(document.querySelectorAll('.xnav [role=tab]'));
     var panelIds = xtabs.map(function (t) { return t.getAttribute('aria-controls'); });
+    // bring the start of a panel up to just under the tabs (they stick, so they can't be scrolled to)
+    function toPanel(panel, behavior) {
+      var wrap = document.querySelector('.xnav-wrap');
+      var stuck = (parseFloat(getComputedStyle(wrap).top) || 0) + wrap.offsetHeight;
+      var y = 0; for (var el = panel; el; el = el.offsetParent) y += el.offsetTop; // offsets ignore the panel's slide-in
+      y -= stuck;
+      window.scrollTo({ top: y, behavior: behavior });
+      // a long smooth scroll can stop short while pictures above it load: finish the move when it settles
+      var settle = function () {
+        var again = 0; for (var el = panel; el; el = el.offsetParent) again += el.offsetTop;
+        again -= (parseFloat(getComputedStyle(wrap).top) || 0) + wrap.offsetHeight;
+        if (Math.abs(window.scrollY - again) > 6) window.scrollTo({ top: again, behavior: 'auto' });
+      };
+      if ('onscrollend' in window) window.addEventListener('scrollend', settle, { once: true }); else setTimeout(settle, 900);
+    }
     function openTab(id, scroll) {
       if (panelIds.indexOf(id) < 0) return false;
       xtabs.forEach(function (t) { t.setAttribute('aria-selected', String(t.getAttribute('aria-controls') === id)); });
@@ -1270,7 +1285,7 @@ npm start</pre>
       if (id === 'day') requestAnimationFrame(dayFrame);
       var tab = xtabs[panelIds.indexOf(id)];
       if (tab.scrollIntoView) tab.parentNode.scrollTo({ left: tab.offsetLeft - 12, behavior: 'smooth' });
-      if (scroll) document.querySelector('.xnav-wrap').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      if (scroll) requestAnimationFrame(function () { toPanel(on, reduced ? 'auto' : 'smooth'); });
       return true;
     }
     document.addEventListener('click', function (e) {
@@ -1279,7 +1294,7 @@ npm start</pre>
       var id = a.getAttribute('href').slice(1);
       if (openTab(id, true)) { e.preventDefault(); history.replaceState(null, '', '#' + id); }
     });
-    if (location.hash && openTab(location.hash.slice(1), false)) setTimeout(function () { document.querySelector('.xnav-wrap').scrollIntoView(); }, 50);
+    if (location.hash && openTab(location.hash.slice(1), false)) setTimeout(function () { toPanel(document.getElementById(location.hash.slice(1)), 'auto'); }, 50);
 
     // The crew: the helpers hop in once the stage is in view, then take turns reporting to Hollo
     var crew = document.getElementById('crew');
