@@ -14,7 +14,26 @@ permissions:
   contents: write
 
 jobs:
+  # One draft first: when Windows and macOS both create it at the same moment, GitHub ends up with
+  # two drafts for one tag and each holds half the files (the updater needs them all in one).
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the draft release (once)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) ;; *) echo "Not a version tag: electron-builder makes the draft"; exit 0;; esac
+          v="${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $GITHUB_REF_NAME already exists"
+          else
+            pre=""; case "$v" in *-*) pre="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft $pre --title "$v" --notes "" --target "$GITHUB_SHA"
+          fi
   installers:
+    needs: draft
     strategy:
       fail-fast: true
       matrix:
