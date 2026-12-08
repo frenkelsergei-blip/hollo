@@ -22,6 +22,9 @@ export interface CompanionHandle {
   configure(look: CompanionLook): void;
   /** A happy little hop (on tap) */
   poke(): void;
+  /** Optional: recolour the day contact shadow and the floor bounce to suit the page behind the stage
+   *  (the website's palettes). Colours are 'r,g,b'; omit to go back to the warm defaults. */
+  tint?(shadow?: string, bounce?: string): void;
   dispose(): void;
 }
 
@@ -77,17 +80,18 @@ class LipReader {
   }
 }
 
-function blobTexture(): THREE.CanvasTexture {
+function blobTexture(rgb?: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const x = c.getContext('2d')!;
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
   // a dark, tight core right under the feet that melts into a wide soft pool (the concept's stage shadow)
-  g.addColorStop(0, 'rgba(120,34,12,0.8)');
-  g.addColorStop(0.38, 'rgba(126,36,14,0.6)');
-  g.addColorStop(0.58, 'rgba(136,44,18,0.26)');
-  g.addColorStop(0.8, 'rgba(140,48,20,0.07)');
-  g.addColorStop(1, 'rgba(140,48,20,0)');
+  const at = (a: number, warm: string) => `rgba(${rgb || warm},${a})`;
+  g.addColorStop(0, at(0.8, '120,34,12'));
+  g.addColorStop(0.38, at(0.6, '126,36,14'));
+  g.addColorStop(0.58, at(0.26, '136,44,18'));
+  g.addColorStop(0.8, at(0.07, '140,48,20'));
+  g.addColorStop(1, at(0, '140,48,20'));
   x.fillStyle = g;
   x.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
@@ -407,6 +411,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   backLight.position.set(1.5, 2.4, -3);
   scene.add(backLight);
   let night = false;
+  let dayBounce = '#e7835a'; // the warm floor bounce by day (the website tints it to its palette)
   const applyNight = (next: boolean) => {
     if (next === night) return;
     night = next;
@@ -426,7 +431,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     rim2.color.set(night ? '#ffb070' : '#fff0e0');
     fill.intensity = night ? 0.46 : 0.6;
     fill.color.set(night ? '#d9b4a4' : '#fff4ea');
-    fill.groundColor.set(night ? '#6a3218' : '#e7835a'); // warm bounce keeps shaded yellow amber, never olive
+    fill.groundColor.set(night ? '#6a3218' : dayBounce); // warm bounce keeps shaded yellow amber, never olive
     backLight.intensity = night ? 0.9 : 0;
     // the contact shadow: warm brown by day, a soft near-black pool at night
     (blob.material as THREE.MeshBasicMaterial).color.set(night ? '#2a120a' : '#ffffff');
@@ -780,6 +785,15 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     poke() {
       hopT = 0;
       happyUntil = clock + 1.4;
+    },
+    tint(shadow, bounce) {
+      const mat = blob.material as THREE.MeshBasicMaterial;
+      mat.map?.dispose();
+      mat.map = blobTexture(shadow);
+      mat.needsUpdate = true;
+      dayBounce = bounce ? `rgb(${bounce})` : '#e7835a';
+      if (!night) fill.groundColor.set(dayBounce);
+      if (!running) render(0);
     },
     dispose() {
       disposed = true;

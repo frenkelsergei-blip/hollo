@@ -249,6 +249,7 @@ html[data-host='win32'] .ob-top, html[data-host='linux'] .ob-top { padding-right
 /* the companion itself shows that it listens: no extra mic tile */
 .ob-setup .ob-voice > .ob-glyph--lg { display: none; }
 .ob-voice__controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
+.ob-local-voice { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 420px; text-align: center; }
 .ob-voice .ob-btn:not(.ob-btn--primary) { background: var(--bg-panel); }
 .ob-voice .ob-btn:not(.ob-btn--primary):hover { background: color-mix(in srgb, var(--bg-panel) 80%, var(--cmp-accent) 8%); }
 .ob-inline-switch { display: inline-flex; align-items: center; gap: 10px; color: var(--text-primary); font-size: 15px; font-weight: 560; cursor: pointer; }

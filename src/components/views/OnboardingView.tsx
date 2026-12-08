@@ -96,6 +96,67 @@ const Row: React.FC<{ icon: React.ReactNode; tone: string; title: string; detail
   </div>
 );
 
+/** Setup's offer of the natural English voice (Kokoro), downloaded once and run on this computer. */
+const LocalVoiceOffer: React.FC<{ self: string; voice: VoiceSettings; onReady: (justDownloaded: boolean) => void }> = ({ self, voice, onReady }) => {
+  const bridge = window.hollo;
+  const [state, setState] = useState<'unknown' | 'missing' | 'downloading' | 'ready'>('unknown');
+  const [progress, setProgress] = useState(0);
+  const [sizeMb, setSizeMb] = useState(0);
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    void bridge?.localModelsStatus?.()
+      .then((st) => {
+        if (!alive || !st) return;
+        setSizeMb(st.kokoro.sizeMb);
+        setState(st.kokoro.installed ? 'ready' : 'missing');
+        if (st.kokoro.installed) onReady(false);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [bridge]);
+
+  useEffect(() => bridge?.onLocalModelProgress?.((st) => {
+    if (st.id === 'kokoro' && st.progress !== undefined) setProgress(st.progress);
+  }), [bridge]);
+
+  const download = async () => {
+    setProblem('');
+    setState('downloading');
+    const st = await bridge?.localModelDownload?.('kokoro').catch((err: unknown) => ({ installed: false, error: String(err) }));
+    if (!st?.installed) {
+      setState('missing');
+      setProblem(`The download didn’t finish${st && 'error' in st && st.error ? ` (${st.error})` : ''}. You can try again later in Settings → Voice.`);
+      return;
+    }
+    // A voice picked by hand before would keep English off the new voice
+    if (voice.ttsProvider === 'azure' || voice.ttsProvider === 'edge') await bridge?.updateVoice?.({ ttsProvider: 'auto' });
+    setState('ready');
+    onReady(true);
+  };
+
+  if (state === 'unknown' || !bridge?.localModelDownload) return null;
+  return (
+    <div className="ob-local-voice">
+      <p className="ob-note ob-note--tight">
+        {state === 'ready'
+          ? `${self}’s natural voice is on this computer. English replies use it; each character has its own.`
+          : state === 'downloading'
+          ? `Downloading the natural voice… ${Math.round(progress * 100)}%`
+          : problem || `Want a warmer, more natural English voice? It’s free and runs on this computer (a one-time ${sizeMb || 330} MB download).`}
+      </p>
+      {state === 'missing' && (
+        <button type="button" className="ob-btn" onClick={() => void download()}>
+          Get the natural voice
+        </button>
+      )}
+    </div>
+  );
+};
+
 /** Setup's "Hey <name>" step: turn the wake phrase on and check that it hears you, right here. */
 export type WakePhase = 'off' | 'listening' | 'heard';
 
@@ -255,6 +316,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       ? `היי ${nameHe}, אני ${self}. אני כאן כדי לעזור לך להפיק את המיטב מהיום.`
       : `Hi ${nameEn}, I’m ${self}. I’m here to help you make the most of today.`;
   };
+  // The natural voice on this computer speaks English in each character's own voice, so no English voice to pick
+  const [localVoice, setLocalVoice] = useState(false);
   const playSample = async (lang: SpeechLang = sttLang === 'he-IL' ? 'he' : 'en') => {
     if (!bridge?.ttsSynthesize) return;
     audioRef.current?.pause();
@@ -515,7 +578,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
               </option>
             ))}
           </select>
-          {sttLang !== 'he-IL' && (
+          {sttLang !== 'he-IL' && !localVoice && (
             <select className="ob-select" aria-label="English voice" value={voice.voiceEn} onChange={(e) => void bridge?.updateVoice({ voiceEn: e.target.value })}>
               {!EN_VOICES.some((v) => v.id === voice.voiceEn) && voice.voiceEn && <option value={voice.voiceEn}>{voice.voiceEn}</option>}
               {EN_VOICES.map((v) => (
@@ -557,6 +620,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           {statusLabel}
         </span>
         {voiceNote && <p className="ob-note ob-note--tight">{voiceNote}</p>}
+        {!IS_REMOTE && sttLang !== 'he-IL' && <LocalVoiceOffer self={self} voice={voice} onReady={(fresh) => { setLocalVoice(true); if (fresh) void playSample('en'); }} />}
       </div>
     );
 

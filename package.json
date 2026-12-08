@@ -13,7 +13,7 @@
     "build:renderer": "npm run vad:assets && vite build",
     "vad:assets": "node scripts/copy-vad-assets.mjs",
     "build": "npm run build:electron && npm run build:renderer",
-    "build:site": "vite build --config site/vite.config.ts",
+    "build:site": "vite build --config site/vite.config.ts && node site/build-docs.mjs docs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs",

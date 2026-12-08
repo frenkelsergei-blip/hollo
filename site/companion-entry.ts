@@ -12,6 +12,8 @@ export interface SiteCompanion {
   wear(preset: string): void;
   /** A happy hop */
   poke(): void;
+  /** Contact shadow and floor bounce to suit the page's palette ('r,g,b' strings) */
+  tint(shadow?: string, bounce?: string): void;
   /** Act out a state for a while: listening, thinking, speaking */
   act(status: OrbStatus, seconds: number): Promise<void>;
   live: CompanionLiveState;
@@ -41,6 +43,7 @@ export function mount(host: HTMLElement, preset = 'Hollo'): SiteCompanion {
     live,
     wear: (p) => handle.configure(look(p)),
     poke: () => handle.poke(),
+    tint: (shadow, bounce) => handle.tint?.(shadow, bounce),
     act(status, seconds) {
       live.status = status;
       return new Promise((done) => setTimeout(() => { live.status = 'idle'; done(); }, seconds * 1000));
