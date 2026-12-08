@@ -35,7 +35,7 @@ export const HelperVisitor: React.FC<{ messages: ChatMessage[] }> = ({ messages 
   }, [newest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const r = visit?.report;
-  const { src, transparent } = useHelperPortrait(r?.look, r?.lookParts);
+  const { src, transparent } = useHelperPortrait(r?.look, r?.lookParts, 'stand');
   if (!r) return null;
   const line = visitorLine(r);
   return (

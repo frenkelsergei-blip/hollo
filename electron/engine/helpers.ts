@@ -281,6 +281,56 @@ export function wantsChats(text: string): boolean {
   return /(whats\s?app|telegram|\bgroups?\b|\bchats?\b|\bchannels?\b|וואטסאפ|ווטסאפ|ווצאפ|וואצאפ|טלגרם|קבוצ|ערוץ|ערוצים|צ'אט)/i.test(text);
 }
 
+// ---------- The New helper box: one sentence, understood ----------
+
+export interface HelperUnderstanding {
+  /** The job without "create a helper called X" */
+  job: string;
+  /** A name you gave it ("called Zip", "בשם זיפ") */
+  name?: string;
+  /** The character: the preset its name is, when it is one */
+  look?: string;
+  /** It talks about groups / WhatsApp / Telegram */
+  wantsChats: boolean;
+  /** How often you asked it to check ("every hour", "כל יום"), when you said */
+  everyMinutes?: number;
+  /** How you asked it to report, when you said */
+  reportStyle?: Helper['reportStyle'];
+}
+
+const NAME_ANY_EN = /\b(?:called|named)\s+["“]?([A-Za-z֐-׿][^\s,."”]*)["”]?/i;
+const NAME_ANY_HE = /(?:בשם|שנקרא|שנקראת|שקוראים\s+לו|שקוראים\s+לה)\s+["״“]?([^\s,."״”]+)["״”]?/;
+
+/**
+ * What the New helper box understood from one sentence ("Zip, hunt flights to Athens every morning",
+ * "עוזר בשם מוס שיקרא את קבוצת ההורים"): its name and character, whether it reads your chats, how
+ * often it checks and how it reports. Anything not said is left to the defaults and the model.
+ */
+export function understandHelper(text: string, parseEvery: (t: string) => number | null): HelperUnderstanding {
+  const raw = text.trim();
+  const intent = parseHelperIntent(raw);
+  let job = intent?.action === 'create' && intent.job ? intent.job : raw;
+  let name = intent?.action === 'create' ? intent.name : undefined;
+  if (!name) {
+    const m = job.match(NAME_ANY_HE) || job.match(NAME_ANY_EN);
+    if (m) name = cleanName(m[1]);
+  }
+  if (!name) {
+    // "Zip, hunt flights…" / "זיפ: תעקוב…": a character's name at the start
+    const lead = job.match(/^([^\s,:]+)\s*[,:]\s*(.+)$/s);
+    const look = lead && (HELPER_LOOKS.find((l) => l.toLowerCase() === lead[1].toLowerCase()) || HE_LOOK_NAMES[lead[1]]);
+    if (lead && look) { name = cleanName(lead[1]); job = lead[2].trim(); }
+  }
+  const look = name ? HELPER_LOOKS.find((l) => l.toLowerCase() === name!.toLowerCase()) || HE_LOOK_NAMES[name] : undefined;
+  const t = raw.toLowerCase();
+  const reportStyle: Helper['reportStyle'] | undefined =
+    /morning\s+brief|in\s+my\s+brief|בסיכום\s+(?:של\s+)?הבוקר|בתדריך/.test(t) ? 'brief'
+      : /every\s+time|each\s+time|after\s+every\s+check|keep\s+me\s+(?:posted|updated)|תעדכן\s+אותי\s+כל|בכל\s+פעם|כל\s+פעם/.test(t) ? 'every'
+        : /\bonly\s+(?:when|if)\b|tell\s+me\s+(?:when|if)|let\s+me\s+know\s+(?:when|if)|רק\s+(?:כש|אם)|תגיד\s+לי\s+(?:כש|אם)|תודיע\s+לי\s+(?:כש|אם)/.test(t) ? 'found'
+          : undefined;
+  return { job, name, look, wantsChats: wantsChats(raw), everyMinutes: parseEvery(raw) ?? undefined, reportStyle };
+}
+
 /**
  * What goes to places off this computer (your Telegram chat with Hollo) when a helper found something
  * in your chats: that it found something, never what.
