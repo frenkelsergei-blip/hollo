@@ -180,6 +180,18 @@ export function installMockBridge(): void {
       lastReport: { at: Date.now() - 40 * 60_000, jobId: 'w-nori', jobTitle: 'קבוצת ההורים', value: 'טיול ביום חמישי', summary: 'המורה כתבה שביום חמישי יוצאים לטיול ביער: כובע, בקבוק מים ו־20 ש״ח.' } },
     { id: 'h-pixel', name: 'Pixel', role: 'AI news & code', job: 'Tell me about new open models I can run on my Mac', look: 'Pixel', modelId: 'claude:sonnet', sources: ['web', 'code'], reportStyle: 'brief', status: 'paused', lang: 'en', createdAt: Date.now() - 9 * 24 * hr, notes: [] },
   ];
+  // Website screenshots (?site=1): the whole team in English
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('site')) {
+    const [zip, moss, nori, pixel] = state.helpers;
+    state.helpers = [zip,
+      { ...moss, name: 'Moss', role: 'School news', job: 'Follow the school and city updates and tell me about days off and changed hours', lang: 'en',
+        notes: [{ at: Date.now() - 2 * hr, text: 'No school on 24.12, posted on the city website' }],
+        lastReport: { ...moss.lastReport, jobTitle: 'School updates', value: 'No school on 24.12', summary: 'The city posted that schools are closed on 24.12 for a staff day.' } },
+      { ...nori, name: 'Nori', role: 'Class group', job: 'Read the class parents group and tell me only about trips, payments and things to bring', lang: 'en',
+        notes: [{ at: Date.now() - 40 * 60_000, text: 'Forest trip on Thursday: hat and $5' }],
+        lastReport: { ...nori.lastReport, jobTitle: 'Class parents group', value: 'Trip on Thursday', summary: 'The teacher wrote that Thursday is a forest trip: a hat, a water bottle and $5.' } },
+      pixel];
+  }
   state.watches = [
     ...state.watches,
     { id: 'w-zip', helperId: 'h-zip', title: 'Athens in June under $250', goal: 'Hunt for a round trip Tel Aviv to Athens in June under $250', condition: 'A round trip TLV–ATH in June under $250', query: 'Tel Aviv Athens June round trip price', everyMinutes: 360, untilHit: false, status: 'active', lang: 'en', createdAt: Date.now() - 6 * 24 * hr, lastCheckedAt: Date.now() - 12 * 60_000, lastValue: '$236 · Wizz Air', checks: [] },
@@ -722,7 +734,8 @@ export function installMockBridge(): void {
     usageCsv: async () => usageCsv(sampleUsageEvents()),
     // Meetings plugin: fictional sample meetings
     platform: 'darwin',
-    meetingsList: async () => MOCK_MEETINGS,
+    // Website screenshots (?site=1): English only
+    meetingsList: async () => (new URLSearchParams(location.search).has('site') ? MOCK_MEETINGS.filter((m) => (m as { lang?: string }).lang !== 'he') : MOCK_MEETINGS),
     meetingsGet: async (id: string) => {
       const meeting = MOCK_MEETINGS.find((m) => m.id === id);
       return meeting ? { meeting, transcript: '[00:04] OK, let\'s start with the launch date.\n[00:12] Design needs one more week for the onboarding screens.\n[00:31] Then we move the launch to March 3.' } : null;
