@@ -19,7 +19,8 @@ function folder(files) {
 test('loads an extension folder, sharing Hollo modules through hollo/electron/<path>', () => {
   const dir = folder({
     'demo/extension.json': { apiVersion: 1, id: 'demo', name: 'Demo', version: '1.0.0', main: 'main.js', renderer: 'renderer.js', style: 'renderer.css', startOff: true },
-    'demo/main.js': "const plugins = require('hollo/electron/engine/plugins'); exports.extensions = [{ id: 'demo', plugins: [{ apiVersion: 1, id: 'demo', name: 'Demo', description: '', version: '1.0.0', defaultEnabled: true }], connectors: [{ id: 'demo_c' }], shared: plugins.pluginEnabled === require('../../dist-electron/engine/plugins').pluginEnabled }];".replace('../../dist-electron', path.resolve(__dirname, '../dist-electron')),
+    // JSON.stringify: a Windows path's backslashes must not be read as escapes
+    'demo/main.js': `const plugins = require('hollo/electron/engine/plugins'); exports.extensions = [{ id: 'demo', plugins: [{ apiVersion: 1, id: 'demo', name: 'Demo', description: '', version: '1.0.0', defaultEnabled: true }], connectors: [{ id: 'demo_c' }], shared: plugins.pluginEnabled === require(${JSON.stringify(path.resolve(__dirname, '../dist-electron/engine/plugins'))}).pluginEnabled }];`,
     'demo/renderer.js': 'window.__holloHost.register([{ id: "demo" }]);',
     'demo/renderer.css': '.demo{}',
   });
