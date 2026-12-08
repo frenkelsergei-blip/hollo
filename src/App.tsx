@@ -154,6 +154,7 @@ export const App: React.FC = () => {
   }, [activeView]);
 
   const [openThreadOnEntry, setOpenThreadOnEntry] = useState(false);
+  const [screenNonce, setScreenNonce] = useState(0);
   const navigate = useCallback((view: NavView) => {
     setOpenThreadOnEntry(false);
     setActiveView(view);
@@ -207,6 +208,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const unsub = window.hollo?.onNavigate((view) => {
+      // A plugin screen asked for again (e.g. a Space just changed): load its page afresh
+      if (String(view).startsWith('plugin:')) setScreenNonce((n) => n + 1);
       navigate(view as NavView);
     });
     // In-app moves asked for by a component (the phone has no Mac window to open)
@@ -899,7 +902,7 @@ export const App: React.FC = () => {
             <ConnectionsHub state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />
           )}
           {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
-          {userScreenId && <PluginScreenFrame key={userScreenId} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
+          {userScreenId && <PluginScreenFrame key={`${userScreenId}-${screenNonce}`} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
           {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
           {activeView === 'meetings' && <MeetingsView state={state} />}

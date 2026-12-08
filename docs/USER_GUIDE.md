@@ -254,9 +254,11 @@ Plugins) is their home, in three tabs:
 
 **Spaces** are plugins that keep your own records: a training tracker, a reading list, a shopping
 list. Ask in chat, for example "build me a tracker for my half-marathon training": Hollo makes it
-in a few seconds and opens its screen (a few numbers with goals, a chart and the list, with a form
+in under a minute and opens its screen (a few numbers with goals, a chart and the list, with a form
 to add an entry). From then on just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the
-entry; ask "how far did I run this month?" and it answers from your records. You can also make one
+entry; ask "how far did I run this month?" and it answers from your records. To change one, say so
+("add heart rate to my runs", "make the weekly goal 30 km"): Hollo updates it and keeps your records.
+On its screen, tap an entry to change it. A Space named in Hebrew shows its screen right to left. You can also make one
 in Make your own → **My own records**. Spaces live under Yours like any plugin, open on the phone
 too, and keep their records on your computer.
 

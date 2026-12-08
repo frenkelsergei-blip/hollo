@@ -148,3 +148,45 @@ test('an icon Hollo does not have becomes the closest one it has', () => {
   assert.match(parseUserPlugin({ ...space, icon: 'xyzzy' }, 'f').plugin.ignored.join(' '), /not one of Hollo's plugin icons/);
   assert.match(SPACE_SYSTEM, /dumbbell/);
 });
+
+test('changing a Space keeps its id and records, and refuses changes that would lose them', () => {
+  const { prepareSpaceEdit, SPACE_EDIT_SYSTEM, spaceEditUser } = require('../dist-electron/engine/pluginWizard');
+  const old = { ...space, icon: 'dumbbell', version: '1.0.0' };
+  const added = JSON.parse(JSON.stringify(space));
+  added.id = 'something-else';
+  added.http = { baseUrl: 'https://x.test', actions: [] };
+  added.data.collections[0].fields.push({ name: 'heart_rate', type: 'number', unit: 'bpm' });
+  const ok = prepareSpaceEdit(old, added);
+  assert.ok(ok.manifest, 'accepted');
+  assert.equal(ok.manifest.id, 'half-marathon');
+  assert.equal(ok.manifest.version, '1.0.1');
+  assert.equal(ok.manifest.icon, 'dumbbell');
+  assert.equal(ok.manifest.http, undefined);
+  assert.ok(parseUserPlugin(ok.manifest, 'f').plugin, 'still a valid Space');
+  const dropped = JSON.parse(JSON.stringify(space));
+  dropped.data.collections[0].name = 'workouts';
+  dropped.screen.views = [];
+  assert.match(prepareSpaceEdit(old, dropped).error, /drop "runs"/);
+  const retyped = JSON.parse(JSON.stringify(space));
+  retyped.data.collections[0].fields[1].type = 'text';
+  assert.match(prepareSpaceEdit(old, retyped).error, /"km" from number into text/);
+  const less = JSON.parse(JSON.stringify(space));
+  less.data.collections[0].fields = less.data.collections[0].fields.filter((f) => f.name !== 'notes');
+  assert.ok(prepareSpaceEdit(old, less).manifest, 'leaving a field out is fine');
+  assert.match(SPACE_EDIT_SYSTEM, /CHANGING an existing Space/);
+  assert.match(spaceEditUser(old, 'add heart rate'), /add heart rate/);
+});
+
+test('the Space screen: edit in place, and Hebrew text right to left', () => {
+  const p = parseUserPlugin(space, 'f').plugin;
+  const html = spaceScreenHtml({ name: p.name, data: p.data, views: p.screen.views || parseSpaceViews(undefined, p.data).views });
+  assert.match(html, /hollo\.data\.update\(c\.name,rec\.id/);
+  assert.match(html, /Tap an entry to change it/);
+  const he = JSON.parse(JSON.stringify(space));
+  he.name = 'חצי מרתון';
+  he.data.collections[0].label = 'ריצות';
+  const ph = parseUserPlugin(he, 'f').plugin;
+  const page = spaceScreenHtml({ name: ph.name, data: ph.data, views: parseSpaceViews(he.screen.views, ph.data).views });
+  assert.match(page, /documentElement\.dir='rtl'/);
+  assert.match(page, /חצי מרתון/);
+});

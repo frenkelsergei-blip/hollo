@@ -61,6 +61,49 @@ export const SPACE_SYSTEM = `You make "Spaces" for Hollo, a personal assistant a
 No "http" and no "discoverTopics". The icon must be one of the names listed (for running or the gym use "dumbbell", for money "wallet", for a list "inbox"); no other icon names exist.
 ${SPACE_RULES}`;
 
+/** Changing a Space you have: the same rules, plus what must stay so its records still fit */
+export const SPACE_EDIT_SYSTEM = `${SPACE_SYSTEM}
+
+You are CHANGING an existing Space (its manifest comes first, then what the user wants). Answer with the whole new manifest:
+- Keep "id", and keep every collection and field name that exists (the user's records use them). Don't change a field's type.
+- You may add fields, collections and views, change labels, goals, units, options and the description.
+- Remove a field or a view only when the user asks. Never remove a collection.`;
+
+export const spaceEditUser = (manifest: unknown, request: string) =>
+  `The Space now:\n${JSON.stringify(manifest).slice(0, 12000)}\n\nWhat the user wants:\n${request.trim().slice(0, 1500)}`;
+
+type RawCollection = { name?: unknown; fields?: Array<{ name?: unknown; type?: unknown }> };
+const collectionsOf = (m: Record<string, unknown>): RawCollection[] => {
+  const d = m.data as { collections?: unknown } | undefined;
+  return Array.isArray(d?.collections) ? (d!.collections as RawCollection[]) : [];
+};
+
+/**
+ * Takes a model's changed Space and makes it safe to install over the old one: same id, nothing
+ * that reaches the internet, a newer version. Refuses a change that would lose records (a
+ * collection gone) or misread them (a field's type changed). A field left out is fine: its values
+ * stay in the records file and come back if the field does.
+ */
+export function prepareSpaceEdit(old: Record<string, unknown>, next: Record<string, unknown>): { manifest: Record<string, unknown> } | { error: string } {
+  const out: Record<string, unknown> = { ...next, apiVersion: PLUGIN_API_VERSION, id: old.id };
+  delete out.http;
+  delete out.discoverTopics;
+  const [a, b, c] = String(old.version || '1.0.0').split('.').map((n) => Number(n) || 0);
+  out.version = `${a || 1}.${b}.${c + 1}`;
+  if (!out.icon && old.icon) out.icon = old.icon;
+  const now = collectionsOf(out);
+  for (const col of collectionsOf(old)) {
+    const same = now.find((x) => x.name === col.name);
+    if (!same) return { error: `The change would drop "${String(col.name)}" and its records, so I left the Space as it was.` };
+    for (const f of col.fields || []) {
+      const g = (same.fields || []).find((x) => x.name === f.name);
+      const t = (v: unknown) => String(v || 'text').replace(/^string$/, 'text');
+      if (g && t(g.type) !== t(f.type)) return { error: `The change would turn "${String(f.name)}" from ${t(f.type)} into ${t(g.type)}, which would misread its records, so I left the Space as it was.` };
+    }
+  }
+  return { manifest: out };
+}
+
 export const pluginWizardUser = (description: string) => `What the user wants:\n${description.trim().slice(0, 1500)}`;
 
 /** The first JSON object in a model's answer (it may add fences or a sentence around it). */

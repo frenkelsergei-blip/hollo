@@ -1,7 +1,8 @@
 import { HolloConnector } from '../types';
 import { getStore } from '../../store';
 import { quickComplete } from '../../engine/modelRouter';
-import { extractManifest, SPACE_SYSTEM, pluginWizardUser } from '../../engine/pluginWizard';
+import fs from 'fs';
+import { extractManifest, prepareSpaceEdit, SPACE_EDIT_SYSTEM, SPACE_SYSTEM, spaceEditUser, pluginWizardUser } from '../../engine/pluginWizard';
 import { pluginStatuses } from '../../engine/plugins';
 import { freePluginId, installUserPlugin, loadUserPlugins } from '../localPlugins';
 import { parseUserPlugin } from '../../engine/userPluginManifest';
@@ -21,6 +22,7 @@ export const spacesConnector: HolloConnector = {
   configSchema: [],
   actions: [
     { name: 'create_space', permission: 'write', description: 'Make a new Space (a tracker, log or list the user keeps) with its own screen', paramsSchema: { request: 'string (what the user wants to keep track of, in their words)' } },
+    { name: 'update_space', permission: 'write', description: 'Change one of the user’s Spaces: add a field, a goal, a chart, rename it. Its records stay.', paramsSchema: { space: 'string (its name)', request: 'string (the change, in the user’s words)' } },
     { name: 'list_spaces', permission: 'read', description: 'List the user’s Spaces' },
   ],
   promptInstructions: () => {
@@ -28,6 +30,7 @@ export const spacesConnector: HolloConnector = {
     return [
       '- connector="spaces", action="create_space", params={"request":"the user\'s words"} — When the user asks you to build, make or start a tracker, log, journal or list of their own ("build me a tracker for my runs", "תבנה לי מעקב הוצאות"). Not for reminders or for watching things on the web.',
       mine.length ? `The user's Spaces: ${mine.map((p) => `"${p.name}" (connector data-${p.id})`).join(', ')}. To add to or read one, use its own connector, not create_space.` : '',
+      mine.length ? '- connector="spaces", action="update_space", params={"space":"its name","request":"the change"} — When the user wants to change a Space they have: add or rename a field, set or change a goal, add a chart or a list ("add heart rate to my runs", "make the weekly goal 30 km"). Not for adding entries.' : '',
     ].filter(Boolean);
   },
   async healthCheck() {
@@ -43,6 +46,42 @@ export const spacesConnector: HolloConnector = {
         ok: true,
         summary: mine.length ? mine.map((p) => p.name).join(', ') : 'No Spaces yet',
         data: mine.map((p, i) => ({ id: p.id, name: p.name, on: Boolean(status[i]?.active), collections: p.data!.collections.map((c) => ({ name: c.name, label: c.label, fields: c.fields.map((f) => f.name) })) })),
+      };
+    }
+    if (action === 'update_space') {
+      const mine = loadUserPlugins().plugins.filter((p) => p.data);
+      const want = String(params.space ?? params.name ?? '').trim().toLowerCase();
+      const target = mine.find((p) => p.id === want || p.name.toLowerCase() === want)
+        || (want ? mine.find((p) => p.name.toLowerCase().includes(want) || want.includes(p.name.toLowerCase())) : undefined)
+        || (mine.length === 1 ? mine[0] : undefined);
+      if (!target) return { ok: false, summary: mine.length ? `Which Space? You have ${mine.map((p) => `“${p.name}”`).join(', ')}.` : 'You have no Spaces yet. Ask me to make one.' };
+      const change = String(params.request ?? params.change ?? '').trim();
+      if (change.length < 3) return { ok: false, summary: `What should change in “${target.name}”?` };
+      let old: Record<string, unknown>;
+      try {
+        old = JSON.parse(fs.readFileSync(target.file, 'utf-8'));
+      } catch {
+        return { ok: false, summary: `Couldn’t read “${target.name}”.` };
+      }
+      const answer = await quickComplete(getStore().getState(), SPACE_EDIT_SYSTEM, spaceEditUser(old, change), 120_000, 'local', (t) => {
+        const m = extractManifest(t);
+        const ready = m ? prepareSpaceEdit(old, m) : null;
+        return Boolean(ready && 'manifest' in ready && !('error' in parseUserPlugin(ready.manifest, '')));
+      }, { localTries: 2, internalContext: true });
+      const next = answer ? extractManifest(answer) : null;
+      if (!next) return { ok: false, summary: 'No AI model answered with the change. Check that a model is running, then try again.' };
+      const ready = prepareSpaceEdit(old, next);
+      if ('error' in ready) return { ok: false, summary: ready.error };
+      const parsed = parseUserPlugin(ready.manifest, '');
+      if ('error' in parsed || !parsed.plugin.data) return { ok: false, summary: `The change came out wrong (${'error' in parsed ? parsed.error : 'no records'}), so I left the Space as it was.` };
+      const r = installUserPlugin(ready.manifest, { replace: true, enable: true, open: true });
+      if (!r.ok) return { ok: false, summary: r.error };
+      const hebrew = /[֐-׿]/.test(change);
+      const what = parsed.plugin.data.collections.map((c) => `${c.label} (${c.fields.map((f) => f.label).join(', ')})`).join('; ');
+      return {
+        ok: true,
+        summary: hebrew ? `עדכנתי את ״${parsed.plugin.name}״. הרשומות שלך נשארו. עכשיו הוא שומר: ${what}.` : `Updated “${parsed.plugin.name}”. Your records are kept. It now keeps: ${what}.`,
+        data: { id: r.id, view: `plugin:${r.id}` },
       };
     }
     if (action !== 'create_space') return { ok: false, summary: `Unknown action ${action}` };
