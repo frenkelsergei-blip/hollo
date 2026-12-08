@@ -120,6 +120,49 @@ const SHELL_SCALE = 1.05;
 
 export type BrainGraphLayout = 'brain' | 'network';
 
+/** How the graph is drawn: the person picks these under Display. */
+export type BrainGraphTone = 'hollo' | 'soft' | 'ocean' | 'mono';
+export interface BrainGraphDisplay {
+  /** 'vivid': glowing dots and topic clouds; 'calm': plain dots, faint glows, quieter threads. */
+  glow: 'vivid' | 'calm';
+  tone: BrainGraphTone;
+  /** Names on the graph: every note, only topics (notes on hover / when picked), or none. */
+  labels: 'all' | 'topics' | 'none';
+  links: boolean;
+  /** The brain's dotted membrane, the inner haze and the topic clouds. */
+  dust: boolean;
+  stars: boolean;
+}
+export const DEFAULT_GRAPH_DISPLAY: BrainGraphDisplay = { glow: 'vivid', tone: 'hollo', labels: 'all', links: true, dust: true, stars: true };
+
+/** Ocean: cool blues, teals and violets, for a quieter, colder look. */
+const OCEAN_PALETTE: Record<'light' | 'dark', Record<MemoryCategory, string>> = {
+  light: {
+    identity: '#2f6fb0',
+    family: '#2a8c86',
+    work: '#4457b8',
+    projects: '#1f86a8',
+    routine: '#6a5bb8',
+    preferences: '#3f9ac2',
+    health: '#2e8f6e',
+    interests: '#7a64b0',
+    goals: '#3b7d9a',
+    other: '#7f8a94',
+  },
+  dark: {
+    identity: '#8cc4ff',
+    family: '#7fe0d2',
+    work: '#9fb0ff',
+    projects: '#6fd0f0',
+    routine: '#bba8ff',
+    preferences: '#a5d8ff',
+    health: '#86e3b8',
+    interests: '#d0b4ff',
+    goals: '#9ed6e8',
+    other: '#a7b2bd',
+  },
+};
+
 /**
  * The brain view's silhouette: how far the outline reaches along a unit direction (1 ≈ the base
  * radius). A head-like volume — longer front to back, a domed crown with a shallow groove down the
@@ -169,6 +212,30 @@ export function categoryPalette(theme: BrainThemeColors): Record<MemoryCategory,
     out[c] = `#${col.getHexString(SRGB)}`;
   });
   out.other = `#${new THREE.Color().setHSL(hsl.h, light ? 0.12 : 0.16, light ? 0.5 : 0.7, SRGB).getHexString(SRGB)}`;
+  return out;
+}
+
+/** The topic colours for a tone: Hollo's own, a softer pastel take on them, Ocean, or shades of the accent. */
+export function tonePalette(theme: BrainThemeColors, tone: BrainGraphTone = 'hollo'): Record<MemoryCategory, string> {
+  const base = categoryPalette(theme);
+  if (tone === 'hollo' || theme.flat) return base;
+  const light = theme.bg === 'light';
+  if (tone === 'ocean') return { ...OCEAN_PALETTE[theme.bg] };
+  const out = {} as Record<MemoryCategory, string>;
+  if (tone === 'soft') {
+    // the same hues, washed towards the paper so nothing shouts
+    for (const c of CATEGORY_ORDER) out[c] = mixHex(base[c], light ? '#c9b8a6' : '#e8dccf', light ? 0.38 : 0.42);
+    return out;
+  }
+  // mono: one hue (the accent), topics told apart by lightness and a slight drift in hue
+  const hsl = { h: 0, s: 0, l: 0 };
+  new THREE.Color(theme.accent).getHSL(hsl, SRGB);
+  CATEGORY_ORDER.forEach((c, i) => {
+    const step = (i % 5) / 4;
+    const h = (hsl.h + (i % 2 ? 0.025 : -0.02) + 1) % 1;
+    const l = light ? 0.3 + step * 0.26 : 0.56 + step * 0.26;
+    out[c] = `#${new THREE.Color().setHSL(h, c === 'other' ? 0.12 : light ? 0.6 : 0.75, l, SRGB).getHexString(SRGB)}`;
+  });
   return out;
 }
 
@@ -264,6 +331,8 @@ export interface BrainGraph3DProps {
   layout?: BrainGraphLayout;
   /** Gentle idle rotation (default on; always off with reduced motion). */
   autoRotate?: boolean;
+  /** Glow, colour tone and which layers show. */
+  display?: BrainGraphDisplay;
   /** Pixels on the right covered by an overlay (the detail drawer): the view's centre shifts left to stay visible. */
   insetRight?: number;
   className?: string;
@@ -466,7 +535,7 @@ function moveCamera(move: (duration: number) => void, duration: number) {
 // ---------------------------------------------------------------------------------------
 
 export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(function BrainGraph3D(
-  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, layout = 'brain', autoRotate = true, insetRight = 0, className, style },
+  { graph, selectedId = null, onSelect, highlightCategory = 'all', search = '', themeColors, layout = 'brain', autoRotate = true, display = DEFAULT_GRAPH_DISPLAY, insetRight = 0, className, style },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -486,6 +555,12 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   autoRotateRef.current = autoRotate;
   const insetRef = useRef(insetRight);
   insetRef.current = insetRight;
+  const displayRef = useRef(display);
+  displayRef.current = display;
+  const calm = () => displayRef.current.glow === 'calm';
+  /** The band of the canvas the title and the legend leave free (labels outside it are hidden). */
+  const bandRef = useRef({ top: 0, bottom: Infinity });
+  const starsRef = useRef<THREE.Points | null>(null);
   /** Small brains: every note carries its name, not only the hovered one. */
   const allLabelsRef = useRef(false);
   /** One soft colour cloud per topic, following the centre of that topic's notes. */
@@ -515,7 +590,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   const linkRecs = useRef(new Map<BLink, LinkRec>());
   const nodeById = useRef(new Map<string, BNode>());
   const adjacency = useRef(new Map<string, Set<string>>());
-  const paletteRef = useRef<Record<MemoryCategory, string>>(categoryPalette(themeColors));
+  const paletteRef = useRef<Record<MemoryCategory, string>>(tonePalette(themeColors, display.tone));
   const buildResources = useRef<Array<{ dispose: () => void }>>([]);
   const shared = useRef<{
     glowDark?: THREE.CanvasTexture;
@@ -619,7 +694,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         level === 'focus' ||
         (level === 'near' && !!selectedRef.current) ||
         (level === 'match' && e.matches > 0 && e.matches <= 14) ||
-        (allLabelsRef.current && !e.focus && level !== 'dim');
+        (displayRef.current.labels === 'all' && allLabelsRef.current && !e.focus && level !== 'dim');
       if (show) {
         const label = ensureMemoryLabel(rec);
         label.obj.visible = true;
@@ -631,7 +706,9 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       }
     } else if (rec.label) {
       rec.label.obj.visible = true;
-      rec.labelWant = level !== 'dim';
+      // 'none' keeps only the picked node's name (and yours)
+      rec.labelWant = level !== 'dim' && (displayRef.current.labels !== 'none' || level === 'focus' || rec.type === 'me');
+      if (!rec.labelWant) rec.label.obj.visible = false;
       rec.label.mat.opacity = level === 'dim' ? 0.14 : rec.label.baseOpacity;
     }
   };
@@ -641,9 +718,12 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const s = endId(rec.link.source);
     const t = endId(rec.link.target);
     let op = rec.baseOpacity;
+    const hidden = !displayRef.current.links;
     if (e.focus) {
       if (s === e.focus || t === e.focus) op = rec.link.kind === 'related' ? 0.75 : 0.6;
-      else op = rec.baseOpacity * 0.12;
+      else op = hidden ? 0 : rec.baseOpacity * 0.12;
+    } else if (hidden) {
+      op = 0;
     } else if (e.active && (!e.active.has(s) || !e.active.has(t))) {
       op = rec.baseOpacity * 0.15;
     }
@@ -662,9 +742,10 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const reduced = isReducedMotion();
     const focus = selectedRef.current;
     const related = relatedCountRef.current;
-    const ambient = related > 0 && related <= 220 && !themeRef.current.flat;
+    const ambient = related > 0 && related <= 220 && !themeRef.current.flat && !calm();
     fg.linkDirectionalParticles((l: BLink) => {
       if (reduced) return 0;
+      if (!displayRef.current.links && !focus) return 0;
       if (focus && (endId(l.source) === focus || endId(l.target) === focus)) return l.kind === 'related' ? 3 : 2;
       if (!focus && ambient && (l.kind === 'related' || l.kind === 'part')) return 1; // neural pulses
       return 0;
@@ -716,7 +797,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
             ? 0.22
             : 0.16;
     // Many threads would fog the globe over: the more there are, the fainter each one
-    const crowd = l.kind === 'related' ? Math.min(1, Math.sqrt(160 / Math.max(160, relatedCountRef.current))) : 1;
+    const crowd = (l.kind === 'related' ? Math.min(1, Math.sqrt(160 / Math.max(160, relatedCountRef.current))) : 1) * (calm() ? 0.6 : 1);
     const mat = new THREE.LineBasicMaterial({
       color: new THREE.Color(linkColor(l)),
       transparent: true,
@@ -778,7 +859,12 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const parts: Part[] = [];
     const res = buildResources.current;
 
-    const sprite = (tex: THREE.Texture, col: string, scale: number, opacity: number) => {
+    // Calm: the glows shrink to a faint tint around a solid dot
+    const gk = calm() ? 0.32 : 1;
+    const sprite = (tex: THREE.Texture, col: string, scale0: number, opacity0: number) => {
+      const isGlow = tex !== sh.ring;
+      const opacity = isGlow ? opacity0 * gk : opacity0;
+      const scale = isGlow && calm() ? scale0 * 0.75 : scale0;
       const mat = new THREE.SpriteMaterial({
         map: tex,
         color: new THREE.Color(col),
@@ -859,7 +945,10 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       }
     } else if (isCalmDay(theme)) {
       // Day: coloured dots with a soft glow tinted like their topic — no white rims, no grey glow
-      const plain = (tex: THREE.Texture, col: string, scale: number, opacity: number) => {
+      const plain = (tex: THREE.Texture, col: string, scale0: number, opacity0: number) => {
+        const isGlow = tex !== sh.ring;
+        const opacity = isGlow ? opacity0 * gk : opacity0;
+        const scale = isGlow && calm() ? scale0 * 0.75 : scale0;
         const mat = new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(col), transparent: true, opacity, depthWrite: false });
         const sp = new THREE.Sprite(mat);
         sp.scale.set(scale, scale, 1);
@@ -924,7 +1013,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       if (theme.companion) {
         size *= 1.15;
         sprite(glowTex, color, size * 1.9, light ? 0.55 : 0.7);
-        core(size * 0.27, light ? color : mixHex(color, '#ffffff', 0.25));
+        core(size * (calm() ? 0.31 : 0.27), light ? color : mixHex(color, '#ffffff', 0.25));
       } else sprite(glowTex, light ? color : mixHex(color, '#ffffff', 0.12), size, light ? 0.88 : 0.95);
     }
 
@@ -985,7 +1074,10 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
       const h = size.px * scale * 0.62;
       const w = size.px * size.aspect * scale * 0.82;
       const box: [number, number, number, number] = [sx - w / 2, sy + size.px * scale * 0.18, sx + w / 2, sy + size.px * scale * 0.18 + h];
-      const hit = placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
+      const band = bandRef.current;
+      // a name cut by the canvas edge or running under the title / legend is hidden (unless it's the picked one)
+      const out = rec.level !== 'focus' && (box[0] < 4 || box[2] > W - 4 || box[1] - size.px * scale * 0.5 < band.top || box[3] > band.bottom);
+      const hit = out || placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
       obj.visible = !hit;
       if (!hit) placed.push(box);
     }
@@ -1115,7 +1207,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
   const rebuild = (data: BrainGraph, keepPositions: boolean) => {
     const fg = fgRef.current;
     if (!fg) return;
-    paletteRef.current = categoryPalette(themeRef.current);
+    paletteRef.current = tonePalette(themeRef.current, displayRef.current.tone);
 
     const prev = new Map<string, BNode>();
     if (keepPositions) fg.graphData().nodes.forEach((n) => prev.set(n.id, n));
@@ -1158,7 +1250,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     layoutSphere(nodes, links, mem);
     if (shellRef.current) {
       shellRef.current.scale.setScalar(mem * SHELL_SCALE);
-      shellRef.current.visible = isBrain() && !themeRef.current.flat;
+      shellRef.current.visible = isBrain() && !themeRef.current.flat && displayRef.current.dust;
     }
     paintShellRef.current?.();
     fg.d3Force('charge')?.distanceMax(isBrain() ? mem * 0.8 : 600);
@@ -1199,9 +1291,11 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const W = Math.max(1, fg.width());
     const tanV = Math.tan(((cam.fov || 40) * Math.PI) / 360);
     const bandH = Math.max(H * 0.35, H - fitPadRef.current * 2);
-    const bandW = Math.max(W * 0.35, W - insetRef.current - 48);
+    // leave room at the sides for the names of the outermost notes
+    const bandW = Math.max(W * 0.35, W - insetRef.current - (W < 600 ? 96 : 120));
     const half = Math.min(Math.atan((tanV * bandH) / H), Math.atan((tanV * bandW) / H));
-    const dist = (r / Math.sin(half)) * 1.04 + 12;
+    // a little tighter than the full sphere: it is a flattened brain, and edge names hide rather than spill
+    const dist = (r / Math.sin(half)) * 0.94 + 12;
     const controls = fg.controls() as OrbitControls;
     const dir = cam.position.clone().sub(controls.target);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
@@ -1413,28 +1507,31 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     const stars = new THREE.Points(starGeo, starMat);
     stars.raycast = () => undefined;
     stars.renderOrder = -40;
+    stars.visible = displayRef.current.stars;
+    starsRef.current = stars;
     fg.scene().add(stars);
 
     paintShellRef.current = () => {
       const theme = themeRef.current;
       const light = theme.bg === 'light';
       const blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+      const q = displayRef.current.glow === 'calm';
       for (const [m, op, size] of [
         [shellMat, light ? 0.95 : 0.9, light ? 2.7 : 2.9],
         [dustMat, light ? 0.32 : 0.36, light ? 2 : 2.2],
       ] as const) {
         m.map = light ? sh.glowLight : sh.glowDark;
-        m.opacity = op;
-        m.size = size;
+        m.opacity = op * (q ? 0.55 : 1);
+        m.size = size * (q ? 0.8 : 1);
         m.blending = blending;
         m.needsUpdate = true;
       }
       rimMat.color.set(light ? mixHex(theme.accent, '#f3c9a8', 0.55) : mixHex(theme.accent, theme.accent2 || theme.accent, 0.5));
-      rimMat.opacity = light ? 0.22 : 0.16;
+      rimMat.opacity = (light ? 0.22 : 0.16) * (q ? 0.35 : 1);
       rimMat.blending = blending;
       rimMat.needsUpdate = true;
       starMat.color.set(light ? '#a8917c' : '#e9dccd');
-      starMat.opacity = light ? 0.45 : 0.55;
+      starMat.opacity = (light ? 0.45 : 0.55) * (q ? 0.6 : 1);
       starMat.size = light ? 1.5 : 1.7;
       starMat.blending = blending;
       starMat.needsUpdate = true;
@@ -1473,7 +1570,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         col.needsUpdate = true;
       }
     };
-    shell.visible = !themeRef.current.flat;
+    shell.visible = !themeRef.current.flat && displayRef.current.dust;
     shellRef.current = shell;
     fg.scene().add(shell);
     // Depth: the far side of the shell fades into the stage, so it reads as a globe you look into
@@ -1661,6 +1758,8 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
           const sc = Math.max(46, spread * 2.5 + 24);
           neb.sprite.scale.set(sc, sc, 1);
           let op = layoutRef.current === 'brain' ? (light ? 0.1 : 0.26) : light ? 0.07 : 0.2;
+          if (calm()) op *= 0.3;
+          if (!displayRef.current.dust) op = 0;
           if (filter !== 'all' && filter !== c) op *= 0.25;
           if (sel && focusCat && focusCat !== c) op *= 0.35;
           neb.mat.opacity += (op - neb.mat.opacity) * 0.08;
@@ -1695,6 +1794,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
         const top = head ? Math.max(0, head.bottom - r.top) : 0;
         const bottom = legend ? Math.min(r.height, legend.top - r.top) : r.height;
         // the free band's centre vs. the canvas centre (only when the band is a sensible size)
+        bandRef.current = { top: top + 4, bottom: bottom - 4 };
         wantY = bottom - top > r.height * 0.35 ? -((top + bottom) / 2 - r.height / 2) : 0;
         // Fit the graph into that band, not the whole canvas, so it never runs under the title or legend
         fitPadRef.current = wantY !== 0 ? Math.max(24, (r.height - (bottom - top)) / 2 + 10) : 24;
@@ -1801,7 +1901,7 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     if (!fg) return;
     const light = themeColors.bg === 'light';
     // the shell's colours and blending are repainted by rebuild()
-    if (shellRef.current) shellRef.current.visible = !themeColors.flat && layoutRef.current === 'brain';
+    if (shellRef.current) shellRef.current.visible = !themeColors.flat && layoutRef.current === 'brain' && displayRef.current.dust;
     if (ringRef.current) {
       ringRef.current.material.blending = light || themeColors.flat ? THREE.NormalBlending : THREE.AdditiveBlending;
       ringRef.current.material.needsUpdate = true;
@@ -1809,6 +1909,31 @@ export const BrainGraph3D = forwardRef<BrainGraph3DHandle, BrainGraph3DProps>(fu
     rebuild({ nodes: fg.graphData().nodes.map(stripNode), links: currentLinks(fg) }, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [themeKey]);
+
+  // Tone and glow change colours and materials: rebuild in place
+  const lookKey = `${display.tone}|${display.glow}`;
+  const firstLook = useRef(true);
+  useEffect(() => {
+    if (firstLook.current) {
+      firstLook.current = false;
+      return;
+    }
+    const fg = fgRef.current;
+    if (!fg) return;
+    rebuild({ nodes: fg.graphData().nodes.map(stripNode), links: currentLinks(fg) }, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookKey]);
+
+  // Layers just show or hide
+  const layerKey = `${display.labels}|${display.links}|${display.dust}|${display.stars}`;
+  useEffect(() => {
+    if (shellRef.current) shellRef.current.visible = !themeRef.current.flat && isBrain() && display.dust;
+    if (starsRef.current) starsRef.current.visible = display.stars;
+    applyEmphasis();
+    refreshParticles();
+    declutterAt.current = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layerKey]);
 
   // Switching between the brain and the classic network: lay everything out afresh and refit
   const firstLayout = useRef(true);
