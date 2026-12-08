@@ -301,7 +301,8 @@
   .src summary::before { content: '›'; font-size: 1.2rem; line-height: 1; transition: transform .25s; }
   .src[open] summary::before { transform: rotate(90deg); }
   .src summary span { font-weight: 400; opacity: .75; font-size: .88rem; }
-  @media (max-width: 620px) { .dl-btn { width: 100%; } }
+  @media (max-width: 620px) { .scene { height: 470px; } }
+  @media (max-width: 620px) { .dl-btn { width: 100%; } .src summary span { display: none; } }
   .start .cta { justify-content: center; }
   .start .sparks svg { color: var(--on-grad); }
 
@@ -545,8 +546,6 @@
   .xpanel h2 { font-size: clamp(2rem, 4vw, 3rem); }
   .xpanel .phone { margin-bottom: 80px; }
   .xpanel .story-grid { margin-top: 44px; }
-  .xpanel .scene { top: 140px; }
-  .xpanel .beat:last-child { min-height: 70vh; }
   .jump { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 30px; }
   .jump span { font-size: .78rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
   .jump a { text-decoration: none; font-size: .9rem; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); transition: border-color .2s, color .2s, transform .2s var(--ease); }
@@ -562,7 +561,6 @@
     .actor .nm { font-size: 1.25rem; margin-left: 18px; } .actor.lead .nm { font-size: 1.45rem; }
     .actor .arr { width: 32px; height: 24px; }
     .actor .bub { font-size: .82rem; max-width: 190px; }
-    .xpanel .scene { top: 124px; }
     .helper-shots .form { right: 0; width: 64%; }
   }
   @media (max-width: 620px) {
@@ -597,13 +595,10 @@
     .actor.lead.talk .bub { transform: translate(-24%, 0) scale(1); }
     /* the Explore tabs: two neat rows that fit the screen, nothing running off the edge */
     .xnav-wrap { top: 60px; margin: 30px 0 0; padding: 0; }
-    .xnav { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; border-radius: 22px; gap: 4px; overflow: visible; }
+    .xnav { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; border-radius: 22px; gap: 4px; overflow: visible; }
     .xnav a { padding: 8px 4px; text-align: center; font-size: .84rem; }
     .wide-only { display: none; }
     .xpanel { padding-top: 30px; }
-    .xpanel .scene { top: 156px; height: 430px; }
-    .xpanel .beat { min-height: 380px; }
-    .xpanel .beat:last-child { min-height: 420px; }
     .helper-shots { padding-bottom: 50px; }
     .helper-shots .form { width: 78%; right: -6px; }
     .jump span { width: 100%; text-align: center; margin: 0 0 4px; }
@@ -623,8 +618,9 @@
         <span class="wm">Hollo<i>.</i></span>
       </a>
       <div class="nav-links">
-        <a href="#helpers">Helpers</a>
+        <a href="#day">What it does</a>
         <a href="#why">Why Hollo</a>
+        <a href="#helpers">Helpers</a>
         <a href="#explore">Explore</a>
         <a href="guide.html">Guide</a>
         <a class="keep gh" href="https://github.com/frenkelsergei-blip/hollo" aria-label="Hollo on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
@@ -650,7 +646,7 @@
     <div>
       <div class="eyebrow rv">Open source · macOS &amp; Windows</div>
       <h1 class="words">A little help for the <span class="soft">full days.</span></h1>
-      <p class="lede rv" style="--i:3"><span class="wm">Hollo<i>.</i></span> is a personal AI companion that lives on your computer. Talk to it, let it learn what matters to you, and make it yours with plugins. Your models, your data, your rules.</p>
+      <p class="lede rv" style="--i:3"><span class="wm">Hollo<i>.</i></span> is a personal assistant that lives on your computer. It starts your day with a short brief, notices who is waiting for your answer, keeps an eye on what you care about and does small jobs for you. With the AI models you choose, and your data stays with you.</p>
       <div class="cta rv" style="--i:4">
         <a class="btn btn-solid" href="#start">Get started</a>
         <a class="btn btn-glass" href="guide.html">Read the guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -677,7 +673,7 @@
 <div class="showcase plain">
   <div class="wrap">
     <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
-    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#helpers">Helpers</a><a href="#why">Why Hollo</a><a href="#day">A day</a><a href="#features">Features</a><a href="#spaces">Spaces</a><a href="#plugins">Plugins</a><a href="#new">What's new</a><a href="#phone">Phone & colours</a></nav>
+    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#spaces">Spaces</a><a href="#plugins">Plugins</a><a href="#more">More</a><a href="#phone">Phone &amp; colours</a></nav>
   </div>
 </div>
 
@@ -699,112 +695,14 @@
   <div class="edge bottom"></div>
 </section>
 
-<section id="helpers" class="helpers on-grad">
-  <div class="sparks" aria-hidden="true" data-depth=".25">
-    <svg viewBox="0 0 48 48" style="--s:18px;--x:6%;--y:14%;--d:8s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-    <svg viewBox="0 0 48 48" style="--s:12px;--x:90%;--y:10%;--d:6s;--dl:-2s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
-  </div>
-  <div class="wrap" style="position: relative; z-index: 2">
-    <div class="center">
-      <div class="eyebrow rv">New · Helpers</div>
-      <h2 class="words">Hollo has a <span class="soft">team</span> now.</h2>
-      <p class="lede rv" style="--i:2">Helpers are little assistants with a name, a face and a job of their own. They work in the background with the model you choose, read only what you let them, and report to <span class="wm">Hollo<i>.</i></span>, who tells you in the chat.</p>
-    </div>
-
-    <div class="crew" id="crew" role="img" aria-label="Hollo stands on a hill as its helpers Zip, Moss, Nori and Pixel hop in one by one, then take turns reporting what they found">
-      <div class="crew-sky"></div>
-      <div class="crew-stars"><i style="left:8%;top:14%"></i><i style="left:22%;top:30%;animation-delay:-1s"></i><i style="left:38%;top:10%;animation-delay:-2s"></i><i style="left:61%;top:22%;animation-delay:-3s"></i><i style="left:78%;top:12%;animation-delay:-.5s"></i><i style="left:92%;top:28%;animation-delay:-2.5s"></i></div>
-      <div class="cloud" style="--t:14%;--l:22%;--w:120px"></div><div class="cloud" style="--t:26%;--l:62%;--w:90px;--d:38s"></div><div class="cloud" style="--t:9%;--l:82%;--w:70px;--d:52s"></div>
-      <div class="crew-sun"><i></i></div>
-      <div class="crew-glow"></div>
-      <svg class="bird" style="--y:22%;--d:19s;--s:1" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg><svg class="bird" style="--y:30%;--d:24s;--s:.7;--dl:-9s" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg>
-      <div class="flies"><i style="--l:30%;--t:58%"></i><i style="--l:48%;--t:50%;--dl:-2s"></i><i style="--l:66%;--t:60%;--dl:-4s"></i><i style="--l:82%;--t:52%;--dl:-1s"></i><i style="--l:8%;--t:46%;--dl:-3s"></i></div>
-      <svg class="crew-hill far" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V70C120 40 250 30 380 52S600 96 760 60 1050 20 1200 46V200Z"/></svg>
-      <svg class="crew-hill back" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V92C160 54 330 50 520 78S860 120 1040 84 1170 64 1200 70V200Z"/></svg>
-      <svg class="crew-hill front" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V124C220 98 430 104 650 116S1010 136 1200 112V200Z"/></svg>
-      <div class="actor lead" style="--x:15%">
-        <div class="bub" id="crew-lead"></div>
-        <div class="stand"><i class="shd"></i><div class="body"><img src="images/team/hollo.png" alt=""></div><span class="ntag"><span class="nm">Hollo</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div>
-      </div>
-      <div class="actor h dn" style="--x:40%;--i:0" data-line="Found it: <b>$236</b> to Athens, under your $250." data-relay="Zip found a flight to Athens for $236. Want the link?"><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/zip.png" alt=""></div><span class="ntag"><span class="nm">Zip</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
-      <div class="actor h" style="--x:57%;--i:1" data-line="No school on the 24th." data-relay="Moss says there's no school on the 24th."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/moss.png" alt=""></div><span class="ntag"><span class="nm">Moss</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
-      <div class="actor h dn" style="--x:73%;--i:2" data-line="Trip on Thursday: bring a hat." data-relay="From the class group: a trip on Thursday. Bring a hat."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/nori.png" alt=""></div><span class="ntag"><span class="nm">Nori</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
-      <div class="actor h r" style="--x:88%;--i:3" data-line="Tests pass again, on a new branch." data-relay="Pixel fixed the tests in my-app, on its own branch."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/pixel.png" alt=""></div><span class="ntag"><span class="nm">Pixel</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
-    </div>
-
-    <div class="helpers-body">
-      <div class="helper-shots">
-        <figure class="window rv-scale"><img data-app-pal="helpers" src="images/app/helpers-ember-light.jpg" alt="The Helpers tab in Hollo: the team header with four characters, each helper on a card with its model, sources and last report, and Zip's report in the chat" loading="lazy"></figure>
-        <figure class="window form rv-scale" style="--i:2"><img data-app="newhelper" src="images/app/newhelper-light.jpg" alt="New helper: one sentence under What should it do?, and Hollo understood: Plum, the web, every 6 hours, only when it finds something" loading="lazy"></figure>
-      </div>
-      <ul class="how">
-        <li class="rv" style="--i:0"><b>One sentence is enough</b><span>Write what it should do. Hollo works out a name, what it reads, how often it checks and when to speak up. Everything else is under More options.</span></li>
-        <li class="rv" style="--i:1"><b>Its own model and its own look</b><span>A local model for private work, a cloud one when you want it. Pick a character, or dress one just for it.</span></li>
-        <li class="rv" style="--i:2"><b>Only what you let it read</b><span>The web, the WhatsApp or Telegram chats you pick (read on your computer by local models only), or a project for a coding job.</span></li>
-        <li class="rv" style="--i:3"><b>Speaks up when it matters</b><span>When it finds something, every time, or quietly in your morning brief. It hops in next to your companion, then reports in the chat.</span></li>
-      </ul>
-    </div>
-    <div class="asks rv">
-      <span>“Make me a helper that hunts cheap flights to Rome.”</span><span>“Zip, what did you find?”</span><span>“Pixel, fix the failing tests in my-app.”</span>
-    </div>
-  </div>
-</section>
-
-<section id="why" class="plain">
+<section id="day" class="story tint">
   <div class="edge top"></div>
-  <div class="wrap">
-    <div class="center">
-      <div class="eyebrow rv">Why Hollo</div>
-      <h2 class="words">Already have a cloud assistant? <span class="soft">Keep it.</span></h2>
-      <p class="lede rv" style="margin-inline:auto">Cloud assistants are polished, always on, and there is nothing to install. Hollo is for the part of your life you would rather keep on your own computer, and for the things you want to shape yourself. Use it alongside your cloud assistant.</p>
-    </div>
-    <div class="promises">
-      <div class="promise rv" style="--i:0"><h3>On your computer</h3><p>Settings, chats and keys stay in your user folder. The Brain is Markdown in a folder you choose.</p></div>
-      <div class="promise rv" style="--i:1"><h3>Local where it counts</h3><p>Private messages are read only by local models, and secrets never go to the cloud.</p></div>
-      <div class="promise rv" style="--i:2"><h3>Nothing without your OK</h3><p>Sending, creating and running always wait for you to say yes.</p></div>
-      <div class="promise rv" style="--i:3"><h3>No telemetry</h3><p>It talks to the services you connect, and to nothing else.</p></div>
-    </div>
-    <div class="compare rv">
-      <table>
-        <thead><tr><th></th><th><span class="wm">Hollo<i>.</i></span></th><th>Cloud assistants</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Your data</th><td class="us" data-row="Your data">On your computer. What it learns is Markdown you can read and edit.</td><td class="them" data-row="Your data">In your account on the provider's servers.</td></tr>
-          <tr><th scope="row">Private chats</th><td class="us" data-row="Private chats">WhatsApp and Telegram read on your computer, by local models only.</td><td class="them" data-row="Private chats">Uploaded to be read, if they can be read at all.</td></tr>
-          <tr><th scope="row">Cost</th><td class="us" data-row="Cost">Free. Local models cost nothing per message; cloud keys only when you choose, and Usage shows every cent.</td><td class="them" data-row="Cost">A monthly plan, with the limits it sets.</td></tr>
-          <tr><th scope="row">Your computer</th><td class="us" data-row="Your computer">Opens apps, reads your calendar and files, runs Claude Code or Codex in your projects.</td><td class="them" data-row="Your computer">Mostly what you upload or connect.</td></tr>
-          <tr><th scope="row">Making it yours</th><td class="us" data-row="Making it yours">Helpers, Spaces, plugins, MCP servers, or the code itself (MIT).</td><td class="them" data-row="Making it yours">What the vendor ships.</td></tr>
-          <tr><th scope="row">Languages</th><td class="us" data-row="Languages">A model and a voice per language, Hebrew included, with right-to-left screens.</td><td class="them" data-row="Languages">Whatever the vendor supports.</td></tr>
-          <tr class="honest"><th scope="row">Getting started</th><td class="us" data-row="Getting started">You install it and pick your models. Best on a recent Mac or a good PC.</td><td class="them" data-row="Getting started">Sign in and go.</td></tr>
-          <tr class="honest"><th scope="row">Away from home</th><td class="us" data-row="Away from home">Your phone reaches Hollo through your computer, so the computer has to be on.</td><td class="them" data-row="Away from home">Works anywhere, any time.</td></tr>
-          <tr class="honest"><th scope="row">Smartest answers</th><td class="us" data-row="Smartest answers">Local models are good and getting better; for the very best, add a cloud key.</td><td class="them" data-row="Smartest answers">The provider's best models, built in.</td></tr>
-        </tbody>
-      </table>
-      <p class="honest-note">The last three rows are where a cloud assistant is simply easier. We'd rather say so.</p>
-    </div>
-    <div class="eyebrow rv" style="margin-top: 80px">How people use both</div>
-    <div class="scenarios">
-      <div class="scenario rv" style="--i:0"><span class="sn">1</span><h3>The cloud for the big questions, Hollo for the private ones</h3><p>Research and long writing go to your cloud assistant. Your family groups, health notes and money stay with Hollo and a local model.</p></div>
-      <div class="scenario rv" style="--i:1"><span class="sn">2</span><h3>A night shift that costs nothing</h3><p>Helpers keep checking flight prices or the school website on a local model while you sleep, and the news is in your morning brief.</p></div>
-      <div class="scenario rv" style="--i:2"><span class="sn">3</span><h3>The tool nobody sells</h3><p>A training log, your team's internal API, the league table you care about: make a Space or a plugin in a minute instead of waiting for a vendor.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="explore" class="explore tint">
-  <div class="edge top"></div>
-  <div class="wrap center">
-    <div class="eyebrow rv">Explore</div>
-    <h2 class="words">Everything else, <span class="soft">one tap away.</span></h2>
-    <p class="lede rv" style="margin-inline:auto">Pick what you want to see. Nothing here is required reading.</p>
-  </div>
-  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-day" href="#day" aria-controls="day" aria-selected="true">A day</a><a role="tab" id="tab-features" href="#features" aria-controls="features" aria-selected="false">Features</a><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="false">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-new" href="#new" aria-controls="new" aria-selected="false">What's new</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> & colours</span></a></nav></div>
-<div class="xpanel" id="day" role="tabpanel" aria-labelledby="tab-day">
   
   <div class="wrap">
     <div class="center">
       <div class="eyebrow rv">A day with Hollo</div>
       <h2 class="words">From the first coffee to the <span class="soft">lantern.</span></h2>
-      <p class="lede rv">Tap through a day. Your companion keeps the small things moving, and stays quiet when there is nothing to say.</p>
+      <p class="lede rv">Scroll through a day. Your companion keeps the small things moving, and stays quiet when there is nothing to say.</p>
     </div>
     <div class="story-grid">
       <div class="scene-col">
@@ -858,8 +756,10 @@
     </div>
   </div>
   
-</div>
-<div class="xpanel" id="features" role="tabpanel" aria-labelledby="tab-features" hidden>
+  <div class="edge bottom"></div>
+</section>
+
+<section id="features" class="plain">
   <div class="wrap">
     <div class="eyebrow rv">What it does</div>
     <h2 class="words">Everything in one <span class="soft">calm</span> place.</h2>
@@ -897,8 +797,108 @@
       </div>
     </div>
   </div>
-</div>
-<div class="xpanel" id="spaces" role="tabpanel" aria-labelledby="tab-spaces" hidden>
+</section>
+
+<section id="why" class="tint">
+  <div class="edge top"></div>
+  <div class="wrap">
+    <div class="center">
+      <div class="eyebrow rv">Why Hollo</div>
+      <h2 class="words">Already have a cloud assistant? <span class="soft">Keep it.</span></h2>
+      <p class="lede rv" style="margin-inline:auto">Cloud assistants are polished, always on, and there is nothing to install. Hollo is for the part of your life you would rather keep on your own computer, and for the things you want to shape yourself. Use it alongside your cloud assistant.</p>
+    </div>
+    <div class="promises">
+      <div class="promise rv" style="--i:0"><h3>On your computer</h3><p>Settings, chats and keys stay in your user folder. The Brain is Markdown in a folder you choose.</p></div>
+      <div class="promise rv" style="--i:1"><h3>Local where it counts</h3><p>Private messages are read only by local models, and secrets never go to the cloud.</p></div>
+      <div class="promise rv" style="--i:2"><h3>Nothing without your OK</h3><p>Sending, creating and running always wait for you to say yes.</p></div>
+      <div class="promise rv" style="--i:3"><h3>No telemetry</h3><p>It talks to the services you connect, and to nothing else.</p></div>
+    </div>
+    <div class="compare rv">
+      <table>
+        <thead><tr><th></th><th><span class="wm">Hollo<i>.</i></span></th><th>Cloud assistants</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Your data</th><td class="us" data-row="Your data">On your computer. What it learns is Markdown you can read and edit.</td><td class="them" data-row="Your data">In your account on the provider's servers.</td></tr>
+          <tr><th scope="row">Private chats</th><td class="us" data-row="Private chats">WhatsApp and Telegram read on your computer, by local models only.</td><td class="them" data-row="Private chats">Uploaded to be read, if they can be read at all.</td></tr>
+          <tr><th scope="row">Cost</th><td class="us" data-row="Cost">Free. Local models cost nothing per message; cloud keys only when you choose, and Usage shows every cent.</td><td class="them" data-row="Cost">A monthly plan, with the limits it sets.</td></tr>
+          <tr><th scope="row">Your computer</th><td class="us" data-row="Your computer">Opens apps, reads your calendar and files, runs Claude Code or Codex in your projects.</td><td class="them" data-row="Your computer">Mostly what you upload or connect.</td></tr>
+          <tr><th scope="row">Making it yours</th><td class="us" data-row="Making it yours">Helpers, Spaces, plugins, MCP servers, or the code itself (MIT).</td><td class="them" data-row="Making it yours">What the vendor ships.</td></tr>
+          <tr><th scope="row">Languages</th><td class="us" data-row="Languages">A model and a voice per language, Hebrew included, with right-to-left screens.</td><td class="them" data-row="Languages">Whatever the vendor supports.</td></tr>
+          <tr class="honest"><th scope="row">Getting started</th><td class="us" data-row="Getting started">You install it and pick your models. Best on a recent Mac or a good PC.</td><td class="them" data-row="Getting started">Sign in and go.</td></tr>
+          <tr class="honest"><th scope="row">Away from home</th><td class="us" data-row="Away from home">Your phone reaches Hollo through your computer, so the computer has to be on.</td><td class="them" data-row="Away from home">Works anywhere, any time.</td></tr>
+          <tr class="honest"><th scope="row">Smartest answers</th><td class="us" data-row="Smartest answers">Local models are good and getting better; for the very best, add a cloud key.</td><td class="them" data-row="Smartest answers">The provider's best models, built in.</td></tr>
+        </tbody>
+      </table>
+      <p class="honest-note">The last three rows are where a cloud assistant is simply easier. We'd rather say so.</p>
+    </div>
+    <div class="eyebrow rv" style="margin-top: 80px">How people use both</div>
+    <div class="scenarios">
+      <div class="scenario rv" style="--i:0"><span class="sn">1</span><h3>The cloud for the big questions, Hollo for the private ones</h3><p>Research and long writing go to your cloud assistant. Your family groups, health notes and money stay with Hollo and a local model.</p></div>
+      <div class="scenario rv" style="--i:1"><span class="sn">2</span><h3>A night shift that costs nothing</h3><p>Helpers keep checking flight prices or the school website on a local model while you sleep, and the news is in your morning brief.</p></div>
+      <div class="scenario rv" style="--i:2"><span class="sn">3</span><h3>The tool nobody sells</h3><p>A training log, your team's internal API, the league table you care about: make a Space or a plugin in a minute instead of waiting for a vendor.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="helpers" class="helpers on-grad">
+  <div class="sparks" aria-hidden="true" data-depth=".25">
+    <svg viewBox="0 0 48 48" style="--s:18px;--x:6%;--y:14%;--d:8s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
+    <svg viewBox="0 0 48 48" style="--s:12px;--x:90%;--y:10%;--d:6s;--dl:-2s"><path d="M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z" fill="currentColor"/></svg>
+  </div>
+  <div class="wrap" style="position: relative; z-index: 2">
+    <div class="center">
+      <div class="eyebrow rv">Helpers</div>
+      <h2 class="words">Hollo has a <span class="soft">team.</span></h2>
+      <p class="lede rv" style="--i:2">Helpers are little assistants with a name, a face and a job of their own. They work in the background with the model you choose, read only what you let them, and report to <span class="wm">Hollo<i>.</i></span>, who tells you in the chat.</p>
+    </div>
+
+    <div class="crew" id="crew" role="img" aria-label="Hollo stands on a hill as its helpers Zip, Moss, Nori and Pixel hop in one by one, then take turns reporting what they found">
+      <div class="crew-sky"></div>
+      <div class="crew-stars"><i style="left:8%;top:14%"></i><i style="left:22%;top:30%;animation-delay:-1s"></i><i style="left:38%;top:10%;animation-delay:-2s"></i><i style="left:61%;top:22%;animation-delay:-3s"></i><i style="left:78%;top:12%;animation-delay:-.5s"></i><i style="left:92%;top:28%;animation-delay:-2.5s"></i></div>
+      <div class="cloud" style="--t:14%;--l:22%;--w:120px"></div><div class="cloud" style="--t:26%;--l:62%;--w:90px;--d:38s"></div><div class="cloud" style="--t:9%;--l:82%;--w:70px;--d:52s"></div>
+      <div class="crew-sun"><i></i></div>
+      <div class="crew-glow"></div>
+      <svg class="bird" style="--y:22%;--d:19s;--s:1" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg><svg class="bird" style="--y:30%;--d:24s;--s:.7;--dl:-9s" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 8Q8 0 15 7Q22 0 29 8"/></svg>
+      <div class="flies"><i style="--l:30%;--t:58%"></i><i style="--l:48%;--t:50%;--dl:-2s"></i><i style="--l:66%;--t:60%;--dl:-4s"></i><i style="--l:82%;--t:52%;--dl:-1s"></i><i style="--l:8%;--t:46%;--dl:-3s"></i></div>
+      <svg class="crew-hill far" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V70C120 40 250 30 380 52S600 96 760 60 1050 20 1200 46V200Z"/></svg>
+      <svg class="crew-hill back" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V92C160 54 330 50 520 78S860 120 1040 84 1170 64 1200 70V200Z"/></svg>
+      <svg class="crew-hill front" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 200V124C220 98 430 104 650 116S1010 136 1200 112V200Z"/></svg>
+      <div class="actor lead" style="--x:15%">
+        <div class="bub" id="crew-lead"></div>
+        <div class="stand"><i class="shd"></i><div class="body"><img src="images/team/hollo.png" alt=""></div><span class="ntag"><span class="nm">Hollo</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div>
+      </div>
+      <div class="actor h dn" style="--x:40%;--i:0" data-line="Found it: <b>$236</b> to Athens, under your $250." data-relay="Zip found a flight to Athens for $236. Want the link?"><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/zip.png" alt=""></div><span class="ntag"><span class="nm">Zip</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
+      <div class="actor h" style="--x:57%;--i:1" data-line="No school on the 24th." data-relay="Moss says there's no school on the 24th."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/moss.png" alt=""></div><span class="ntag"><span class="nm">Moss</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
+      <div class="actor h dn" style="--x:73%;--i:2" data-line="Trip on Thursday: bring a hat." data-relay="From the class group: a trip on Thursday. Bring a hat."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/nori.png" alt=""></div><span class="ntag"><span class="nm">Nori</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
+      <div class="actor h r" style="--x:88%;--i:3" data-line="Tests pass again, on a new branch." data-relay="Pixel fixed the tests in my-app, on its own branch."><div class="bub"></div><div class="stand"><i class="shd"></i><div class="body"><img src="images/team/pixel.png" alt=""></div><span class="ntag"><span class="nm">Pixel</span><svg class="arr" viewBox="0 0 60 44" fill="none" aria-hidden="true"><path d="M54 6C40 4 22 10 12 30"/><path d="M6 24l6 7 8-4"/></svg></span></div></div>
+    </div>
+
+    <div class="helpers-body">
+      <div class="helper-shots">
+        <figure class="window rv-scale"><img data-app-pal="helpers" src="images/app/helpers-ember-light.jpg" alt="The Helpers tab in Hollo: the team header with four characters, each helper on a card with its model, sources and last report, and Zip's report in the chat" loading="lazy"></figure>
+        <figure class="window form rv-scale" style="--i:2"><img data-app="newhelper" src="images/app/newhelper-light.jpg" alt="New helper: one sentence under What should it do?, and Hollo understood: Plum, the web, every 6 hours, only when it finds something" loading="lazy"></figure>
+      </div>
+      <ul class="how">
+        <li class="rv" style="--i:0"><b>One sentence is enough</b><span>Write what it should do. Hollo works out a name, what it reads, how often it checks and when to speak up. Everything else is under More options.</span></li>
+        <li class="rv" style="--i:1"><b>Its own model and its own look</b><span>A local model for private work, a cloud one when you want it. Pick a character, or dress one just for it.</span></li>
+        <li class="rv" style="--i:2"><b>Only what you let it read</b><span>The web, the WhatsApp or Telegram chats you pick (read on your computer by local models only), or a project for a coding job.</span></li>
+        <li class="rv" style="--i:3"><b>Speaks up when it matters</b><span>When it finds something, every time, or quietly in your morning brief. It hops in next to your companion, then reports in the chat.</span></li>
+      </ul>
+    </div>
+    <div class="asks rv">
+      <span>“Make me a helper that hunts cheap flights to Rome.”</span><span>“Zip, what did you find?”</span><span>“Pixel, fix the failing tests in my-app.”</span>
+    </div>
+  </div>
+</section>
+
+<section id="explore" class="explore tint">
+  <div class="edge top"></div>
+  <div class="wrap center">
+    <div class="eyebrow rv">Explore</div>
+    <h2 class="words">Everything else, <span class="soft">one tap away.</span></h2>
+    <p class="lede rv" style="margin-inline:auto">Pick what you want to see. Nothing here is required reading.</p>
+  </div>
+  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="true">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-more" href="#more" aria-controls="more" aria-selected="false">More</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> &amp; colours</span></a></nav></div>
+<div class="xpanel" id="spaces" role="tabpanel" aria-labelledby="tab-spaces">
   
   <div class="wrap">
     <div class="center">
@@ -1054,37 +1054,36 @@
     <div class="cta" style="justify-content:center; margin-top: 56px"><a class="btn btn-solid" href="plugins.html">The plugin guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
   </div>
 </div>
-<div class="xpanel" id="new" role="tabpanel" aria-labelledby="tab-new" hidden>
+<div class="xpanel" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>
   
   <div class="wrap">
-    <div class="eyebrow rv">What’s new</div>
-    <h2 class="words">Fresh out of the <span class="soft">workshop.</span></h2>
-    <p class="lede rv">Everything that landed lately, besides the helpers above.</p>
+    <div class="eyebrow rv">And more</div>
+    <h2 class="words">The small things <span class="soft">add up.</span></h2>
+    <p class="lede rv">Meetings, chats that remember, voices, pictures and the little touches that make it feel like yours.</p>
     <div class="news-big">
       <article class="shot-card rv" style="--i:0">
         <div class="shot"><img data-app="meetings" src="images/app/meetings-light.jpg" alt="The Meetings screen: start recording, the computer's sound switch, import a recording, and finished meeting notes" loading="lazy"></div>
-        <div class="txt"><span class="badge">New plugin</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
+        <div class="txt"><span class="badge">Plugin</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
       </article>
       <article class="shot-card rv" style="--i:1">
         <div class="shot"><img data-app="chats" src="images/app/chats-light.jpg" alt="The Chats screen: search, people and tags, stories grouped by week, and a story with what Hollo knows so far and linked chats" loading="lazy"></div>
-        <div class="txt"><span class="badge">New</span><h3>Chats that link up</h3><p>Your talks become stories: one about a trip, one about a party, each with who, when and what is still open, linked to the chats that belong to it. Search everything, and <em>Continue</em> right where you left off.</p></div>
+        <div class="txt"><h3>Chats that link up</h3><p>Your talks become stories: one about a trip, one about a party, each with who, when and what is still open, linked to the chats that belong to it. Search everything, and <em>Continue</em> right where you left off.</p></div>
       </article>
       <article class="shot-card rv" style="--i:2">
         <div class="shot"><img data-app="usage" src="images/app/usage-light.jpg" alt="The Usage screen: calls, tokens, cost and how much ran on this computer, tokens over time, top models and top uses" loading="lazy"></div>
-        <div class="txt"><span class="badge">New</span><h3>Usage</h3><p>Every call to every model, local and cloud: tokens, time, cost, and how much ran on your own computer. Only the numbers, never what you asked.</p></div>
+        <div class="txt"><h3>Usage</h3><p>Every call to every model, local and cloud: tokens, time, cost, and how much ran on your own computer. Only the numbers, never what you asked.</p></div>
       </article>
       <article class="shot-card rv" style="--i:3">
         <div class="shot"><img data-app="updates" src="images/app/updates-light.jpg" alt="Settings, Updates: a new version with what's new, a Download button, automatic updates and a Go back section" loading="lazy"></div>
-        <div class="txt"><span class="badge">New</span><h3>Updates you can undo</h3><p>Hollo updates itself from GitHub, backs up your settings first, and goes back to the version before with one press.</p></div>
+        <div class="txt"><h3>Updates you can undo</h3><p>Hollo updates itself from GitHub, backs up your settings first, and goes back to the version before with one press.</p></div>
       </article>
     </div>
     <div class="news">
-      <div class="card rv" style="--i:0"><span class="badge">New</span><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing. Setup lets you try it right away.</p></div>
-      <div class="card rv" style="--i:1"><span class="badge">New</span><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
-      <div class="card rv" style="--i:2"><span class="badge">New</span><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
-      <div class="card rv" style="--i:3"><span class="badge">New</span><h3>Panels your size</h3><p>Open a screen beside the chat, wide, or full. Drag its edge and it snaps; in full, the chat folds into a slim rail with your companion.</p></div>
-      <div class="card rv" style="--i:4"><span class="badge">New</span><h3>Your tabs, your order</h3><p>Pin the screens you use every day as tabs on top: up to seven on the computer and five on the phone, the rest one tap away in More.</p></div>
-      <div class="card rv" style="--i:5"><span class="badge">New</span><h3>A calmer start</h3><p>A new loading screen: the logo draws itself in your colours, day or night, while the app wakes up.</p></div>
+      <div class="card rv" style="--i:0"><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing. Setup lets you try it right away.</p></div>
+      <div class="card rv" style="--i:1"><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
+      <div class="card rv" style="--i:2"><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
+      <div class="card rv" style="--i:3"><h3>Panels your size</h3><p>Open a screen beside the chat, wide, or full. Drag its edge and it snaps; in full, the chat folds into a slim rail with your companion.</p></div>
+      <div class="card rv" style="--i:4"><h3>Your tabs, your order</h3><p>Pin the screens you use every day as tabs on top: up to seven on the computer and five on the phone, the rest one tap away in More.</p></div>
     </div>
   </div>
   
