@@ -24,9 +24,9 @@
 }
 .proj-search input { flex: 1; min-width: 0; background: transparent; outline: none; color: var(--ink, var(--text-primary)); font-size: .85rem; }
 
-.proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.proj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 12px; }
 .proj-card {
-  display: flex; flex-direction: column; gap: 9px; min-height: 150px; padding: 15px;
+  display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 150px; padding: 15px;
   text-align: start; border-radius: 16px; cursor: pointer;
   background: var(--surface, var(--pill-bg)); color: var(--ink, var(--text-primary));
   border: 1px solid var(--rule, var(--border-subtle));
@@ -48,7 +48,7 @@
 .proj-card__last span { font-weight: 650; color: var(--ink, var(--text-primary)); opacity: .8; margin-inline-end: 4px; }
 
 .proj-gh-only h3, .proj-panel h3 { display: flex; align-items: center; gap: 7px; font-size: .85rem; font-weight: 700; margin-bottom: 8px; }
-.proj-gh-only ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 18px; }
+.proj-gh-only ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 2px 18px; }
 .proj-gh-only a { display: flex; align-items: baseline; gap: 7px; min-width: 0; padding: 7px 0; border-bottom: 1px solid var(--rule, var(--border-subtle)); font-size: .8rem; color: var(--ink, var(--text-primary)); }
 .proj-gh-only a:hover strong { color: var(--accent-primary); }
 .proj-gh-only a span { flex: 1; min-width: 0; color: var(--muted, var(--text-muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,7 +117,8 @@
 .job-card__note { font-size: .76rem; color: var(--muted, var(--text-muted)); }
 
 @media (max-width: 640px) {
-  .proj-grid { grid-template-columns: 1fr; }
+  /* minmax(0, 1fr), not 1fr: a long commit line or description must not make the card wider than the phone */
+  .proj-grid { grid-template-columns: minmax(0, 1fr); }
   .proj-card { min-height: 0; }
   .proj-search { max-width: none; }
 }
@@ -141,3 +142,35 @@
 .job-card__plugin ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; opacity: 0.8; }
 .job-card__plugin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .job-card__plugin-fine { font-size: 11.5px !important; opacity: 0.65 !important; }
+
+/* ---------- Companion look (as Spaces and Plugins): soft raised cards with no frames, a filled search
+   field, chips without outlines, and nothing wider than the phone ---------- */
+.cmp-app .proj-page { --tile-bg: color-mix(in srgb, #fff 62%, var(--cmp-paper, #fcf6ef)); --tile-shadow: 0 1px 2px rgba(90, 25, 5, 0.05), 0 22px 44px -30px rgba(90, 25, 5, 0.42);
+  --soft: color-mix(in srgb, var(--text-primary) 6%, transparent); min-width: 0; overflow-x: hidden; }
+.cmp-app[data-night] .proj-page { --tile-bg: color-mix(in srgb, #fff 3.5%, var(--cmp-paper-2, #2a1f1b)); --tile-shadow: 0 26px 46px -30px rgba(0, 0, 0, 0.85); --soft: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.cmp-app .proj-page :is(.proj-grid, .proj-jobs, .proj-gh-only, .proj-detail) { min-width: 0; }
+.cmp-app .proj-search { max-width: 420px; padding: 11px 16px; border: 0; border-radius: 999px; background: var(--soft); }
+.cmp-app .proj-search:focus-within { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.cmp-app .proj-search input { font-size: 15px; }
+.cmp-app .proj-grid { gap: 16px; }
+.cmp-app .proj-card { gap: 10px; padding: 20px; border: 0; border-radius: 24px; background: var(--tile-bg); box-shadow: var(--tile-shadow); overflow: hidden; }
+.cmp-app .proj-card:hover { border: 0; transform: translateY(-2px); box-shadow: var(--tile-shadow), 0 28px 48px -34px color-mix(in srgb, var(--accent-primary) 60%, transparent); }
+.cmp-app .proj-card__glyph { width: 36px; height: 36px; border-radius: 12px; }
+.cmp-app .proj-card__name { font: 600 19px/1.2 var(--cmp-serif, inherit); letter-spacing: -0.01em; }
+.cmp-app .proj-card__summary { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.cmp-app .proj-card__chips { min-width: 0; gap: 6px; }
+.cmp-app .proj-chip { border: 0; padding: 4px 10px; font-size: 12px; background: var(--soft); max-width: 100%; }
+.cmp-app .proj-chip[data-tone='warn'] { background: var(--tone-warn-bg, rgba(251, 191, 36, .14)); }
+.cmp-app .proj-chip[data-tone='run'] { background: var(--accent-soft, var(--accent-glow)); }
+.cmp-app .proj-chip[data-tone='gh'] { background: var(--lilac, color-mix(in srgb, #8b7cf6 18%, transparent)); }
+/* The last commit: two lines at most, wrapped, instead of running off the card */
+.cmp-app .proj-card__last { font-size: 13px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cmp-app .proj-panel { border: 0; border-radius: 22px; background: var(--tile-bg); box-shadow: var(--tile-shadow); min-width: 0; }
+.cmp-app .proj-gh-only a { border-bottom-color: var(--soft); }
+.cmp-app--phone .proj-card { padding: 16px 16px 18px; border-radius: 22px; }
+.cmp-app--phone .proj-card__name { font-size: 18px; }
+.cmp-app--phone .proj-card__summary { font-size: 13.5px; }
+.cmp-app--phone .proj-search { max-width: none; }
+.cmp-app--phone .proj-gh-only a { flex-wrap: wrap; }
+.cmp-app--phone .proj-gh-only a span { flex-basis: 100%; order: 3; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cmp-app .proj-chip svg { flex: none; }

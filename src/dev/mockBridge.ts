@@ -436,6 +436,23 @@ export function installMockBridge(): void {
       changed();
       return state;
     },
+    // Projects (sample repositories with long descriptions and commit lines, to check wrapping on the phone)
+    executeConnector: async (connector: string, action: string) => {
+      if (connector !== 'projects' || action !== 'list_projects') return { ok: false, summary: 'Not in the preview.' };
+      const h = 3600_000;
+      const mk = (id: string, name: string, summary: string, extra: Record<string, unknown>) => ({ id, name, folder: id, path: `~/git/${id}`, summary, isGit: true, changedFiles: 0, ahead: 0, behind: 0, jobs: [], ...extra });
+      return { ok: true, summary: '', data: {
+        tools: { claude: true, codex: true },
+        projects: [
+          mk('home-hub', 'Home hub', 'A family home management application designed for multilingual households (English/Hebrew) and private deployment. It lets families keep lists, bills and chores in one place.',
+            { branch: 'main', changedFiles: 1, lastCommitAt: Date.now() - 5 * h, lastCommit: 'Home hub 1.149.0: a filter per Expenses tab, clearer filter panel and faster search', github: { fullName: 'you/home-hub', url: 'https://github.com', private: true, openIssues: 16 } }),
+          mk('hollo', 'Hollo', 'Hollo is a local-first personal AI companion for macOS, Windows and phone. It features voice interaction, multi-model routing, and a private knowledge graph.',
+            { branch: 'HEAD', lastCommitAt: Date.now() - 8 * h, lastCommit: "Merge remote-tracking branch 'origin/usage-stats' into HEAD", github: { fullName: 'you/hollo', url: 'https://github.com', private: false, openIssues: 0 } }),
+          mk('rift-arena', 'Rift Arena', 'A small browser arena game prototype.', { branch: 'feature/very-long-branch-name-for-matchmaking', ahead: 2, behind: 1, lastCommitAt: Date.now() - 30 * h, lastCommit: 'Matchmaking queue' }),
+        ],
+        githubOnly: [mk('notes-site', 'notes-site', 'Personal notes published as a static site with a long description that should not push the row wider', { path: '', github: { fullName: 'you/notes-site', url: 'https://github.com', private: true, openIssues: 0 }, lastCommitAt: Date.now() - 90 * h })],
+      } };
+    },
     buildPlugin: async (description: string, tool = 'claude') => {
       const now = Date.now();
       const job = { id: `job-${now}`, tool, project: 'Plugin workshop', projectPath: '~/.hollo/plugin-workshop', workdir: '~/.hollo/worktrees/plugin-workshop', branch: 'orion/premier-league-1207-1930', task: description, status: 'running', startedAt: now, updatedAt: now, turns: 1,

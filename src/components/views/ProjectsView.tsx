@@ -24,7 +24,7 @@ function ago(t?: number): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   const d = Math.round(h / 24);
-  return d < 45 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return d === 1 ? 'yesterday' : d < 45 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 }
 
 const rtl = (s?: string) => (s && /^[^A-Za-z֐-׿]*[֐-׿]/.test(s) ? 'rtl' : 'auto');
