@@ -214,7 +214,6 @@
 .hlp-av--stand { overflow: visible; border-radius: 0; isolation: isolate;
   background: none; }
 .hlp-av--stand img { width: 104%; height: 104%; margin-top: 0; }
-.cmp-app[data-night] 
 /* The Helpers tab: not just another pill. A warm gradient, and the team's faces peeking out of it */
 .cmp-app .cmp-subtabs .cmp-subtab--helpers { position: relative; padding-right: 10px; border: 0 !important; overflow: visible;
   background: linear-gradient(120deg, color-mix(in srgb, var(--cmp-accent) 14%, var(--cmp-paper, #fff)), color-mix(in srgb, #ffb36b 22%, var(--cmp-paper, #fff)));
@@ -294,3 +293,17 @@
   background: radial-gradient(closest-side, color-mix(in srgb, var(--hlp-c) 16%, transparent), transparent); }
 .cmp-app[data-night] .hlp-av--stand::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--hlp-c) 10%, transparent), transparent); }
 
+
+/* The one shadow under a helper's feet, drawn here (not in the picture) so it can be Hollo's own:
+   a dark core that melts into a soft pool by day; at night the same pool sits in a warm lantern-lit
+   patch of floor, so it reads on a dark page. */
+.hlp-av--stand::after, .hlp-visitor::after { content: ''; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%;
+  left: 2%; right: 2%; bottom: -9%; height: 24%;
+  background: radial-gradient(closest-side, rgba(70, 30, 14, 0.62), rgba(70, 30, 14, 0.42) 40%, rgba(70, 30, 14, 0.14) 70%, transparent); }
+.cmp-app[data-night] .hlp-av--stand::after, .cmp-app[data-night] .hlp-visitor::after { left: -14%; right: -14%; bottom: -14%; height: 36%;
+  background:
+    radial-gradient(closest-side, rgba(16, 6, 3, 0.9), rgba(16, 6, 3, 0.7) 26%, rgba(16, 6, 3, 0.24) 48%, transparent 62%),
+    radial-gradient(closest-side, rgba(255, 158, 72, 0.4), rgba(255, 120, 44, 0.16) 60%, transparent); }
+.hlp-visitor::after { z-index: 0; bottom: -6%; }
+.cmp-app[data-night] .hlp-visitor::after { bottom: -12%; }
+.hlp-pick__initial.hlp-av--stand::after, .hlp-pick__initial::after { display: none; }

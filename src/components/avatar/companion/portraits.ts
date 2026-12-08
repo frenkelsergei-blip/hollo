@@ -166,13 +166,13 @@ function renderPortraits(looks: Record<string, Record<string, string>>, centered
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
     if (centered) {
-      // where the character itself is (without its shadow), then the picture with the shadow
+      // The helpers' faces: the character alone, centred. Their shadow is drawn by the page under the
+      // feet (helpers.css), so it can be Hollo's warm pool by day and its lantern-lit pool at night.
       blob.visible = false;
       renderer.render(scene, camera);
       const figure = boundsOf(renderer.domElement, 24);
-      blob.visible = true;
-      renderer.render(scene, camera);
       out[name] = centerOnFigure(renderer.domElement, figure);
+      blob.visible = true;
     } else {
       out[name] = renderer.domElement.toDataURL('image/png');
     }
