@@ -4,11 +4,13 @@
  * and its notebook. "New helper" makes one (or just say it in the chat).
  */
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Clock, Code2, Cpu, Globe, Loader2, Lock, MessagesSquare, Palette, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Clock, Code2, Cpu, Globe, Loader2, Lock, MessagesSquare, Palette, Pause, Pencil, Play, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import type { CompanionLook, Helper, HolloAppState, ModelConfig, PrivateChatInfo, Watch } from '../../types/hollo';
 import { Page } from '../ui';
 import { HELPER_LOOKS, HelperAvatar, presetParts } from '../helpers/HelperAvatar';
 import { CompanionPicker } from '../settings/CompanionPicker';
+import { matchChats, understandHelper } from '../../../electron/engine/helpers';
+import { parseEvery } from '../../../electron/engine/watches';
 import '../../styles/helpers.css';
 
 const rtl = (s?: string) => (s && /^[^A-Za-z֐-׿]*[֐-׿]/.test(s) ? 'rtl' : 'auto');
@@ -39,11 +41,6 @@ const STYLES: Array<{ id: Helper['reportStyle']; label: string; hint: string }> 
   { id: 'brief', label: 'In the morning brief', hint: 'Quiet: what it found is in your morning brief.' },
 ];
 
-const EXAMPLES = [
-  'Hunt for a round trip to Athens in June under $250',
-  'עקוב אחרי מחיר האוזניות Sony WH-1000XM6 ותגיד לי כשהן מתחת ל־1,100 ש״ח',
-  'Tell me when a new episode of my favourite podcast is out',
-];
 
 const call = (action: string, params: Record<string, unknown>) => window.hollo?.executeConnector('helpers', action, params);
 
@@ -182,15 +179,27 @@ const HelperCard: React.FC<{ h: Helper; jobs: Watch[]; models: ModelConfig[]; ch
 
 interface FormValue { name: string; look: string; parts: CompanionLook | null; job: string; modelId: string; every: number; reportStyle: Helper['reportStyle']; reads: 'web' | 'chats'; chats: string[] }
 
+/** Example helpers to start from: one click fills the sentence (and so the name, character and the rest) */
+const TEMPLATES: Array<{ look: string; title: string; text: string }> = [
+  { look: 'Zip', title: 'Flight hunter', text: 'Zip, hunt for a round trip to Athens in June under $250 and tell me when you find one' },
+  { look: 'Moss', title: 'Price watcher', text: 'Moss, watch the price of the Sony WH-1000XM6 every day and tell me when it drops under $300' },
+  { look: 'Plum', title: 'Group reader', text: 'Plum, read the parents WhatsApp group and put trips and payments in my morning brief' },
+  { look: 'Nori', title: 'New episodes', text: 'Nori, tell me when a new episode of my favourite podcast is out' },
+  { look: 'Professor', title: 'דירות', text: 'עוזר בשם פרופסור שיעקוב אחרי דירות להשכרה בפלורנטין עד 7,000 ש״ח כל 3 שעות' },
+];
+
+type Touched = Partial<Record<'name' | 'look' | 'every' | 'reportStyle' | 'reads' | 'chats', true>>;
+
 const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () => void }> = ({ state, editing, onDone }) => {
   const taken = (state.helpers || []).filter((h) => h.id !== editing?.id).map((h) => h.look);
+  const freeLook = HELPER_LOOKS.find((l) => !taken.includes(l)) || HELPER_LOOKS[0];
   // The job that reads chats, when editing a helper that has one
   const chatJob = editing ? (state.watches || []).find((w) => w.helperId === editing.id && w.chats) : undefined;
   const allChats = useMemo(() => readableChats(state), [state.inbox?.chats, state.privacy]);
   const [chatQuery, setChatQuery] = useState('');
   const [v, setV] = useState<FormValue>(() => ({
     name: editing?.name || '',
-    look: editing ? editing.look || '' : HELPER_LOOKS.find((l) => !taken.includes(l)) || HELPER_LOOKS[0],
+    look: editing ? editing.look || '' : freeLook,
     parts: editing?.lookParts || null,
     job: editing?.job || '',
     modelId: editing?.modelId || '',
@@ -199,32 +208,61 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
     reads: chatJob || (editing && editing.sources.includes('chats')) ? 'chats' : 'web',
     chats: chatJob?.chats || [],
   }));
+  // What you set yourself under "More options" wins over what Hollo understood from the sentence
+  const [touched, setTouched] = useState<Touched>(editing ? { name: true, look: true, reportStyle: true, reads: true, chats: true } : {});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [more, setMore] = useState(Boolean(editing));
+  const [pickLookOpen, setPickLookOpen] = useState(false);
   // The full character editor (shape, colour, ears, eyes, accessories), folded away until you want it
-  const [editLook, setEditLook] = useState(Boolean(editing?.lookParts));
-  const set = <K extends keyof FormValue>(k: K, value: FormValue[K]) => setV((x) => ({ ...x, [k]: value }));
+  const [editLook, setEditLook] = useState(false);
+  const set = <K extends keyof FormValue>(k: K, value: FormValue[K]) => {
+    setV((x) => ({ ...x, [k]: value }));
+    if (k in { name: 1, look: 1, every: 1, reportStyle: 1, reads: 1, chats: 1 }) setTouched((t) => ({ ...t, [k]: true }));
+  };
+
+  // ---- what Hollo understood from the sentence ----
+  const u = useMemo(() => understandHelper(v.job, parseEvery), [v.job]);
+  const namedChats = useMemo(() => (u.wantsChats ? matchChats(u.job, allChats) : []), [u.job, u.wantsChats, allChats]);
+  const look = touched.look ? v.look : u.look || v.look;
+  const parts = touched.look ? v.parts : u.look ? null : v.parts;
+  const name = touched.name ? v.name.trim() : u.name || '';
+  const reads: 'web' | 'chats' = touched.reads || editing ? v.reads : u.wantsChats ? 'chats' : 'web';
+  const chats = touched.chats || editing ? v.chats : namedChats.map((c) => c.id);
+  const every = touched.every ? v.every : u.everyMinutes ?? (reads === 'chats' ? 30 : 360);
+  const reportStyle = touched.reportStyle ? v.reportStyle : u.reportStyle || v.reportStyle;
+  const shownName = name || look || 'Helper';
+
   // Your chats are read on this computer only: then only local models are offered
-  const models = state.models.filter((m) => (m.enabled || m.id === v.modelId) && (v.reads === 'web' || isLocal(m)));
+  const models = state.models.filter((m) => (m.enabled || m.id === v.modelId) && (reads === 'web' || isLocal(m)));
   const shownChats = allChats.filter((c) => !chatQuery.trim() || c.name.toLowerCase().includes(chatQuery.trim().toLowerCase())).slice(0, 40);
-  const toggleChat = (id: string) => setV((x) => ({
-    ...x,
-    chats: x.chats.includes(id) ? x.chats.filter((c) => c !== id) : x.chats.length >= MAX_CHATS ? x.chats : [...x.chats, id],
-  }));
-  const style = STYLES.find((s) => s.id === v.reportStyle)!;
+  const toggleChat = (id: string) => {
+    const now = chats.includes(id) ? chats.filter((c) => c !== id) : chats.length >= MAX_CHATS ? chats : [...chats, id];
+    setV((x) => ({ ...x, chats: now }));
+    setTouched((t) => ({ ...t, chats: true }));
+  };
+  const setReads = (r: 'web' | 'chats') => {
+    setV((x) => ({ ...x, reads: r, chats: r === 'chats' ? chats : x.chats }));
+    setTouched((t) => ({ ...t, reads: true, chats: true }));
+  };
+  const style = STYLES.find((s) => s.id === reportStyle)!;
+  const chatNames = chats.map((id) => allChats.find((c) => c.id === id)?.name || id);
 
   const save = async () => {
-    if (!v.job.trim()) return setError('Write what it should do.');
-    if (v.reads === 'chats' && !v.chats.length) return setError('Pick at least one chat for it to read.');
+    if (!u.job.trim()) return setError('Write what it should do.');
+    if (reads === 'chats' && !chats.length) {
+      setMore(true);
+      return setError(allChats.length ? 'Which chats should it read? Pick them below.' : 'Turn on WhatsApp or Telegram in Settings → Privacy first, so it has chats to read.');
+    }
     setSaving(true);
     setError('');
     try {
-      const modelId = v.reads === 'chats' && v.modelId && !models.some((m) => m.id === v.modelId) ? '' : v.modelId;
-      const params = { name: v.name.trim(), look: v.look || 'none', lookParts: v.parts, job: v.job.trim(), modelId, reportStyle: v.reportStyle };
+      const modelId = reads === 'chats' && v.modelId && !models.some((m) => m.id === v.modelId) ? '' : v.modelId;
+      const params = { name, look: look || 'none', lookParts: parts, job: editing ? v.job.trim() : u.job.trim(), modelId, reportStyle };
       let r = editing
         ? await call('update_helper', { id: editing.id, ...params })
-        : await call('create_helper', { ...params, everyMinutes: v.every, ...(v.reads === 'chats' ? { chats: v.chats } : {}) });
-      if (r?.ok && editing && chatJob && v.reads === 'chats') r = await call('set_job_chats', { watchId: chatJob.id, chats: v.chats });
+        : await call('create_helper', { ...params, everyMinutes: every, ...(reads === 'chats' ? { chats } : {}) });
+      if (r?.ok && editing && chatJob && reads === 'chats') r = await call('set_job_chats', { watchId: chatJob.id, chats });
       if (r && !r.ok) setError(r.summary);
       else onDone();
     } catch (err) {
@@ -234,123 +272,168 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
     }
   };
 
+  const lookPicker = (
+    <div className="hlp-looks" role="radiogroup" aria-label="Character">
+      {HELPER_LOOKS.map((l) => (
+        <button key={l} type="button" role="radio" aria-checked={look === l && !parts} data-on={look === l && !parts ? 'true' : undefined} title={l}
+          className="hlp-pick" onClick={() => { setV((x) => ({ ...x, look: l, parts: null })); setTouched((t) => ({ ...t, look: true })); setEditLook(false); }}>
+          <HelperAvatar look={l} name={l} size={58} stand />
+          <span className="hlp-pick__name">{l}</span>
+        </button>
+      ))}
+      <button type="button" role="radio" aria-checked={!look && !parts} data-on={!look && !parts ? 'true' : undefined} className="hlp-pick hlp-pick--none"
+        onClick={() => { setV((x) => ({ ...x, look: '', parts: null })); setTouched((t) => ({ ...t, look: true })); setEditLook(false); }}>
+        <span className="hlp-av hlp-av--stand hlp-pick__initial" style={{ width: 58, height: 58 }}><b>{(shownName[0] || 'A').toUpperCase()}</b></span>
+        <span className="hlp-pick__name">Just a letter</span>
+      </button>
+      <button type="button" className="hlp-btn hlp-btn--ghost hlp-looks__make" aria-expanded={editLook}
+        onClick={() => {
+          const next = !editLook;
+          setEditLook(next);
+          if (next && !parts) { setV((x) => ({ ...x, look, parts: presetParts(look || HELPER_LOOKS[0]) })); setTouched((t) => ({ ...t, look: true })); }
+        }}>
+        <Palette size={14} /> {editLook ? 'Done' : 'Design its own'}
+      </button>
+    </div>
+  );
+
   return (
     <section className="hlp-form" aria-label={editing ? `Edit ${editing.name}` : 'New helper'}>
       <div className="hlp-form__head">
         <h2>{editing ? `Edit ${editing.name}` : 'New helper'}</h2>
         <button type="button" className="hlp-icon" aria-label="Close" onClick={onDone}><X size={16} /></button>
       </div>
-      <div className="hlp-form__row">
-        <label className="hlp-field">
-          <span className="hlp-kicker">Name</span>
-          <input value={v.name} maxLength={24} dir="auto" placeholder={v.look || 'A name'} onChange={(e) => set('name', e.target.value)} />
-        </label>
-        <div className="hlp-field hlp-field--wide">
-          <span className="hlp-kicker">Character</span>
-          <div className="hlp-looks" role="radiogroup" aria-label="Character">
-            {HELPER_LOOKS.map((l) => (
-              <button key={l} type="button" role="radio" aria-checked={v.look === l && !v.parts} data-on={v.look === l && !v.parts ? 'true' : undefined} title={l}
-                className="hlp-pick" onClick={() => setV((x) => ({ ...x, look: l, parts: null }))}>
-                <HelperAvatar look={l} name={l} size={58} stand />
-                <span className="hlp-pick__name">{l}</span>
+      <label className="hlp-field">
+        <span className="hlp-kicker">{editing ? 'Its job' : 'What should it do?'}</span>
+        <textarea rows={editing ? 3 : 2} dir="auto" value={v.job} autoFocus={!editing}
+          placeholder="Say it the way you would to Hollo: “Zip, hunt flights to Athens in June under $250”"
+          onChange={(e) => setV((x) => ({ ...x, job: e.target.value }))} />
+      </label>
+      {!editing && !v.job.trim() && (
+        <div className="hlp-templates">
+          <span className="hlp-kicker">Or start from one of these</span>
+          <div className="hlp-templates__list">
+            {TEMPLATES.filter((t) => !taken.includes(t.look)).concat(TEMPLATES.filter((t) => taken.includes(t.look))).slice(0, 4).map((t) => (
+              <button key={t.title} type="button" className="hlp-template" onClick={() => setV((x) => ({ ...x, job: t.text }))}>
+                <HelperAvatar look={t.look} name={t.look} size={46} stand />
+                <span><b dir={rtl(t.title)}>{t.title}</b><small dir={rtl(t.text)}>{t.text}</small></span>
               </button>
             ))}
-            {v.parts && (
-              <button type="button" role="radio" aria-checked data-on="true" title="Its own character" className="hlp-pick" onClick={() => setEditLook(true)}>
-                <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={58} stand />
-                <span className="hlp-pick__name">Its own</span>
-              </button>
-            )}
-            <button type="button" role="radio" aria-checked={!v.look && !v.parts} data-on={!v.look && !v.parts ? 'true' : undefined} className="hlp-pick hlp-pick--none"
-              onClick={() => setV((x) => ({ ...x, look: '', parts: null }))}>
-              <span className="hlp-av hlp-av--stand hlp-pick__initial" style={{ width: 58, height: 58 }}><b>{(v.name.trim()[0] || 'A').toUpperCase()}</b></span>
-              <span className="hlp-pick__name">Initial</span>
-            </button>
-            <button type="button" className="hlp-btn hlp-btn--ghost hlp-looks__make" aria-expanded={editLook}
-              onClick={() => { setEditLook(!editLook); if (!v.parts) set('parts', presetParts(v.look || HELPER_LOOKS[0])); }}>
-              <Palette size={14} /> {editLook ? 'Done' : 'Make its own'}
-            </button>
-          </div>
-        </div>
-      </div>
-      {editLook && v.parts && (
-        <div className="hlp-editor">
-          <HelperAvatar look={v.look} lookParts={v.parts} name={v.name || '?'} size={104} className="hlp-editor__preview" stand />
-          <div className="hlp-editor__picker">
-            <CompanionPicker look={v.parts} onChange={(next) => set('parts', next)} />
           </div>
         </div>
       )}
-      <label className="hlp-field">
-        <span className="hlp-kicker">Its job, in your words</span>
-        <textarea rows={3} dir="auto" value={v.job} placeholder={`e.g. ${EXAMPLES[0]}`} onChange={(e) => set('job', e.target.value)} />
-      </label>
-      <div className="hlp-form__row">
-        <div className="hlp-field">
-          <span className="hlp-kicker">What it may read</span>
-          <div className="hlp-seg hlp-seg--two" role="radiogroup" aria-label="What it may read">
-            <button type="button" role="radio" aria-checked={v.reads === 'web'} data-on={v.reads === 'web' ? 'true' : undefined}
-              disabled={Boolean(editing && chatJob)} onClick={() => set('reads', 'web')}><Globe size={14} /> The web</button>
-            <button type="button" role="radio" aria-checked={v.reads === 'chats'} data-on={v.reads === 'chats' ? 'true' : undefined}
-              disabled={Boolean(editing && !chatJob)} onClick={() => setV((x) => ({ ...x, reads: 'chats', every: x.every === 360 ? 30 : x.every }))}><MessagesSquare size={14} /> Your chats</button>
+      {!editing && v.job.trim() && (
+        <div className="hlp-understood" aria-live="polite">
+          <HelperAvatar look={look} lookParts={parts || undefined} name={shownName} size={52} stand />
+          <div>
+            <span className="hlp-kicker">{state.assistantName || 'Hollo'} understood</span>
+            <p>
+              <b dir={rtl(shownName)}>{shownName}</b>
+              <span className="hlp-tag">{reads === 'chats' ? <><MessagesSquare size={12} /> {chats.length ? chatNames.join(', ') : 'your chats: which ones?'}</> : <><Globe size={12} /> the web</>}</span>
+              <span className="hlp-tag"><Clock size={12} /> {everyLabel(every).toLowerCase()}</span>
+              <span className="hlp-tag">{style.label.toLowerCase()}</span>
+            </p>
           </div>
-          {v.reads === 'chats' && <p className="hlp-muted hlp-private"><Lock size={12} /> Read on this computer by a local model only. Nothing from your chats leaves it.</p>}
         </div>
-        <label className="hlp-field">
-          <span className="hlp-kicker">Thinks with</span>
-          <select value={v.modelId} onChange={(e) => set('modelId', e.target.value)}>
-            <option value="">{v.reads === 'chats' ? 'Automatic (on this computer)' : 'Automatic (local first)'}</option>
-            {models.map((m) => <option key={m.id} value={m.id}>{m.displayName || m.modelName}{isLocal(m) ? ' · local' : ' · cloud'}</option>)}
-          </select>
-        </label>
-        {!editing && (
-          <label className="hlp-field">
-            <span className="hlp-kicker">Checks</span>
-            <select value={v.every} onChange={(e) => set('every', Number(e.target.value))}>
-              {EVERY.map((x) => <option key={x.minutes} value={x.minutes}>{x.label}</option>)}
-            </select>
-          </label>
-        )}
-      </div>
-      {v.reads === 'chats' && (
-        <div className="hlp-field hlp-chats">
-          <span className="hlp-kicker">Chats it reads · {v.chats.length}/{MAX_CHATS}</span>
-          {allChats.length === 0 ? (
-            <p className="hlp-muted">No chats to read yet. Turn on WhatsApp or Telegram in Settings → Privacy, then come back.</p>
-          ) : (
-            <>
-              <label className="hlp-chats__search"><Search size={14} /><input value={chatQuery} dir="auto" placeholder="Find a group or channel" onChange={(e) => setChatQuery(e.target.value)} /></label>
-              <ul className="hlp-chats__list">
-                {shownChats.map((c) => {
-                  const on = v.chats.includes(c.id);
-                  return (
-                    <li key={c.id}>
-                      <label className="hlp-check" data-on={on ? 'true' : undefined}>
-                        <input type="checkbox" checked={on} disabled={!on && v.chats.length >= MAX_CHATS} onChange={() => toggleChat(c.id)} />
-                        <span dir={rtl(c.name)}>{c.name}</span>
-                        <small>{c.source === 'telegram' ? (c.isChannel ? 'Telegram channel' : 'Telegram') : c.isGroup ? 'WhatsApp group' : 'WhatsApp'}</small>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
+      )}
+      {!editing && (
+        <button type="button" className="hlp-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          <ChevronDown size={14} style={{ transform: more ? 'rotate(180deg)' : undefined }} /> {more ? 'Fewer options' : 'More options: name, character, what it reads, model'}
+        </button>
+      )}
+      {more && (
+        <div className="hlp-options">
+          <div className="hlp-form__row">
+            <label className="hlp-field">
+              <span className="hlp-kicker">Name</span>
+              <input value={touched.name ? v.name : name} maxLength={24} dir="auto" placeholder={look || 'A name'} onChange={(e) => set('name', e.target.value)} />
+            </label>
+            <div className="hlp-field hlp-field--wide">
+              <span className="hlp-kicker">Character</span>
+              <div className="hlp-lookrow">
+                <HelperAvatar look={look} lookParts={parts || undefined} name={shownName} size={52} stand />
+                <span>{parts ? 'Its own design' : look || 'Just a letter'}</span>
+                <button type="button" className="hlp-btn hlp-btn--ghost" aria-expanded={pickLookOpen} onClick={() => setPickLookOpen(!pickLookOpen)}>{pickLookOpen ? 'Done' : 'Change'}</button>
+              </div>
+            </div>
+          </div>
+          {pickLookOpen && lookPicker}
+          {pickLookOpen && editLook && parts && (
+            <div className="hlp-editor">
+              <HelperAvatar look={look} lookParts={parts} name={shownName} size={104} className="hlp-editor__preview" stand />
+              <div className="hlp-editor__picker">
+                <CompanionPicker look={parts} onChange={(next) => set('parts', next)} />
+              </div>
+            </div>
           )}
+          <div className="hlp-form__row">
+            <div className="hlp-field">
+              <span className="hlp-kicker">What it may read</span>
+              <div className="hlp-seg hlp-seg--two" role="radiogroup" aria-label="What it may read">
+                <button type="button" role="radio" aria-checked={reads === 'web'} data-on={reads === 'web' ? 'true' : undefined}
+                  disabled={Boolean(editing && chatJob)} onClick={() => setReads('web')}><Globe size={14} /> The web</button>
+                <button type="button" role="radio" aria-checked={reads === 'chats'} data-on={reads === 'chats' ? 'true' : undefined}
+                  disabled={Boolean(editing && !chatJob)} onClick={() => setReads('chats')}><MessagesSquare size={14} /> Your chats</button>
+              </div>
+              {reads === 'chats' && <p className="hlp-muted hlp-private"><Lock size={12} /> Read on this computer by a local model only. Nothing from your chats leaves it.</p>}
+            </div>
+            <label className="hlp-field">
+              <span className="hlp-kicker">Thinks with</span>
+              <select value={v.modelId} onChange={(e) => set('modelId', e.target.value)}>
+                <option value="">{reads === 'chats' ? 'Automatic (on this computer)' : 'Automatic (local first)'}</option>
+                {models.map((m) => <option key={m.id} value={m.id}>{m.displayName || m.modelName}{isLocal(m) ? ' · local' : ' · cloud'}</option>)}
+              </select>
+            </label>
+            {!editing && (
+              <label className="hlp-field">
+                <span className="hlp-kicker">Checks</span>
+                <select value={every} onChange={(e) => set('every', Number(e.target.value))}>
+                  {(EVERY.some((x) => x.minutes === every) ? EVERY : [...EVERY, { label: everyLabel(every), minutes: every }]).map((x) => <option key={x.minutes} value={x.minutes}>{x.label}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+          {reads === 'chats' && (
+            <div className="hlp-field hlp-chats">
+              <span className="hlp-kicker">Chats it reads · {chats.length}/{MAX_CHATS}</span>
+              {allChats.length === 0 ? (
+                <p className="hlp-muted">No chats to read yet. Turn on WhatsApp or Telegram in Settings → Privacy, then come back.</p>
+              ) : (
+                <>
+                  <label className="hlp-chats__search"><Search size={14} /><input value={chatQuery} dir="auto" placeholder="Find a group or channel" onChange={(e) => setChatQuery(e.target.value)} /></label>
+                  <ul className="hlp-chats__list">
+                    {shownChats.map((c) => {
+                      const on = chats.includes(c.id);
+                      return (
+                        <li key={c.id}>
+                          <label className="hlp-check" data-on={on ? 'true' : undefined}>
+                            <input type="checkbox" checked={on} disabled={!on && chats.length >= MAX_CHATS} onChange={() => toggleChat(c.id)} />
+                            <span dir={rtl(c.name)}>{c.name}</span>
+                            <small>{c.source === 'telegram' ? (c.isChannel ? 'Telegram channel' : 'Telegram') : c.isGroup ? 'WhatsApp group' : 'WhatsApp'}</small>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+          <div className="hlp-field">
+            <span className="hlp-kicker">How it reports to {state.assistantName || 'Hollo'}</span>
+            <div className="hlp-seg" role="radiogroup">
+              {STYLES.map((s) => (
+                <button key={s.id} type="button" role="radio" aria-checked={reportStyle === s.id} data-on={reportStyle === s.id ? 'true' : undefined} onClick={() => set('reportStyle', s.id)}>{s.label}</button>
+              ))}
+            </div>
+            <p className="hlp-muted">{style.hint}</p>
+          </div>
         </div>
       )}
-      <div className="hlp-field">
-        <span className="hlp-kicker">How it reports to {state.assistantName || 'Hollo'}</span>
-        <div className="hlp-seg" role="radiogroup">
-          {STYLES.map((s) => (
-            <button key={s.id} type="button" role="radio" aria-checked={v.reportStyle === s.id} data-on={v.reportStyle === s.id ? 'true' : undefined} onClick={() => set('reportStyle', s.id)}>{s.label}</button>
-          ))}
-        </div>
-        <p className="hlp-muted">{style.hint}</p>
-      </div>
       {error && <p className="hlp-note" role="alert">{error}</p>}
       <div className="hlp-form__btns">
-        <button type="button" className="hlp-btn hlp-btn--pri" disabled={saving} onClick={() => void save()}>
-          {saving && <Loader2 size={14} className="animate-spin" />}{editing ? 'Save' : `Start ${v.name.trim() || v.look || 'helper'}`}
+        <button type="button" className="hlp-btn hlp-btn--pri" disabled={saving || !v.job.trim()} onClick={() => void save()}>
+          {saving && <Loader2 size={14} className="animate-spin" />}{editing ? 'Save' : `Start ${shownName}`}
         </button>
         <button type="button" className="hlp-btn hlp-btn--ghost" onClick={onDone}>Cancel</button>
       </div>

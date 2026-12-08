@@ -2,9 +2,9 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
   parseHelperIntent, addressedHelper, newHelper, pickLook, pickName, personaLines, addNote, shouldReport, reportLine,
-  helperStatusText, helpersListText, briefFacts, parseHelperPlan, fallbackRole,
+  helperStatusText, helpersListText, briefFacts, parseHelperPlan, fallbackRole, understandHelper,
 } = require('../dist-electron/engine/helpers');
-const { judgeSystem, parseVerdict, newWatch, parseWatchIntent } = require('../dist-electron/engine/watches');
+const { judgeSystem, parseVerdict, newWatch, parseWatchIntent, parseEvery } = require('../dist-electron/engine/watches');
 
 test('asking for a helper is understood, with its name and job, in Hebrew and English', () => {
   assert.deepEqual(parseHelperIntent('תיצור לי עוזר בשם זיפ שיעקוב אחרי טיסות לאתונה ביוני מתחת ל־900 ש״ח'),
@@ -183,4 +183,28 @@ test('a watch plan is written in the language of the request', () => {
   assert.equal(planInLanguage({ title: 'טיסות לאתונה ביוני', condition: 'מתחת ל-900 ש״ח', query: 'x' }, en), false);
   assert.equal(planInLanguage({ title: 'Flights TLV–Athens in June', condition: 'Round trip under 900 ILS', query: 'x' }, en), true);
   assert.equal(planInLanguage({ title: 'טיסות לאתונה', condition: 'מתחת ל-900 ש״ח', query: 'flights' }, 'תעקוב אחרי טיסות לאתונה'), true);
+});
+
+test('the New helper box understands one sentence: name, character, chats, how often, how it reports', () => {
+  const a = understandHelper('Create a helper called Zip to hunt flights to Athens in June under $250, every 3 hours, only when it finds one', parseEvery);
+  assert.equal(a.name, 'Zip');
+  assert.equal(a.look, 'Zip');
+  assert.equal(a.everyMinutes, 180);
+  assert.equal(a.reportStyle, 'found');
+  assert.equal(a.wantsChats, false);
+  assert.match(a.job, /^hunt flights to Athens/);
+  const b = understandHelper('עוזר בשם מוס שיקרא את קבוצת ההורים ויעדכן אותי בסיכום הבוקר', parseEvery);
+  assert.equal(b.name, 'מוס');
+  assert.equal(b.look, 'Moss');
+  assert.equal(b.wantsChats, true);
+  assert.equal(b.reportStyle, 'brief');
+  const c = understandHelper('Plum, watch the price of the Sony XM6 every day', parseEvery);
+  assert.equal(c.name, 'Plum');
+  assert.equal(c.job, 'watch the price of the Sony XM6 every day');
+  assert.equal(c.everyMinutes, 1440);
+  const d = understandHelper('Tell me when a new episode of my favourite podcast is out', parseEvery);
+  assert.equal(d.name, undefined);
+  assert.equal(d.look, undefined);
+  assert.equal(d.everyMinutes, undefined);
+  assert.equal(d.reportStyle, 'found');
 });
