@@ -1,5 +1,6 @@
 import { extensions } from '../extensions';
 import { phoneMayCall } from '../engine/phoneAccess';
+import { remoteIndexHtml } from './remoteIndex';
 import { isFreeOpenRouterModel } from '../engine/openrouterFree';
 import http from 'http';
 import fs from 'fs';
@@ -540,11 +541,8 @@ function serveIndex(res: http.ServerResponse): void {
     res.end('Hollo UI is not built yet — run npm run build on the computer.');
     return;
   }
-  html = html
-    .replace(/<meta name="viewport"[^>]*>/i, '')
-    .replace('<head>', `<head>${HEAD_META}`)
-    // the bridge must run before the app: the built page preloads its entry and starts it from the splash
-    .replace(/<link rel="modulepreload"|<script type="module"/i, (tag) => `<script src="/orion-remote.js"></script>${tag}`);
+  // The bridge must run before the app: it goes first in <head> (see remoteIndex.ts)
+  html = remoteIndexHtml(html, HEAD_META);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(html);
 }

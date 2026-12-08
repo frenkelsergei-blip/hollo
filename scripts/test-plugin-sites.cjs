@@ -69,3 +69,21 @@ test('plugin storage is saved to its own file', () => {
   assert.ok(fs.existsSync(path.join(dir, 'my-teams.json')));
   assert.equal(pluginStorageOp(dir, 'my-teams', { op: 'nope' }).ok, false);
 });
+
+test('the phone page gets the bridge first in <head>, never inside a script', () => {
+  const { remoteIndexHtml, REMOTE_BRIDGE_TAG } = require('../dist-electron/remote/remoteIndex');
+  const built = '<!doctype html><html><head><meta name="viewport" content="x"><script>/* loads through <link rel="modulepreload"> */ var a = 1;</script><link rel="modulepreload" href="/a.js"></head><body></body></html>';
+  const out = remoteIndexHtml(built, '<meta name="theme-color">');
+  assert.ok(out.startsWith(`<!doctype html><html><head><meta name="theme-color">${REMOTE_BRIDGE_TAG}<script>`));
+  assert.equal(out.split(REMOTE_BRIDGE_TAG).length, 2, 'injected once');
+  assert.ok(!/name="viewport"/.test(out), "the computer's viewport tag is replaced");
+  const fs = require('fs');
+  const path = require('path');
+  const real = path.join(__dirname, '../dist/index.html');
+  if (fs.existsSync(real)) {
+    const page = remoteIndexHtml(fs.readFileSync(real, 'utf8'), '');
+    const at = page.indexOf(REMOTE_BRIDGE_TAG);
+    const before = page.slice(0, at);
+    assert.equal((before.match(/<script\b/gi) || []).length, (before.match(/<\/script>/gi) || []).length, 'not inside a script');
+  }
+});
