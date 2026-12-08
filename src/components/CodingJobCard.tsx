@@ -30,7 +30,7 @@ function elapsed(from: number, to = Date.now()): string {
 }
 
 /** A coding job as it happens: what it is doing now, then its summary, the changes and what's next. */
-export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({ job, compact }) => {
+export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean; /** Make a Space: what it made, without the agent's brief, branch and diff */ tidy?: boolean }> = ({ job, compact, tidy }) => {
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -58,17 +58,17 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
 
   const st = STATUS[job.status];
   const Icon = st.icon;
-  const steps = job.steps.filter((s) => s.kind !== 'text' || live).slice(compact ? -3 : -6);
+  const steps = tidy && !live ? [] : job.steps.filter((s) => s.kind !== 'text' || live).slice(compact || tidy ? -3 : -6);
   const canContinue = !live && (job.status === 'done' || job.status === 'stopped' || job.status === 'error');
 
   return (
-    <div className="job-card" data-tone={st.tone}>
+    <div className="job-card" data-tone={st.tone} data-tidy={tidy ? 'true' : undefined}>
       <div className="job-card__head">
         <span className="job-card__glyph" aria-hidden><Icon size={15} strokeWidth={1.8} className={live ? 'animate-spin' : undefined} /></span>
         <div className="job-card__title">
-          <strong>{TOOL_NAME[job.tool]} · {job.project}</strong>
+          <strong>{tidy ? `${live ? 'Building with' : job.status === 'done' ? 'Built by' : st.label + ' ·'} ${TOOL_NAME[job.tool]}` : `${TOOL_NAME[job.tool]} · ${job.project}`}</strong>
           <small>
-            {st.label} · {elapsed(job.startedAt, job.endedAt || Date.now())}
+            {tidy ? '' : `${st.label} · `}{elapsed(job.startedAt, job.endedAt || Date.now())}
             {typeof job.costUsd === 'number' && job.costUsd > 0 ? ` · $${job.costUsd.toFixed(2)}` : ''}
             {job.turns > 1 ? ` · ${job.turns} rounds` : ''}
           </small>
@@ -79,8 +79,8 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
           </Button>
         )}
       </div>
-      <p className="job-card__task" dir="auto">{job.task.length > 220 ? `${job.task.slice(0, 220)}…` : job.task}</p>
-      {job.branch && (
+      {!tidy && <p className="job-card__task" dir="auto">{job.task.length > 220 ? `${job.task.slice(0, 220)}…` : job.task}</p>}
+      {job.branch && !tidy && (
         <div className="job-card__branch"><GitBranch size={12} /> <code>{job.branch}</code></div>
       )}
       {steps.length > 0 && (
@@ -93,7 +93,7 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
       {job.summary && !live && (
         <div className="job-card__summary" dir="auto"><MarkdownText content={job.summary} /></div>
       )}
-      {job.changes && !live && <pre className="job-card__changes orion-scroll">{job.changes}</pre>}
+      {job.changes && !live && !tidy && <pre className="job-card__changes orion-scroll">{job.changes}</pre>}
       {job.project === 'Plugin workshop' && job.status === 'done' && <BuiltPlugins jobId={job.id} />}
       {canContinue && (
         <form className="job-card__reply" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) void run('continue_job', { jobId: job.id, message: reply }); }}>
@@ -101,7 +101,7 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
           <Button size="sm" variant="primary" type="submit" disabled={busy !== null || !reply.trim()} icon={busy === 'continue_job' ? <Loader2 size={12} className="animate-spin" /> : <CornerDownLeft size={12} />}>
             Continue
           </Button>
-          {job.branch && !compact && (
+          {job.branch && !compact && !tidy && (
             <Button size="sm" variant="ghost" type="button" disabled={busy !== null} title="Removes the job’s folder. The branch and its commits stay." onClick={() => run('remove_worktree', { jobId: job.id })} icon={<FolderMinus size={12} />}>
               Clean up
             </Button>
@@ -112,6 +112,12 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean }> = ({
     </div>
   );
 };
+
+/** "Calls x.com only, and only with the 19 actions above (GET /a, GET /b…)." without the list of paths:
+ *  the paths are in the file (Show the file), and a long list of them buries the card. */
+export function briefAccess(line: string | undefined): string {
+  return (line || '').replace(/\s*\((?:GET|POST|PUT|PATCH|DELETE)\s[^]*\)\.?$/, '.');
+}
 
 /**
  * What a plugin build made, right on its card (in the chat and on the Make your own page): what it
@@ -177,7 +183,7 @@ const BuiltPlugins: React.FC<{ jobId: string }> = ({ jobId }) => {
             <ul>
               {review.adds.filter((a) => !a.startsWith('Chat action')).slice(0, 3).map((a) => <li key={a}>{a}</li>)}
               {plugin.http && <li>{plugin.http.actions.length} chat {plugin.http.actions.length === 1 ? 'action' : 'actions'}</li>}
-              <li>{review.access[0]}</li>
+              <li>{briefAccess(review.access[0])}</li>
             </ul>
             <div className="job-card__plugin-actions">
               {done ? (

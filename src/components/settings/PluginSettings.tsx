@@ -453,9 +453,14 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
           {review && review.from !== 'catalog' ? (
             <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />
           ) : (
-            <Panel title="Make a Space" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is added; it then shows under Spaces.">
+            only === 'own' ? (
+              // On the Spaces page, whose header already says what this is
               <PluginWizard state={state} phone={phone} onInstalled={installed_} onNavigate={onNavigate} />
-            </Panel>
+            ) : (
+              <Panel title="Make a Space" description="Answer three questions and Hollo makes it. You see what it adds and reaches before anything is added; it then shows under Spaces.">
+                <PluginWizard state={state} phone={phone} onInstalled={installed_} onNavigate={onNavigate} />
+              </Panel>
+            )
           )}
           {!phone && (
             <div className="pm-quiet">
