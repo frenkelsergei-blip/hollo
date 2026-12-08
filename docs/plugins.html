@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="day" data-palette="ember">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extending Hollo · Hollo</title>
+<meta name="description" content="Manifests, the Add plugin wizard, MCP servers and extensions: every way to make it yours.">
+<meta name="theme-color" content="#d5603b">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<!-- Made from PLUGINS.md by site/build-docs.mjs: edit the Markdown, then run it again. -->
+<script>
+  (function () {
+    var r = document.documentElement, saved = null, pal = null;
+    r.classList.add('js');
+    try { saved = localStorage.getItem('hollo-site-theme'); pal = localStorage.getItem('hollo-site-palette'); } catch (e) {}
+    r.dataset.theme = (saved ? saved === 'night' : window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'day';
+    r.dataset.palette = /^(ember|rose|dusk|sage|ocean)$/.test(pal || '') ? pal : 'ember';
+  })();
+</script>
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body class="doc-page">
+<div class="topbar">
+  <div class="wrap">
+    <nav class="nav">
+      <a class="brand" href="./" aria-label="Hollo home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg><span class="wm">Hollo<i>.</i></span></a>
+      <div class="nav-links">
+        <a href="./#features">Features</a>
+        <a href="./#plugins">Plugins</a>
+        <a href="guide.html">Guide</a>
+        <a href="plugins.html" aria-current="page">Build</a>
+        <a class="keep gh" href="https://github.com/frenkelsergei-blip/hollo" aria-label="Hollo on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg><span>GitHub</span></a>
+        <span class="swatches" role="group" aria-label="Background colour"><button type="button" data-pal="ember" aria-label="Ember background" title="Ember" style="--sw: linear-gradient(160deg,#d5603b,#f19466 55%,#fbe1c8)"></button><button type="button" data-pal="rose" aria-label="Rose background" title="Rose" style="--sw: linear-gradient(160deg,#b3334a,#e4776f 55%,#fbe2d8)"></button><button type="button" data-pal="dusk" aria-label="Dusk background" title="Dusk" style="--sw: linear-gradient(160deg,#3d2b6e,#bb5c80 55%,#fde1ca)"></button><button type="button" data-pal="sage" aria-label="Sage background" title="Sage" style="--sw: linear-gradient(160deg,#355c45,#6e9a72 55%,#eaf1de)"></button><button type="button" data-pal="ocean" aria-label="Ocean background" title="Ocean" style="--sw: linear-gradient(160deg,#1c4774,#4a86b4 55%,#e3eff8)"></button></span>
+        <button class="chip-btn" type="button" id="theme" aria-label="Switch between day and night">
+          <span class="theme-ico" aria-hidden="true"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+          <span class="lbl" id="theme-label">Night</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+</div>
+
+<header class="doc-head on-grad">
+  <div class="wrap">
+    <div class="eyebrow rv">Plugin guide</div>
+    <h1 class="words">Extending <span class="wm">Hollo<i>.</i></span></h1>
+    <p class="lede rv" style="--i:2">Hollo is a small core plus plugins. The core is what everyone uses: the companion and chat, the Brain, voice, model routing, Settings and the connector layer. Everything else is a plugin you turn on, and a plugin whose source isn't connected stays out of sight.</p>
+    <div class="cta rv" style="--i:3">
+      <a class="btn btn-glass" href="guide.html">User guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      <a class="btn btn-glass" href="https://github.com/frenkelsergei-blip/hollo/blob/main/docs/PLUGINS.md" target="_blank" rel="noopener">Edit on GitHub</a>
+    </div>
+  </div>
+  <div class="hills small" aria-hidden="true">
+    <svg class="h1" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M0 120V58C190 22 380 18 560 44S900 92 1100 60 1350 26 1440 40V120Z"/></svg>
+    <svg class="h3" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M0 120V88C260 66 520 70 760 86S1200 104 1440 80V120Z"/></svg>
+  </div>
+</header>
+
+<div class="doc wrap">
+  <aside class="toc" aria-label="On this page">
+    <div class="toc-in">
+      <b>On this page</b>
+      <ol><li><a href="#1-plugin-manifests"><span>1</span>Plugin manifests</a></li><li><a href="#2-the-add-plugin-wizard"><span>2</span>The Add plugin wizard</a></li><li><a href="#3-mcp-servers"><span>3</span>MCP servers</a></li><li><a href="#4-extensions-for-your-own-build"><span>4</span>Extensions for your own build</a></li><li><a href="#5-how-plugins-appear-and-hide"><span>5</span>How plugins appear and hide</a></li><li><a href="#6-built-in-connectors"><span>6</span>Built-in connectors</a></li><li><a href="#7-remote-access-for-plugins-tailscale"><span>7</span>Remote access for plugins (Tailscale)</a></li><li><a href="#8-idea-character-plugins"><span>8</span>Idea: character plugins</a></li></ol>
+    </div>
+  </aside>
+  <article class="prose">
+<p>There are four ways to add to Hollo, from the lightest to the most powerful:</p>
+<div class="table"><table><thead><tr><th>Way</th><th>You write</th><th>Good for</th><th>Runs code?</th></tr></thead><tbody><tr><td><a href="#1-plugin-manifests">A plugin manifest</a></td><td>One <code>plugin.json</code></td><td>Discover topics; actions on one web API</td><td>No</td></tr><tr><td><a href="#2-the-add-plugin-wizard">The Add plugin wizard</a></td><td>A sentence</td><td>The same, written for you</td><td>No</td></tr><tr><td><a href="#3-mcp-servers">An MCP server</a></td><td>Nothing (use an existing server) or a server in any language</td><td>Tools from the MCP ecosystem: GitHub, files, databases, browsers</td><td>Yes, as its own process</td></tr><tr><td><a href="#4-extensions-for-your-own-build">An extension</a></td><td>TypeScript and React inside your fork</td><td>Screens, dashboard cards, background work, your own connector</td><td>Yes, inside the app</td></tr></tbody></table></div>
+<h2 id="1-plugin-manifests"><a class="anchor" href="#1-plugin-manifests" aria-hidden="true">#</a><span class="num">1</span>Plugin manifests</h2>
+<p>A plugin you add is a folder in <code>~/.hollo/plugins</code> with a <code>plugin.json</code> inside:</p>
+<pre><code>~/.hollo/plugins/
+  hacker-news/
+    plugin.json</code></pre>
+<p>(<code>%USERPROFILE%\.hollo\plugins</code> on Windows.) The folder is outside the app, so updates never touch it. Settings → Plugins → <strong>Open folder</strong> opens it, and <strong>Reload</strong> reads it again.</p>
+<h3 id="a-complete-example"><a class="anchor" href="#a-complete-example" aria-hidden="true">#</a>A complete example</h3>
+<p>This is <a href="examples/plugins/hacker-news/plugin.json">docs/examples/plugins/hacker-news/plugin.json</a>:</p>
+<pre data-lang="json"><code>{
+  &quot;apiVersion&quot;: 1,
+  &quot;id&quot;: &quot;hacker-news&quot;,
+  &quot;name&quot;: &quot;Hacker News&quot;,
+  &quot;description&quot;: &quot;Search Hacker News from chat, and add startup and programming stories to Discover.&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;discoverTopics&quot;: [
+    &quot;Startups&quot;,
+    { &quot;label&quot;: &quot;Programming&quot;, &quot;query&quot;: &quot;programming language release OR open source project&quot;, &quot;terms&quot;: [&quot;programming&quot;, &quot;rust&quot;, &quot;python&quot;, &quot;typescript&quot;, &quot;open source&quot;] }
+  ],
+  &quot;http&quot;: {
+    &quot;baseUrl&quot;: &quot;https://hn.algolia.com/api/v1&quot;,
+    &quot;healthEndpoint&quot;: &quot;/search?query=test&amp;hitsPerPage=1&quot;,
+    &quot;actions&quot;: [
+      {
+        &quot;name&quot;: &quot;search&quot;,
+        &quot;description&quot;: &quot;Search Hacker News stories by words; returns titles, links, points and comment counts&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;path&quot;: &quot;/search&quot;,
+        &quot;paramsSchema&quot;: { &quot;query&quot;: &quot;string&quot;, &quot;tags&quot;: &quot;string? (story, comment, ask_hn, show_hn)&quot; }
+      },
+      {
+        &quot;name&quot;: &quot;front_page&quot;,
+        &quot;description&quot;: &quot;The stories on the Hacker News front page right now&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;path&quot;: &quot;/search?tags=front_page&quot;
+      }
+    ]
+  }
+}</code></pre>
+<p>Try it:</p>
+<pre data-lang="bash"><code>mkdir -p ~/.hollo/plugins
+cp -R docs/examples/plugins/hacker-news ~/.hollo/plugins/</code></pre>
+<p>Then Settings → Plugins → <strong>Reload</strong>, and turn <strong>Hacker News</strong> on. Ask &quot;what's on the Hacker News front page?&quot;. Hollo shows the call it wants to make and waits for your OK.</p>
+<h3 id="fields"><a class="anchor" href="#fields" aria-hidden="true">#</a>Fields</h3>
+<div class="table"><table><thead><tr><th>Field</th><th>Required</th><th>What it is</th></tr></thead><tbody><tr><td><code>apiVersion</code></td><td>yes</td><td>The plugin API it was written for. Today: <code>1</code>.</td></tr><tr><td><code>id</code></td><td>yes</td><td>Lowercase letters, digits and dashes, 2 to 41 characters. Must not clash with a built-in plugin.</td></tr><tr><td><code>name</code></td><td>yes</td><td>Shown in Settings and in chat</td></tr><tr><td><code>description</code></td><td></td><td>One or two sentences; the model reads it too</td></tr><tr><td><code>version</code></td><td></td><td>Your plugin's own version</td></tr><tr><td><code>discoverTopics</code></td><td>one of these two</td><td>Up to 12 topics for Discover: a known topic name (<code>&quot;Startups&quot;</code>, <code>&quot;Tech&quot;</code>) or <code>{ &quot;label&quot;, &quot;query&quot;, &quot;terms&quot; }</code> with a search of its own. <code>terms</code> are words that mark a story as on-topic.</td></tr><tr><td><code>http</code></td><td>one of these two</td><td>Actions on one web API (below)</td></tr></tbody></table></div>
+<h3 id="http-actions"><a class="anchor" href="#http-actions" aria-hidden="true">#</a>HTTP actions</h3>
+<div class="table"><table><thead><tr><th>Field</th><th>What it is</th></tr></thead><tbody><tr><td><code>http.baseUrl</code></td><td>The one site the plugin may call (<code>https://…</code> or <code>http://…</code>). Leave it out for a service whose address differs per user (for example one on your own network); the user then enters the address in Connections.</td></tr><tr><td><code>http.healthEndpoint</code></td><td>A path checked by the Test button and the status dot</td></tr><tr><td><code>http.headers</code></td><td>Extra headers. Secrets are refused here: <code>Authorization</code>, <code>Cookie</code>, <code>X-API-Key</code></td></tr><tr><td><code>http.actions[]</code></td><td>Up to 20 actions</td></tr><tr><td><code>…name</code></td><td>Lowercase letters, digits and <code>_</code></td></tr><tr><td><code>…description</code></td><td>What it does and what it returns. Write it for the model: this is how it decides to use the action.</td></tr><tr><td><code>…method</code></td><td><code>GET</code>, <code>POST</code>, <code>PUT</code> or <code>DELETE</code> (default <code>POST</code>)</td></tr><tr><td><code>…path</code></td><td>A path on the site, like <code>/search</code>. Never a full address, <code>//</code> or <code>..</code>.</td></tr><tr><td><code>…paramsSchema</code></td><td>The parameters, by name, with a short type hint (<code>&quot;string&quot;</code>, <code>&quot;number?&quot;</code>, <code>&quot;string? (a, b, c)&quot;</code>). <code>GET</code> sends them in the query string; other methods send them as a JSON body.</td></tr></tbody></table></div>
+<p><strong>Keys.</strong> A plugin with HTTP actions gets a settings card in Connections, with an <strong>API key / token</strong> field. The key is kept with your other keys and sent as <code>Authorization: Bearer &lt;key&gt;</code>. It never goes in <code>plugin.json</code>, so a plugin file is always safe to share.</p>
+<h3 id="what-a-plugin-you-add-cant-do"><a class="anchor" href="#what-a-plugin-you-add-cant-do" aria-hidden="true">#</a>What a plugin you add can't do</h3>
+<p>It can't add screens, dashboard cards or phone methods, use other connectors, call any site but its own, or run code. Those parts of a manifest are ignored, and Settings says which were left out. A plugin that breaks a rule (a secret in a header, a path off its site, an <code>apiVersion</code> newer than the app) is listed with the reason and not loaded.</p>
+<p>It also starts <strong>turned off</strong>, and every one of its actions waits for your OK in chat.</p>
+<h3 id="versioning"><a class="anchor" href="#versioning" aria-hidden="true">#</a>Versioning</h3>
+<p>The core supports the current plugin API and the one before it, so a plugin written today keeps working while Hollo moves on. The older connector-only format (<code>id</code>, <code>name</code>, <code>baseUrl</code>, <code>actions</code>, no <code>apiVersion</code>) still loads.</p>
+<h3 id="sharing-a-plugin"><a class="anchor" href="#sharing-a-plugin" aria-hidden="true">#</a>Sharing a plugin</h3>
+<p>Send the <code>plugin.json</code>. The receiver uses Settings → Plugins → <strong>Install from file</strong>, which shows the same review as the wizard. Ready-made plugins can also go in the catalog (<code>electron/engine/pluginCatalog.ts</code>): open a pull request.</p>
+<h2 id="2-the-add-plugin-wizard"><a class="anchor" href="#2-the-add-plugin-wizard" aria-hidden="true">#</a><span class="num">2</span>The Add plugin wizard</h2>
+<p>Settings → Plugins → <strong>Add plugin</strong>:</p>
+<ol><li>Describe what you want: &quot;show Premier League results in Discover&quot;, &quot;look up words in the Free Dictionary API&quot;.</li><li>The AI on your computer (a local model first; a cloud model only if your routing allows it) writes the manifest.</li><li>A review shows what the plugin adds, which site it may call with which actions, and the file itself, which you can edit. The review updates as you type.</li><li>Nothing is installed until you press <strong>Install</strong>, and the plugin starts off.</li></ol>
+<h3 id="built-by-a-coding-agent"><a class="anchor" href="#built-by-a-coding-agent" aria-hidden="true">#</a>Built by a coding agent</h3>
+<p>Help → <strong>Build a plugin</strong> → <em>Build it with a coding agent</em> starts a coding job (Claude Code, Codex, Antigravity or a local model) in the plugin workshop, a git repository at <code>~/.hollo/plugin-workshop</code> with the instructions in <code>WORKSHOP.md</code>. The agent writes either <code>plugins/&lt;id&gt;/plugin.json</code> or, when the plugin needs code, a dependency-free MCP server in <code>servers/&lt;id&gt;/</code> with an <code>mcp.json</code> (<code>name</code>, <code>description</code>, <code>entry</code>, <code>env</code>). Hollo shows the result: a plugin file opens the same review as above; a server is copied to <code>~/.hollo/mcp-servers/&lt;id&gt;</code> and added under Connections → MCP servers, run by the Node.js inside Hollo (so nothing else needs installing, on macOS or Windows). Keys it needs are filled in there.</p>
+<h2 id="3-mcp-servers"><a class="anchor" href="#3-mcp-servers" aria-hidden="true">#</a><span class="num">3</span>MCP servers</h2>
+<p><a href="https://modelcontextprotocol.io" target="_blank" rel="noopener">Model Context Protocol</a> servers give Hollo tools from a large ecosystem. Connections → <strong>Add MCP server</strong>:</p>
+<div class="table"><table><thead><tr><th>Transport</th><th>You enter</th><th>Example</th></tr></thead><tbody><tr><td>stdio</td><td>A command and its arguments, plus environment variables for keys</td><td><code>npx -y @modelcontextprotocol/server-github</code> with <code>GITHUB_PERSONAL_ACCESS_TOKEN</code></td></tr><tr><td>HTTP</td><td>A URL, plus headers for keys</td><td><code>http://localhost:3000/mcp</code></td></tr></tbody></table></div>
+<p>Hollo starts the server, lists its tools (<code>tools/list</code>) and offers them to the model as actions. Each call (<code>tools/call</code>) waits for your OK. Commands are found on macOS and Windows alike (npm's <code>.cmd</code> shims included). Keys in environment variables and headers are kept with your other keys.</p>
+<p>To write your own server, use one of the official SDKs (TypeScript, Python and others) and add it as above.</p>
+<h2 id="4-extensions-for-your-own-build"><a class="anchor" href="#4-extensions-for-your-own-build" aria-hidden="true">#</a><span class="num">4</span>Extensions for your own build</h2>
+<p>Extensions are for features that need more than a manifest and ship inside a particular build: your own screens and dashboard cards, a connector with its own logic, background work, extra chat context. A fork can keep private features this way, next to the public code but never in it.</p>
+<p>They live in two folders that git ignores:</p>
+<pre><code>electron/personal/index.ts   exports  extensions: HolloExtension[]   (main process)
+src/personal/index.tsx       exports  extensions: RendererExtension[] (interface)</code></pre>
+<p>Both are optional. Without them the app works as published; with them, the build picks them up on its own (the main process loads <code>./personal</code> if it is there, and the interface uses an optional <code>import.meta.glob</code>).</p>
+<h3 id="main-process-electronextensionsts"><a class="anchor" href="#main-process-electronextensionsts" aria-hidden="true">#</a>Main process (<code>electron/extensions.ts</code>)</h3>
+<p>An extension can bring, among others:</p>
+<div class="table"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody><tr><td><code>connectors</code></td><td>Connectors with their own actions, health check and settings (see <code>electron/connectors/types.ts</code>)</td></tr><tr><td><code>plugins</code></td><td>Plugin manifests, so its features appear in Settings → Plugins and hide when off</td></tr><tr><td><code>connectorDefaults</code>, <code>stateDefaults</code></td><td>First-run settings and extra saved state</td></tr><tr><td><code>classifierRules</code></td><td>Words that route a request to one of its connectors</td></tr><tr><td><code>myDay</code></td><td>Your day (events and open tasks), used by the morning brief, routines and the Today card</td></tr><tr><td><code>chatContext</code></td><td>A live context block for a chat turn</td></tr><tr><td><code>widgetData</code></td><td>Data for its dashboard cards</td></tr><tr><td><code>memorySources</code></td><td>Sources whose facts go into the Brain</td></tr><tr><td><code>assistantAliases</code>, <code>sttFixes</code></td><td>Other spellings of the assistant's name (<code>{ nova: ['נובה'] }</code>) and fixes for words speech recognition mishears</td></tr><tr><td><code>phone</code></td><td>What a paired phone may read and do for it</td></tr><tr><td><code>start(host)</code> / <code>stop()</code></td><td>Background work. <code>host</code> can notify, broadcast state, run connector actions, and <code>handle(name, fn)</code> an IPC call that the interface makes with <code>window.hollo.invokeExtension(name, …)</code></td></tr></tbody></table></div>
+<h3 id="interface-srcextensionsts"><a class="anchor" href="#interface-srcextensionsts" aria-hidden="true">#</a>Interface (<code>src/extensions.ts</code>)</h3>
+<div class="table"><table><thead><tr><th>Field</th><th>What it does</th></tr></thead><tbody><tr><td><code>screens</code></td><td>Screens with a <code>view</code> id (<code>ext:&lt;name&gt;</code>), label, icon, and whether they are a panel tab</td></tr><tr><td><code>widgets</code></td><td>Dashboard cards: title, icon, default size, and a React component</td></tr><tr><td><code>connectorLooks</code>, <code>sourceLabels</code></td><td>How its connectors look in Connections and how its sources are named</td></tr><tr><td><code>calendarEvents</code></td><td>Events for nudges and the day banner</td></tr></tbody></table></div>
+<p>Dashboard cards can use the shared kit in <code>src/components/dashboard/kit.tsx</code> (<code>useWidgetData</code>, <code>Row</code>, <code>Glyph</code>, <code>Figure</code> and more) so they match the rest of the app.</p>
+<p>Before publishing a fork, <code>node scripts/export-public.mjs &lt;folder&gt;</code> copies only the files git tracks, leaves out both private folders, and checks the copy for keys and private names.</p>
+<h2 id="5-how-plugins-appear-and-hide"><a class="anchor" href="#5-how-plugins-appear-and-hide" aria-hidden="true">#</a><span class="num">5</span>How plugins appear and hide</h2>
+<p>Each plugin has two states, and both must be true for it to appear:</p>
+<ul><li><strong>Enabled</strong>: your choice in Settings → Plugins (the default comes from the manifest).</li><li><strong>Available</strong>: what it needs is connected (<code>requires</code>: any one connector or message source), and it supports this operating system (<code>platforms</code>, for example <code>[&quot;darwin&quot;]</code>).</li></ul>
+<p>A plugin that is enabled but not available is listed with what it is waiting for. A plugin for another operating system isn't listed at all. Turning a plugin off hides its screens, cards and tabs and keeps its data.</p>
+<p>Built-in plugins (<code>electron/engine/plugins.ts</code>) use the full manifest, which also has <code>nav</code> (screens), <code>widgets</code>, <code>connectors</code>, <code>actions</code> (single actions of a shared connector) and <code>phoneMethods</code>.</p>
+<h2 id="6-built-in-connectors"><a class="anchor" href="#6-built-in-connectors" aria-hidden="true">#</a><span class="num">6</span>Built-in connectors</h2>
+<p>Connectors are how Hollo acts. Each one has settings, a health check, and actions with a permission level: <strong>read</strong> runs freely, <strong>write</strong>, <strong>send</strong> and <strong>destructive</strong> wait for your OK.</p>
+<p>The built-in ones are in <code>electron/connectors/builtin/</code>: computer control, weather, web search, feeds (YouTube, X, podcasts, news), music, email (SMTP), Google Calendar and Gmail, Home Assistant, Telegram, WhatsApp, Projects and the MCP bridge. A new built-in connector implements <code>HolloConnector</code> from <code>electron/connectors/types.ts</code>:</p>
+<pre data-lang="ts"><code>export const myConnector: HolloConnector = {
+  id: 'my_service',
+  name: 'My service',
+  category: 'custom',
+  tier: 'official',
+  description: 'What it does, for Connections and for the model.',
+  configSchema: [{ key: 'apiKey', label: 'API key', type: 'password', required: true }],
+  actions: [{ name: 'lookup', permission: 'read', description: 'Look something up', paramsSchema: { query: 'string' } }],
+  async healthCheck(config) {
+    return config.apiKey ? { status: 'online', detail: 'Ready' } : { status: 'configured', detail: 'Add a key' };
+  },
+  async execute(action, params, config) {
+    // …call the service…
+    return { ok: true, summary: 'Found 3 results', data: [] };
+  },
+};</code></pre>
+<p>Register it in <code>electron/connectors/registry.ts</code>. Keep platform differences in <code>electron/platform.ts</code>, and hide actions that can't work on an operating system instead of letting them fail.</p>
+<h2 id="7-remote-access-for-plugins-tailscale"><a class="anchor" href="#7-remote-access-for-plugins-tailscale" aria-hidden="true">#</a><span class="num">7</span>Remote access for plugins (Tailscale)</h2>
+<p>Everything a plugin adds works from a paired phone too, through Hollo's own phone server, over home Wi-Fi or anywhere with <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a> (see the <a href="guide.html#10-hollo-on-your-phone">user guide</a>). A few points for authors:</p>
+<ul><li>The phone calls the same handlers as the desktop, but only those on the phone allowlist (<code>electron/engine/phoneAccess.ts</code>). A built-in plugin adds its own with <code>phoneMethods</code>; an extension with <code>phone</code>.</li><li>From the phone, every write waits for your OK, and keys are never sent.</li><li>A plugin whose service runs on your home network can use its local address in <code>baseUrl</code>, since the request is made by the computer, not the phone. For a service on another machine in your tailnet, use its Tailscale name (<code>http://nas.&lt;tailnet&gt;.ts.net:8080</code>).</li><li>Features that only work on the computer should be hidden on the phone (the interface knows it is on a phone through the bridge).</li></ul>
+<h2 id="8-idea-character-plugins"><a class="anchor" href="#8-idea-character-plugins" aria-hidden="true">#</a><span class="num">8</span>Idea: character plugins</h2>
+<p><em>A proposal, not built yet.</em> Characters could become plugins too, so anyone can add a companion:</p>
+<pre data-lang="json"><code>{
+  &quot;apiVersion&quot;: 2,
+  &quot;id&quot;: &quot;fox-companion&quot;,
+  &quot;name&quot;: &quot;Fox&quot;,
+  &quot;character&quot;: {
+    &quot;base&quot;: &quot;egg&quot;,
+    &quot;color&quot;: &quot;#e8823a&quot;,
+    &quot;ears&quot;: &quot;fox&quot;,
+    &quot;markings&quot;: &quot;belly&quot;,
+    &quot;accessories&quot;: [&quot;scarf&quot;],
+    &quot;portrait&quot;: &quot;portrait.png&quot;,
+    &quot;voice&quot;: { &quot;en&quot;: &quot;en-US-AvaNeural&quot;, &quot;he&quot;: &quot;he-IL-HilaNeural&quot; },
+    &quot;greetings&quot;: [&quot;Hey you!&quot;, &quot;Back again?&quot;],
+    &quot;personality&quot;: &quot;Curious and a little mischievous.&quot;
+  }
+}</code></pre>
+<ul><li><strong>Without code</strong>: a look built from the parts the 3D companion already has (shapes, colours, ears, materials, markings, eyes, hats and neckwear), plus a portrait, a default voice, greetings and a personality line.</li><li><strong>With a model</strong>: an optional glTF file with the same named animations (idle, listening, thinking, speaking) for a character that isn't built from the shared parts.</li><li>They would appear in Settings → Appearance next to the built-in seven, and could be shared as a file like any plugin.</li></ul>
+    <nav class="next">
+      <a href="guide.html"><small>Next</small><b>User guide</b><span>Everything from the first launch to your phone, plugins and settings.</span></a>
+      <a href="./"><small>Back to</small><b>The home page</b><span>Meet the cast, a day with your companion, and what's new.</span></a>
+    </nav>
+  </article>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span><span class="wm">Hollo<i>.</i></span> Open-source personal AI companion · MIT license</span>
+    <span class="links"><a href="guide.html">Guide</a><a href="plugins.html">Plugins</a><a href="https://github.com/frenkelsergei-blip/hollo">GitHub</a></span>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>
