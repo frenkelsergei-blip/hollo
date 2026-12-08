@@ -20,6 +20,7 @@ import { whatsappSelfConnector } from './builtin/whatsappSelf';
 import { watchesConnector } from './builtin/watches';
 import { spacesConnector } from './builtin/spaces';
 import { helpersConnector } from './builtin/helpers';
+import { remindersConnector } from './builtin/reminders';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -29,6 +30,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   weatherConnector,
   macSystemConnector,
   watchesConnector,
+  remindersConnector,
   spacesConnector,
   helpersConnector,
   // Official universal plugins (opt-in)
@@ -53,6 +55,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   weather: 'core',
   mac_system: 'core',
   watches: 'core',
+  reminders: 'core',
   spaces: 'core',
   helpers: 'core',
   projects: 'official',

@@ -117,6 +117,7 @@ import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBr
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
+import { startReminders, stopReminders } from './engine/reminderRunner';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
 import { notifyOwner } from './engine/telegramChat';
@@ -144,6 +145,7 @@ import {
   needsConfirmation,
   prepareActions,
   runParsedActions,
+  type ExecutedActionRecord,
   type ParsedOrionAction,
 } from './engine/actionExecutor';
 /** Plugin screens' own settings (hollo.storage) */
@@ -1978,6 +1980,14 @@ function registerIpcHandlers(): void {
 
       const classification = classifyTask(userMsg.content);
       const toolTrace: ChatMessage['toolTrace'] = [];
+      // A reminder set in this turn shows as a card under the answer
+      let reminderSet: ChatMessage['reminder'];
+      const noteReminder = (records: ExecutedActionRecord[]) => {
+        for (const r of records) {
+          const data = r.data as ChatMessage['reminder'] | undefined;
+          if (r.status === 'ok' && data?.status === 'set' && (r.connectorId === 'reminders' || r.connectorId === 'mac_system')) reminderSet = data;
+        }
+      };
       let sources: ChatMessage['sources'] = undefined;
       const contextBlocks: string[] = [];
       // Chats → Continue: the story's notes and its earlier exchanges, so the answer carries on from there
@@ -2179,6 +2189,7 @@ function registerIpcHandlers(): void {
 
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
       const { cleanText, actions } = extractAndStripActions(result.text);
+      withConversation(actions, conv.id);
       let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
 
       // Sending messages / external writes wait for the user's OK (also protects against
@@ -2214,6 +2225,7 @@ function registerIpcHandlers(): void {
 
       if (autoActions.length > 0) {
         const executed = await runParsedActions(autoActions);
+        noteReminder(executed);
         for (const rec of executed) {
           toolTrace.push({
             connectorId: rec.connectorId,
@@ -2310,12 +2322,17 @@ function registerIpcHandlers(): void {
               if (synth.routing?.selectedModel) answeredRouting = { ...synth.routing, classification: result.routing.classification };
               return synth.text;
             },
-            extract: extractAndStripActions,
+            extract: (raw: string) => {
+              const out = extractAndStripActions(raw);
+              withConversation(out.actions, conv.id);
+              return out;
+            },
             prepare: filterActions,
             needsConfirmation: confirmFor,
             execute: runParsedActions,
             maxRounds: 4,
           });
+          noteReminder(loop.executed);
           for (const rec of loop.executed) {
             toolTrace.push({ connectorId: rec.connectorId, action: rec.action, status: rec.status, summary: rec.summary });
           }
@@ -2340,6 +2357,7 @@ function registerIpcHandlers(): void {
         sources,
         pendingActions: pendingActions.length > 0 ? pendingActions : undefined,
         toolTrace: toolTrace.length > 0 ? toolTrace : undefined,
+        reminder: reminderSet,
       };
 
       if (cancelledRequests.delete(streamId)) {
@@ -2457,6 +2475,15 @@ function registerIpcHandlers(): void {
       update({ status: 'running' });
       const [rec] = await runParsedActions([{ connector: act.connector, action: act.action, params: act.params }]);
       update({ status: rec?.status === 'ok' ? 'done' : 'error', result: rec?.summary || 'No result' });
+      // An approved reminder shows its card under the message, with a way to cancel it
+      const set = rec?.data as ChatMessage['reminder'] | undefined;
+      if (rec?.status === 'ok' && set?.status === 'set') {
+        store.updateState(() => {
+          const { msg } = find();
+          if (msg) msg.reminder = set;
+        });
+        broadcastState();
+      }
       return { ok: rec?.status === 'ok', summary: rec?.summary };
     }
   );
@@ -2924,6 +2951,18 @@ app.whenReady().then(async () => {
   });
   setHelpersChanged(broadcastState);
   startHelperCodeReports();
+  // Reminders at a set time ("remind me half an hour before the game"): the message is already in the
+  // chat; here they also come as a notification, a notice on the phone and a Telegram message. A
+  // reminder you set for a time is delivered in quiet hours too.
+  startReminders({
+    onChange: broadcastState,
+    onDue: (reminder, text) => {
+      const name = assistantNameOf(getStore().getState());
+      broadcast('orion:notice', { title: `⏰ ${reminder.text}`, body: text, kind: 'reminder' });
+      void notifyOwner(`⏰ ${text}`).catch((err) => console.warn('[Hollo reminders] telegram:', err));
+      holloNotification({ title: reminder.lang === 'he' ? 'תזכורת' : 'Reminder', from: name, body: text.replace(/^[^:]+: /, '').slice(0, 220), silent: false, onClick: () => openMainWindow('home') });
+    },
+  });
   // "For you today" suggestions stay fresh in the background
   startRecommendationRefresher((set) => broadcast('orion:recommendations', set));
   if (process.platform === 'darwin') {
@@ -2958,6 +2997,7 @@ app.on('before-quit', () => {
   stopPrivateInbox();
   stopPackageTracker();
   stopWatches();
+  stopReminders();
   stopAllJobs();
   stopRemoteServer();
   stopLocalWhisper();
@@ -2976,4 +3016,14 @@ function chatsLine(watch: Watch, he: boolean): string {
   const names = new Map(getStore().getState().inbox.chats.map((c) => [c.id, c.name]));
   const list = watch.chats.map((id) => names.get(id) || id).join(', ');
   return he ? `\nהוא קורא את: ${list}. רק כאן במחשב, עם מודל מקומי.` : `\nIt reads: ${list}. Only on this computer, with a local model.`;
+}
+
+/** Reminders come back in the chat they were set in: the action carries that chat's id. */
+function withConversation(actions: ParsedOrionAction[], conversationId: string): ParsedOrionAction[] {
+  for (const a of actions) {
+    if (a.connector === 'reminders' || (a.connector === 'mac_system' && a.action === 'set_timer')) {
+      a.params = { ...(a.params || {}), conversationId };
+    }
+  }
+  return actions;
 }

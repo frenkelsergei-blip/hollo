@@ -176,6 +176,8 @@ export interface ChatMessage {
   codingDraft?: { task: string; tool?: string };
   /** Actions that need the user's OK before they run (sending messages, external writes) */
   pendingActions?: PendingAction[];
+  /** A reminder this message set or delivers (shown as a small card) */
+  reminder?: { id: string; text: string; at: number; eventAt?: number; status: 'set' | 'due' };
   /** A helper's report that Hollo passes on (shown as a card with the helper's character) */
   helperReport?: HelperReport & { helperId: string; name: string; role: string; look?: string; lookParts?: CompanionLook; status?: 'reported' | 'checked' };
   /** Web pages the answer was based on, numbered like the [n] citations in the text */
@@ -911,6 +913,26 @@ export interface WatchCheck {
  * $300"). Hollo checks it on its own schedule with web search (or deep research), keeps what it
  * found, and alerts you (notification + Telegram) when the condition is met.
  */
+/**
+ * A reminder at a clock time ("remind me half an hour before the game"): kept with the state, so it
+ * survives a restart; one that came due while the app was closed is delivered when it is back.
+ */
+export interface Reminder {
+  id: string;
+  text: string;
+  /** When to remind (ms) */
+  at: number;
+  /** The event's own time, when it was "N minutes before" it */
+  eventAt?: number;
+  createdAt: number;
+  /** The chat it was set in: the reminder comes back there */
+  conversationId?: string;
+  lang?: 'he' | 'en';
+  status: 'scheduled' | 'done' | 'cancelled';
+  firedAt?: number;
+  cancelledAt?: number;
+}
+
 export interface Watch {
   id: string;
   /** Short name for lists ("Flights to Rome under $300") */
@@ -1050,6 +1072,8 @@ export interface HolloAppState {
   packages: TrackedPackage[];
   /** Background watches you set in chat ("tell me when…") */
   watches?: Watch[];
+  /** Reminders at a clock time ("remind me at 21:30…") */
+  reminders?: Reminder[];
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */

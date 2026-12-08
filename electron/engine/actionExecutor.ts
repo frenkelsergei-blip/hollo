@@ -5,6 +5,7 @@ import { pluginBlockingAction } from './plugins';
 import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
+import { readReminderParams, whenText } from './reminders';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -50,16 +51,16 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       ? [
           '- connector="mac_system", action="open_app", params={"appName":"Safari"} — Open a macOS app.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — Set a real countdown timer with a notification.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
-          '- connector="mac_system", action="create_reminder", params={"title":"...","list":"optional"} — Add a reminder to Apple Reminders.',
+          '- connector="mac_system", action="create_reminder", params={"title":"...","list":"optional"} — Add a to-do to the Apple Reminders list: no due time and no alert, so never for "remind me at…"; only when the user asks for Apple Reminders.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
         ]
       : [
           '- connector="mac_system", action="open_app", params={"appName":"notepad"} — Open an app on this computer by name.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — Set a real countdown timer with a notification.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
         ]),
     '- connector="mac_system", action="clipboard_write", params={"text":"..."} — Copy text to the clipboard.',
@@ -310,6 +311,12 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
         label: `Start ${names[tool] || tool} on ${str(p.project)}`,
         preview: [`Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n'),
       };
+    }
+    case 'reminders.remind_at': {
+      const req = readReminderParams(p, new Date());
+      if ('error' in req) return { label: 'Set a reminder', preview: req.error };
+      const he = /[\u0590-\u05FF]/.test(req.text);
+      return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
     }
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };

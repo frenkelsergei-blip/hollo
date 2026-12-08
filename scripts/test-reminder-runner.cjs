@@ -1,0 +1,61 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+
+// A store that behaves like the real one (updateState mutates the saved state), saved as JSON so a
+// "restart" can load it again
+let saved = null;
+let state;
+const fresh = () => ({ activeConversationId: 'conv-b', conversations: [
+  { id: 'conv-a', title: 'Football', createdAt: 1, updatedAt: 1, messages: [] },
+  { id: 'conv-b', title: 'Other', createdAt: 2, updatedAt: 2, messages: [] },
+  { id: 'conv-p', title: 'Private', createdAt: 3, updatedAt: 3, messages: [], private: true },
+], reminders: [] });
+const store = { getState: () => state, updateState: (fn) => { fn(state); saved = JSON.stringify(state); } };
+require.cache[require.resolve('../dist-electron/store')] = { exports: { getStore: () => store } };
+const runner = require('../dist-electron/engine/reminderRunner');
+
+test('a reminder is kept, survives a restart, and is delivered late into the chat it was set in', () => {
+  state = fresh();
+  const due = [];
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  const r = runner.createReminder({ text: 'Arsenal vs Real Madrid', inMinutes: 1 }, 'conv-a');
+  assert.equal(r.status, 'scheduled');
+  runner.stopReminders(); // the app quits
+
+  // Back an hour later: the saved reminder is still there and comes due at start
+  state = JSON.parse(saved);
+  state.reminders[0].at = Date.now() - 60 * 60_000;
+  runner.startReminders({ onChange: () => undefined, onDue: (rem, text) => due.push({ r: rem, text }) });
+  runner.stopReminders();
+  assert.equal(due.length, 1);
+  assert.match(due[0].text, /^Reminder: Arsenal vs Real Madrid\n\(This was due .*while the app was closed/);
+  assert.equal(state.reminders[0].status, 'done');
+  const msg = state.conversations.find((c) => c.id === 'conv-a').messages.at(-1);
+  assert.equal(msg.reminder.status, 'due');
+  assert.match(msg.content, /^It’s time ⏰\n\(This was due/);
+  assert.equal(state.conversations.find((c) => c.id === 'conv-b').messages.length, 0);
+});
+
+test('delivered once only; a missing or private chat falls back to the active one; cancel stops it', () => {
+  state = fresh();
+  const due = [];
+  runner.startReminders({ onChange: () => undefined, onDue: (r) => due.push(r.id) });
+  const a = runner.createReminder({ text: 'From a private chat', inMinutes: 5 }, 'conv-p');
+  const b = runner.createReminder({ text: 'Cancel me', inMinutes: 5 }, 'conv-a');
+  assert.equal(runner.cancelReminder(b.id).status, 'cancelled');
+  assert.equal(runner.cancelReminder(b.id), null, 'only once');
+  runner.deliverDue(Date.now() + 6 * 60_000);
+  runner.deliverDue(Date.now() + 7 * 60_000);
+  runner.stopReminders();
+  assert.deepEqual(due, [a.id]);
+  assert.equal(state.conversations.find((c) => c.id === 'conv-p').messages.length, 0);
+  assert.equal(state.conversations.find((c) => c.id === 'conv-b').messages.length, 1);
+  assert.equal(state.conversations.find((c) => c.id === 'conv-a').messages.length, 0);
+});
+
+test('a reminder for a time that passed is refused, with a reason', () => {
+  state = fresh();
+  const out = runner.createReminder({ text: 'x', at: '2020-01-01 10:00' });
+  assert.match(out.error, /already passed/);
+  assert.equal(state.reminders.length, 0);
+});

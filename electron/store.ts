@@ -550,8 +550,8 @@ function migrateState(state: HolloAppState): HolloAppState {
     // A name the user chose themselves (anything but the old default) stays.
     state.assistantName = 'Hollo';
   }
-  // Watches, Helpers and Spaces are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'helpers', 'spaces']) state.connectorEnabled[id] = true;
+  // Watches, Reminders, Helpers and Spaces are part of Hollo (core): always on, never a switch in Connections
+  for (const id of ['watches', 'reminders', 'helpers', 'spaces']) state.connectorEnabled[id] = true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -613,6 +613,7 @@ function createDefaultState(): HolloAppState {
     inbox: { whatsapp: { status: 'off', detail: '', checkedAt: 0 }, telegram: { status: 'off', detail: '', checkedAt: 0 }, chats: [], items: [], groupCursor: {} },
     packages: [],
     watches: [],
+    reminders: [],
     schemaVersion: STATE_SCHEMA_VERSION,
     conversations: [INITIAL_CONVERSATION],
     activeConversationId: INITIAL_CONVERSATION.id,
@@ -638,6 +639,7 @@ function createDefaultState(): HolloAppState {
       weather: true,
       mac_system: true,
       watches: true,
+      reminders: true,
       // Helpers are part of Hollo (like Watches): on unless you turn them off
       helpers: true,
       spaces: true,
@@ -807,6 +809,7 @@ class HolloStore {
           inbox: { ...defaults.inbox, ...(parsed.inbox || {}) },
           packages: Array.isArray(parsed.packages) ? parsed.packages : [],
           watches: Array.isArray(parsed.watches) ? parsed.watches : [],
+          reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
           schemaVersion: parsed.schemaVersion || 1,
           accent: { ...defaults.accent, ...(parsed.accent || {}) },
           credentials: { ...defaults.credentials, ...(parsed.credentials || {}) },

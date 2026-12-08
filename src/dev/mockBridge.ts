@@ -221,6 +221,26 @@ export function installMockBridge(): void {
         helperReport: { ...zip.lastReport, helperId: zip.id, name: zip.name, role: zip.role, look: zip.look, status: 'reported' } });
     }
   }
+  // Reminders preview (?sample=reminders): one set in the chat, one that came due, two upcoming in Routines
+  if (new URLSearchParams(location.search).get('sample') === 'reminders') {
+    const main = state.conversations.find((c: Conversation) => c.id === state.activeConversationId) || state.conversations[0];
+    const t = new Date();
+    const tomorrow = (h: number, m: number) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, h, m).getTime();
+    state.reminders = [
+      { id: 'rem-game', text: 'Arsenal vs Real Madrid', at: tomorrow(21, 30), eventAt: tomorrow(22, 0), createdAt: Date.now() - 60_000, conversationId: main?.id, lang: 'en', status: 'scheduled' },
+      { id: 'rem-mom', text: 'להתקשר לאמא', at: tomorrow(18, 0), createdAt: Date.now() - 60_000, lang: 'he', status: 'scheduled' },
+    ];
+    if (main) {
+      main.messages = [
+        ...main.messages,
+        { id: 'msg-rem-ask', role: 'user', timestamp: Date.now() - 120_000, content: 'Remind me half an hour before Arsenal vs Real Madrid (tomorrow at 22:00)' },
+        { id: 'msg-rem-set', role: 'assistant', timestamp: Date.now() - 110_000, content: "Done. I'll remind you tomorrow at 21:30, half an hour before kick-off, here and as a notification.",
+          reminder: { id: 'rem-game', text: 'Arsenal vs Real Madrid', at: tomorrow(21, 30), eventAt: tomorrow(22, 0), status: 'set' } },
+        { id: 'msg-rem-due', role: 'assistant', timestamp: Date.now() - 1000, content: 'It’s time ⏰',
+          reminder: { id: 'rem-old', text: 'Take the laundry out', at: Date.now() - 1000, status: 'due' } },
+      ];
+    }
+  }
   // Chats preview (?sample=chats): two weeks of talk, its stories, two tidied messages
   if (new URLSearchParams(location.search).get('sample') === 'chats') {
     const sc = sampleChats();
@@ -300,6 +320,16 @@ export function installMockBridge(): void {
       state = { ...state, automations: state.automations.map((rule: AutomationRule) => rule.id === id ? updated : rule) };
       emit();
       return state.automations;
+    },
+    executeConnector: async (connectorId: string, action: string, params: Record<string, unknown> = {}) => {
+      if (connectorId === 'reminders' && action === 'cancel_reminder') {
+        const r = (state.reminders || []).find((x: { id: string }) => x.id === params.id);
+        if (!r || r.status !== 'scheduled') return { ok: false, summary: 'No upcoming reminder like that.' };
+        state = { ...state, reminders: state.reminders.map((x: { id: string }) => (x.id === r.id ? { ...x, status: 'cancelled', cancelledAt: Date.now() } : x)) };
+        emit();
+        return { ok: true, summary: `Cancelled the reminder: ${r.text}` };
+      }
+      return { ok: false, summary: 'Not in the preview' };
     },
     toggleAutomation: async (id: string) => {
       state = { ...state, automations: state.automations.map((rule: AutomationRule) => rule.id === id ? { ...rule, enabled: !rule.enabled } : rule) };

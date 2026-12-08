@@ -7,6 +7,8 @@ import { ConnectorActionResult, HolloConnector } from '../types';
 import { outlookCalendarScript, outlookContactsScript, outlookErrorMessage, outlookEvents, outlookMailScript, outlookTasksScript, parseOutlookJson, powershellArgs } from '../../engine/outlookData';
 import { appleErrorMessage, calendarScript, CalEvent, contactsScript, dayWindow, expandRecurring, formatEvents, mailScript, notesSearchScript, parseScriptJson, remindersScript } from '../../engine/appleData';
 import { SystemTelemetry } from '../../types';
+import { createReminder } from '../../engine/reminderRunner';
+import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
 import fs from 'fs';
 import path from 'path';
@@ -247,8 +249,14 @@ async function execute(action: string, params: Record<string, unknown>, config: 
   }
   if (action === 'set_timer') {
     const minutes = Number(params.minutes);
-    if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 720) {
-      return { ok: false, summary: 'Timer duration must be between 0.1 and 720 minutes.' };
+    // Longer than 12 hours is a reminder at a time, not a countdown: Hollo keeps it (across restarts too)
+    if (Number.isFinite(minutes) && minutes > 720) {
+      const r = createReminder({ text: String(params.label || 'Timer').trim(), inMinutes: minutes }, String(params.conversationId ?? '').trim() || undefined);
+      if ('error' in r) return { ok: false, summary: r.error };
+      return { ok: true, summary: setText(r), data: { id: r.id, text: r.text, at: r.at, status: 'set' } };
+    }
+    if (!Number.isFinite(minutes) || minutes <= 0) {
+      return { ok: false, summary: 'Timer duration must be more than 0 minutes.' };
     }
     const label = String(params.label || 'Timer').trim().slice(0, 80);
     const id = `timer-${Date.now()}`;
