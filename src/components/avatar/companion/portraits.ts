@@ -85,25 +85,24 @@ function boundsOf(src: HTMLCanvasElement, min: number): { top: number; bottom: n
   return bottom < 0 ? null : { top, bottom, left, right };
 }
 
-/**
- * The character set in the middle of a square with the same margin on every side (tall and short
- * characters then sit at the same height in a round face), and big enough that its whole soft shadow
- * fits: nothing is cut off with a straight edge.
- */
+/** The character alone (its shadow is drawn by the page), set in a square: see FEET_AT. */
 function centerOnFigure(src: HTMLCanvasElement, figure: { top: number; bottom: number; left: number; right: number } | null): string {
-  const all = boundsOf(src, 1);
-  if (!figure || !all) return src.toDataURL('image/png');
+  if (!figure) return src.toDataURL('image/png');
+  // Centred across; up and down the feet always stand on the same line (FEET_AT of the height), so the
+  // shadow the page draws under them (helpers.css) touches every character's feet, never floats.
+  const w = figure.right - figure.left + 1;
+  const h = figure.bottom - figure.top + 1;
   const cx = (figure.left + figure.right + 1) / 2;
-  const cy = (figure.top + figure.bottom + 1) / 2;
-  const half = Math.max(
-    Math.max(figure.right - figure.left + 1, figure.bottom - figure.top + 1) * 0.56,
-    cx - all.left + 2, all.right + 1 - cx + 2, cy - all.top + 2, all.bottom + 1 - cy + 2,
-  );
+  const half = Math.max(w * 0.56, h / (2 * FEET_AT - 0.08));
+  const top = figure.bottom + 1 - half * 2 * FEET_AT;
   const out = document.createElement('canvas');
   out.width = out.height = src.width;
-  out.getContext('2d')!.drawImage(src, cx - half, cy - half, half * 2, half * 2, 0, 0, src.width, src.width);
+  out.getContext('2d')!.drawImage(src, cx - half, top, half * 2, half * 2, 0, 0, src.width, src.width);
   return out.toDataURL('image/png');
 }
+
+/** Where the feet stand in a helper's picture, from the top (helpers.css puts the shadow there). */
+const FEET_AT = 0.86;
 
 function renderPortraits(looks: Record<string, Record<string, string>>, centered = false): Record<string, string> {
 
