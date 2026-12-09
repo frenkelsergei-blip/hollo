@@ -432,17 +432,22 @@ const REMIND = /^(?:(?:hey|hi|ok|okay)\s+)?(?:[\p{L}]+[,،]\s*)?(?:please\s+|can
  *   "remind me at 05:39" / "remind me to call mom tomorrow at 9am"
  *   "remind me half an hour before Arsenal vs Real Madrid (tomorrow at 22:00)" → 21:30, event 22:00
  *   "תזכיר לי חצי שעה לפני המשחק מחר ב-22:00" / "תזכיר לי בעוד 10 דקות להוציא כביסה"
- * Repeating ones ("every day…", "כל חודש") are left to the model (remind_at with repeat): null.
+ * Common repeats (every day, every Sunday, weekdays, every N hours) come back with `repeat`; rarer ones (monthly, "until…") go to the model: null.
  */
 export function parseReminderIntent(input: string, now: Date): ReminderRequest | null {
   const message = input.replace(/\s+/g, ' ').trim();
   const head = message.match(REMIND);
   if (!head) return null;
   let rest = ` ${message.slice(head[0].length)} `;
-  // Repeating ones go to the model, which sets them with remind_at + repeat; so do "if X doesn't reply"
+  // "If X doesn't reply" goes to the model
   if (NO_REPLY_RE.test(message)) return null;
-  if (/\b(every|each|daily|weekly|weekdays?|weekends?|hourly|monthly|yearly|annually|on (?:mon|tues|wednes|thurs|fri|satur|sun)days)\b|(?:^|\s)כל\s|בכל |בימי |פעם ב|ימי חול|ימי עבודה/i.test(rest)) return null;
   const he = HE.test(message);
+  // The common repeats ("every Sunday at 20:00", "כל יום ב-8", "כל שעתיים") are read here: a small local
+  // model often answered them with words and no tool call. Rarer ones (monthly, "until…") go to the model.
+  const taken = takeRepeat(rest, he);
+  const repeat = taken?.repeat;
+  if (taken) rest = taken.rest;
+  if (!repeat && /\b(every|each|daily|weekly|weekdays?|weekends?|hourly|monthly|yearly|annually|on (?:mon|tues|wednes|thurs|fri|satur|sun)days)\b|(?:^|\s)כל\s|בכל |בימי |פעם ב|ימי חול|ימי עבודה/i.test(rest)) return null;
 
   // which day
   let dayOffset: number | null = null;
@@ -483,7 +488,20 @@ export function parseReminderIntent(input: string, now: Date): ReminderRequest |
 
   let at: number;
   let eventAt: number | undefined;
-  if (inMinutes) {
+  if (repeat) {
+    if (inMinutes || before) return null; // "every day, in 10 minutes" / "every Sunday, 30 min before": the model can ask
+    if (repeat.every === 'minutes') {
+      at = clock
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), (clock as { h: number }).h, (clock as { m: number }).m, 0, 0).getTime()
+        : now.getTime() + repeat.minutes! * 60_000;
+    } else {
+      if (!clock) return null; // "every Sunday" with no time: the model asks what time
+      const { h, m } = clock as { h: number; m: number };
+      const first = firstAt(repeat, new Date(now.getFullYear(), now.getMonth(), now.getDate() + (dayOffset ?? 0), h, m, 0, 0).getTime(), now.getTime());
+      if (first === null) return null;
+      at = first;
+    }
+  } else if (inMinutes) {
     if (clock || before) return null; // "in 10 minutes at 22:00": unclear, the model can ask
     at = now.getTime() + (inMinutes as number) * 60_000;
   } else if (clock) {
@@ -496,7 +514,7 @@ export function parseReminderIntent(input: string, now: Date): ReminderRequest |
   } else {
     return null;
   }
-  if (at <= now.getTime() - 60_000) return null;
+  if (at <= now.getTime() - 60_000 && !(repeat?.every === 'minutes')) return null;
 
   const text = rest
     .replace(/[()[\]]/g, ' ')
@@ -508,7 +526,49 @@ export function parseReminderIntent(input: string, now: Date): ReminderRequest |
     .replace(/[\s,.:;!?-]+$/, '')
     .replace(/^[\s,.:;!?-]+/, '')
     .slice(0, 200);
-  return { text: text || (he ? 'תזכורת' : 'Reminder'), at, eventAt };
+  return { text: text || (he ? 'תזכורת' : 'Reminder'), at, eventAt, ...(repeat ? { repeat } : {}) };
+}
+
+const EN_DAY = String.raw`(?:sun|mon|tues|wednes|thurs|fri|satur)day`;
+const HE_DAY = String.raw`(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)`;
+const END = String.raw`(?=[\s,.)!?]|$)`;
+
+/** The repeat phrase of a reminder request, taken out of the text; null when there is none it can read */
+export function takeRepeat(rest: string, he: boolean): { rest: string; repeat: ReminderRepeat } | null {
+  const rules: Array<[RegExp, (m: RegExpMatchArray) => ReminderRepeat | null]> = [
+    // every Sunday (and Wednesday) / on Sundays
+    [new RegExp(String.raw`\s(?:every|each)\s+(${EN_DAY}(?:\s*(?:,|and|&)\s*${EN_DAY})*)${END}`, 'i'), (m) => week(m[1])],
+    [new RegExp(String.raw`\son\s+(${EN_DAY}s(?:\s*(?:,|and|&)\s*${EN_DAY}s)*)${END}`, 'i'), (m) => week(m[1].replace(/days\b/gi, 'day'))],
+    // כל יום ראשון (ורביעי) / בימי ראשון ורביעי
+    [new RegExp(String.raw`\s(?:ב)?כל\s+(?:יום\s+)?(${HE_DAY}(?:\s*,?\s*ו?(?:יום\s+)?${HE_DAY})*)${END}`), (m) => week(m[1])],
+    [new RegExp(String.raw`\sבימי\s+(${HE_DAY}(?:\s*,?\s*ו?${HE_DAY})*)${END}`), (m) => week(m[1])],
+    // weekdays
+    [new RegExp(String.raw`\s(?:every\s+weekday|on\s+weekdays|weekdays|(?:ב)?(?:כל\s+)?ימי\s+(?:חול|עבודה)|(?:ב)?כל\s+יום\s+חול)${END}`, 'i'), () => ({ every: 'week', days: he ? [0, 1, 2, 3, 4] : [1, 2, 3, 4, 5] })],
+    // intervals
+    [new RegExp(String.raw`\s(?:every|each)\s+(\d+)\s*(hours?|hrs?|minutes?|mins?)${END}`, 'i'), (m) => mins(Number(m[1]) * (/^h/i.test(m[2]) ? 60 : 1))],
+    [new RegExp(String.raw`\s(?:every\s+hour|each\s+hour|hourly)${END}`, 'i'), () => mins(60)],
+    [new RegExp(String.raw`\s(?:ב)?כל\s+(\d+)\s*(שעות|דקות)${END}`), (m) => mins(Number(m[1]) * (m[2] === 'שעות' ? 60 : 1))],
+    [new RegExp(String.raw`\s(?:ב)?כל\s+(שעה|שעתיים|חצי\s+שעה|רבע\s+שעה)${END}`), (m) => mins(m[1] === 'שעה' ? 60 : m[1] === 'שעתיים' ? 120 : m[1].startsWith('חצי') ? 30 : 15)],
+    // every day
+    [new RegExp(String.raw`\s(?:every\s+day|each\s+day|daily|every\s+(?:morning|evening|night))${END}`, 'i'), () => ({ every: 'day' })],
+    [new RegExp(String.raw`\s(?:ב)?כל\s+(?:יום|בוקר|ערב|לילה)${END}`), () => ({ every: 'day' })],
+  ];
+  for (const [re, make] of rules) {
+    const m = rest.match(re);
+    if (!m) continue;
+    const repeat = make(m);
+    if (!repeat) return null;
+    return { rest: rest.replace(m[0], ' '), repeat };
+  }
+  return null;
+
+  function week(list: string): ReminderRepeat | null {
+    const days = readDays(list.replace(/יום\s+/g, ''));
+    return days ? { every: 'week', days } : null;
+  }
+  function mins(n: number): ReminderRepeat | null {
+    return n >= MIN_REPEAT_MINUTES ? { every: 'minutes', minutes: Math.round(n) } : null;
+  }
 }
 
 /** Clock times written in a message ("22:00", "9:30", "at 9pm") as minutes after midnight */

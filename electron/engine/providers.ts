@@ -519,7 +519,13 @@ export async function checkProviderHealth(
  * text piece to onDelta and returning the full text.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (json: any) => string | undefined, onDelta: (d: string) => void, meter?: TokenMeter): Promise<string> {
+/** How long a streamed reply may stay silent: before its first piece (a local model may still be loading) and between pieces */
+export function streamLimits(): { firstMs: number; idleMs: number } {
+  const n = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d);
+  return { firstMs: n(process.env.HOLLO_STREAM_FIRST_MS, 120_000), idleMs: n(process.env.HOLLO_STREAM_IDLE_MS, 60_000) };
+}
+
+export async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (json: any) => string | undefined, onDelta: (d: string) => void, meter?: TokenMeter): Promise<string> {
   if (!res.body) return '';
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -545,9 +551,22 @@ async function readStreamText(res: Response, format: 'sse' | 'ndjson', pick: (js
       // partial or non-JSON line — ignore
     }
   };
+  // A stream that goes quiet (LM Studio busy loading another model, a stuck server) used to hang the
+  // chat on "reading…" for good. Give up after a while so the router can try the next model.
+  const limits = streamLimits();
+  let gotAny = false;
   for (;;) {
-    const { done, value } = await reader.read();
+    const waitMs = gotAny ? limits.idleMs : limits.firstMs;
+    let timer: NodeJS.Timeout | undefined;
+    const stalled = new Promise<'stalled'>((resolve) => { timer = setTimeout(() => resolve('stalled'), waitMs); });
+    const next = await Promise.race([reader.read(), stalled]).finally(() => clearTimeout(timer));
+    if (next === 'stalled') {
+      reader.cancel().catch(() => {});
+      throw new Error(`The model stopped answering (nothing for ${Math.round(waitMs / 1000)} s)`);
+    }
+    const { done, value } = next;
     if (done) break;
+    gotAny = true;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';

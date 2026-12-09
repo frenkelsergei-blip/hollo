@@ -2,8 +2,8 @@
   "about": "Everyday requests and the tool(s) a good answer calls first. Used by scripts/eval-tools.js (real models) and scripts/test-tool-eval-cases.cjs (the routes before the model). expect: acceptable connector.action values; [] means no tool at all. params: field → regex the value must match.",
   "cases": [
     { "say": "תזכיר לי מחר ב-9 לשלם חשמל", "expect": ["reminders.remind_at"], "params": { "at": "\\d{4}-\\d{2}-\\d{2} 0?9:00" }, "beforeModel": "reminder" },
-    { "say": "Remind me every Sunday at 8pm to put the bins out", "expect": ["reminders.remind_at"], "params": { "repeat": "week" } },
-    { "say": "תזכיר לי כל בוקר ב-7:30 לקחת ויטמינים", "expect": ["reminders.remind_at"], "params": { "repeat": "da" } },
+    { "say": "Remind me every Sunday at 8pm to put the bins out", "expect": ["reminders.remind_at"], "params": { "repeat": "week" }, "beforeModel": "reminder" },
+    { "say": "תזכיר לי כל בוקר ב-7:30 לקחת ויטמינים", "expect": ["reminders.remind_at"], "params": { "repeat": "da" }, "beforeModel": "reminder" },
     { "say": "Set a timer for 10 minutes for the pasta", "expect": ["mac_system.set_timer"], "params": { "minutes": "^10$" } },
     { "say": "תקבע לי פגישה עם דני ביום חמישי ב-14:00", "expect": ["mac_system.add_event", "microsoft365.add_event", "google_workspace.create_event"], "params": { "start": "14:00" } },
     { "say": "Move the dentist appointment to 16:00", "expect": ["mac_system.move_event", "microsoft365.move_event", "mac_system.calendar_events"] },
