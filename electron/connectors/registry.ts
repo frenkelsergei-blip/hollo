@@ -29,6 +29,7 @@ import { watchesConnector } from './builtin/watches';
 import { spacesConnector } from './builtin/spaces';
 import { helpersConnector } from './builtin/helpers';
 import { remindersConnector } from './builtin/reminders';
+import { calendarConnector } from './builtin/calendar';
 import { activityConnector } from './builtin/activity';
 import { memoryConnector } from './builtin/memory';
 import { filesConnector } from './builtin/files';
@@ -44,6 +45,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   macSystemConnector,
   watchesConnector,
   remindersConnector,
+  calendarConnector,
   activityConnector,
   memoryConnector,
   filesConnector,

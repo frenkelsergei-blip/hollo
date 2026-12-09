@@ -39,6 +39,7 @@ connected stays out of sight.
 | | |
 |---|---|
 | **A companion, not a window full of tabs** | The chat is always there. Today, Discover, Routines and everything else open beside it as a panel (or a sheet on the phone), and the companion comments on what is shown. Make the panel wide or full screen when you need room; the chat folds into a rail. |
+| **One calendar, with holidays** | Your own events in Hollo, copied to Google, Microsoft 365 or your computer's calendar if you like, next to every connected calendar and app. Holidays of the traditions you pick (Jewish, Christian, Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and more), worked out offline in English and Hebrew, each with its own icon, and a word in chat the day before. |
 | **Pictures and files in chat** | Attach, paste or drop a picture, PDF, Excel, Word or CSV file and ask about it. Read by a model on your computer first, the cloud only when none can. |
 | **Helpers, Routines and Watches** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. Routines run on a schedule; Watches stay quiet until something happens, then tell you once. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |

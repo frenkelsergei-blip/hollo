@@ -339,6 +339,22 @@ async function jxa(script: string, timeoutMs = 25000): Promise<string> {
 }
 
 /**
+ * Events between two moments from this computer's own calendar (Apple Calendar / Outlook), for the
+ * Hollo Calendar screen. Same opt-in as Today. Cached 10 minutes per window.
+ */
+const rangeCache = new Map<string, { at: number; events: CalEvent[] }>();
+export async function computerCalendarBetween(config: Record<string, unknown> | undefined, from: Date, to: Date, refresh = false): Promise<CalEvent[] | null> {
+  if (!(isMac || isWindows) || !config?.calendarInToday || config.allowAppleScript === false) return null;
+  const key = `${from.getTime()}-${to.getTime()}`;
+  const hit = rangeCache.get(key);
+  if (!refresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.events;
+  const events = isMac ? expandRecurring(parseScriptJson<CalEvent>(await jxa(calendarScript(from, to), 40000)), from, to) : outlookEvents(await powershell(outlookCalendarScript(from, to), 40000));
+  if (rangeCache.size > 12) rangeCache.clear();
+  rangeCache.set(key, { at: Date.now(), events });
+  return events;
+}
+
+/**
  * Today's "Coming up" from this computer's own calendar: Apple Calendar on a Mac (which also holds the
  * Google / iCloud / Exchange calendars added there), the Outlook app on Windows. Only when you turned
  * it on (the first read asks macOS for permission). Cached for 10 minutes.

@@ -295,11 +295,28 @@ palette, calm by day and brighter by night.
 Hollo **tends** the Brain once a day (the hour is in Settings → Brain & learning): it merges
 duplicates, links pages and archives what no longer applies.
 
-## 7. Today, Discover and Routines
+## 7. Today, Calendar, Discover and Routines
 
-**Today** is a dashboard of cards: your day (weather and calendar), For you, Needs you, stocks,
+**Today** is a dashboard of cards: your day (weather, calendar and holidays), For you, Needs you, stocks,
 sports teams, memory, routines and more. Press **Customize** to add, remove, resize and reorder
 cards. The phone keeps its own order.
+
+**Calendar** (More → Calendar) is one calendar for everything. **My calendar** is Hollo's own and
+works with nothing connected; add more of your own (Work, Family) with **Add a calendar**. Each of
+yours can **Also copy to** an account that takes new events (Google with sign-in, Microsoft 365, or
+this computer's calendar), one way: what you add or change in Hollo is copied there. Connected
+accounts and apps (a family hub, a sports app) are read and shown next to yours; tick a calendar
+to show or hide it. In chat, "add dinner with Dana on Friday at 20:00" goes to My calendar and its
+copy; name a calendar ("in Google", "in my work calendar") to put it there instead.
+
+**Holidays** are worked out on this computer, in English and Hebrew, for the traditions you pick
+(Calendar → Choose holidays…, or the Holidays step in setup): Jewish (in Israel or outside),
+Christian (Western, Orthodox or both), Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and
+Baháʼí, everyday days like Mother's Day (by country) and cultural days. Each has its own icon.
+Days that depend on seeing the moon are marked as expected. Hollo says a word in chat the day
+before and on the day (Settings → Suggestions → Holidays, or the switches in Choose holidays).
+Dates come from the Hebrew, Islamic (Umm al-Qura) and Persian calendars built into the system and
+from astronomy-engine (MIT) for the moon and sun; the Jewish dates are checked against Hebcal.
 
 **Discover** brings recent posts, videos, episodes and news on your topics. Follow topics from
 your profile or by asking ("follow Formula 1"). YouTube channels, X accounts and podcasts are

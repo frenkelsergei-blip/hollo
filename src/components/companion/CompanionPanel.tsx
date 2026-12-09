@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import { BarChart3, HardDrive, Brain, CalendarDays, CalendarRange, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, offeredScreens, splitBar } from './tabBar';
 
@@ -19,6 +19,7 @@ export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 /** The More menu: always this short list. Every app's screen lives under Apps (the view is still
  *  called 'plugins'; 'spaces' is an old name for the same page). */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
+  { label: 'Calendar', view: 'calendar', icon: CalendarRange },
   { label: 'Apps', view: 'plugins', icon: LayoutGrid, also: ['spaces'] },
   { label: 'Chats', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
