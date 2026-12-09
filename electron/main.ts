@@ -105,10 +105,15 @@ import { isUntrustedSource } from './engine/permissions';
 import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
 import { continueWithTools } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
+import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
+import { isEveningSummaryRequest } from './engine/evening';
+import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
+import { dndOffText, dndOnText, heldSummary, parseDndIntent, untilText } from './engine/dnd';
+import { endDnd, holdItem, isDndOn, startDnd, startDndWatch, stopDndWatch } from './engine/dndRunner';
 import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
-import { invalidateRecommendations, startRecommendationRefresher } from './engine/recommendations';
+import { invalidateRecommendations, startRecommendationRefresher, userWritesHebrew } from './engine/recommendations';
 import { getMacInfo } from './engine/macInfo';
 import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
 import { transcribeSpeech } from './voice/stt';
@@ -122,6 +127,9 @@ import { cancelReminder, createReminder, startReminders, stopReminders } from '.
 import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
+import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
+import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
+import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -144,6 +152,7 @@ import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts 
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
+import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -230,6 +239,14 @@ function visibleStreamText(raw: string): string {
   return t.replace(/\n{3,}/g, '\n\n').trimStart();
 }
 
+/** The one notice when do not disturb ends: what was held, grouped (nothing held: nothing to say) */
+function announceHeld(held: import('./engine/dnd').HeldItem[]): void {
+  if (!held.length) return;
+  const he = userWritesHebrew();
+  const sum = heldSummary(held, he);
+  deliver({ kind: 'brief', title: sum.title, from: assistantNameOf(getStore().getState()), body: sum.body, telegram: null, open: 'home', notice: { ruleId: 'dnd', name: sum.title, output: `${sum.title}. ${sum.body.replace(/\n/g, '. ')}`, isBrief: false } });
+}
+
 function broadcastState(): void {
   broadcast('orion:stateChanged', getStore().getState());
   scheduleTopics();
@@ -295,7 +312,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -924,6 +941,16 @@ function registerIpcHandlers(): void {
 
   handleIpc('orion:macInfo', () => getMacInfo());
 
+  // Settings → Features and Permissions (engine/capabilities.ts). Not callable from the phone (phoneAccess.ts).
+  handleIpc('orion:updateCapabilities', (_e, next: CapabilitySettings) => {
+    const clean = cleanCapabilities(next);
+    getStore().updateState((d) => {
+      d.capabilities = clean;
+    });
+    broadcastState();
+    return getStore().getState().capabilities || {};
+  });
+
   handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
     getStore().updateState((d) => {
       d.appearance = { ...d.appearance, ...patch };
@@ -954,7 +981,45 @@ function registerIpcHandlers(): void {
     broadcastState();
     return true;
   });
-  handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => applyPrivacyPatch(patch || {}));
+  // Evening summary: tonight's, writing it if needed (engine/evening.ts)
+  handleIpc('orion:eveningSummary', async (_e, opts?: { force?: boolean }) => {
+    const summary = await getEveningSummary(Boolean(opts?.force));
+    broadcastState();
+    return { summary };
+  });
+  handleIpc('orion:markEveningSpoken', () => {
+    markEveningSpoken();
+    broadcastState();
+    return true;
+  });
+  handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => {
+    const out = applyPrivacyPatch(patch || {});
+    // Smart inbox switched on (or its people changed): read the mail now
+    if (out.mailInbox && ('mailInbox' in (patch || {}) || 'mailVips' in (patch || {}))) void scanMailInbox().then(() => broadcastState());
+    return out;
+  });
+  // Do not disturb: on for N minutes (or until a time), or off (the held things come as one summary)
+  handleIpc('orion:setDnd', (_e, opts: unknown) => {
+    const o = (opts || {}) as { minutes?: number; until?: number; off?: boolean };
+    if (o.off) announceHeld(endDnd());
+    else {
+      const until = Number(o.until) > Date.now() ? Number(o.until) : Date.now() + Math.min(24 * 60, Math.max(5, Number(o.minutes) || 60)) * 60_000;
+      startDnd(until);
+    }
+    broadcastState();
+    return getStore().getState().dnd || null;
+  });
+  // Smart inbox (mail): read now, or mark one done / not important
+  handleIpc('orion:mailScan', async () => {
+    await scanMailInbox();
+    broadcastState();
+    return getStore().getState().mailInbox;
+  });
+  handleIpc('orion:mailAction', (_e, id: unknown, action: unknown) => {
+    const ok = mailAction(String(id || ''), action === 'done' ? 'done' : 'dismiss');
+    broadcastState();
+    return { ok, summary: ok ? 'Done' : 'That email is no longer in the list' };
+  });
   handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
   handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
   handleIpc('orion:packagesRefresh', async () => {
@@ -1246,7 +1311,7 @@ function registerIpcHandlers(): void {
   // ---------- "Hey Hollo" (desktop window only: the phone has its own assistant button) ----------
   handleIpc('orion:wake:start', () => {
     const state = getStore().getState();
-    if (!state.voice.wakeWord) return { ok: false, error: 'off' };
+    if (!state.voice.wakeWord || featureMode(state.capabilities, 'voice') === 'off') return { ok: false, error: 'off' };
     return startWakeWord(wakePhrases(state.voice.wakePhrase, assistantNameOf(state)), state.voice.wakeSensitivity || 'normal');
   });
   handleIpc('orion:wake:reset', () => resetWakeWord());
@@ -1614,6 +1679,50 @@ function registerIpcHandlers(): void {
           files: followUp ? loadChatFiles(fileIds) : readFilesResult,
           fileIds,
         }, history);
+      }
+
+      // "Don't disturb me for two hours" / "אל תפריע לי עד 5" / "אפשר להפריע": do not disturb, read here
+      const dndIntent = payload.forceDelegate || images.length ? null : parseDndIntent(userMsg.content, new Date(), store.getState().profile?.wakeTime);
+      if (dndIntent) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        let content: string;
+        if (dndIntent.action === 'on') {
+          content = dndOnText(startDnd(dndIntent.until).until, he);
+        } else if (dndIntent.action === 'off') {
+          const held = endDnd();
+          announceHeld(held);
+          const sum = held.length ? heldSummary(held, he) : null;
+          content = `${dndOffText(held.length, he)}${sum ? `\n\n${sum.body}` : ''}`;
+        } else {
+          const dnd = store.getState().dnd;
+          content = isDndOn() && dnd ? (he ? `כן, מצב אל תפריע פעיל ${untilText(dnd.until, true)}.` : `Yes, do not disturb is on ${untilText(dnd.until, false)}.`) : he ? 'לא, מצב אל תפריע כבוי.' : 'No, do not disturb is off.';
+        }
+        const reply: ChatMessage = { id: `msg-dnd-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // "Summarize my day" / "סכם לי את היום": tonight's evening summary, the same one the evening card plays
+      if (!payload.forceDelegate && !images.length && isEveningSummaryRequest(userMsg.content)) {
+        const summary = await getEveningSummary().catch(() => null);
+        if (summary?.text) {
+          markEveningSpoken();
+          const reply: ChatMessage = { id: `msg-evening-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content: summary.text };
+          store.updateState((draft) => {
+            const target = draft.conversations.find((item) => item.id === conv.id);
+            if (!target) return;
+            target.messages.push(reply);
+            target.updatedAt = reply.timestamp;
+          });
+          broadcastState();
+          return reply;
+        }
       }
 
       const mode = parseModelModeCommand(userMsg.content, state.assistantName);
@@ -2099,6 +2208,47 @@ function registerIpcHandlers(): void {
         toolTrace.push({ connectorId: p.whatsappEnabled || !p.telegramEnabled ? 'whatsapp' : 'telegram', action: 'read_local', status: 'ok', summary: `Read ${apps} on this computer — local models only` });
       }
 
+      // "Read ~/Documents/x.txt" / "what does x.pdf in my Downloads say": read here, before the model, on
+      // this computer; the answer then comes from a local model only and nothing goes to a web search
+      const localFileAsk = mentionsLocalFile(userMsg.content);
+      const fileAsk = parseFileReadIntent(userMsg.content);
+      let readFileContext = false;
+      if (fileAsk) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        const via = store.getState().connectorEnabled.files !== false ? 'files' : 'mac_system';
+        const read = (p: string) => executeConnectorAction(via, via === 'files' ? 'read' : 'read_file', { path: p.replace(/^~(?=$|[\\/])/, os.homedir()) });
+        let res: Awaited<ReturnType<typeof read>> | null = null;
+        let filePath = '';
+        if ('path' in fileAsk) {
+          filePath = fileAsk.path;
+          res = await read(filePath).catch((err) => ({ ok: false, summary: err instanceof Error ? err.message : String(err) }));
+        } else {
+          if (fileAsk.folder) {
+            filePath = path.join(os.homedir(), fileAsk.folder, fileAsk.name);
+            if (fs.existsSync(filePath)) res = await read(filePath).catch(() => null);
+          }
+          if (!res?.ok) {
+            const found = await executeConnectorAction(via, via === 'files' ? 'search' : 'find_files', { query: fileAsk.name }).catch(() => null);
+            const pick = found?.ok ? pickFoundPath(found.data, fileAsk.name, fileAsk.folder) : null;
+            if (pick) {
+              filePath = pick;
+              res = await read(pick).catch(() => null);
+            } else if (!res) {
+              res = { ok: false, summary: he ? `לא מצאתי קובץ בשם “${fileAsk.name}”.` : `I couldn't find a file named “${fileAsk.name}”.` };
+            }
+          }
+        }
+        if (res) {
+          toolTrace.push({ connectorId: via, action: via === 'files' ? 'read' : 'read_file', status: res.ok ? 'ok' : 'error', summary: res.summary });
+          if (res.ok) {
+            contextBlocks.push(fileContextBlock(filePath, typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? ''), he));
+            readFileContext = true;
+          } else {
+            contextBlocks.push(`Reading the file failed: ${res.summary}. Tell the user exactly that; do not guess what the file says and do not search the web for it.`);
+          }
+        }
+      }
+
       // Live ecosystem enrichment based on detected connectors
       // Extensions add their live data (e.g. a family calendar) when the request is about it
       for (const ext of extensions()) {
@@ -2138,6 +2288,8 @@ function registerIpcHandlers(): void {
       let readUntrusted = false;
       const runWebSearch = async (): Promise<string | null> => {
         if (webSearches >= 2 || store.getState().connectorEnabled.web_search === false) return null;
+        // never search the web for your own file
+        if (localFileAsk) return null;
         // the second search goes deeper: new wording, more pages, all rendered
         const deep = webSearches === 1;
         webSearches += 1;
@@ -2263,7 +2415,7 @@ function registerIpcHandlers(): void {
         onWeakLocal: isPrivate
           ? undefined
           : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
-        privateData: isPrivate,
+        privateData: isPrivate || readFileContext,
         onDelta,
         onStreamReset,
         // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
@@ -2290,7 +2442,7 @@ function registerIpcHandlers(): void {
       // the connectors an extension marks private-safe may be touched, and those only after your OK
       const privateSafe = ['profile', 'messages', ...extensions().flatMap((x) => x.privateSafeConnectors || [])];
       const privateNeedsOk = (a: ParsedOrionAction) => isPrivate && !['profile', 'messages'].includes(a.connector) && !/^(get|list|read)/.test(a.action);
-      resetRecipientLookups();
+      resetRecipientLookups(userMsg.content);
       const { ready: preparedActions, notes: actionNotes } = prepareActions(
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );
@@ -2336,7 +2488,7 @@ function registerIpcHandlers(): void {
             // The data itself, not only the one-line summary: search results, file lists, MCP output…
             const extra = webData
               ? `\n(numbered sources — cite like [1])\n${webData.formatted || ''}`
-              : r.status === 'ok' && r.data !== undefined && r.data !== null ? `\n${toolDataForModel(r.data, 2500)}` : '';
+              : r.status === 'ok' && r.data !== undefined && r.data !== null ? `\n${toolDataForModel(r.data, r.connectorId === 'files' && r.action === 'read' ? FILE_TEXT_FOR_MODEL + 200 : 2500)}` : '';
             return `- ${r.connectorId}.${r.action} (${r.status}): ${r.summary}${extra}`;
           })
           .join('\n')
@@ -2448,6 +2600,16 @@ function registerIpcHandlers(): void {
         finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
           ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
           : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
+      }
+
+      // "I've read the file, the secret word is…" with no file read: say so plainly
+      if (localFileAsk && !toolTrace.some((t) => t.status === 'ok' && /^(files|mac_system)$/.test(t.connectorId) && /read|find|search/.test(t.action)) && claimsReadDone(finalReplyText)) {
+        finalReplyText = notReadText(/[\u0590-\u05FF]/.test(userMsg.content));
+      }
+
+      // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly
+      if (!reminderSet && !toolTrace.some((t) => t.status === 'ok') && !pendingActions.length && asksForAction(userMsg.content) && claimsActionDone(finalReplyText)) {
+        finalReplyText = notDoneText(/[\u0590-\u05FF]/.test(userMsg.content));
       }
 
       const assistantMsg: ChatMessage = {
@@ -3003,8 +3165,23 @@ app.whenReady().then(async () => {
       else broadcast('orion:notice', { title: d.title, body: d.body, ...d.notice, kind: (d.notice?.kind as string | undefined) || d.kind });
     },
     telegram: (text) => notifyOwner(text),
+    dnd: () => isDndOn(),
+    hold: (d) => holdItem({ kind: d.kind, title: d.title, body: d.body, from: d.from }),
+  });
+  // Do not disturb ended on its own: one notice with what was held
+  startDndWatch((held) => {
+    announceHeld(held);
+    broadcastState();
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
+  // Screens hidden in the old Settings → Navigation become Hidden in Settings → Features
+  getStore().updateState((d) => {
+    const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
+    if (moved) {
+      d.capabilities = moved.capabilities;
+      d.appearance = { ...d.appearance, hiddenNavigation: moved.hidden };
+    }
+  });
   startScheduler((rule, output) => {
     broadcastState();
     const brief = isMorningBriefRule(rule);
@@ -3021,6 +3198,39 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // Smart inbox: new mail that needs you (a reply, or something important) comes as one notice per check.
+  // The rest is counted, never announced.
+  startMailInbox((items) => {
+    const he = userWritesHebrew();
+    const lines = items.slice(0, 4).map((i) => `${i.from} — ${i.why || i.subject}`);
+    const replies = items.filter((i) => i.verdict === 'reply').length;
+    deliver({
+      kind: 'inbox',
+      title: he ? (replies ? `${replies === 1 ? 'מייל אחד מחכה' : `${replies} מיילים מחכים`} לתשובה שלך` : 'מייל חשוב') : replies ? `${replies} email${replies === 1 ? '' : 's'} waiting for your reply` : 'Important email',
+      from: assistantNameOf(getStore().getState()),
+      body: lines.join('\n'),
+      telegram: null,
+      open: 'needs',
+      notice: { kind: 'inbox' },
+      // A security alert, or mail from someone whose mail always matters, comes through do not disturb
+      urgent: items.some((i) => i.category === 'security' || (getStore().getState().privacy?.mailVips || []).some((v) => v.trim() && (i.fromAddress === v.trim().toLowerCase() || i.from.toLowerCase().includes(v.trim().toLowerCase())))),
+    });
+  }, broadcastState);
+  // The evening summary, at your evening time: a notification, the "ready" card, and out loud if you're here.
+  // It names who waits for your reply, so it never goes to Telegram.
+  startEveningSummary((summary) => {
+    broadcastState();
+    const he = summary.lang === 'he';
+    deliver({
+      kind: 'brief',
+      title: he ? 'סיכום ערב' : 'Evening summary',
+      from: assistantNameOf(getStore().getState()),
+      body: summary.text.replace(/[*#_`]/g, '').slice(0, 220),
+      telegram: null,
+      open: 'home',
+      notice: { ruleId: 'evening-summary', name: he ? 'סיכום ערב' : 'Evening summary', output: summary.text, isBrief: false, isEvening: true },
+    });
+  });
   // Extensions found in the extensions folder for the first time: the ones that ask to start off do
   // (Plugins → switch them on), the rest start on
   {
@@ -3136,6 +3346,9 @@ app.on('before-quit', () => {
   isQuitting = true;
   stopScheduler();
   stopMorningBrief();
+  stopEveningSummary();
+  stopMailInbox();
+  stopDndWatch();
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();

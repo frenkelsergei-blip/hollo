@@ -467,7 +467,7 @@ function bridgeScript(): string {
   // Safari then rejects the request with "Load failed" although the Mac carries on. So: requests that
   // only read or speak are tried again, and a message already sent waits for its answer to arrive
   // with the next state update instead of failing.
-  const RETRY = /^(get|list|load|read|fetch|search|check|tts|transcribe|stt|morningBrief|ensure)/i;
+  const RETRY = /^(get|list|load|read|fetch|search|check|tts|transcribe|stt|morningBrief|eveningSummary|ensure)/i;
   const LOST = 'Lost the connection to your computer for a moment. Please try again.';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const isNetwork = (err) => err instanceof TypeError || /load failed|failed to fetch|network/i.test(String(err && err.message));

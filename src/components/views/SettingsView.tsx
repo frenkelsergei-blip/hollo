@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Brain, BrainCircuit, Lock, Smile, Mic, Monitor, PanelLeft, RefreshCw, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
+import { Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, RefreshCw, Route, ShieldCheck, SlidersHorizontal, Smile, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
 import { NavView, HolloAppState, ProviderHealth, ProviderId, SystemTelemetry } from '../../types/hollo';
 import { ModelRouterView } from './ModelRouterView';
 import { VoicePersonaSettings } from '../VoicePersonaSettings';
@@ -15,13 +15,13 @@ import { PrivateSettings } from '../settings/PrivateSettings';
 import { PluginSettings } from '../settings/PluginSettings';
 import { UpdateSettings } from '../settings/UpdateSettings';
 import { Page, PageHeader } from '../ui';
-import { PANEL_DESTINATIONS } from '../companion/CompanionPanel';
+import { FeaturesSettings, PermissionsSettings } from '../settings/CapabilitySettings';
 import { Panel, Row, Rows, Segmented, Toggle } from '../settings/SettingsKit';
 import { BAR_MAX, BAR_MIN, barItems, type BarCounts } from '../companion/tabBar';
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
-export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'character' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
+export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'character' | 'navigation' | 'permissions' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
 
 interface SettingsViewProps {
   state: HolloAppState;
@@ -48,7 +48,8 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'routing', label: 'Routing', icon: Route, title: 'Routing', description: 'Which model handles which kind of request, with privacy rules and fallbacks.' },
   { id: 'character', label: 'Character', icon: Smile, title: 'Character', description: 'Pick {assistant}’s character, dress it, or make your own.' },
   { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'Light and dark, colours, and the finer details of type and layout.' },
-  { id: 'navigation', label: 'Navigation', icon: PanelLeft, title: 'Navigation', description: 'Choose shortcuts for the sidebar and phone tabs.' },
+  { id: 'navigation', label: 'Features', icon: PanelLeft, title: 'Features', description: 'What {assistant} has: show it, hide it, or switch it off. And the tabs on top.' },
+  { id: 'permissions', label: 'Permissions', icon: ShieldCheck, title: 'Permissions', description: 'What {assistant} may do: on its own, only after asking you, or never.' },
   { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'The plugins you have: turn them on or off, pick their icons, or remove them. Get more on the Plugins page.' },
   { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
   { id: 'phone', label: 'Phone pairing', icon: Smartphone, title: 'Phone pairing', description: 'Use Hollo from your phone — at home or anywhere — as a private app served by this computer.' },
@@ -131,6 +132,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'private' && <PrivateSettings state={state} onOpenChat={onNavigate ? () => onNavigate('conversations') : undefined} />}
           {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
           {tab === 'navigation' && <NavigationSettings state={state} />}
+          {tab === 'permissions' && <PermissionsSettings state={state} onOpenActions={onNavigate ? () => onNavigate('usage') : undefined} />}
           {tab === 'appearance' && <AppearanceSettings state={state} onOpenCharacter={() => setTab('character')} />}
           {tab === 'character' && <CharacterSettings state={state} />}
           {tab === 'updates' && <UpdateSettings />}
@@ -187,10 +189,7 @@ function NavigationSettings({ state }: { state: HolloAppState }) {
     </Rows>
   );
   return (
-    <div className="st-stack">
-      <Panel title="Screens" description="Choose which screens Hollo shows in the panel and the More menu, on the computer and on your phone.">
-        {list(PANEL_DESTINATIONS)}
-      </Panel>
+    <FeaturesSettings state={state}>
       <Panel title="Tabs on top" description="How many items the tab bar shows, More included. What doesn't get a place is at the top of More.">
         <Rows>
           <Row title="On your phone" hint={`Up to ${BAR_MAX.phone}, which is what fits nicely`}>
@@ -203,6 +202,6 @@ function NavigationSettings({ state }: { state: HolloAppState }) {
       </Panel>
       {plugins.length > 0 && <Panel title="Plugin screens">{list(plugins)}</Panel>}
       {error && <p role="alert" className="s2-desc">Could not save your choice. Try again.</p>}
-    </div>
+    </FeaturesSettings>
   );
 }

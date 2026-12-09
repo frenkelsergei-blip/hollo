@@ -40,6 +40,8 @@ import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem } from '../../electron/engine/characterData';
 import type { CharacterLibrary } from '../../electron/engine/characters';
 export type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem, CharacterLibrary };
+import type { DndState } from '../../electron/engine/dnd';
+import type { MailInboxState } from '../../electron/engine/mailTriage';
 import type { WorkshopResults } from '../../electron/engine/pluginWorkshop';
 import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
 
@@ -827,6 +829,9 @@ export interface UserProfile {
   birthday?: string;
   wakeTime?: string;
   sleepTime?: string;
+  /** The evening summary: on unless switched off; at this time (default 1.5 h before sleepTime, else 21:00) */
+  eveningSummaryOn?: boolean;
+  eveningTime?: string;
   /** Anything else, in your own words */
   about?: string;
   /** Hollo's own written picture of you, refreshed by the daily tending */
@@ -919,6 +924,10 @@ export interface PrivacySettings {
   /** No notifications between these times (HH:MM) */
   quietFrom: string;
   quietTo: string;
+  /** Smart inbox: read the mail on this computer / Gmail and bring up only what needs you (opt-in) */
+  mailInbox?: boolean;
+  /** People whose mail always matters (names or addresses) */
+  mailVips?: string[];
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
@@ -1191,6 +1200,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1206,6 +1217,12 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** Tonight's evening summary (engine/evening.ts) */
+  eveningSummary?: DailyBrief;
+  /** The smart inbox's mail (engine/mailTriage.ts) */
+  mailInbox?: MailInboxState;
+  /** Do not disturb, while on (engine/dnd.ts) */
+  dnd?: DndState;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */
@@ -1373,6 +1390,7 @@ export interface HolloBridge {
   updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;
@@ -1550,12 +1568,17 @@ export interface HolloBridge {
   onMissionUpdate: (cb: (mission: Mission) => void) => () => void;
   onNavigate: (cb: (view: string) => void) => () => void;
   onStream: (cb: (ev: StreamEvent) => void) => () => void;
-  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; idleSeconds?: number }) => void) => () => void;
+  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; isEvening?: boolean; idleSeconds?: number }) => void) => () => void;
   onNotice?: (cb: (ev: { title: string; body: string; kind: string }) => void) => () => void;
   /** Fresh "For you" suggestions built in the background */
   onRecommendations?: (cb: (set: unknown) => void) => () => void;
   morningBrief?: (opts?: { onlyIfDue?: boolean; force?: boolean }) => Promise<{ due: boolean; brief?: DailyBrief }>;
   markBriefSpoken?: () => Promise<boolean>;
+  eveningSummary?: (opts?: { force?: boolean }) => Promise<{ summary?: DailyBrief }>;
+  markEveningSpoken?: () => Promise<boolean>;
+  mailScan?: () => Promise<import('../../electron/engine/mailTriage').MailInboxState | undefined>;
+  mailAction?: (id: string, action: 'done' | 'dismiss') => Promise<{ ok: boolean; summary: string }>;
+  setDnd?: (opts: { minutes?: number; until?: number; off?: boolean }) => Promise<DndState | null>;
 }
 
 declare global {

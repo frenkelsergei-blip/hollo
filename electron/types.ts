@@ -1,3 +1,5 @@
+import type { DndState } from './engine/dnd';
+import type { MailInboxState } from './engine/mailTriage';
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
 
@@ -747,6 +749,9 @@ export interface UserProfile {
   birthday?: string;
   wakeTime?: string;
   sleepTime?: string;
+  /** The evening summary: on unless switched off; at this time (default 1.5 h before sleepTime, else 21:00) */
+  eveningSummaryOn?: boolean;
+  eveningTime?: string;
   /** Anything else, in your own words */
   about?: string;
   /** Hollo's own written picture of you, refreshed by the daily tending */
@@ -839,6 +844,10 @@ export interface PrivacySettings {
   /** No notifications between these times (HH:MM) */
   quietFrom: string;
   quietTo: string;
+  /** Smart inbox: read the mail on this computer / Gmail and bring up only what needs you (opt-in) */
+  mailInbox?: boolean;
+  /** People whose mail always matters (names or addresses) */
+  mailVips?: string[];
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
@@ -1116,6 +1125,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('./engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1131,6 +1142,12 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** Tonight's evening summary (engine/evening.ts) */
+  eveningSummary?: DailyBrief;
+  /** The smart inbox's mail (engine/mailTriage.ts) */
+  mailInbox?: MailInboxState;
+  /** Do not disturb, while on (engine/dnd.ts) */
+  dnd?: DndState;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */

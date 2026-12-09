@@ -82,7 +82,7 @@ export const googleWorkspaceConnector: HolloConnector = {
   ],
   actions: [
     { name: 'upcoming_events', permission: 'read', description: 'List upcoming Google Calendar events for the next 7 days', paramsSchema: { days: 'number?' } },
-    { name: 'search_gmail', permission: 'read', description: 'Search Gmail messages (e.g. flight confirmations, receipts, threads)', paramsSchema: { query: 'string' } },
+    { name: 'search_gmail', permission: 'read', description: 'Search Gmail messages (e.g. flight confirmations, receipts, threads)', paramsSchema: { query: 'string', max: 'number?' } },
     { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth)', paramsSchema: { title: 'string', start: 'string (local "YYYY-MM-DD HH:mm")', end: 'string?', durationMinutes: 'number?', location: 'string?' } },
   ],
   promptInstructions: (config) => {
@@ -150,14 +150,16 @@ export const googleWorkspaceConnector: HolloConnector = {
 
       if (action === 'search_gmail') {
         const q = String(params.query || '').trim() || 'newer_than:7d';
+        // The smart inbox reads up to 25 at once; a question from chat stays short
+        const max = Math.min(25, Math.max(1, Number(params.max) || 6));
         const token = await getGoogleAccessToken(config);
         const listRes = await fetch(
-          `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(q)}&maxResults=8`,
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(q)}&maxResults=${Math.max(8, max)}`,
           { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(7000) }
         );
         if (!listRes.ok) throw new Error(`Gmail HTTP ${listRes.status}`);
         const listJson = (await listRes.json()) as { messages?: Array<{ id: string }> };
-        const ids = (listJson.messages || []).slice(0, 6).map((m) => m.id);
+        const ids = (listJson.messages || []).slice(0, max).map((m) => m.id);
         const details = await Promise.all(
           ids.map(async (id) => {
             const r = await fetch(

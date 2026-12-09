@@ -11,6 +11,7 @@ import { routeAndExecute } from './modelRouter';
 import { extractAndStripActions } from './actionExecutor';
 import { myDay } from '../extensions';
 import { isRelevant } from './relevance';
+import { mailNeedsYou } from './mailTriage';
 import { assistantNameOf, userLabel, userNameOf } from './persona';
 import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
@@ -96,6 +97,8 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
     he.push(`מחכים לתשובה ממך: ${waiting.slice(0, 3).map((i) => i.chatName).join(', ')}.`);
     en.push(`Waiting for your reply: ${waiting.slice(0, 3).map((i) => i.chatName).join(', ')}.`);
   }
+  const mail = fresh.privacy?.mailInbox ? mailNeedsYou(fresh.mailInbox?.items || []) : [];
+  if (mail.length) facts.push(`Emails that need him (sender: what is needed): ${mail.slice(0, 4).map((m) => `${m.from}: ${m.why || m.subject}`).join('; ')}`);
   if (groupDates.length) facts.push(`From his groups: ${groupDates.slice(0, 4).map((i) => `${i.title} (${i.chatName})`).join('; ')}`);
   if (picks.length) facts.push(`Deals/news picked for him: ${picks.slice(0, 3).map((i) => i.title).join('; ')}`);
 

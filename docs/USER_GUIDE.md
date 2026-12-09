@@ -118,7 +118,7 @@ The chat is always on screen, with your companion beside the input. Everything e
   Projects, Meetings or your Spaces), Chats, Memory, Connections, Usage, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, plugin screens you pin (Plugins → pin) get a tab of their
-own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Navigation →
+own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Features →
 **Tabs on top** lowers either number. On the phone a long name is shortened rather than pushed into
 More.
 
@@ -139,8 +139,8 @@ file or a small MCP server. Either way you review it before anything is installe
 
 Press **Everything** (or swipe up on the phone) to open the panel; on the phone, drag the sheet's
 bar to make it taller or close it. The companion notices what you
-open and sometimes has something to say about it. Settings → Navigation chooses which screens show
-as tabs.
+open and sometimes has something to say about it. Settings → Features chooses which screens show
+(see [Features and permissions](#features-and-permissions)).
 
 ## 4. Talking to Hollo
 
@@ -167,6 +167,12 @@ Type or talk. Some things it can do in chat:
   answered the same way, local first. The answer says where it was read ("Picture read on this
   computer" or "sent to the cloud") and by which model, and you can ask follow-up questions about
   the same picture or file. On the phone, the paperclip offers the camera and the photo library.
+- **Your files**: "find the rental contract", "the PDF from the bank last month", "my screenshots
+  from today", "איפה שמרתי את הקבלה של הביטוח?". Hollo searches your home folder by file name and
+  by the words inside documents (Spotlight on a Mac, Windows Search on Windows), newest first, and
+  shows the name, folder and date of each. Then "read it" (PDF, Word, Excel/CSV, text: read on this
+  computer and answered by a local model only), "open it", or "show it in Finder / File Explorer".
+  Hidden folders, app data and code dependencies are never searched or read.
 
 **Suggestions** appear as chips above the input: what came up in your chats, events to add to the
 calendar, replies you owe. Each chip says what, when and where it came from; tap it to see the full
@@ -536,7 +542,8 @@ your computer is opened to the internet.
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Character** | Your companion: ready-made and your own characters, then Body, Face, Clothes (shirts in any colour) and Accessories (hats, a baseball cap in any colour, glasses, scarves). The figure stays in view while you change parts. **New** opens the character maker (below) |
 | **Appearance** | Light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
-| **Navigation** | Which screens are tabs, on the computer and on the phone; **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
 | **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
@@ -561,6 +568,31 @@ Windows: nothing you make changes the app, it is saved as a small file in `~/.ho
 - Things you make stay on your computer. To use them on another one, copy the files in
   `~/.hollo/characters`.
 
+### Features and permissions
+
+**Settings → Features** lists everything Hollo has, the core included. Each one is:
+
+- **On**: it runs and has its screen.
+- **Hidden**: its screen is gone from the tabs and More, but it still works when you ask in chat.
+- **Off**: nothing runs in the background (no routines, watches, helpers, reminders going off,
+  morning brief, learning or "Hey Hollo", depending on the feature), and its chat tools refuse.
+  Chats, Usage and Help can only be hidden.
+
+**Settings → Permissions** lists what Hollo may do: look into your files, delete files and apps,
+open apps, run Shortcuts and scripts, run coding agents, use the microphone, read and send messages,
+look up contacts, see and change your calendar, add notes and tasks, control your home, remember
+things about you, search the web, and run actions from plugins made by others. Each one is:
+
+- **Allow**: Hollo just does it.
+- **Ask me**: Hollo shows you exactly what it will do and waits for your OK.
+- **Never**: refused everywhere: in chat, routines, helpers, plugin screens and from the phone.
+  Hollo isn't offered the tool at all, and if you ask, it tells you where to switch it on.
+
+Even with **Allow**, Hollo still asks when the request came from your phone, or after it read text
+someone else wrote (a web page, a feed, an MCP tool), so nothing written by others can send or
+delete in your name. Hollo can never give itself a permission: these switches change only here, on
+the computer (the phone shows them read-only). Everything Hollo did is listed in Usage → Actions.
+
 ## 13. Your data and privacy
 
 | What | Where |
@@ -573,7 +605,8 @@ Windows: nothing you make changes the app, it is saved as a small file in `~/.ho
 
 - Nothing is sent anywhere except to the models and services you connect.
 - Private messages and private conversations are handled by local models only.
-- Actions that change something wait for your OK, every time.
+- What Hollo may do is yours to set in Settings → Permissions (below). By default, sending
+  messages, deleting and other people's plugins wait for your OK, every time.
 - To start over, quit Hollo and delete the data folder. Your Brain folder is yours and is not
   deleted with it.
 
