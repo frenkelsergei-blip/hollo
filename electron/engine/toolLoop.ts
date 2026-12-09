@@ -79,3 +79,33 @@ export async function continueWithTools<A extends LoopAction, R extends LoopResu
     rounds += 1;
   }
 }
+
+/**
+ * A reply that only says it is about to look ("Let me check what you have today…", "בוא אבדוק מה
+ * יש לך היום…") and stops. After the tools ran, the model must still be asked for the answer.
+ */
+const PREAMBLE_EN = /\b(let me (check|see|look|find|pull|get|fetch|search)|i'?ll (check|look|fetch|find|search|pull)|i will (check|look|fetch|find|search)|checking( now)?|fetching|looking (it )?up|one moment|just a (sec|moment))\b/i;
+const PREAMBLE_HE = /(בוא(?:י)? (?:א|נ)(?:בדוק|ראה|חפש|סתכל)|אני (?:בודק|בודקת|מחפש|מחפשת)|רק (?:רגע|שנייה|שניה)|(?:^|\s)(?:אבדוק|אחפש|אסתכל|אציץ|נבדוק|נראה|בודק|בודקת)(?=[\s.,…:!]|$)|רגע,? )/;
+
+export function looksLikePreamble(text: string): boolean {
+  const t = (text || '').trim();
+  if (!t) return true;
+  // A real answer is longer than a sentence or two; a short line ending in ":" or "…" is a lead-in
+  if (t.length > 220) return false;
+  return PREAMBLE_EN.test(t) || PREAMBLE_HE.test(t) || /(?:[:…]|\.\.\.)\s*$/.test(t);
+}
+
+/**
+ * After the first round of tools: does the model need to see the results and answer again?
+ * A read whose data the extension already put in the prompt this turn (its chat context) is the
+ * one case where the first reply can stand, and only when that reply is a real answer.
+ */
+export function needsToolFollowup(
+  executed: LoopResult[],
+  replyText: string,
+  opts: { readAction: RegExp; alwaysFollow?: (r: LoopResult) => boolean; dataAlreadyInPrompt?: (r: LoopResult) => boolean }
+): boolean {
+  if (looksLikePreamble(replyText)) return executed.length > 0;
+  if (executed.some((r) => opts.alwaysFollow?.(r))) return true;
+  return executed.some((r) => r.status === 'ok' && r.data != null && opts.readAction.test(r.action) && !opts.dataAlreadyInPrompt?.(r));
+}

@@ -106,7 +106,7 @@ import { assistantNameOf, detectSpeechLang, pickSignaturePhrase, userLabel } fro
 import { repairMixedScript } from './engine/speechText';
 import { isUntrustedSource } from './engine/permissions';
 import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
-import { continueWithTools } from './engine/toolLoop';
+import { continueWithTools, needsToolFollowup } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
 import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
 import { isEveningSummaryRequest } from './engine/evening';
@@ -2448,12 +2448,15 @@ function registerIpcHandlers(): void {
 
       // Live ecosystem enrichment based on detected connectors
       // Extensions add their live data (e.g. a family calendar) when the request is about it
+      // Extensions whose live data is in this turn's prompt: their reads need no second look
+      const extensionsInPrompt = new Set<ReturnType<typeof extensions>[number]>();
       for (const ext of extensions()) {
         if (!ext.chatContext) continue;
         const ctx = await ext.chatContext(store.getState(), classification.suggestedConnectors, userLabel(state)).catch(() => null);
         if (!ctx) continue;
         if (ctx.trace) toolTrace.push(ctx.trace);
         contextBlocks.push(ctx.block);
+        extensionsInPrompt.add(ext);
       }
 
       if (classification.suggestedConnectors.includes('weather')) {
@@ -2693,11 +2696,16 @@ function registerIpcHandlers(): void {
         const toolResultsBlock = formatResults(executed);
 
         const READ_ACTION = /^(get|list|read|search|find|fetch|query|lookup|show|describe|upcoming|home_summary|clipboard_read|telemetry|calendar)/i;
-        const needsFollowup =
-          executed.some((r) => r.connectorId === 'web_search' || r.connectorId === 'weather' || r.connectorId.startsWith('mcp:')) ||
-          executed.some((r) => r.status === 'ok' && r.data != null && READ_ACTION.test(r.action) && !extensionForConnector(r.connectorId)?.chatContext) ||
-          !finalReplyText ||
-          /\b(i'll fetch|i will fetch|let me check|checking now|fetching)\b/i.test(finalReplyText);
+        // "Let me check what you have today…" and nothing else is not an answer: the model sees
+        // the results and answers, in any language (a Hebrew lead-in used to end the reply there)
+        const needsFollowup = needsToolFollowup(executed, finalReplyText, {
+          readAction: READ_ACTION,
+          alwaysFollow: (r) => r.connectorId === 'web_search' || r.connectorId === 'weather' || r.connectorId.startsWith('mcp:'),
+          dataAlreadyInPrompt: (r) => {
+            const ext = extensionForConnector(r.connectorId);
+            return Boolean(ext && extensionsInPrompt.has(ext));
+          },
+        });
 
         const feedActions = ['get_digest', 'fetch_youtube', 'fetch_x'];
         if (executed.length && executed.every((r) => r.connectorId === 'feeds' && feedActions.includes(r.action))) {
