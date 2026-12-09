@@ -17,6 +17,7 @@ import { ProjectsView } from './components/views/ProjectsView';
 import { MeetingRecordingBar, MeetingsView } from './components/views/MeetingsView';
 import { startRecording, stopRecording } from './hooks/meetingRecorder';
 import { pendingInbox } from './components/PrivateInboxCard';
+import { mailNeedsCount } from './components/MailNeeds';
 import { BUILTIN_PLUGINS, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
 import { pluginIconDrawing } from './components/settings/pluginIcons';
 import { isPluginIcon } from '../electron/engine/pluginIcons';
@@ -829,7 +830,7 @@ export const App: React.FC = () => {
   }
 
   // The same list Needs you shows (sources that are on, picks still fresh), so the badge matches the page
-  const needsCount = pendingInbox(state).length;
+  const needsCount = pendingInbox(state).length + mailNeedsCount(state);
   // Each plugin screen wears its plugin's icon (the one you picked in Settings → Plugins, else its own)
   const pluginScreens = [
     ...allPluginScreens().map((x) => {

@@ -20,6 +20,7 @@ import {
   useInboxActions,
 } from '../PrivateInboxCard';
 import { assistantNameOf } from '../../utils/assistantName';
+import { MailNeeds, mailNeedsCount } from '../MailNeeds';
 import { needsTabsFor } from '../../../electron/engine/replyRules';
 
 const FILTER_ICON: Record<InboxFilter, React.ElementType> = { All: LayoutGrid, Replies: MessageCircle, 'From groups': Users, 'Picked for you': Sparkles };
@@ -238,7 +239,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
         title="Needs you"
         subtitle={
           all.length > 0
-            ? `${all.length} waiting · ${counts.byCat.Replies} replies · ${counts.byCat['From groups']} from groups · ${counts.byCat['Picked for you']} picks`
+            ? `${all.length} waiting · ${counts.byCat.Replies} replies · ${counts.byCat['From groups']} from groups · ${counts.byCat['Picked for you']} picks${mailNeedsCount(state) ? ` · ${mailNeedsCount(state)} emails` : ''}`
             : 'The replies and decisions waiting for you.'
         }
         actions={
@@ -247,6 +248,9 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
           </span>
         }
       />
+
+      {/* Email that needs you (the smart inbox), above the chats */}
+      <MailNeeds state={state} />
 
       {!enabled ? (
         <div className="needs-off">

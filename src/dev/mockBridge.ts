@@ -241,6 +241,13 @@ export function installMockBridge(): void {
       ];
     }
   }
+  // Smart inbox + evening preview (?sample=inbox): mail that needs you, and tonight's summary not heard yet
+  if (new URLSearchParams(location.search).get('sample') === 'inbox') {
+    const d = new Date();
+    state.privacy = { ...state.privacy, mailInbox: true };
+    state.eveningSummary = { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, at: Date.now(), lang: 'en', text: 'Good evening. Two tasks are still open, and Dana is waiting for your reply about Tuesday. Tomorrow starts at 09:30 with the dentist. Anything you want me to remind you about tomorrow?' };
+    window.setTimeout(() => void (window as unknown as { hollo?: { mailScan?: () => Promise<unknown> } }).hollo?.mailScan?.(), 50);
+  }
   // Chats preview (?sample=chats): two weeks of talk, its stories, two tidied messages
   if (new URLSearchParams(location.search).get('sample') === 'chats') {
     const sc = sampleChats();
@@ -528,6 +535,30 @@ export function installMockBridge(): void {
         emit();
       }
       return { summary: state.eveningSummary };
+    },
+    mailScan: async () => {
+      const now = Date.now();
+      const base = { account: 'apple' as const, status: 'new' as const, createdAt: now };
+      state = {
+        ...state,
+        mailInbox: {
+          accounts: { apple: { status: 'ok', detail: '30 messages in the inbox', checkedAt: now } },
+          seen: [],
+          skipped: { date: new Date().toISOString().slice(0, 10), counts: { newsletter: 14, promo: 6, code: 2, receipt: 1 } },
+          items: [
+            { ...base, id: 'm1', from: 'Dana Levi', subject: 'Tuesday?', why: 'Asks if Tuesday 10:00 works for the review', verdict: 'reply', category: 'work', at: now - 40 * 60_000 },
+            { ...base, id: 'm2', from: 'Israel Electric', subject: 'Invoice due 15.12', why: 'Bill of ₪412 due on 15 Dec', verdict: 'important', category: 'bill', at: now - 3 * 3600_000, due: undefined },
+            { ...base, id: 'm3', from: 'Amazon', subject: 'Your package was delivered', verdict: 'fyi', category: 'delivery', at: now - 5 * 3600_000 },
+          ],
+        },
+      };
+      emit();
+      return state.mailInbox;
+    },
+    mailAction: async (id: string, action: 'done' | 'dismiss') => {
+      if (state.mailInbox) state = { ...state, mailInbox: { ...state.mailInbox, items: state.mailInbox.items.map((i: import('../../electron/engine/mailTriage').MailItem) => (i.id === id ? { ...i, status: action === 'done' ? 'done' : 'dismissed' } : i)) } };
+      emit();
+      return { ok: true, summary: 'Done' };
     },
     markEveningSpoken: async () => {
       if (state.eveningSummary) state = { ...state, eveningSummary: { ...state.eveningSummary, spokenAt: Date.now() } };

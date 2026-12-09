@@ -105,10 +105,11 @@ import { continueWithTools } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
 import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
 import { isEveningSummaryRequest } from './engine/evening';
+import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
 import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
-import { invalidateRecommendations, startRecommendationRefresher } from './engine/recommendations';
+import { invalidateRecommendations, startRecommendationRefresher, userWritesHebrew } from './engine/recommendations';
 import { getMacInfo } from './engine/macInfo';
 import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
 import { transcribeSpeech } from './voice/stt';
@@ -921,7 +922,23 @@ function registerIpcHandlers(): void {
     broadcastState();
     return true;
   });
-  handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => applyPrivacyPatch(patch || {}));
+  handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => {
+    const out = applyPrivacyPatch(patch || {});
+    // Smart inbox switched on (or its people changed): read the mail now
+    if (out.mailInbox && ('mailInbox' in (patch || {}) || 'mailVips' in (patch || {}))) void scanMailInbox().then(() => broadcastState());
+    return out;
+  });
+  // Smart inbox (mail): read now, or mark one done / not important
+  handleIpc('orion:mailScan', async () => {
+    await scanMailInbox();
+    broadcastState();
+    return getStore().getState().mailInbox;
+  });
+  handleIpc('orion:mailAction', (_e, id: unknown, action: unknown) => {
+    const ok = mailAction(String(id || ''), action === 'done' ? 'done' : 'dismiss');
+    broadcastState();
+    return { ok, summary: ok ? 'Done' : 'That email is no longer in the list' };
+  });
   handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
   handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
   handleIpc('orion:packagesRefresh', async () => {
@@ -2998,6 +3015,22 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // Smart inbox: new mail that needs you (a reply, or something important) comes as one notice per check.
+  // The rest is counted, never announced.
+  startMailInbox((items) => {
+    const he = userWritesHebrew();
+    const lines = items.slice(0, 4).map((i) => `${i.from} — ${i.why || i.subject}`);
+    const replies = items.filter((i) => i.verdict === 'reply').length;
+    deliver({
+      kind: 'inbox',
+      title: he ? (replies ? `${replies === 1 ? 'מייל אחד מחכה' : `${replies} מיילים מחכים`} לתשובה שלך` : 'מייל חשוב') : replies ? `${replies} email${replies === 1 ? '' : 's'} waiting for your reply` : 'Important email',
+      from: assistantNameOf(getStore().getState()),
+      body: lines.join('\n'),
+      telegram: null,
+      open: 'needs',
+      notice: { kind: 'inbox' },
+    });
+  }, broadcastState);
   // The evening summary, at your evening time: a notification, the "ready" card, and out loud if you're here.
   // It names who waits for your reply, so it never goes to Telegram.
   startEveningSummary((summary) => {
@@ -3116,6 +3149,7 @@ app.on('before-quit', () => {
   stopScheduler();
   stopMorningBrief();
   stopEveningSummary();
+  stopMailInbox();
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();
