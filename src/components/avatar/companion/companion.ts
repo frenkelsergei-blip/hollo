@@ -933,18 +933,21 @@ export class Companion {
   }
   /** Where a small cap sits, worked out the same way for the cap and for its shadow on the head. */
   smallCapPlace() {
+    // one cap, the same on every head: perched on top, its rim hugging the head
     const { H } = this.shape;
-    // the same cap on every head: one size and shape, so it reads as the same cap on everyone
-    const rc = 0.28;
-    let yb = H * 0.99;
-    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.85) yb -= 0.004;
-    const tilt = 0.3;
-    const pos = new THREE.Vector3(0, yb - rc * 0.1, rc * 0.28);
-    // where the crown's front edge meets the head: the bill grows from there
-    const fz = pos.z + rc * Math.cos(tilt), fy = pos.y - rc * Math.sin(tilt) + 0.01;
-    let yF = fy;
-    while (yF < H && this.radiusAt(yF) > fz - 0.01) yF += 0.004;
-    return { rc, hc: rc * 1.0, pos, tilt, yF };
+    const rc = 0.27;
+    let yb = H * 0.995;
+    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.7) yb -= 0.003;
+    const tilt = 0.04; // a hair forward
+    const pos = new THREE.Vector3(0, yb, 0.02);
+    return { rc, hc: rc * 0.98, pos, tilt, yF: yb + 0.01 };
+  }
+  /** How high the head's surface is at a distance h from its middle (its top half). */
+  headTopAt(h) {
+    const { H } = this.shape;
+    let y = H;
+    while (y > H * 0.4 && this.radiusAt(y) < h) y -= 0.003;
+    return y;
   }
   /** Painted crown cloth: twill, panel seams with stitching, and an embroidered print on the front panel. */
   capCloth(item, color, W, Hc, frontV, fitBox, onLater) {
@@ -1125,66 +1128,132 @@ export class Companion {
     this.acc.add(crown, button, band, bill);
   }
   buildSmallCap(item) {
-    // a little cap perched on top of the head, worn a touch forward, the bill out over the brow
+    // One rigid cap, built like a real one in its own frame (base at y = 0, front = +z): a domed
+    // crown and a bill sewn to the crown's front edge, curving down at its sides. The whole cap is
+    // then set on the head, and only the crown's rim is eased down so it hugs the head all round.
     const color = this.capColor(item);
-    const { rc, hc, pos, tilt, yF } = this.smallCapPlace();
+    const { rc, hc, pos, tilt } = this.smallCapPlace();
     const pts = [];
-    const N = 26;
+    const N = 28;
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       const a = (t * Math.PI) / 2;
-      // a soft dome: straight-ish sides low down, round over the top
-      const r = rc * Math.pow(Math.cos(a), 0.8) * (1 + 0.04 * Math.sin(t * Math.PI));
-      pts.push(new THREE.Vector2(Math.max(0.0001, r), hc * Math.pow(Math.sin(a), 0.95)));
+      const r = rc * Math.pow(Math.cos(a), 0.75);
+      pts.push(new THREE.Vector2(Math.max(0.0001, r), hc * Math.pow(Math.sin(a), 0.9)));
     }
-    const crownGeo = new THREE.LatheGeometry(pts, 96, Math.PI, Math.PI * 2); // front at u = 0.5
-    // a structured front: the front panels stand taller and rounder than the back
+    const crownGeo = new THREE.LatheGeometry(pts, 112, Math.PI, Math.PI * 2); // front at u = 0.5
     const cp = crownGeo.attributes.position;
     for (let i = 0; i < cp.count; i++) {
       const xx = cp.getX(i), yy = cp.getY(i), zz = cp.getZ(i);
       const r = Math.hypot(xx, zz) || 1;
-      const front = Math.max(0, zz / r);
-      const side = Math.min(1, r / rc); // only the sides lift: the top stays round
-      cp.setXYZ(i, xx, yy * (1 + (0.12 * front - 0.06 * Math.max(0, -zz / r)) * side), zz * (1 + 0.04 * front));
+      const front = zz / r;
+      // a structured front: the front panels stand a little taller, the back sits lower
+      const lift = (0.1 * Math.max(0, front) - 0.07 * Math.max(0, -front)) * Math.min(1, r / rc);
+      cp.setXYZ(i, xx, yy * (1 + lift), zz);
     }
     crownGeo.computeVertexNormals();
     this.shadeCrown(crownGeo, 0, hc * 1.1);
+    // the crown's front, just above the bill, sits in the bill's shade
+    const cc = crownGeo.attributes.color;
+    for (let i = 0; i < cp.count; i++) {
+      const r = Math.hypot(cp.getX(i), cp.getZ(i)) || 1;
+      const front = Math.max(0, cp.getZ(i) / r);
+      const low = 1 - THREE.MathUtils.smoothstep(cp.getY(i), 0, hc * 0.18);
+      const f = 1 - 0.35 * low * front;
+      cc.setXYZ(i, cc.getX(i) * f, cc.getY(i) * f, cc.getZ(i) * f);
+    }
+
     const W = 1024, Hc = 512;
     const len = hc * 1.5;
     const sx = W / (Math.PI * 2 * rc), sy = Hc / len;
     const box = printBox(item.print);
-    const panelW = ((Math.PI * 2 * rc) / 6) * 0.9;
-    const k = box ? Math.min(1.25, (hc * 0.6) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
-    const cy = Hc * 0.6 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
+    const panelW = ((Math.PI * 2 * rc) / 6) * 0.95;
+    const k = box ? Math.min(1.3, (hc * 0.62) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
+    const cy = Hc * 0.62 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
     const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
-    const crownMat = this.capMaterial(tex, color);
-    const crown = new THREE.Mesh(crownGeo, crownMat);
-    const button = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), this.clothMaterial(null, item.trim || color));
-    button.position.y = hc - 0.004;
-    button.scale.y = 0.45;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(rc * 0.99, 0.012, 8, 72), this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle()));
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.006;
-    const cap = new THREE.Group();
-    cap.add(crown, button, band);
-    cap.position.copy(pos);
-    cap.rotation.x = tilt;
-    this.acc.add(cap);
-    // the bill is sewn to the crown's lower edge (pushed just clear of the head where the head
-    // bulges out), so there is never a gap of fur between cap and bill
-    cap.updateMatrix();
-    const p = new THREE.Vector3();
-    const rootAt = (a, out) => {
-      // climb the crown's side until it comes out of the head: that's where the bill is sewn on
-      for (let ly = 0.002; ly < hc * 0.7; ly += 0.002) {
-        const k = 1 - Math.pow(ly / hc, 2) * 0.35;
-        p.set(rc * 0.99 * k * Math.sin(a), ly, rc * 0.99 * k * Math.cos(a)).applyMatrix4(cap.matrix);
-        if (Math.hypot(p.x, p.z) >= this.radiusAt(p.y) + 0.006) break;
-      }
-      return out.copy(p);
+    const crown = new THREE.Mesh(crownGeo, this.capMaterial(tex, color));
+    const button = new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), this.capMaterial(null, color));
+    button.material.vertexColors = false;
+    button.geometry.scale(1, 0.5, 1);
+    button.geometry.translate(0, hc - 0.002, 0);
+
+    // the bill, in the same frame: from the crown's front edge out to a rounded tip
+    const A = 1.25, reach = rc * 1.05, pitch = 0.2, droop = 0.075, thick = 0.014;
+    const billPoint = (u, v, out, below = 0) => {
+      const a = (u - 0.5) * 2 * A;
+      const sa = Math.sin(a), ca = Math.cos(a);
+      const ix = rc * 0.995 * sa, iz = rc * 0.995 * ca;
+      const ox = rc * 1.02 * sa, oz = (rc + reach) * ca;
+      const x = ix + (ox - ix) * v, z = iz + (oz - iz) * v;
+      const out_ = z - iz;
+      out.set(x, 0.004 - pitch * out_ - droop * sa * sa * v - below, z);
+      return out;
     };
-    const brimCol = new THREE.Color(color).offsetHSL(0, 0, -0.02).getStyle();
-    this.acc.add(this.buildBill(rootAt, 1.2, rc * 1.15, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle()));
+    const capColorObj = new THREE.Color(color);
+    const billTex = (() => {
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 256;
+      const x = cv.getContext('2d');
+      x.fillStyle = color;
+      x.fillRect(0, 0, 512, 256);
+      // soft light on the top, deeper toward the crown
+      const g = x.createLinearGradient(0, 256, 0, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.22)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(255,255,255,0.06)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, 512, 256);
+      x.strokeStyle = capColorObj.clone().offsetHSL(0, 0, 0.14).getStyle();
+      x.lineWidth = 2;
+      x.setLineDash([9, 6]);
+      for (const v of [0.6, 0.72, 0.84, 0.94]) {
+        x.beginPath();
+        x.moveTo(0, (1 - v) * 256);
+        x.lineTo(512, (1 - v) * 256);
+        x.stroke();
+      }
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const billTop = new THREE.Mesh(sweep((u, v, o) => billPoint(u, v, o), 56, 14), this.capMaterial(billTex, color));
+    billTop.material.vertexColors = false;
+    const billUnder = new THREE.Mesh(sweep((u, v, o) => billPoint(1 - u, v, o, thick), 56, 14), this.capMaterial(null, capColorObj.clone().offsetHSL(0, -0.04, -0.12).getStyle()));
+    billUnder.material.vertexColors = false;
+    const rim = [];
+    const pv = new THREE.Vector3();
+    for (let i = 0; i <= 56; i++) rim.push(billPoint(i / 56, 1, pv, thick / 2).clone());
+    const edge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 90, thick * 0.62, 10), this.capMaterial(null, item.trim || capColorObj.clone().offsetHSL(0, 0, -0.05).getStyle()));
+    edge.material.vertexColors = false;
+
+    // set the whole cap on the head
+    // on a broad head the bill's curved sides would dip into the brow: raise the whole cap just
+    // enough that every part of the bill clears the head (the crown's rim still meets the head)
+    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
+    let raise = 0;
+    for (let i = 0; i <= 24; i++)
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+        billPoint(i / 24, v, pv, thick).applyQuaternion(rot).add(pos);
+        raise = Math.max(raise, this.headTopAt(Math.hypot(pv.x, pv.z)) + 0.006 - pv.y);
+      }
+    const place = new THREE.Matrix4().compose(pos.clone().add(new THREE.Vector3(0, raise, 0)), rot, new THREE.Vector3(1, 1, 1));
+    for (const m of [crown, button, billTop, billUnder, edge]) m.geometry.applyMatrix4(place);
+    // ease the crown's rim down onto the head, so it never floats or shows a gap
+    const wp = crownGeo.attributes.position;
+    const lp = pts;
+    for (let i = 0; i < wp.count; i++) {
+      const j = i % (N + 1); // the profile point: 0 = rim
+      const t = j / N;
+      if (t > 0.3) continue;
+      const x = wp.getX(i), y = wp.getY(i), z = wp.getZ(i);
+      const ground = this.headTopAt(Math.hypot(x, z) * 0.97) + 0.004;
+      if (y > ground) wp.setY(i, y + (ground - y) * (1 - THREE.MathUtils.smoothstep(t, 0, 0.3)));
+    }
+    void lp;
+    crownGeo.computeVertexNormals();
+    for (const m of [crown, button, billTop, billUnder, edge]) m.castShadow = true;
+    this.acc.add(crown, button, billTop, billUnder, edge);
   }
   buildAccessories() {
     this.acc.clear();
