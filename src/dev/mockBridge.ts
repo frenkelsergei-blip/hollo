@@ -544,6 +544,7 @@ export function installMockBridge(): void {
       return profile;
     },
     updateAppearance: patch('appearance'),
+    updateCapabilities: async (next: Record<string, unknown>) => { state = { ...state, capabilities: next }; emit(); return next; },
     updateBrain: patch('brain'),
     updatePrivacy: patch('privacy'),
     updateMessagePreferences: patch('privacy'),

@@ -11,7 +11,7 @@ export const PANEL_TABS: Array<{ label: string; view: NavView; icon: React.Eleme
   { label: 'Routines', view: 'automations', icon: Repeat, also: ['watches', 'helpers'] },
 ];
 /** How many plugin screens you can pin. The bar shows as many as fit its count (5 items on the phone,
- *  7 on the computer, both lower in Settings → Navigation); the rest are listed at the top of More. */
+ *  7 on the computer, both lower in Settings → Features); the rest are listed at the top of More. */
 export const PIN_LIMIT = 5;
 /** Pins the phone's bar shows by default (5 items: 3 fixed tabs, 1 pin, More) */
 export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
@@ -45,7 +45,7 @@ export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undef
   return [...chosen, ...rest.filter((x) => x.defaultTab), ...rest.filter((x) => !x.defaultTab)].slice(0, Math.max(chosen.length, Math.min(limit, 3)));
 };
 
-/** Every screen you can hide from the panel (Settings → Navigation). */
+/** Every screen you can hide from the panel (Settings → Features). */
 export const PANEL_DESTINATIONS: Array<{ id: NavView; label: string }> = [
   ...PANEL_TABS.map((t) => ({ id: t.view, label: t.label })),
   { id: 'watches', label: 'Watches' },
@@ -66,7 +66,7 @@ interface CompanionPanelProps {
   needsCount: number;
   /** Plugin screens: all of them are on the Plugins screen; these are the ones pinned as tabs */
   pinned?: PluginScreen[];
-  /** How many items the tab bar shows, More included (5 on the phone, 7 on the computer, or fewer: Settings → Navigation) */
+  /** How many items the tab bar shows, More included (5 on the phone, 7 on the computer, or fewer: Settings → Features) */
   barItems?: number;
   /** How wide the panel is on the computer (the phone's sheet has its own half and full) */
   size?: PanelSize;
@@ -90,7 +90,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   const pinKey = pinned.map((x) => x.view).join();
   const [fit, setFit] = useState(pinned.length);
   // At most 7 items on the computer (3 fixed tabs, 3 pins, More) and 5 on the phone (3 fixed, 1 pin, More),
-  // or fewer if you chose so in Settings → Navigation. Further pins, fixed tabs that don't get a place, and
+  // or fewer if you chose so in Settings → Features. Further pins, fixed tabs that don't get a place, and
   // (on the computer) pins that don't fit the panel's width are listed at the top of More. On the phone the
   // labels shorten instead, so the bar keeps its 5 (a long tab name used to push the pin out).
   const fixedTabs = PANEL_TABS.filter((t) => !hidden.includes(t.view));
