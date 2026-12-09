@@ -15,6 +15,8 @@ export const YT_MUSIC_SITE: SignedInSite = {
   partition: 'persist:orion-youtube-music',
   signInUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
   cookie: { url: 'https://music.youtube.com', names: ['SAPISID', '__Secure-3PAPISID', 'SID'] },
+  // Signed in to YouTube under News & feeds? That's the same Google account
+  shareFrom: { partitions: ['persist:orion-youtube'], domains: /(^|\.)(google\.com|youtube\.com)$/ },
 };
 
 export interface MusicRow {
@@ -101,8 +103,9 @@ export const youtubeMusicAccountConnector: HolloConnector = {
   },
   async execute(action, params) {
     if (action === 'sign_in') {
-      await openSignIn(YT_MUSIC_SITE);
-      return { ok: true, summary: 'Opened YouTube Music. Sign in there, then close the window.' };
+      const r = await openSignIn(YT_MUSIC_SITE);
+      if (r.signedIn) return { ok: true, summary: r.reused ? 'Signed in to YouTube Music with the Google account you already use for YouTube.' : 'Signed in to YouTube Music.' };
+      return { ok: false, summary: 'Not signed in yet. If Google asks for a passkey, choose “Try another way” and use your password or your phone.' };
     }
     if (!(await isSignedIn(YT_MUSIC_SITE))) return notSignedIn;
     const limit = String(Math.min(100, Math.max(1, Number(params.limit) || 30)));

@@ -16,6 +16,49 @@ export interface SignedInSite {
   signInUrl: string;
   /** A cookie that exists only while signed in */
   cookie: { url: string; names: string[] };
+  /**
+   * Other Hollo sessions that may already be signed in to the same account (YouTube in Feeds is
+   * the same Google sign-in as YouTube Music): their cookies for these domains are copied over
+   * first, so there is often nothing to sign in to at all.
+   */
+  shareFrom?: { partitions: string[]; domains: RegExp };
+}
+
+/** Google turns away sign-ins from browsers that name themselves Electron; look like plain Chrome. */
+function plainChrome(partition: string): void {
+  const ses = session.fromPartition(partition);
+  const ua = ses.getUserAgent().replace(/\s(Electron|hollo|orion[\w-]*|Hollo)\/\S+/gi, '');
+  ses.setUserAgent(ua);
+}
+
+/** Copy the sign-in cookies another partition holds for the same account. Returns how many. */
+export async function shareSignIn(site: SignedInSite): Promise<number> {
+  if (!site.shareFrom) return 0;
+  const target = session.fromPartition(site.partition);
+  let copied = 0;
+  for (const from of site.shareFrom.partitions) {
+    const cookies = await session.fromPartition(from).cookies.get({}).catch(() => []);
+    for (const c of cookies) {
+      const host = (c.domain || '').replace(/^\./, '');
+      if (!site.shareFrom.domains.test(host)) continue;
+      await target.cookies
+        .set({
+          url: `https://${host}${c.path || '/'}`,
+          name: c.name,
+          value: c.value,
+          // host-only and __Host- cookies must not carry a domain
+          ...(c.hostOnly || c.name.startsWith('__Host-') ? {} : { domain: c.domain }),
+          path: c.path,
+          secure: c.secure,
+          httpOnly: c.httpOnly,
+          expirationDate: c.expirationDate,
+          sameSite: c.sameSite,
+        })
+        .then(() => copied++)
+        .catch(() => undefined);
+    }
+  }
+  return copied;
 }
 
 const windows = new Map<string, BrowserWindow>();
@@ -29,6 +72,7 @@ function windowFor(site: SignedInSite, show: boolean): BrowserWindow {
     }
     return open;
   }
+  plainChrome(site.partition);
   const win = new BrowserWindow({
     title: site.title,
     width: 1100,
@@ -56,10 +100,33 @@ export async function isSignedIn(site: SignedInSite): Promise<boolean> {
   }
 }
 
-/** Show the site's sign-in page in its own window. */
-export async function openSignIn(site: SignedInSite): Promise<void> {
+/**
+ * Sign in: first reuse a sign-in Hollo already has (see shareFrom); otherwise show the site's
+ * sign-in page and wait until the login cookie appears (then the window closes by itself) or the
+ * person closes the window. Resolves true when signed in.
+ */
+export async function openSignIn(site: SignedInSite, timeoutMs = 5 * 60_000): Promise<{ signedIn: boolean; reused: boolean }> {
+  if (await isSignedIn(site)) return { signedIn: true, reused: false };
+  if ((await shareSignIn(site)) > 0 && (await isSignedIn(site))) return { signedIn: true, reused: true };
   const win = windowFor(site, true);
-  await win.loadURL(site.signInUrl).catch(() => undefined);
+  void win.loadURL(site.signInUrl).catch(() => undefined);
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    await delay(1500);
+    if (win.isDestroyed()) return { signedIn: await isSignedIn(site), reused: false };
+    if (await isSignedIn(site)) {
+      // Let the site finish its redirect, then get out of the way
+      await delay(1500);
+      if (!win.isDestroyed()) win.close();
+      return { signedIn: true, reused: false };
+    }
+  }
+  return { signedIn: await isSignedIn(site), reused: false };
+}
+
+/** Forget the sign-in (Disconnect). */
+export async function signOut(site: SignedInSite): Promise<void> {
+  await session.fromPartition(site.partition).clearStorageData({ storages: ['cookies'] }).catch(() => undefined);
 }
 
 /**

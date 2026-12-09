@@ -55,6 +55,7 @@ export const SetupConnections: React.FC<{ onPicked?: (count: number) => void }> 
       await bridge?.executeConnector(c.id, 'sign_in', {});
     } finally {
       setBusy('');
+      load();
     }
   };
 
@@ -87,7 +88,7 @@ export const SetupConnections: React.FC<{ onPicked?: (count: number) => void }> 
               <div key={c.id} className="ob-connect__row">
                 <span>{c.status === 'online' ? `${c.name} is signed in.` : `Sign in to ${c.name} once, in a window.`}</span>
                 <button type="button" className="ob-btn ob-btn--soft ob-btn--sm" disabled={busy === c.id} onClick={() => void signIn(c)}>
-                  {c.status === 'online' ? 'Open' : 'Sign in'}
+                  {busy === c.id ? 'Waiting…' : c.status === 'online' ? 'Sign in again' : 'Sign in'}
                 </button>
               </div>
             ))}

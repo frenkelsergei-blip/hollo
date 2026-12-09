@@ -187,8 +187,8 @@ const OFFICIAL_ORDER = GROUPED_IDS;
 type Filter = 'all' | 'connected' | string;
 /** Opens a sign-in window or the browser for accounts that have no API key to paste */
 const SIGN_IN: Record<string, { label: string; text: string }> = {
-  youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens. The same sign-in lets Hollo play music and read your history, likes and playlists.' },
-  netflix: { label: 'Sign in to Netflix', text: 'Sign in once and pick your profile in the window that opens. Hollo reads your viewing activity and My List on this computer only.' },
+  youtube_music: { label: 'Sign in to YouTube Music', text: 'If you already signed in to YouTube under YouTube, X & Podcasts, Hollo uses that. Otherwise sign in once in the window that opens; if Google asks for a passkey, choose “Try another way” and use your password or your phone. The window closes by itself when you’re in.' },
+  netflix: { label: 'Sign in to Netflix', text: 'Sign in once in the window that opens; it closes by itself when you’re in. Hollo reads your viewing activity and My List on this computer only.' },
   spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
 };
 const MCP_ROW = '__mcp';
@@ -275,7 +275,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       return;
     }
     setArmedTest(null);
-    setActionResult(`Running ${c.id}.${actionName}...`);
+    if (actionName !== 'sign_in') setActionResult(`Running ${c.id}.${actionName}...`);
     const res = await window.hollo?.executeConnector(c.id, actionName, {});
     setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}${res.error ? ` (${res.error})` : ''}` : 'Done');
     onRefreshConnectors();
@@ -789,6 +789,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   onClick={async () => {
                     // Save first, so a Client ID typed just now is used, and turn the connection on
                     if (hasFields || !c.enabled) await window.hollo?.updateConnector(c.id, true, getDraft(c));
+                    setActionResult(c.id === 'spotify' ? 'Opening Spotify in your browser…' : `Waiting for you to sign in to ${c.name} in the window…`);
                     await runAction(c, 'sign_in');
                   }}
                 >
@@ -843,7 +844,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                     setManageId(null);
                   }}
                 >
-                  Disconnect
+                  {/* Only something that is really connected can be disconnected; otherwise it's just on */}
+                  {c.status === 'online' ? 'Disconnect' : 'Turn off'}
                 </Button>
               </>
             ) : (
