@@ -70,6 +70,16 @@ export interface ReminderRequest {
   /** The event's own time, when the reminder is "N minutes before" it */
   eventAt?: number;
   repeat?: ReminderRepeat;
+  /** "unless <name> replies": the chat name as the user said it (main resolves it to a chat) */
+  unlessReplyFrom?: string;
+}
+
+/** "if Dani doesn't reply", "אם דני לא עונה": a follow-up on a reply, not a plain reminder or a web watch */
+export const NO_REPLY_RE = /\b(?:doesn'?t|does not|hasn'?t|has not|didn'?t|did not|don'?t|do not|haven'?t|have not|won'?t|will not)\s+(?:yet\s+)?(?:reply|replied|answer(?:ed)?|respond(?:ed)?|write back|written back|get back|gotten back|got back)\b|\bno (?:reply|answer|response) from\b|לא\s+(?:עונה|עונים|ענה|ענתה|ענו|יענה|תענה|יענו|חוזר|חוזרת|חזר|חזרה|יחזור|תחזור|הגיב|הגיבה|מגיב|מגיבה)(?=[\s,.!?]|$)|אין\s+(?:עדיין\s+)?תשובה\s+מ/i;
+
+/** Did the chat write after `since`? (its own messages, not mine) */
+export function repliedAfter(msgs: Array<{ fromMe: boolean; at: number }>, since: number): boolean {
+  return msgs.some((m) => !m.fromMe && m.at > since);
 }
 
 /**
@@ -120,7 +130,9 @@ export function readReminderParams(params: Record<string, unknown>, now: Date): 
   if (at > now.getTime() + MAX_AHEAD_DAYS * 24 * 3600_000) {
     return { error: he ? 'אפשר לקבוע תזכורת עד שנה קדימה.' : 'Reminders can be set up to a year ahead.' };
   }
-  return { text, at: Math.max(at, now.getTime()), eventAt, repeat };
+  const unlessReplyFrom = String(params.unlessReplyFrom ?? params.ifNoReplyFrom ?? '').trim().slice(0, 80) || undefined;
+  if (unlessReplyFrom && repeat) return { error: he ? 'תזכורת "אם לא ענו" היא חד־פעמית. תן שעה אחת.' : 'An "if they haven\'t replied" reminder is a one-time one. Give one time.' };
+  return { text, at: Math.max(at, now.getTime()), eventAt, repeat, ...(unlessReplyFrom ? { unlessReplyFrom } : {}) };
 }
 
 // ---------- Repeating reminders ("every Sunday at 08:00", "every 3 hours") ----------
@@ -280,7 +292,7 @@ export function repeatText(r: ReminderRepeat, at: number, he: boolean): string {
   }
 }
 
-export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string } = {}): Reminder {
+export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string; unlessReply?: Reminder['unlessReply'] } = {}): Reminder {
   const createdAt = opts.now ?? Date.now();
   return {
     id: opts.id ?? `rem-${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -288,6 +300,7 @@ export function newReminder(req: ReminderRequest, opts: { conversationId?: strin
     at: req.at,
     eventAt: req.eventAt,
     ...(req.repeat ? { repeat: req.repeat } : {}),
+    ...(opts.unlessReply ? { unlessReply: opts.unlessReply } : {}),
     createdAt,
     conversationId: opts.conversationId,
     lang: HE.test(req.text) ? 'he' : 'en',
@@ -339,6 +352,11 @@ export function setText(r: Reminder, now = new Date()): string {
       ? `אזכיר לך ${repeatText(r.repeat, r.at, true)}${event}, בפעם הראשונה ${whenText(r.at, true, now)}: ${r.text}`
       : `I'll remind you ${repeatText(r.repeat, r.at, false)}${event}, first ${whenText(r.at, false, now)}: ${r.text}`;
   }
+  if (r.unlessReply) {
+    return he
+      ? `אם ${r.unlessReply.chatName} לא יענו עד ${whenText(r.at, true, now)}, אזכיר לך: ${r.text}`
+      : `If ${r.unlessReply.chatName} hasn't replied by ${whenText(r.at, false, now)}, I'll remind you: ${r.text}`;
+  }
   return he
     ? `אזכיר לך ${whenText(r.at, true, now)}${event}: ${r.text}`
     : `I'll remind you ${whenText(r.at, false, now)}${event}: ${r.text}`;
@@ -350,7 +368,14 @@ export function dueText(r: Reminder, now: number): string {
   const late = now - r.at >= LATE_AFTER_MS;
   const lateLine = late ? (he ? `\n(היה אמור להגיע ${whenText(r.at, true, new Date(now))}, כשהאפליקציה הייתה סגורה)` : `\n(This was due ${whenText(r.at, false, new Date(now))}, while the app was closed.)`) : '';
   const event = r.eventAt && r.eventAt > now ? (he ? ` · מתחיל ב־${hhmm(r.eventAt)}` : ` · starts at ${hhmm(r.eventAt)}`) : '';
-  return `${he ? 'תזכורת' : 'Reminder'}: ${r.text}${event}${lateLine}`;
+  const noReply = r.unlessReply ? (he ? `\nאין עדיין תשובה מ־${r.unlessReply.chatName}.` : `\n${r.unlessReply.chatName} hasn't replied yet.`) : '';
+  return `${he ? 'תזכורת' : 'Reminder'}: ${r.text}${event}${noReply}${lateLine}`;
+}
+
+/** The quiet note in the chat when the reply came and the reminder wasn't needed */
+export function repliedText(r: Reminder): string {
+  const name = r.unlessReply?.chatName || '';
+  return r.lang === 'he' ? `${name} ענו, אז לא הזכרתי: ${r.text}` : `${name} replied, so no reminder: ${r.text}`;
 }
 
 function hhmm(at: number): string {
@@ -411,7 +436,8 @@ export function parseReminderIntent(input: string, now: Date): ReminderRequest |
   const head = message.match(REMIND);
   if (!head) return null;
   let rest = ` ${message.slice(head[0].length)} `;
-  // Repeating ones go to the model, which sets them with remind_at + repeat
+  // Repeating ones go to the model, which sets them with remind_at + repeat; so do "if X doesn't reply"
+  if (NO_REPLY_RE.test(message)) return null;
   if (/\b(every|each|daily|weekly|weekdays?|weekends?|hourly|monthly|yearly|annually|on (?:mon|tues|wednes|thurs|fri|satur|sun)days)\b|(?:^|\s)כל\s|בכל |בימי |פעם ב|ימי חול|ימי עבודה/i.test(rest)) return null;
   const he = HE.test(message);
 
