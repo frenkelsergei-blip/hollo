@@ -215,12 +215,16 @@ export const SuggestLevelButton: React.FC<{ level: SuggestLevel; onLevel: (l: Su
   const menu = () => {
     if (!anchor) return null;
     const r = anchor.getBoundingClientRect();
-    const width = 340;
+    const width = Math.min(340, window.innerWidth - 24);
     const left = Math.max(12, Math.min(window.innerWidth - width - 12, r.right - width));
     return createPortal(
       <>
         <div className="cmp-sgmenu__scrim" onClick={close} aria-hidden />
-        <div className="cmp-sgmenu cmp-sgmenu--float" role="menu" dir="ltr" style={{ position: 'fixed', left, bottom: window.innerHeight - r.top + 8, top: 'auto', width }}>
+        <div className="cmp-sgmenu cmp-sgmenu--float" role="menu" dir="ltr"
+          // from the top bar it drops down; anywhere lower it opens upwards
+          style={r.top < window.innerHeight / 2
+            ? { position: 'fixed', left, top: r.bottom + 8, bottom: 'auto', width }
+            : { position: 'fixed', left, bottom: window.innerHeight - r.top + 8, top: 'auto', width }}>
           <p className="cmp-sgmenu__title">How much Hollo suggests</p>
           {LEVELS.map((l, i) => (
             <button key={l.id} type="button" role="menuitemradio" aria-checked={l.id === level} className="cmp-sgmenu__row"
@@ -245,9 +249,14 @@ export const SuggestLevelButton: React.FC<{ level: SuggestLevel; onLevel: (l: Su
   };
   return (
     <span className="cmp-sglevel">
-      <button type="button" className="cmp-sglevel__btn" data-level={level} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
-        title="How much Hollo suggests on its own" onClick={(e) => { const el = e.currentTarget; setAnchor((a) => (a ? null : el)); }}>
-        <i aria-hidden /><span>{LEVEL_SHORT[level]}</span>
+      {/* a quiet icon in the top bar, like New conversation: sparkles + three small bars that show the level */}
+      <button type="button" className="cmp-ghost cmp-ghost--icon cmp-sglevel__btn" data-level={level} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+        aria-label={`Suggestions: ${LEVEL_SHORT[level]}`} title={`Suggestions: ${LEVEL_SHORT[level]}`}
+        onClick={(e) => { const el = e.currentTarget; setAnchor((a) => (a ? null : el)); }}>
+        <span className="cmp-sglevel__icon" aria-hidden>
+          <Sparkles size={20} strokeWidth={1.7} />
+          <span className="cmp-sgbars cmp-sgbars--mini" data-n={LEVELS.findIndex((l) => l.id === level)}><i /><i /><i /></span>
+        </span>
       </button>
       {menu()}
     </span>
