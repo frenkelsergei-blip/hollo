@@ -853,7 +853,7 @@ export const App: React.FC = () => {
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
   // Same pins on the phone as on the computer: the phone's bar just has room for fewer (see barItems)
-  const pinned = pinnedScreens(pluginScreens, state.appearance.pinnedTabs, hiddenNavigation, PIN_LIMIT);
+  const pinned = pinnedScreens(pluginScreens, state.appearance.pinnedTabs, hiddenNavigation, PIN_LIMIT, true, state.appearance.addedPins);
   const runningMissions = state.missions.filter((m) => m.status === 'running').length;
   // What the orb shows, most urgent first: your turn, Hollo talking, Hollo working, resting
   const orbStatus: OrbStatus = voice.isListening
@@ -954,11 +954,11 @@ export const App: React.FC = () => {
           {activeView === 'helpers' && <HelpersView state={state} />}
           {activeView === 'plugins' && (
             <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => !x.space)} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
-              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
+              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next, addedPins: [] })} />
           )}
           {activeView === 'spaces' && (
             <SpacesView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => x.space)} pinned={pinned.map((x) => x.view)} onOpen={navigate}
-              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
+              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next, addedPins: [] })} />
           )}
           {activeView === 'usage' && <UsageView />}
           {activeView === 'computer' && <ComputerView />}

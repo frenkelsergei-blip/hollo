@@ -217,7 +217,7 @@ export function chatFilesContextBlock(items: ChatFileItem[], ask: ChatFilesAsk, 
   if (!items.length) {
     return [
       `Chat files (read on this computer just now): nothing from ${where} is waiting${lastScan ? `; last looked ${new Date(lastScan).toISOString().slice(0, 16).replace('T', ' ')}` : ''}.`,
-      he ? 'Tell the user in Hebrew that no new files are waiting from there. Do not invent any.' : 'Tell the user no new files are waiting from there. Do not invent any.',
+      he ? 'Tell the user in Hebrew that no new files are waiting from there. Do not invent any.' : 'Tell the user in English that no new files are waiting from there. Do not invent any.',
     ].join('\n');
   }
   const byChat = new Map<string, number>();
@@ -229,6 +229,6 @@ export function chatFilesContextBlock(items: ChatFileItem[], ask: ChatFilesAsk, 
     itemsForModel(items.slice(0, 15)),
     he
       ? 'Answer in Hebrew from this list only: how many, from which chats, and name the documents. Offer to keep the ones the user wants (chat_files.keep with their keys) or to open the Chat files screen. Do not keep or skip anything on your own.'
-      : 'Answer from this list only: how many, from which chats, and name the documents. Offer to keep the ones the user wants (chat_files.keep with their keys) or to open the Chat files screen. Do not keep or skip anything on your own.',
+      : 'Answer in English (the user wrote in English; chat names can stay as they are) from this list only: how many, from which chats, and name the documents. Offer to keep the ones the user wants (chat_files.keep with their keys) or to open the Chat files screen. Do not keep or skip anything on your own.',
   ].join('\n');
 }

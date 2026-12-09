@@ -37,14 +37,16 @@ export interface PluginScreen { view: NavView; label: string; icon: React.Elemen
 export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic, chatfiles: FolderDown };
 
 /** The pinned plugin screens, in order: your choice, or the plugins' own default until you choose. */
-export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true) => {
+export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true, addedPins: string[] = []) => {
   const shown = screens.filter((x) => !hidden.includes(x.view));
   const chosen = pinned ? pinned.map((v) => shown.find((x) => x.view === v)).filter((x): x is PluginScreen => Boolean(x)) : [];
   if (!autofill) return chosen.slice(0, limit);
   // The bar is never left short, on the phone too: your pins first, then the plugins' own default tabs
   // and the next plugin screens, until three are offered (the panel shows as many as its bar has room for)
   const rest = shown.filter((x) => !chosen.includes(x));
-  return [...chosen, ...rest.filter((x) => x.defaultTab), ...rest.filter((x) => !x.defaultTab)].slice(0, Math.max(chosen.length, Math.min(limit, 3)));
+  // A pin a plugin added on install (Chat files) comes on top of the three, so it pushes nothing out
+  const bonus = chosen.filter((x) => addedPins.includes(x.view)).length;
+  return [...chosen, ...rest.filter((x) => x.defaultTab), ...rest.filter((x) => !x.defaultTab)].slice(0, Math.max(chosen.length, Math.min(limit, 3 + bonus)));
 };
 
 /** Every screen you can hide from the panel (Settings → Features). */

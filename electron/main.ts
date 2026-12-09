@@ -663,6 +663,9 @@ function registerIpcHandlers(): void {
       const pins = d.appearance?.pinnedTabs;
       if (views.length && Array.isArray(pins)) {
         d.appearance.pinnedTabs = installed ? [...pins, ...views.filter((v) => !pins.includes(v))].slice(0, Math.max(pins.length, 5)) : pins.filter((v) => !views.includes(v));
+        // Remembered as added by the install, so the tabs Hollo filled in for you stay beside it
+        const added = d.appearance.addedPins || [];
+        d.appearance.addedPins = installed ? [...added, ...views.filter((v) => !added.includes(v))] : added.filter((v) => !views.includes(v));
       }
     });
     broadcastState();

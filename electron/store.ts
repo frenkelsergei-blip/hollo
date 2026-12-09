@@ -565,6 +565,8 @@ function migrateState(state: HolloAppState): HolloAppState {
   for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
   // Its plugin turns it on and off
   state.connectorEnabled.chat_files ??= true;
+  // 1.2.8 pinned Chat files on install without remembering it, which pushed a filled-in tab (Projects) out
+  if (state.appearance && !state.appearance.addedPins && state.appearance.pinnedTabs?.includes('chatfiles')) state.appearance.addedPins = ['chatfiles'];
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
