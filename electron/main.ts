@@ -122,6 +122,7 @@ import { cancelReminder, createReminder, startReminders, stopReminders } from '.
 import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
+import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
 import { asksForAction, claimsActionDone, notDoneText } from './engine/claims';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
@@ -297,7 +298,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -2349,7 +2350,7 @@ function registerIpcHandlers(): void {
             // The data itself, not only the one-line summary: search results, file lists, MCP output…
             const extra = webData
               ? `\n(numbered sources — cite like [1])\n${webData.formatted || ''}`
-              : r.status === 'ok' && r.data !== undefined && r.data !== null ? `\n${toolDataForModel(r.data, 2500)}` : '';
+              : r.status === 'ok' && r.data !== undefined && r.data !== null ? `\n${toolDataForModel(r.data, r.connectorId === 'files' && r.action === 'read' ? FILE_TEXT_FOR_MODEL + 200 : 2500)}` : '';
             return `- ${r.connectorId}.${r.action} (${r.status}): ${r.summary}${extra}`;
           })
           .join('\n')

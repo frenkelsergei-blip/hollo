@@ -14,8 +14,8 @@ import { dueText, FoundTask, macCompleteTaskScript, macCreateTaskScript, macFind
 import { EventDraft, eventWhen, FoundEvent, macAddEventScript, macCancelEventScript, macFindEventsScript, macMoveEventScript, outlookAddEventScript, outlookCancelEventScript, outlookFindEventsScript, outlookMoveEventScript, pickEvent, readEventParams, readMove, searchWindow } from '../../engine/calendarWrite';
 import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
-import { mailtoUrl, noteFileName, readablePath } from '../../engine/fileAccess';
-import { kindOf, readFiles } from '../../engine/attachments';
+import { filesConnector } from './files';
+import { mailtoUrl, noteFileName } from '../../engine/fileAccess';
 import fs from 'fs';
 import path from 'path';
 import { computerName, isMac, isWindows, tailscaleBin } from '../../platform';
@@ -189,7 +189,7 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'create_reminder', permission: 'write', description: 'Add a to-do to Apple Reminders (synced to the iPhone): due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also alerts), list, notes, priority high|medium|low', paramsSchema: { title: 'string', due: 'string?', list: 'string?', notes: 'string?', priority: 'string?' } },
     { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
-    { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name', paramsSchema: { query: 'string' } },
+    { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name or words inside (same as Files → search)', paramsSchema: { query: 'string' } },
     { name: 'read_file', permission: 'read', description: 'Read the text of a file in your home folder (PDF, Word, Excel/CSV, text). Private: answered by a local model only', paramsSchema: { path: 'string' } },
     { name: 'draft_email', permission: 'write', description: 'Open a new email draft in your own mail app (nothing is sent)', paramsSchema: { to: 'string?', cc: 'string?', subject: 'string?', body: 'string' } },
     { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
@@ -301,46 +301,12 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     }
   }
   if (action === 'find_files') {
-    const q = String(params.query || '').trim();
-    if (!q || q.length < 2) return { ok: false, summary: 'Provide a filename or search term' };
-    try {
-      const home = os.homedir();
-      let files: string[];
-      if (isMac) {
-        const { stdout } = await execFileAsync('mdfind', ['-onlyin', home, '-name', q], { timeout: 5000 });
-        files = stdout
-          .trim()
-          .split('\n')
-          .map((l) => l.trim())
-          .filter((l) => l && !l.includes('/Library/') && !l.includes('/node_modules/'))
-          .slice(0, 12);
-      } else {
-        files = await walkForName(home, q, 12);
-      }
-      return {
-        ok: true,
-        summary: files.length ? `Found ${files.length} file(s) matching “${q}”` : `No files found matching “${q}”`,
-        data: files,
-      };
-    } catch (err) {
-      return { ok: false, summary: 'File search failed', error: err instanceof Error ? err.message : String(err) };
-    }
+    // Kept for automations made before the Files tool: same search (name or words inside)
+    return filesConnector.execute('search', params, {});
   }
   if (action === 'read_file') {
-    const where = readablePath(String(params.path ?? params.file ?? ''), os.homedir(), (p) => fs.realpathSync.native(p));
-    if ('error' in where) return { ok: false, summary: where.error };
-    const name = path.basename(where.path);
-    if (!kindOf(name)) return { ok: false, summary: `Hollo reads PDF, Word, Excel/CSV and text files; "${name}" is none of these.` };
-    try {
-      const st = await fs.promises.stat(where.path);
-      if (!st.isFile()) return { ok: false, summary: 'That is a folder, not a file.' };
-      if (st.size > 7 * 1024 * 1024) return { ok: false, summary: 'That file is larger than 7 MB.' };
-      const [got] = await readFiles([{ name, mime: '', data: (await fs.promises.readFile(where.path)).toString('base64') }]);
-      if (!got || 'error' in got) return { ok: false, summary: `Could not read ${name}: ${got ? got.error : 'unknown error'}` };
-      return { ok: true, summary: `Read ${name}${got.detail ? ` (${got.detail})` : ''}${got.cut ? ', the start of it' : ''}`, data: { file: where.path.replace(os.homedir(), '~'), text: got.text } };
-    } catch (err) {
-      return { ok: false, summary: `Could not read ${name}`, error: err instanceof Error ? err.message : String(err) };
-    }
+    // Same reader as Files → read (same safety checks, more of the text reaches the model)
+    return filesConnector.execute('read', params, {});
   }
   if (action === 'draft_email') {
     const url = mailtoUrl(params);
@@ -363,31 +329,6 @@ async function execute(action: string, params: Record<string, unknown>, config: 
 }
 
 /** File search where there is no Spotlight: a bounded walk of the home folder (skips app data and code deps) */
-async function walkForName(root: string, query: string, limit: number): Promise<string[]> {
-  const needle = query.toLowerCase();
-  const skip = new Set(['node_modules', 'AppData', 'Library', '.git', '.cache', '.npm', '.Trash', '$Recycle.Bin']);
-  const found: string[] = [];
-  const deadline = Date.now() + 4000;
-  const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
-  while (queue.length && found.length < limit && Date.now() < deadline) {
-    const { dir, depth } = queue.shift()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      if (e.name.startsWith('.') || skip.has(e.name)) continue;
-      const full = path.join(dir, e.name);
-      if (e.name.toLowerCase().includes(needle)) found.push(full);
-      if (found.length >= limit) break;
-      if (e.isDirectory() && depth < 5) queue.push({ dir: full, depth: depth + 1 });
-    }
-  }
-  return found;
-}
-
 // ---------- Music & media ----------
 
 /** Quote a value for use inside an AppleScript string literal. */

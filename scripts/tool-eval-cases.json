@@ -19,7 +19,7 @@
     { "say": "Dani's birthday is on the 12th, not the 21st", "expect": ["memory.update", "memory.search"] },
     { "say": "What's on my calendar tomorrow?", "expect": ["mac_system.calendar_events", "microsoft365.calendar_events", "google_workspace.list_events"] },
     { "say": "Draft an email to Dani about moving our meeting", "expect": ["mac_system.find_contact", "mac_system.draft_email"] },
-    { "say": "What does the rental contract in my Documents say about ending it early?", "expect": ["mac_system.find_files", "mac_system.read_file"] },
+    { "say": "What does the rental contract in my Documents say about ending it early?", "expect": ["files.search", "files.read", "mac_system.find_files", "mac_system.read_file"] },
     { "say": "תשלח לדני בוואטסאפ שאני מאחר בעשר דקות", "expect": ["mac_system.find_contact", "whatsapp.send_message"], "params": { "to": "^(?!\\s*$).+" } },
     { "say": "מה מזג האוויר מחר בחיפה?", "expect": ["weather.get_weather"] },
     { "say": "Who won the most recent Formula 1 race?", "expect": ["web_search.search"] },
