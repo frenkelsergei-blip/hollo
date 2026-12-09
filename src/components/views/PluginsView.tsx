@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eye, FileUp, Link2, MoreHorizontal, Pin, Plus, Repeat, Settings2, ShoppingBag, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, FileUp, Link2, MoreHorizontal, Pin, Plus, Repeat, Settings2, ShoppingBag, Sparkles, X } from 'lucide-react';
 import type { Helper, HolloAppState, NavView } from '../../types/hollo';
 import { HelperAvatar } from '../helpers/HelperAvatar';
 import { PIN_LIMIT, type AppOrigin, type PluginScreen } from '../companion/CompanionPanel';
@@ -261,8 +261,7 @@ const ShareDialog: React.FC<{ s: PluginScreen; onClose: () => void; onSaveFile: 
  *  stand out (with the faces of your helpers), since they are the ones that work for you. */
 const RUNS_TABS = [
   { v: 'helpers', label: 'Helpers', Icon: Sparkles },
-  { v: 'automations', label: 'Routines', Icon: Repeat },
-  { v: 'watches', label: 'Watches', Icon: Eye },
+  { v: 'automations', label: 'Reminders & routines', Icon: Repeat },
 ] as const;
 
 const TEAM_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts'>> = [

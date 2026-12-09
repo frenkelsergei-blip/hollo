@@ -2384,7 +2384,10 @@ function registerIpcHandlers(): void {
       }
 
       const musicQuestion = previous && previous.id.startsWith('msg-music-question-') && Date.now() - previous.timestamp < 120000;
-      const music = !isPrivate && !payload.forceDelegate && (
+      // Playing music straight from the words skips the model, so it also skips the usual check:
+      // when Permissions say to ask first, take the normal path, which asks.
+      const musicAsks = needsConfirmation({ connector: 'mac_system', action: 'play_music', params: {} } as ParsedOrionAction);
+      const music = !isPrivate && !payload.forceDelegate && !musicAsks && (
         parseMacMusicIntent(userMsg.content, state.assistantName) ||
         (musicQuestion && parseMusicAnswer(userMsg.content, detectSpeechLang(previous.content) === 'he'))
       );

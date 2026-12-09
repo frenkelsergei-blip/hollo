@@ -349,7 +349,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     summary: 'Everything you add to Hollo is an app. Get one from the Gallery (free), or make your own; both end up in Apps → My apps, where you open them, pin them as tabs, or share the ones you built.',
     tryIt: ['More → Apps → Gallery', 'Add an app from a file'],
     place: 'plugins',
-    howTo: 'More → Apps has My apps (every app you have: open it, pin it, or share one you built from its ··· menu) and the Gallery (add one, or add one from a file). Make an app asks three questions; the AI here or a coding agent builds it, and you review it first. Settings → Apps turns each one on or off.',
+    howTo: 'More → Apps has My apps (every app you have: open it, pin it, or share one you built from its ··· menu) and the Gallery (add one, or add one from a file). Make an app asks three questions; the AI here or a coding agent builds it, and you review it first. Its ··· menu turns each one on or off.',
     keywords: ['app', 'apps', 'gallery', 'plugin', 'extension', 'mcp', 'install', 'connect', 'add', 'integration', 'api', 'פלאגין', 'תוסף', 'להתקין', 'לחבר', 'חיבור', 'אינטגרציה'],
     guide: '8. Apps',
   },

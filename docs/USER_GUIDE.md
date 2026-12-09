@@ -114,7 +114,7 @@ The chat is always on screen, with your companion beside the input. Everything e
 - **Today**: your dashboard.
 - **Discover**: news, videos, posts and podcasts on your topics.
 - **Routines**: Helpers, Routines and Watches, the things that run on their own.
-- **More**: always the same short list: Apps (every app you have, such as Needs you, Projects,
+- **More**: always the same short list: Apps (every app you have, such as Inbox, Projects,
   Meetings or the ones you built, and the Gallery), Chats, Memory, Connections, Usage, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, apps you pin (Apps → ··· → Pin to the tabs) get a tab of their
@@ -358,7 +358,7 @@ Tap a tile to open the app. Its **···** menu pins it to the tabs on top, shar
 opens its settings. The first time, a short **How apps work** box explains the three steps (get one, make
 one, share one); close it with its ×. Each tile says where the app came from:
 
-- **Came with Hollo**: Needs you, Projects, Meetings and the other built-in apps. You can remove one;
+- **Came with Hollo**: Inbox, Projects, Meetings and the other built-in apps. You can remove one;
   it goes back to the Gallery.
 - **From the Gallery**: one you added.
 - **Built by you** (purple): one you made in Hollo. Only these can be changed and shared.
@@ -368,14 +368,8 @@ one, share one); close it with its ×. Each tile says where the app came from:
 An app without a screen of its own (Hacker News, say: it works in chat and Discover) has a tile too,
 which opens its settings.
 
-Some apps come with Hollo but wait in the Gallery until you add them. **Chat files** is one:
-it finds the photos and documents people send you on WhatsApp and Telegram and asks about each
-one. **Keep** copies it to a folder on your computer (`~/Hollo Chat Files` by default, then by app
-and chat); **Skip** leaves it in the chat. It looks every few hours on its own and tells you once
-what came; you can also ask in chat ("keep the PDF Tom sent"). Telegram works on Mac and Windows.
-WhatsApp works on a Mac, from WhatsApp for Mac: only files it already downloaded can be kept, so
-open the chat there first if Hollo says a file is still only on your phone. Nothing is copied
-until you choose, unless you turn on "Keep documents without asking".
+Some apps come with Hollo but wait in the Gallery until you add them: removed one by mistake? Add it
+back from **Gallery → Came with Hollo**, and its settings are still there.
 
 ### Make an app
 
@@ -404,15 +398,15 @@ its screen right to left. Apps open on the phone too and keep their records on y
 2. **Put it in the Gallery**: for everyone. Send the file to the Gallery with a pull request; it is
    checked before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
 
-### Settings → Apps
+### App settings
 
-**Settings → Apps** keeps the switches of the apps you have: on or off, the icon (tap it to pick
-another), Suggest in chat, edit, and remove. The apps you built or added from a file are grouped under
-**Yours**. Apps that come with Hollo can be removed: they go back to the Gallery.
+An app's settings open from its **···** menu (**On or off, and settings**): on or off, the icon (tap it
+to pick another), Suggest in chat, edit, and remove. Apps that come with Hollo can be removed: they go
+back to the Gallery.
 
 | App | What it adds | Shows when |
 |---|---|---|
-| **Needs you** | Who is waiting for your reply, what came up in groups you follow, picks from channels | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
+| **Inbox** | Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in groups you follow, picks from channels, and the files people sent you | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
 | **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
 | **Meetings** | Records meetings and calls (or takes a recording), transcribes them on this computer, writes notes and action items | Always |
 | **Computer apps** | Reading the calendar, reminders, contacts and mail when you ask (Apple's apps on a Mac, Outlook on Windows) | With Computer Control on |
@@ -421,7 +415,7 @@ another), Suggest in chat, edit, and remove. The apps you built or added from a 
 An app whose source isn't connected stays hidden and Settings says what it is waiting for.
 Turning an app off hides it and keeps its data.
 
-**Needs you** reads your chats on this computer with a local model. It only nudges you about
+**Inbox** reads your chats on this computer with a local model. It only nudges you about
 the people you choose (Settings → Messages privacy), never everyone by default.
 
 **Coding jobs**: Projects lists the folders in your projects folder and your GitHub repositories

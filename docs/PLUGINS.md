@@ -40,7 +40,7 @@ A plugin you add is a folder in `~/.hollo/plugins` with a `plugin.json` inside:
 ```
 
 (`%USERPROFILE%\.hollo\plugins` on Windows.) The folder is outside the app, so updates never touch
-it. Settings → Apps → **Open folder** opens it, and **Reload** reads it again.
+it. an app's settings (··· → **On or off, and settings**) → **Open folder** opens it, and **Reload** reads it again.
 
 ### A complete example
 
@@ -86,7 +86,7 @@ mkdir -p ~/.hollo/plugins
 cp -R docs/examples/plugins/hacker-news ~/.hollo/plugins/
 ```
 
-Then Settings → Apps → **Reload**, and turn **Hacker News** on. Ask "what's on the Hacker News
+Then, in an app's settings, **Reload**, and turn **Hacker News** on. Ask "what's on the Hacker News
 front page?". Hollo shows the call it wants to make and waits for your OK.
 
 ### Fields

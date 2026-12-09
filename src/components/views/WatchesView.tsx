@@ -138,11 +138,15 @@ const WatchCard: React.FC<{ w: Watch }> = ({ w }) => {
   );
 };
 
-export const WatchesView: React.FC<{ state: HolloAppState }> = ({ state }) => {
+/**
+ * One-off watches ("tell me when…"). On its own page, or (embedded) inside Helpers, where a helper's
+ * own watches already show on its card: there only the ones no helper owns are listed.
+ */
+export const WatchesView: React.FC<{ state: HolloAppState; embedded?: boolean }> = ({ state, embedded = false }) => {
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState('');
-  const watches = state.watches || [];
+  const watches = (state.watches || []).filter((w) => !embedded || !w.helperId);
   const live = watches.filter((w) => w.status !== 'done');
   const done = watches.filter((w) => w.status === 'done');
   const telegram = Boolean(state.connectorConfigs?.telegram?.ownerChatId || state.connectorConfigs?.telegram?.defaultChatId);
@@ -162,12 +166,17 @@ export const WatchesView: React.FC<{ state: HolloAppState }> = ({ state }) => {
     }
   };
 
-  return (
-    <Page>
-      <PageHeader
-        title="Watches"
-        subtitle={`Things ${state.assistantName || 'Hollo'} keeps checking in the background. It stays quiet until what you asked for happens, then tells you${telegram ? ' here and on Telegram' : ' with a notification'}.`}
-      />
+  const subtitle = `Things ${state.assistantName || 'Hollo'} keeps checking in the background. It stays quiet until what you asked for happens, then tells you${telegram ? ' here and on Telegram' : ' with a notification'}.`;
+  const body = (
+    <>
+      {embedded ? (
+        <div>
+          <GroupLabel>Quick watches</GroupLabel>
+          <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>{subtitle} For a job that needs its own name, model and reports, make a helper.</p>
+        </div>
+      ) : (
+        <PageHeader title="Watches" subtitle={subtitle} />
+      )}
 
       <div className="glass-panel rounded-2xl p-4 space-y-2">
         <TextArea
@@ -213,6 +222,8 @@ export const WatchesView: React.FC<{ state: HolloAppState }> = ({ state }) => {
           Tip: connect your Telegram bot in Connections → Telegram to get alerts on your phone.
         </p>
       )}
-    </Page>
+    </>
   );
+  // A stable wrapper either way, so typing in the box never loses its place
+  return embedded ? <section className="space-y-3" aria-label="Quick watches">{body}</section> : <Page>{body}</Page>;
 };
