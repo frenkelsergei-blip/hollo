@@ -15,6 +15,18 @@ export function claimsActionDone(reply: string): boolean {
     || /(?:^|\s)(?:הכנתי|ניסחתי|פתחתי|יצרתי|שלחתי|הוספתי|קבעתי|ביטלתי|מחקתי|הזזתי|סימנתי|שמרתי|כתבתי)(?=\s|[.,!]|$)|(?:הטיוטה|המייל|ההודעה|האירוע|הפתק|המשימה|הפגישה)\s+(?:מוכ[ןנ]|נשלח|נוצר|נוסף|נקבע|נפתח|נשמר)/.test(reply);
 }
 
+/** The reply says something was read or searched ("I've read the file", "חיפשתי בתיקייה") */
+export function claimsReadDone(reply: string): boolean {
+  return /\b(?:I(?:'ve| have)?|I)\s+(?:just\s+)?(?:read|searched|looked (?:at|through|in)|checked|found|opened|went through|scanned)\b|\bthe file (?:says|contains|reads)\b/i.test(reply)
+    || /(?:^|\s)(?:קראתי|חיפשתי|בדקתי|מצאתי|פתחתי|עברתי על)(?=\s|[.,!]|$)|בקובץ כתוב|הקובץ אומר/.test(reply);
+}
+
+export function notReadText(he: boolean): string {
+  return he
+    ? 'לא קראתי את הקובץ: שום כלי לא רץ, אז אין לי את התוכן שלו. תן לי את הנתיב המלא, למשל ‎~/Documents/file.txt, ואקרא אותו.'
+    : "I didn't read the file: no tool ran, so I don't have its contents. Give me its full path, like ~/Documents/file.txt, and I'll read it.";
+}
+
 export function notDoneText(he: boolean): string {
   return he
     ? 'לא עשיתי את זה עדיין: לא הפעלתי שום כלי, אז שום דבר לא נוצר ולא נשלח. תבקש שוב, ואם זה חוזר, נסה מודל אחר.'

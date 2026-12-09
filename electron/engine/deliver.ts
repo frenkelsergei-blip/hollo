@@ -16,8 +16,11 @@
  *   not lost.
  * - Text read from your private chats never goes to Telegram: callers pass telegram: null for it.
  * - Mail that needs you (the smart inbox) is like a plugin's notice: quiet in quiet hours, never Telegram.
+ * - Do not disturb (engine/dnd.ts), while it is on: only reminders, timers and urgent things come through.
+ *   Everything else is held (nothing on this computer, the phone or Telegram) for one summary at the end.
  */
 import { inQuietHours } from './quietHours';
+import { passesDnd } from './dnd';
 
 export type DeliveryKind = 'reminder' | 'timer' | 'brief' | 'routine' | 'watch' | 'helper' | 'plugin' | 'inbox';
 
@@ -34,6 +37,8 @@ export interface Delivery {
   open?: string;
   /** Extra fields for the phone / window notice (e.g. a routine's id) */
   notice?: Record<string, unknown>;
+  /** Can't wait: comes through do not disturb (a security alert, mail from someone who always matters) */
+  urgent?: boolean;
 }
 
 export interface DeliveryPlan {
@@ -44,6 +49,8 @@ export interface DeliveryPlan {
   /** A notice on the phone and in the window */
   phone: boolean;
   telegram: boolean;
+  /** Held by do not disturb, for the summary at its end */
+  held?: true;
 }
 
 export function planDelivery(kind: DeliveryKind, opts: { quiet: boolean; hasTelegramText: boolean }): DeliveryPlan {
@@ -72,6 +79,10 @@ export interface DeliveryDeps {
   phone: (d: Delivery) => void;
   telegram: (text: string) => Promise<unknown>;
   now?: () => Date;
+  /** Do not disturb is on now */
+  dnd?: () => boolean;
+  /** Keeps what do not disturb held */
+  hold?: (d: Delivery) => void;
 }
 
 let deps: DeliveryDeps | null = null;
@@ -86,6 +97,10 @@ export function deliver(d: Delivery, using: DeliveryDeps | null = deps): Deliver
   const q = using.quietHours();
   const quiet = Boolean(q?.from && q?.to && inQuietHours(q.from, q.to, using.now?.() ?? new Date()));
   const telegramText = d.telegram === null ? '' : (d.telegram ?? d.body);
+  if (using.dnd?.() && !passesDnd(d.kind, d.urgent)) {
+    try { using.hold?.(d); } catch (err) { console.warn(`[Hollo deliver] ${d.kind} hold:`, err); }
+    return { desktop: false, sound: false, phone: false, telegram: false, held: true };
+  }
   const plan = planDelivery(d.kind, { quiet, hasTelegramText: Boolean(telegramText.trim()) });
   if (plan.phone) {
     try { using.phone(d); } catch (err) { console.warn(`[Hollo deliver] ${d.kind} notice:`, err); }

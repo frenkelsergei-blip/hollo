@@ -1,3 +1,4 @@
+import type { DndState } from './engine/dnd';
 import type { MailInboxState } from './engine/mailTriage';
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
@@ -1139,6 +1140,8 @@ export interface HolloAppState {
   eveningSummary?: DailyBrief;
   /** The smart inbox's mail (engine/mailTriage.ts) */
   mailInbox?: MailInboxState;
+  /** Do not disturb, while on (engine/dnd.ts) */
+  dnd?: DndState;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */

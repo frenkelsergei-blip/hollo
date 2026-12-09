@@ -8,6 +8,7 @@ import { executeConnectorAction, getAllConnectors } from '../connectors/registry
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
 import { describeCareAction } from './careLabels';
+import { mentionsLocalFile } from './fileIntent';
 import { addressList, classifyRecipient, emailsIn, madeUpAddress, madeUpNote, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
 import { describeEventAction } from './calendarWrite';
@@ -440,6 +441,13 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
   const notes: string[] = [];
   const state = getStore().getState();
   for (const a of actions) {
+    // Your own file's name never goes to a web search (a model once searched DuckDuckGo for it)
+    if (a.connector === 'web_search' && mentionsLocalFile(trustedText)) {
+      notes.push(/[\u0590-\u05FF]/.test(trustedText) ? 'לא חיפשתי את הקובץ שלך באינטרנט: קבצים במחשב שלך לא נשלחים לחיפוש ברשת.' : "I didn't search the web for your file: files on your computer aren't sent to a web search.");
+      continue;
+    }
+    // A lookup for a placeholder ("...", "<name>") is skipped
+    if (a.connector === 'mac_system' && a.action === 'find_contact' && !/[\p{L}\p{N}]/u.test(String(a.params?.name ?? '').replace(/^<.*>$/, ''))) continue;
     if (a.connector === 'messages' && a.action === 'follow_chat') {
       const prep = prepareFollowChat(state, a.params || (a.params = {}));
       if (!prep.ok) {

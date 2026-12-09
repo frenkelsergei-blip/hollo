@@ -37,6 +37,7 @@ export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delega
 
 export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
+import type { DndState } from '../../electron/engine/dnd';
 import type { MailInboxState } from '../../electron/engine/mailTriage';
 import type { WorkshopResults } from '../../electron/engine/pluginWorkshop';
 import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
@@ -1213,6 +1214,8 @@ export interface HolloAppState {
   eveningSummary?: DailyBrief;
   /** The smart inbox's mail (engine/mailTriage.ts) */
   mailInbox?: MailInboxState;
+  /** Do not disturb, while on (engine/dnd.ts) */
+  dnd?: DndState;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */
@@ -1563,6 +1566,7 @@ export interface HolloBridge {
   markEveningSpoken?: () => Promise<boolean>;
   mailScan?: () => Promise<import('../../electron/engine/mailTriage').MailInboxState | undefined>;
   mailAction?: (id: string, action: 'done' | 'dismiss') => Promise<{ ok: boolean; summary: string }>;
+  setDnd?: (opts: { minutes?: number; until?: number; off?: boolean }) => Promise<DndState | null>;
 }
 
 declare global {

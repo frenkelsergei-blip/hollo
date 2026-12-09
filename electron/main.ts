@@ -106,6 +106,8 @@ import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMornin
 import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
 import { isEveningSummaryRequest } from './engine/evening';
 import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
+import { dndOffText, dndOnText, heldSummary, parseDndIntent, untilText } from './engine/dnd';
+import { endDnd, holdItem, isDndOn, startDnd, startDndWatch, stopDndWatch } from './engine/dndRunner';
 import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
@@ -126,7 +128,8 @@ import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
 import { bigFiles, careReport, carePlatform, installedApps, macAppPathOk } from './engine/computerCare';
 import { checkUserFile } from './engine/fileSearch';
-import { asksForAction, claimsActionDone, notDoneText } from './engine/claims';
+import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
+import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -234,6 +237,14 @@ function visibleStreamText(raw: string): string {
   const openThink = t.toLowerCase().indexOf('<think>');
   if (openThink >= 0) t = t.slice(0, openThink);
   return t.replace(/\n{3,}/g, '\n\n').trimStart();
+}
+
+/** The one notice when do not disturb ends: what was held, grouped (nothing held: nothing to say) */
+function announceHeld(held: import('./engine/dnd').HeldItem[]): void {
+  if (!held.length) return;
+  const he = userWritesHebrew();
+  const sum = heldSummary(held, he);
+  deliver({ kind: 'brief', title: sum.title, from: assistantNameOf(getStore().getState()), body: sum.body, telegram: null, open: 'home', notice: { ruleId: 'dnd', name: sum.title, output: `${sum.title}. ${sum.body.replace(/\n/g, '. ')}`, isBrief: false } });
 }
 
 function broadcastState(): void {
@@ -960,6 +971,17 @@ function registerIpcHandlers(): void {
     if (out.mailInbox && ('mailInbox' in (patch || {}) || 'mailVips' in (patch || {}))) void scanMailInbox().then(() => broadcastState());
     return out;
   });
+  // Do not disturb: on for N minutes (or until a time), or off (the held things come as one summary)
+  handleIpc('orion:setDnd', (_e, opts: unknown) => {
+    const o = (opts || {}) as { minutes?: number; until?: number; off?: boolean };
+    if (o.off) announceHeld(endDnd());
+    else {
+      const until = Number(o.until) > Date.now() ? Number(o.until) : Date.now() + Math.min(24 * 60, Math.max(5, Number(o.minutes) || 60)) * 60_000;
+      startDnd(until);
+    }
+    broadcastState();
+    return getStore().getState().dnd || null;
+  });
   // Smart inbox (mail): read now, or mark one done / not important
   handleIpc('orion:mailScan', async () => {
     await scanMailInbox();
@@ -1656,6 +1678,33 @@ function registerIpcHandlers(): void {
         }, history);
       }
 
+      // "Don't disturb me for two hours" / "אל תפריע לי עד 5" / "אפשר להפריע": do not disturb, read here
+      const dndIntent = payload.forceDelegate || images.length ? null : parseDndIntent(userMsg.content, new Date(), store.getState().profile?.wakeTime);
+      if (dndIntent) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        let content: string;
+        if (dndIntent.action === 'on') {
+          content = dndOnText(startDnd(dndIntent.until).until, he);
+        } else if (dndIntent.action === 'off') {
+          const held = endDnd();
+          announceHeld(held);
+          const sum = held.length ? heldSummary(held, he) : null;
+          content = `${dndOffText(held.length, he)}${sum ? `\n\n${sum.body}` : ''}`;
+        } else {
+          const dnd = store.getState().dnd;
+          content = isDndOn() && dnd ? (he ? `כן, מצב אל תפריע פעיל ${untilText(dnd.until, true)}.` : `Yes, do not disturb is on ${untilText(dnd.until, false)}.`) : he ? 'לא, מצב אל תפריע כבוי.' : 'No, do not disturb is off.';
+        }
+        const reply: ChatMessage = { id: `msg-dnd-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
       // "Summarize my day" / "סכם לי את היום": tonight's evening summary, the same one the evening card plays
       if (!payload.forceDelegate && !images.length && isEveningSummaryRequest(userMsg.content)) {
         const summary = await getEveningSummary().catch(() => null);
@@ -2156,6 +2205,47 @@ function registerIpcHandlers(): void {
         toolTrace.push({ connectorId: p.whatsappEnabled || !p.telegramEnabled ? 'whatsapp' : 'telegram', action: 'read_local', status: 'ok', summary: `Read ${apps} on this computer — local models only` });
       }
 
+      // "Read ~/Documents/x.txt" / "what does x.pdf in my Downloads say": read here, before the model, on
+      // this computer; the answer then comes from a local model only and nothing goes to a web search
+      const localFileAsk = mentionsLocalFile(userMsg.content);
+      const fileAsk = parseFileReadIntent(userMsg.content);
+      let readFileContext = false;
+      if (fileAsk) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        const via = store.getState().connectorEnabled.files !== false ? 'files' : 'mac_system';
+        const read = (p: string) => executeConnectorAction(via, via === 'files' ? 'read' : 'read_file', { path: p.replace(/^~(?=$|[\\/])/, os.homedir()) });
+        let res: Awaited<ReturnType<typeof read>> | null = null;
+        let filePath = '';
+        if ('path' in fileAsk) {
+          filePath = fileAsk.path;
+          res = await read(filePath).catch((err) => ({ ok: false, summary: err instanceof Error ? err.message : String(err) }));
+        } else {
+          if (fileAsk.folder) {
+            filePath = path.join(os.homedir(), fileAsk.folder, fileAsk.name);
+            if (fs.existsSync(filePath)) res = await read(filePath).catch(() => null);
+          }
+          if (!res?.ok) {
+            const found = await executeConnectorAction(via, via === 'files' ? 'search' : 'find_files', { query: fileAsk.name }).catch(() => null);
+            const pick = found?.ok ? pickFoundPath(found.data, fileAsk.name, fileAsk.folder) : null;
+            if (pick) {
+              filePath = pick;
+              res = await read(pick).catch(() => null);
+            } else if (!res) {
+              res = { ok: false, summary: he ? `לא מצאתי קובץ בשם “${fileAsk.name}”.` : `I couldn't find a file named “${fileAsk.name}”.` };
+            }
+          }
+        }
+        if (res) {
+          toolTrace.push({ connectorId: via, action: via === 'files' ? 'read' : 'read_file', status: res.ok ? 'ok' : 'error', summary: res.summary });
+          if (res.ok) {
+            contextBlocks.push(fileContextBlock(filePath, typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? ''), he));
+            readFileContext = true;
+          } else {
+            contextBlocks.push(`Reading the file failed: ${res.summary}. Tell the user exactly that; do not guess what the file says and do not search the web for it.`);
+          }
+        }
+      }
+
       // Live ecosystem enrichment based on detected connectors
       // Extensions add their live data (e.g. a family calendar) when the request is about it
       for (const ext of extensions()) {
@@ -2195,6 +2285,8 @@ function registerIpcHandlers(): void {
       let readUntrusted = false;
       const runWebSearch = async (): Promise<string | null> => {
         if (webSearches >= 2 || store.getState().connectorEnabled.web_search === false) return null;
+        // never search the web for your own file
+        if (localFileAsk) return null;
         // the second search goes deeper: new wording, more pages, all rendered
         const deep = webSearches === 1;
         webSearches += 1;
@@ -2320,7 +2412,7 @@ function registerIpcHandlers(): void {
         onWeakLocal: isPrivate
           ? undefined
           : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
-        privateData: isPrivate,
+        privateData: isPrivate || readFileContext,
         onDelta,
         onStreamReset,
         // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
@@ -2505,6 +2597,11 @@ function registerIpcHandlers(): void {
         finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
           ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
           : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
+      }
+
+      // "I've read the file, the secret word is…" with no file read: say so plainly
+      if (localFileAsk && !toolTrace.some((t) => t.status === 'ok' && /^(files|mac_system)$/.test(t.connectorId) && /read|find|search/.test(t.action)) && claimsReadDone(finalReplyText)) {
+        finalReplyText = notReadText(/[\u0590-\u05FF]/.test(userMsg.content));
       }
 
       // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly
@@ -3065,6 +3162,13 @@ app.whenReady().then(async () => {
       else broadcast('orion:notice', { title: d.title, body: d.body, ...d.notice, kind: (d.notice?.kind as string | undefined) || d.kind });
     },
     telegram: (text) => notifyOwner(text),
+    dnd: () => isDndOn(),
+    hold: (d) => holdItem({ kind: d.kind, title: d.title, body: d.body, from: d.from }),
+  });
+  // Do not disturb ended on its own: one notice with what was held
+  startDndWatch((held) => {
+    announceHeld(held);
+    broadcastState();
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
   // Screens hidden in the old Settings → Navigation become Hidden in Settings → Features
@@ -3105,6 +3209,8 @@ app.whenReady().then(async () => {
       telegram: null,
       open: 'needs',
       notice: { kind: 'inbox' },
+      // A security alert, or mail from someone whose mail always matters, comes through do not disturb
+      urgent: items.some((i) => i.category === 'security' || (getStore().getState().privacy?.mailVips || []).some((v) => v.trim() && (i.fromAddress === v.trim().toLowerCase() || i.from.toLowerCase().includes(v.trim().toLowerCase())))),
     });
   }, broadcastState);
   // The evening summary, at your evening time: a notification, the "ready" card, and out loud if you're here.
@@ -3239,6 +3345,7 @@ app.on('before-quit', () => {
   stopMorningBrief();
   stopEveningSummary();
   stopMailInbox();
+  stopDndWatch();
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();
