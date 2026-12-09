@@ -232,8 +232,8 @@ export function helpersListText(helpers: Helper[], hebrew: boolean, withPrivate 
 }
 
 /** Facts for the morning brief: what your helpers reported since yesterday (and the quiet ones' notes). */
-export function briefFacts(helpers: Helper[], now = Date.now()): string[] {
-  const since = now - 26 * 3600_000;
+export function briefFacts(helpers: Helper[], now = Date.now(), hours = 26): string[] {
+  const since = now - hours * 3600_000;
   const out: string[] = [];
   for (const x of helpers) {
     if (x.status !== 'active') continue;

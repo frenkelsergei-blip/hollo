@@ -28,7 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import type { MemoryCategory, MemoryItem, HolloAppState, UserProfile } from '../../types/hollo';
-import { Button, TextArea, TextInput } from '../ui';
+import { Button, Switch, TextArea, TextInput } from '../ui';
+import { eveningTimeText } from '../../../electron/engine/evening';
 import { assistantNameOf, useAssistantName } from '../../utils/assistantName';
 import { extensionSourceLabels } from '../../extensions';
 
@@ -1075,6 +1076,18 @@ export const ProfileSettings: React.FC<{ state: HolloAppState; onOpenMemory: () 
               </div>
             </div>
             <RhythmBar wake={p.wakeTime} sleep={p.sleepTime} />
+          </ProfileCard>
+
+          <ProfileCard title="Evening summary" usedFor="A short wrap-up each evening: what is still open, who waits for your reply, what tomorrow holds.">
+            <div className="st-2col st-2col--keep">
+              <div className="st-field">
+                <Switch checked={p.eveningSummaryOn !== false} onChange={(on) => save({ eveningSummaryOn: on })} label="Evening summary" hint="A notification and a card, read aloud if you’re at the computer." />
+              </div>
+              <div className="st-field">
+                <MiniLabel htmlFor={FIELD_ID('eveningTime')}>At</MiniLabel>
+                <ProfileText field="eveningTime" value={p.eveningTime || eveningTimeText(p)} save={save} type="time" />
+              </div>
+            </div>
           </ProfileCard>
 
           <ProfileCard title="News edition" usedFor="Which top stories your dashboard and briefings lead with.">

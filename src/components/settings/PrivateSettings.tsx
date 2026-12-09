@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Ban, BellRing, CalendarDays, Check, Circle, CircleMinus, Clock, ExternalLink, Facebook, Lock, LogOut, MessageCircle, Moon, Pause, RefreshCw, Search, Send, ShoppingBag, Sparkles } from 'lucide-react';
+import { Ban, BellRing, CalendarDays, Check, Circle, CircleMinus, Clock, ExternalLink, Facebook, Lock, LogOut, Mail, MessageCircle, Moon, Pause, RefreshCw, Search, Send, ShoppingBag, Sparkles } from 'lucide-react';
 import { MessagePreferences, HolloAppState, PrivacySettings, PrivateChatInfo, PrivateChatMode } from '../../types/hollo';
 import { Button, Field, TextInput, Tone } from '../ui';
 import { SOURCE_STYLE } from '../PrivateInboxCard';
@@ -495,6 +495,29 @@ export const PrivateSettings: React.FC<{ state: HolloAppState; onOpenChat?: () =
                 <Toggle checked={p.telegramEnabled} onChange={(v) => updateSource({ telegramEnabled: v })} label="Read Telegram" />
               </>
             )}
+          </Row>
+          <Row
+            className="s2-stack-sm"
+            icon={<Mail {...IC} />}
+            tone="sand"
+            title="Email · smart inbox"
+            hint={`${name} reads your newest mail (Mail or Outlook on this computer, Gmail if connected) and shows only what waits for your reply or is important. Newsletters, deals and codes are skipped. Sorted by a local model.`}
+            below={p.mailInbox ? (
+              <Field label="People whose mail always matters" hint="Names or addresses, separated by commas. A question from them always counts as waiting for your reply.">
+                <TextInput
+                  key={(p.mailVips || []).join(',')}
+                  className="s2-input"
+                  defaultValue={(p.mailVips || []).join(', ')}
+                  placeholder="Dana, boss@work.com"
+                  onBlur={(e) => {
+                    const vips = e.target.value.split(/[,;\n]/).map((v) => v.trim()).filter(Boolean).slice(0, 40);
+                    if (vips.join(',') !== (p.mailVips || []).join(',')) updateSource({ mailVips: vips });
+                  }}
+                />
+              </Field>
+            ) : undefined}
+          >
+            {!remote && <Toggle checked={Boolean(p.mailInbox)} onChange={(v) => updateSource({ mailInbox: v })} label="Smart inbox for email" />}
           </Row>
           <Row icon={<Facebook {...IC} />} title="Facebook Messenger" hint={`Not supported: Messenger keeps no readable copy on this computer, so ${name} can’t read it.`}>
             <Chip tone="plain">Not supported</Chip>
