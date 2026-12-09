@@ -6,6 +6,7 @@ import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
+import { classifyRecipient, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
@@ -101,10 +102,10 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     lines.push('- telegram.send_message: {"text":"...","chatId":"optional"} — Send a Telegram message.');
   }
   if (state.connectorEnabled.email) {
-    lines.push('- email.send_email: {"to":"...","subject":"...","text":"..."} — Send an email via SMTP.');
+    lines.push('- email.send_email: {"to":"name@example.com","toName":"Dani","subject":"...","text":"..."} — Send an email via SMTP. "to" must be an email address: for a person by name, look them up first with mac_system.find_contact and use the address from the result.');
   }
   if (state.connectorEnabled.whatsapp) {
-    lines.push('- whatsapp.send_message: {"to":"optional","text":"..."} — Send a WhatsApp message.');
+    lines.push('- whatsapp.send_message: {"to":"+972501234567","toName":"Dani","text":"..."} — Send a WhatsApp message. "to" is the phone number with country code ("me" for the user\'s own number): for a person by name, look them up first with mac_system.find_contact and use the number from the result. Never leave "to" out.');
   }
 
   for (const srv of state.mcpServers) {
@@ -323,9 +324,9 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'telegram.send_message':
       return { label: 'Send a Telegram message', preview: [p.chatId ? `To: ${str(p.chatId)}` : '', str(p.text)].filter(Boolean).join('\n') };
     case 'email.send_email':
-      return { label: 'Send an email', preview: [`To: ${str(p.to)}`, `Subject: ${str(p.subject)}`, '', str(p.text)].join('\n') };
+      return { label: p.toName ? `Send an email to ${str(p.toName)}` : 'Send an email', preview: [`To: ${p.toName ? `${str(p.toName)} <${str(p.to)}>` : str(p.to)}`, `Subject: ${str(p.subject)}`, '', str(p.text)].join('\n') };
     case 'whatsapp.send_message':
-      return { label: 'Send a WhatsApp message', preview: [p.to ? `To: ${str(p.to)}` : '', str(p.text)].filter(Boolean).join('\n') };
+      return { label: p.toName ? `Send a WhatsApp message to ${str(p.toName)}` : 'Send a WhatsApp message', preview: [`To: ${p.toName ? `${str(p.toName)} (${str(p.to)})` : str(p.to)}`, str(p.text)].join('\n') };
     case 'projects.start_job': {
       const tool = str(p.tool) || 'your default agent';
       const names: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', local: 'a local model (Codex + LM Studio)' };
@@ -373,7 +374,44 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
         continue;
       }
     }
+    // A message for a person by name goes to the number / address found in the contacts, never to a
+    // default one: a name becomes a contacts lookup (a read, so it runs), and the model sends after it
+    const channel = a.connector === 'whatsapp' && a.action === 'send_message' ? 'whatsapp' : a.connector === 'email' && a.action === 'send_email' ? 'email' : null;
+    if (channel) {
+      const p = a.params || (a.params = {});
+      const he = /[\u0590-\u05FF]/.test(`${String(p.text ?? '')} ${String(p.to ?? '')}`);
+      const kind = classifyRecipient(p.to, channel);
+      if (kind === 'missing') {
+        notes.push(recipientNote('missing', channel, '', he));
+        continue;
+      }
+      if (kind === 'self') {
+        const own = channel === 'whatsapp' ? String(state.connectorConfigs.whatsapp?.defaultRecipient || '').trim() : '';
+        if (!own) {
+          notes.push(channel === 'whatsapp' ? recipientNote('self-unset', channel, '', he) : recipientNote('missing', channel, '', he));
+          continue;
+        }
+        p.to = own;
+        p.toName = he ? 'אתה' : 'you';
+      } else if (kind === 'name') {
+        const name = String(p.to).trim();
+        const canLookUp = state.connectorEnabled.mac_system !== false && (isMac || process.platform === 'win32');
+        if (!canLookUp || seenLookup.has(name)) {
+          notes.push(recipientNote('name', channel, name, he));
+          continue;
+        }
+        seenLookup.add(name);
+        ready.push({ connector: 'mac_system', action: 'find_contact', params: { name } });
+        continue;
+      }
+    }
     ready.push(a);
   }
   return { ready, notes };
+}
+
+/** Names already looked up in this answer: a second send to the same name without a number stops */
+const seenLookup = new Set<string>();
+export function resetRecipientLookups(): void {
+  seenLookup.clear();
 }
