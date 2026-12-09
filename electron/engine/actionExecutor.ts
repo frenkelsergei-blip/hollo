@@ -9,6 +9,7 @@ import { checkParams, paramsPreview } from './toolParams';
 import { classifyRecipient, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
 import { describeEventAction } from './calendarWrite';
+import { describeTaskAction } from './tasksWrite';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -56,7 +57,6 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
-          '- connector="mac_system", action="create_reminder", params={"title":"...","list":"optional"} — Add a to-do to the Apple Reminders list: no due time and no alert, so never for "remind me at…"; only when the user asks for Apple Reminders.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
         ]
@@ -66,6 +66,12 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
         ]),
+    ...(isMac || process.platform === 'win32'
+      ? [
+          `- connector="mac_system", action="create_reminder", params={"title":"Pay the electricity bill","due":"YYYY-MM-DD","list":"optional","priority":"high|medium|low (optional)"} — Add a to-do to ${isMac ? 'Apple Reminders (synced to the iPhone)' : 'Outlook tasks (Microsoft To Do)'}. "due" is a day, or "YYYY-MM-DD HH:mm" local time, which also alerts there. Use it for "add to my to-do list / tasks", "תוסיף למשימות", "צריך לשלם עד יום חמישי". For "remind me at…" in Hollo use reminders.remind_at.`,
+          '- connector="mac_system", action="complete_reminder", params={"title":"words of the to-do"} — Mark an open to-do as done ("סיימתי את X", "mark X done"). Read list_reminders first when unsure which one.',
+        ]
+      : []),
     '- connector="mac_system", action="clipboard_write", params={"text":"..."} — Copy text to the clipboard.',
     '- connector="mac_system", action="play_music", params={"query":"song title and artist, or YouTube watch link","service":"youtube_music|spotify|apple_music"} — Play on the computer (including when the user asks from a paired phone). Default to YouTube Music. If the user asks to play on the phone itself, offer a link instead. If the song is unspecified, ask what to play. When calling play_music, emit the tag without promising playback. The app reports the player result.',
     '- connector="mac_system", action="media", params={"command":"play|pause|next|previous"} — Control YouTube Music / Spotify / Apple Music playback.',
@@ -351,6 +357,9 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'mac_system.move_event':
     case 'mac_system.cancel_event':
       return describeEventAction(act.action, p, new Date());
+    case 'mac_system.create_reminder':
+    case 'mac_system.complete_reminder':
+      return describeTaskAction(act.action, p, new Date());
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };
     case 'helpers.give_code_task':
