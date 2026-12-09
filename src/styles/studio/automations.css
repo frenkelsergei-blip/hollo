@@ -95,6 +95,7 @@ html:root .auto-modal h2 {
   border-radius: 10px;
 }
 .auto-row__main:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+.auto-row__main--static { cursor: default; }
 .auto-row__copy {
   display: grid;
   gap: 3px;

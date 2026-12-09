@@ -23,6 +23,7 @@ import { AutomationRule, AutomationSettings, HolloAppState } from '../../types/h
 import { Page, PageHeader, Button, Field, TextInput, TextArea } from '../ui';
 import { automationTimeText, MIN_LLM_INTERVAL_MINUTES, minIntervalMinutes, missedSlot, nextRun, validAutomationSchedule } from '../../../electron/engine/automationSchedule';
 import { assistantNameOf } from '../../utils/assistantName';
+import { upcomingReminders, whenText } from '../../../electron/engine/reminders';
 
 interface AutomationsViewProps {
   state: HolloAppState;
@@ -187,6 +188,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const [failures, setFailures] = useState<Record<string, RunFailure>>({});
 
   const rules = state.automations;
+  const reminders = upcomingReminders(state.reminders);
   const activeCount = rules.filter((r) => r.enabled).length;
 
   const showEditor = (rule?: AutomationRule) => {
@@ -338,6 +340,44 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
           </Button>
         }
       />
+
+      {reminders.length > 0 && (
+        <section className="auto-panel" aria-labelledby="auto-reminders-title">
+          <div className="auto-head">
+            <h2 id="auto-reminders-title">Upcoming reminders</h2>
+            <span className="auto-chip auto-chip--rose">{reminders.length}</span>
+          </div>
+          <div className="auto-list">
+            {reminders.map((r) => (
+              <div key={r.id} className="auto-item">
+                <div className="auto-row">
+                  <span className="auto-row__main auto-row__main--static">
+                    <span className="auto-glyph auto-glyph--rose"><Bell {...ICON} /></span>
+                    <span className="auto-row__copy">
+                      <strong dir="auto">{r.text}</strong>
+                      <span>
+                        {whenText(r.at, false)}
+                        {r.eventAt && <> · {Math.round((r.eventAt - r.at) / 60000)} min before {whenText(r.eventAt, false).replace(/^.* at /, '')}</>}
+                      </span>
+                    </span>
+                  </span>
+                  <div className="auto-row__end">
+                    <button
+                      type="button"
+                      className="auto-icon-btn"
+                      aria-label={`Cancel reminder: ${r.text}`}
+                      title="Cancel reminder"
+                      onClick={() => void window.hollo?.executeConnector('reminders', 'cancel_reminder', { id: r.id })}
+                    >
+                      <Trash2 {...ICON} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="auto-panel" aria-labelledby="auto-rules-title">
         <div className="auto-head">

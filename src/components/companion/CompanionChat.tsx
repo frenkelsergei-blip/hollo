@@ -5,6 +5,7 @@ import { MarkdownText } from '../MarkdownText';
 import { PendingActionCards } from '../PendingActionCards';
 import { HelperReportCard } from '../helpers/HelperReportCard';
 import { HelperVisitor } from '../helpers/HelperVisitor';
+import { ReminderCard } from '../reminders/ReminderCard';
 import { MicErrorText } from '../MicErrorText';
 import { HolloMark } from '../HolloMark';
 import { stamp } from '../../utils/stamp';
@@ -73,6 +74,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
       <MarkdownText content={msg?.content ?? text ?? ''} />
       {/* no sources or tool names under answers: the chat is questions and answers (ask for the source if you want it) */}
       {msg?.helperReport && <HelperReportCard report={msg.helperReport} live={!old} />}
+      {msg?.reminder && <ReminderCard reminder={msg.reminder} live={!old} />}
       {msg && conversationId && <PendingActionCards message={msg} conversationId={conversationId} />}
       {/* a picture answer says who looked at it, so you always know if it left this computer */}
       {msg?.vision && (
