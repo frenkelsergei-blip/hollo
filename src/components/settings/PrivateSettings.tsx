@@ -356,6 +356,7 @@ export const PrivateSettings: React.FC<{ state: HolloAppState; onOpenChat?: () =
   const [saved, setSaved] = useState<{ previous: PrivacySettings; value: PrivacySettings } | null>(null);
   const p = saved?.previous === state.privacy ? saved.value : state.privacy;
   const wa = state.inbox.whatsapp;
+  const appName = state.hostAppName || 'Hollo';
   const tg = state.inbox.telegram || { status: 'off', detail: '', checkedAt: 0 };
   const tgSignedIn = Boolean(tg.account) || tg.status === 'ok';
   const [busy, setBusy] = useState(false);
@@ -445,11 +446,12 @@ export const PrivateSettings: React.FC<{ state: HolloAppState; onOpenChat?: () =
                 <Note tone="sand">
                   <ol>
                     <li>
-                      Click <b>Open Full Disk Access</b>. It opens the settings list and a Finder window with <b>Electron</b> selected. Electron is Hollo. Don’t turn on the switch for
-                      WhatsApp itself; that doesn’t help.
+                      Click <b>Open Full Disk Access</b>. It opens the settings list and a Finder window with <b>{appName}</b> selected.
+                      {appName !== 'Hollo' ? <> {appName} is Hollo running from source.</> : null} Don’t turn on the switch for WhatsApp itself; that doesn’t help.
                     </li>
                     <li>
-                      Drag <b>Electron</b> from Finder into the list (or click <b>+</b> and pick it), and make sure its switch is on.
+                      If <b>{appName}</b> isn’t in the list yet, drag it from Finder into the list (or click <b>+</b> and pick it). Make sure its switch is on.
+                      {appName === 'Hollo' ? <> An older <b>Electron</b> entry is from a previous version and doesn’t count.</> : null}
                     </li>
                     <li>
                       When macOS asks, choose <b>Quit &amp; Reopen</b> (or restart Hollo). macOS only applies the permission after a restart.

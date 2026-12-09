@@ -3,6 +3,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { HolloConnector } from '../types';
 import { isMac } from '../../platform';
+import { spotifyConnector, spotifySignedIn } from './spotify';
 import { controlYouTubeMusic, openYouTubeMusicWindow, playYouTubeMusic, readYouTubeMusicNowPlaying } from './youtubeMusic';
 
 const execFileAsync = promisify(execFile);
@@ -28,7 +29,7 @@ async function isAppRunning(name: string): Promise<boolean> {
 
 export const musicConnector: HolloConnector = {
   id: 'music',
-  name: 'YouTube Music & Spotify',
+  name: 'Play music',
   category: 'media',
   tier: 'official',
   description: 'Play songs, control playback (pause, skip, previous), and check what is playing across YouTube Music, Spotify, and Apple Music.',
@@ -128,6 +129,11 @@ export const musicConnector: HolloConnector = {
       const query = String(params.query || '').trim();
       if (!query) return { ok: false, summary: 'Tell me which song or artist to play.' };
       const svc = String(params.service || defaultService).toLowerCase();
+      if (svc.includes('spotify') && spotifySignedIn()) {
+        // Signed in to the Spotify account: play for real on the active Spotify device
+        const res = await spotifyConnector.execute('play', { query }, {});
+        if (res.ok) return res;
+      }
       if (svc.includes('spotify')) {
         await shell.openExternal(`spotify:search:${encodeURIComponent(query)}`);
         return { ok: true, summary: `Opened Spotify search for “${query}”` };

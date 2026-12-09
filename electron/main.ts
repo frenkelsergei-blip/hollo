@@ -1102,8 +1102,8 @@ function registerIpcHandlers(): void {
   });
   handleIpc('orion:openFullDiskAccess', async () => {
     await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
-    // Also show the app that needs the permission (Hollo runs as "Electron"), so it can be dragged
-    // into the list — it's buried in node_modules and easy to confuse with WhatsApp itself
+    // Also show the app that needs the permission (Hollo.app, or Electron.app when run from source),
+    // so it can be dragged into the list — easy to confuse with WhatsApp itself
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
