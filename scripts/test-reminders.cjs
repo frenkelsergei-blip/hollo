@@ -167,8 +167,7 @@ test('what is not a one-time reminder at a time is left to the model', () => {
   for (const s of [
     'remind me what we talked about yesterday',
     'can you remind me how the router works',
-    'remind me every day at 8 to drink water',
-    'תזכיר לי כל יום ב-8 לשתות מים',
+    'remind me every Sunday to check',
     'תזכיר לי מה אמרנו על הטיסה',
     'remind me in Hebrew',
     'what time is the game tomorrow at 22:00',
@@ -188,9 +187,38 @@ test('a model that subtracted "minutes before" itself is corrected; a right one 
   assert.equal(claimsReminderSet('The game starts at 22:00.'), false);
 });
 
-test('repeating requests are left to the model (it sets remind_at with repeat)', () => {
+test('the live-test repeats are read in code (a local model answered them with words and no tool call)', () => {
+  const { parseReminderIntent, readReminderParams } = require('../dist-electron/engine/reminders');
+  const cases = [
+    ['Remind me every Sunday at 20:00 to check', 'check', { every: 'week', days: [0] }, at(13, 20, 0)],
+    ['תזכיר לי כל יום ראשון ב-20:00 לבדוק', 'לבדוק', { every: 'week', days: [0] }, at(13, 20, 0)],
+    ['תזכיר לי כל יום חמישי בשעה 17:00 להוציא זבל', 'להוציא זבל', { every: 'week', days: [4] }, at(10, 17, 0)],
+    ['תזכיר לי בימי ראשון ורביעי ב-18:00 חוג', 'חוג', { every: 'week', days: [0, 3] }, at(9, 18, 0)],
+    ['remind me every Monday and Thursday at 9 to send the report', 'send the report', { every: 'week', days: [1, 4] }, at(10, 9, 0)],
+    ['remind me on Fridays at 14:00 to water the plants', 'water the plants', { every: 'week', days: [5] }, at(11, 14, 0)],
+    ['remind me every day at 8 to drink water', 'drink water', { every: 'day' }, at(9, 8, 0)],
+    ['תזכיר לי כל יום ב-8 לשתות מים', 'לשתות מים', { every: 'day' }, at(9, 8, 0)],
+    ['תזכיר לי בימי חול ב-7 לקחת ויטמין', 'לקחת ויטמין', { every: 'week', days: [0, 1, 2, 3, 4] }, at(9, 7, 0)],
+    ['remind me on weekdays at 7:30 to leave', 'leave', { every: 'week', days: [1, 2, 3, 4, 5] }, at(9, 7, 30)],
+    ['תזכיר לי כל שעתיים לשתות מים', 'לשתות מים', { every: 'minutes', minutes: 120 }, NOW.getTime() + 120 * 60_000],
+    ['remind me every 3 hours to stretch', 'stretch', { every: 'minutes', minutes: 180 }, NOW.getTime() + 180 * 60_000],
+  ];
+  for (const [s, text, repeat, when] of cases) {
+    const r = parseReminderIntent(s, NOW);
+    assert.ok(r, s);
+    assert.equal(r.text, text, s);
+    assert.deepEqual(r.repeat, repeat, s);
+    assert.equal(r.at, when, s);
+    // and it goes through the same params check the model's remind_at does
+    const back = readReminderParams({ text: r.text, at: r.at, repeat: r.repeat }, NOW);
+    assert.deepEqual(JSON.parse(JSON.stringify(back.repeat)), repeat, s);
+    assert.equal(back.at, when, s);
+  }
+});
+
+test('rarer repeats are still left to the model', () => {
   const { parseReminderIntent } = require('../dist-electron/engine/reminders');
-  for (const s of ['תזכיר לי כל יום ראשון ב-20:00 לשים את הפח', 'תזכיר לי כל חודש ב-1 ב-9:00 לשלם שכירות', 'תזכיר לי בימי חול ב-7 לקחת ויטמין', 'remind me every Monday at 9 to send the report', 'remind me monthly at 9:00 to pay rent', 'תזכיר לי פעם בשבוע ב-10 להתקשר לסבתא']) {
+  for (const s of ['תזכיר לי כל חודש ב-1 ב-9:00 לשלם שכירות', 'remind me monthly at 9:00 to pay rent', 'תזכיר לי פעם בשבוע ב-10 להתקשר לסבתא', 'remind me every Sunday to check', 'remind me every 5 minutes to breathe', 'remind me every day in 10 minutes']) {
     assert.equal(parseReminderIntent(s, NOW), null, s);
   }
   assert.ok(parseReminderIntent('תזכיר לי מחר ב-9 להתקשר לרופא', NOW), 'one-time still read in code');

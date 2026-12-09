@@ -1876,7 +1876,7 @@ function registerIpcHandlers(): void {
         const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
         const params = reminderIntent.eventAt
           ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
-          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id };
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}) };
         let content: string;
         let pendingActions: PendingAction[] | undefined;
         let reminder: ChatMessage['reminder'];
@@ -1891,7 +1891,7 @@ function registerIpcHandlers(): void {
             content = r.error;
           } else {
             content = reminderSetText(r);
-            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' };
+            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' };
           }
         }
         const reply: ChatMessage = { id: `msg-reminder-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, reminder };
@@ -2252,7 +2252,8 @@ function registerIpcHandlers(): void {
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
       const { cleanText, actions } = extractAndStripActions(result.text);
       withConversation(actions, conv.id, userMsg.content);
-      let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
+      // (a reply that was only stray action JSON is not shown raw)
+      let finalReplyText = actions.length > 0 || /"connector"\s*:/.test(result.text) ? cleanText : cleanText || result.text;
 
       // Sending messages / external writes wait for the user's OK (also protects against
       // instructions hidden in web pages that the model may have read)
