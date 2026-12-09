@@ -10,6 +10,13 @@ import { matchingPreset } from '../avatar/companion/looks';
 import { Switch } from '../ui';
 import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
 import { COMPANION_PALETTES, paletteOf, paletteSwatch } from '../companion/palettes';
+import { WEATHER_MODES, type WeatherKind } from '../companion/weather/scene';
+import { previewWeather } from '../companion/weather/WeatherFx';
+
+const WEATHER_TRY: Array<{ kind: WeatherKind; label: string }> = [
+  { kind: 'rain', label: 'Rain' }, { kind: 'storm', label: 'Storm' }, { kind: 'snow', label: 'Snow' }, { kind: 'fog', label: 'Fog' },
+  { kind: 'wind', label: 'Wind' }, { kind: 'hot', label: 'Heat' }, { kind: 'cold', label: 'Frost' }, { kind: 'autumn', label: 'Autumn' },
+];
 import { QUICK_JUMPS } from '../WidgetView';
 import { extensionPlugins, extensionScreens } from '../../extensions';
 import { BUILTIN_PLUGINS, pluginHiddenViews } from '../../../electron/engine/plugins';
@@ -234,6 +241,37 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacte
               </button>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* ---------- Weather around the companion ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>Weather</h2>
+        </div>
+        <p className="st-desc">
+          The weather where you are, around the character: rain with puddles, snow on the input, a warm sun, leaves in autumn.
+          Rain, storms, snow and fog bring a background of their own; otherwise yours stays.
+        </p>
+        <div className="st-list">
+          <Row title="Show the weather" hint={WEATHER_MODES.find((m) => m.id === (draft.weather || 'moments'))?.hint} wide>
+            <div className="st-seg" role="radiogroup" aria-label="Show the weather">
+              {WEATHER_MODES.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={(draft.weather || 'moments') === m.id} onClick={() => update({ weather: m.id }, true)}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row title="Try it" hint="Shows one for 20 seconds beside the chat, whatever the weather outside." wide>
+            <div className="st-toggles" role="group" aria-label="Try a weather">
+              {WEATHER_TRY.map((w) => (
+                <button key={w.kind} type="button" aria-pressed={false} onClick={() => previewWeather(w.kind)}>
+                  {w.label}
+                </button>
+              ))}
+            </div>
+          </Row>
         </div>
       </section>
 

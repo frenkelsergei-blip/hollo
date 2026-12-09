@@ -45,7 +45,7 @@ export interface RemoteServerDeps {
 }
 
 const MASK = '••••••';
-const SECRET_KEY = /(key|token|pass|secret|password|pin)$/i;
+const SECRET_KEY = /(key|token|pass|secret|password|pin|paircode)$/i;
 
 // What a paired phone may call is an allowlist (electron/engine/phoneAccess.ts): new methods stay Mac-only
 
@@ -115,7 +115,10 @@ function pairLog(req: http.IncomingMessage, event: string): void {
       `cookie=${cookie ? (cookie.length === 48 ? 'present' : 'malformed') : 'none'}`,
       `ua=${String(req.headers['user-agent'] || '').slice(0, 120)}`,
     ].join(' | ');
-    fs.appendFileSync(path.join(dir, 'remote-pairing.log'), line + '\n');
+    const file = path.join(dir, 'remote-pairing.log');
+    // At most ~1 MB, plus the one before it
+    if (fs.existsSync(file) && fs.statSync(file).size > 1_000_000) fs.renameSync(file, `${file}.1`);
+    fs.appendFileSync(file, line + '\n');
   } catch {
     /* diagnostics only */
   }
@@ -180,8 +183,14 @@ function isPaired(req: http.IncomingMessage): boolean {
 }
 
 /** Only when a proxy (tailscale serve) says the phone's connection is HTTPS — a ts.net name alone can be plain HTTP. */
+/**
+ * Came over HTTPS: only Tailscale Serve, which runs on this computer, ends HTTPS and forwards to us,
+ * so its header counts only on a connection from this computer. Anyone on the Wi-Fi could send it.
+ */
 function isHttps(req: http.IncomingMessage): boolean {
-  return String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  const from = String(req.socket?.remoteAddress || '');
+  const local = from === '127.0.0.1' || from === '::1' || from === '::ffff:127.0.0.1';
+  return local && String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
 }
 
 function pinLocked(): boolean {

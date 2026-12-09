@@ -316,7 +316,7 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     return { ok: true, summary: `Opened an email draft${to ? ` to ${to}` : ''} in your mail app. Nothing is sent until you press Send there.` };
   }
   if (action === 'clipboard_read') {
-    const text = clipboard.readText().slice(0, 2000);
+    const text = String(await clipboard.readText()).slice(0, 2000);
     return { ok: true, summary: text ? `Clipboard (${text.length} chars)` : 'Clipboard is empty', data: { text } };
   }
   if (action === 'clipboard_write') {

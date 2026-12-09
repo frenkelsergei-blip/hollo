@@ -12,7 +12,8 @@ import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
 import { chatFilesContextBlock, itemsForAsk, parseChatFilesAsk, pending as pendingChatFiles, readConfig, shouldScan, summaryText } from './engine/chatFiles';
-import { chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
+import { autoSavedSince, chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
+import { INBOX_PLUGIN_ID, INBOX_PRIVATE_CONNECTORS, inboxMayRead, inboxRefusalForPrompt, migrateChatFilesPlugin } from './engine/inboxAccess';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
 import { spaceScreenHtml } from './engine/spaceScreen';
@@ -163,6 +164,7 @@ import {
   buildAgentToolInstructions,
   describeAction,
   extractAndStripActions,
+  actionPermission,
   needsConfirmation,
   prepareActions,
   resetRecipientLookups,
@@ -320,8 +322,22 @@ function bootBackground(): string {
   return mode === 'dark' ? '#211e1a' : '#f8f5ee';
 }
 
-/** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read', 'chat_files.list', 'chat_files.scan']);
+/**
+ * Tool results that are private: your mail, messages, files, notes, contacts and meeting notes. The
+ * answer written from them uses local models only, and the conversation stays private after it, so
+ * the next turn doesn't carry them to a cloud model in its history.
+ */
+const PRIVATE_TOOL_ACTIONS = new Set([
+  'mac_system.read_mail', 'microsoft365.read_mail', 'google_workspace.search_gmail',
+  'mac_system.read_file', 'files.read', 'mac_system.clipboard_read',
+  'mac_system.search_notes', 'mac_system.find_contact',
+  'meetings.recent_meetings', 'meetings.search_meetings',
+  'telegram.get_updates',
+]);
+const PRIVATE_CONNECTORS = new Set<string>(INBOX_PRIVATE_CONNECTORS);
+function isPrivateRead(r: { connectorId: string; action: string; status?: string }): boolean {
+  return r.status !== 'error' && (PRIVATE_CONNECTORS.has(r.connectorId) || PRIVATE_TOOL_ACTIONS.has(`${r.connectorId}.${r.action}`));
+}
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -498,7 +514,7 @@ const LAUNCH_AGENT = path.join(app.getPath('home'), 'Library', 'LaunchAgents', '
 function applyOpenAtLogin(on: boolean): void {
   try {
     if (app.isPackaged) {
-      app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+      app.setLoginItemSettings({ openAtLogin: on });
       return;
     }
     if (!isMac) {
@@ -1131,7 +1147,7 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
   handleIpc('orion:inboxScan', async () => {
-    await scanPrivateInbox({ notify: false });
+    await scanPrivateInbox({ notify: false, byYou: true });
     broadcastState();
     return getStore().getState().inbox;
   });
@@ -1312,24 +1328,48 @@ function registerIpcHandlers(): void {
       default: return null;
     }
   });
-  // ---------- Chat files plugin (from the store) ----------
-  // The list, keep/skip, and its settings. The phone may look and choose; the folder and its
-  // settings are changed on the computer.
+  // ---------- Inbox → Files (photos and documents from your chats) ----------
+  // The list, keep/skip, each chat's Files setting, and the folder. The phone may look, choose and
+  // set a chat; the folder, turning files on and the general settings are changed on the computer.
   handleIpc('orion:chatFiles', async (e, op: string, arg?: unknown) => {
     const remote = Boolean((e as { remote?: boolean } | undefined)?.remote);
-    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files')!;
-    const active = pluginStatuses(getStore().getState(), [plugin])[0]?.active ?? false;
-    const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active, whatsappHere: process.platform === 'darwin' });
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === INBOX_PLUGIN_ID)!;
+    const inboxOn = pluginStatuses(getStore().getState(), [plugin])[0]?.active ?? false;
+    const active = inboxOn && chatFilesConfig().on;
+    const read = inboxMayRead(getStore().getState().capabilities, true);
+    const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active: inboxOn && chatFilesConfig().on, inboxOn, readOff: read.ok ? undefined : `${read.reason} (${read.setting})`, whatsappHere: process.platform === 'darwin' });
     switch (op) {
       case 'state': return view();
       case 'scan': {
-        if (!active) return { ...view(), error: 'Chat files is off.' };
-        await scanChatFiles();
+        if (!active) return { ...view(), error: 'Files are off in Inbox.' };
+        if (!read.ok) return { ...view(), error: `${read.reason} Change it in ${read.setting}.` };
+        await scanChatFiles({ byYou: true });
+        broadcastState();
+        return view();
+      }
+      case 'setChatMode': {
+        // One chat's Files setting: Auto-save / Ask me / Off (null = back to the default), and its kinds
+        const a = (arg || {}) as { chatId?: unknown; mode?: unknown; kinds?: unknown };
+        const chatId = typeof a.chatId === 'string' ? a.chatId : '';
+        if (!chatId || !getStore().getState().inbox.chats.some((c) => c.id === chatId)) return { ...view(), error: 'Chat not found.' };
+        getStore().updateState((d) => {
+          const cur = readConfig(d.connectorConfigs.chat_files as Record<string, unknown> | undefined);
+          const perChat = { ...cur.perChat };
+          const perChatKinds = { ...cur.perChatKinds };
+          if (a.mode === 'auto' || a.mode === 'ask' || a.mode === 'off') perChat[chatId] = a.mode;
+          else if (a.mode === null) delete perChat[chatId];
+          if (Array.isArray(a.kinds)) perChatKinds[chatId] = a.kinds as never;
+          d.connectorConfigs.chat_files = { ...readConfig({ ...cur, perChat, perChatKinds }) };
+          // "Nothing from this chat again": what waits from it goes away too
+          if (a.mode === 'off' && d.chatFiles) {
+            d.chatFiles = { ...d.chatFiles, items: d.chatFiles.items.map((i) => (i.chatId === chatId && i.status === 'new' ? { ...i, status: 'skipped' as const, decidedAt: Date.now() } : i)) };
+          }
+        });
         broadcastState();
         return view();
       }
       case 'keep': case 'skip': {
-        if (!active) return { ...view(), error: 'Chat files is off.' };
+        if (!active) return { ...view(), error: 'Files are off in Inbox.' };
         const keys = arg === 'all' ? 'all' : Array.isArray(arg) ? arg.map(String) : [];
         const r = await executeConnectorAction('chat_files', op, { keys });
         broadcastState();
@@ -1338,9 +1378,10 @@ function registerIpcHandlers(): void {
       case 'thumb': {
         // A small picture of a WhatsApp photo already on this Mac (Telegram ones are downloaded only when kept)
         const item = chatFilesState().items.find((i) => i.key === arg);
-        if (!item?.localFile || item.kind !== 'photo') return null;
+        const file = item?.localFile || item?.savedTo;
+        if (!item || !file || item.kind !== 'photo') return null;
         try {
-          const img = await nativeImage.createThumbnailFromPath(item.localFile, { width: 240, height: 240 });
+          const img = await nativeImage.createThumbnailFromPath(file, { width: 240, height: 240 });
           return img.isEmpty() ? null : img.toDataURL();
         } catch {
           return null;
@@ -1371,7 +1412,7 @@ function registerIpcHandlers(): void {
       case 'setConfig': {
         if (remote || !arg || typeof arg !== 'object') return view();
         const patch = arg as Record<string, unknown>;
-        const allowed = ['autoScan', 'everyHours', 'kinds', 'channels', 'autoKeepDocuments'];
+        const allowed = ['autoScan', 'everyHours', 'kinds', 'channels', 'autoKeepDocuments', 'on', 'others'];
         getStore().updateState((d) => {
           const next = { ...(d.connectorConfigs.chat_files || {}) } as Record<string, unknown>;
           for (const k of allowed) if (k in patch) next[k] = patch[k];
@@ -2397,7 +2438,10 @@ function registerIpcHandlers(): void {
           if (target) target.private = true;
         });
       }
-      if (privateQuestion && state.modelRoutingMode !== 'cloud_only') {
+      const messagesRead = inboxMayRead(store.getState().capabilities, true);
+      if (privateQuestion && !messagesRead.ok) {
+        contextBlocks.push(inboxRefusalForPrompt(messagesRead));
+      } else if (privateQuestion && state.modelRoutingMode !== 'cloud_only') {
         contextBlocks.push(await privateContextFor(store.getState(), userMsg.content));
         // Name the apps actually read, not WhatsApp for everything
         const p = store.getState().privacy;
@@ -2449,14 +2493,25 @@ function registerIpcHandlers(): void {
       // "What files did I get on WhatsApp?": the Chat files list, read here before the model (when the
       // plugin is installed and on). A small model once read the chats instead and found nothing.
       const chatFilesAsk = parseChatFilesAsk(userMsg.content);
-      const chatFilesPlugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
-      if (chatFilesAsk && chatFilesPlugin && pluginStatuses(store.getState(), [chatFilesPlugin])[0]?.active) {
+      const chatFilesPlugin = BUILTIN_PLUGINS.find((p) => p.id === INBOX_PLUGIN_ID);
+      const filesRead = inboxMayRead(store.getState().capabilities, true);
+      if (chatFilesAsk && chatFilesPlugin && chatFilesConfig().on && pluginStatuses(store.getState(), [chatFilesPlugin])[0]?.active && !filesRead.ok) {
+        contextBlocks.push(inboxRefusalForPrompt(filesRead));
+      } else if (chatFilesAsk && chatFilesPlugin && chatFilesConfig().on && pluginStatuses(store.getState(), [chatFilesPlugin])[0]?.active) {
         const he = /[\u0590-\u05FF]/.test(userMsg.content);
         const st = chatFilesState();
         const items = itemsForAsk(pendingChatFiles(st), chatFilesAsk);
         contextBlocks.push(chatFilesContextBlock(items, chatFilesAsk, he, st.lastScan));
         toolTrace.push({ connectorId: 'chat_files', action: 'list', status: 'ok', summary: items.length ? `${items.length} waiting: ${summaryText(items)}` : 'Nothing waiting' });
         readFileContext = true;
+      }
+
+      // A file or the chat-files list was read into this turn: later turns stay local too
+      if (readFileContext && !conv.localOnly) {
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) target.localOnly = true;
+        });
       }
 
       // Live ecosystem enrichment based on detected connectors
@@ -2628,7 +2683,7 @@ function registerIpcHandlers(): void {
         onWeakLocal: isPrivate
           ? undefined
           : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
-        privateData: isPrivate || readFileContext,
+        privateData: isPrivate || readFileContext || Boolean(conv.localOnly),
         onDelta,
         onStreamReset,
         // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
@@ -2663,9 +2718,24 @@ function registerIpcHandlers(): void {
       if (actionNotes.length) finalReplyText = [finalReplyText, ...actionNotes].filter(Boolean).join('\n\n');
       // Where the request came from and what the model had read decide which writes need your OK
       const fromPhone = Boolean(e?.remote);
-      const actionContext = (results: Array<{ connectorId: string }>) => ({
+      // Text someone else wrote: web pages, and anything read before the model (a file, mail, chats,
+      // an extension's data) or by its tools. A write's result is Hollo's own words, so it doesn't count.
+      const readOthersText = (r: { connectorId: string; action: string; status?: string }) =>
+        r.status !== 'error' && isUntrustedSource(r.connectorId, actionPermission(r.connectorId, r.action));
+      // A private read (mail, chats, files, notes, meetings) keeps this conversation's answers on local
+      // models from now on: the next turn's history would otherwise carry them to the cloud
+      const readPrivate = (results: Array<{ connectorId: string; action: string; status?: string }>) => {
+        if (!results.some(isPrivateRead)) return false;
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) target.localOnly = true;
+        });
+        return true;
+      };
+      const actionContext = (results: Array<{ connectorId: string; action: string; status?: string }>) => ({
         origin: fromPhone ? ('phone' as const) : ('mac' as const),
-        untrustedContent: readUntrusted || results.some((r) => isUntrustedSource(r.connectorId)),
+        untrustedContent: readUntrusted || readFileContext || Boolean(privateQuestion) || extensionsInPrompt.size > 0
+          || (toolTrace || []).some(readOthersText) || results.some(readOthersText),
       });
       const confirmActions = allowedActions.filter((a) => needsConfirmation(a, actionContext([])) || privateNeedsOk(a));
       const autoActions = allowedActions.filter((a) => !confirmActions.includes(a));
@@ -2770,7 +2840,7 @@ function registerIpcHandlers(): void {
                   voiceMode: payload.voiceMode,
                   lowLatency: payload.liveCall === true && payload.voiceMode === true,
                   // Your mail is read by a local model only, like WhatsApp and Telegram
-                  privateData: isPrivate || results.some((r) => PRIVATE_TOOL_ACTIONS.has(`${r.connectorId}.${r.action}`)),
+                  privateData: isPrivate || Boolean(conv.localOnly) || readPrivate(results),
                   onDelta: (d) => {
                     streamRaw += d;
                     emitStream('final');
@@ -3393,6 +3463,15 @@ app.whenReady().then(async () => {
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
   // Screens hidden in the old Settings → Navigation become Hidden in Settings → Features
+  // Chat files is now part of Inbox (Inbox → Files): once, keep what you had
+  getStore().updateState((d) => {
+    const m = migrateChatFilesPlugin({ pluginsAdded: d.pluginsAdded, pluginsRemoved: d.pluginsRemoved, pinnedTabs: d.appearance.pinnedTabs, chatFilesConfig: d.connectorConfigs.chat_files as Record<string, unknown> | undefined });
+    if (!m) return;
+    d.pluginsAdded = m.pluginsAdded;
+    d.pluginsRemoved = m.pluginsRemoved;
+    if (m.pinnedTabs) d.appearance = { ...d.appearance, pinnedTabs: m.pinnedTabs as never };
+    d.connectorConfigs.chat_files = m.chatFilesConfig as never;
+  });
   getStore().updateState((d) => {
     const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
     if (moved) {
@@ -3416,26 +3495,33 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
-  // Chat files (a plugin from the store): every few hours, when it is installed and on, look for new
-  // photos and documents in the chats and say once what came. Names stay on this computer.
+  // Inbox → Files: every few hours, when Inbox and its files are on and it may read your messages,
+  // look for new photos and documents. Auto-save chats are copied; one notice says what came.
   const chatFilesTick = () => {
     const st = getStore().getState();
-    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === INBOX_PLUGIN_ID);
     if (!plugin || !pluginStatuses(st, [plugin])[0]?.active) return;
     const cfg = chatFilesConfig();
-    if (!cfg.autoScan || !shouldScan(st.chatFiles?.lastScan, cfg.everyHours)) return;
+    if (!cfg.on || !cfg.autoScan || !shouldScan(st.chatFiles?.lastScan, cfg.everyHours)) return;
+    const started = Date.now();
     void scanChatFiles()
       .then((added) => {
         broadcastState();
-        if (!added.length) return;
+        const saved = autoSavedSince(started);
+        if (!added.length && !saved.length) return;
         const he = userWritesHebrew();
+        const noticed = added.filter((i) => i.noticed).length;
+        const waiting = added.length - noticed;
+        const parts = he
+          ? [saved.length && `${saved.length} נשמרו`, waiting && `${waiting} מחכים לך`, noticed && `${noticed} מצ'אטים אחרים`]
+          : [saved.length && `${saved.length} saved`, waiting && `${waiting} waiting for you`, noticed && `${noticed} from other chats`];
         deliver({
           kind: 'plugin',
-          title: he ? `קבצים חדשים מהצ'אטים (${added.length})` : `New files from your chats (${added.length})`,
-          from: 'Chat files',
-          body: he ? 'לשמור או לדלג? פתחו את Chat files.' : `${summaryText(added)}. Keep or skip?`,
+          title: he ? `קבצים חדשים מהצ'אטים: ${parts.filter(Boolean).join(', ')}` : `New files from your chats: ${parts.filter(Boolean).join(', ')}`,
+          from: 'Inbox',
+          body: he ? (added.length ? 'לשמור או לדלג? פתחו את Inbox.' : 'נשמרו בתיקייה.') : `${summaryText([...saved, ...added])}.${added.length ? ' Keep or skip?' : ''}`,
           telegram: null,
-          open: 'chatfiles',
+          open: 'needs',
         });
       })
       .catch((err) => console.error('[chat-files]', err));

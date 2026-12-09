@@ -30,15 +30,58 @@ test('Chats/Help/Usage can be hidden but not switched off', () => {
   assert.equal(featureMode({ features: { help: 'off' } }, 'help'), 'hidden');
 });
 
-test('Allow on sending skips the card, except from the phone or after reading web text', () => {
-  const caps = { permissions: { 'messages.send': 'allow' } };
-  assert.equal(needsOk(caps, 'whatsapp', 'send_message', 'send', {}), false);
-  assert.equal(needsOk(caps, 'whatsapp', 'send_message', 'send', { origin: 'phone' }), true);
-  assert.equal(needsOk(caps, 'whatsapp', 'send_message', 'send', { untrustedContent: true }), true);
+test('sending and deleting always ask, whatever the switch says; Allow skips the card on writes', () => {
+  const caps = { permissions: { 'messages.send': 'allow', 'calendar.write': 'allow', 'files.read': 'allow' } };
+  assert.equal(needsOk(caps, 'whatsapp', 'send_message', 'send', {}), true);
+  assert.equal(needsOk(caps, 'email', 'send_email', 'send', {}), true);
+  assert.equal(needsOk(caps, 'google_workspace', 'cancel_event', 'destructive', {}), true);
+  assert.equal(needsOk(caps, 'files', 'trash_file', 'destructive', {}), true);
   assert.equal(needsOk(undefined, 'whatsapp', 'send_message', 'send', {}), true);
+  // Never still refuses before it gets here: nothing to ask
+  assert.equal(needsOk({ permissions: { 'messages.send': 'never' } }, 'whatsapp', 'send_message', 'send', {}), false);
+  // A write under Allow runs from your own chat, asks from the phone or after text someone else wrote
+  assert.equal(needsOk(caps, 'mac_system', 'add_event', 'write', {}), false);
+  assert.equal(needsOk(caps, 'mac_system', 'add_event', 'write', { origin: 'phone' }), true);
+  assert.equal(needsOk(caps, 'mac_system', 'add_event', 'write', { untrustedContent: true }), true);
   assert.equal(needsOk({ permissions: { 'calendar.write': 'ask' } }, 'mac_system', 'add_event', 'write', {}), true);
+  // the files.* wildcard: open is a files.read write, Allow by default
+  assert.equal(needsOk(caps, 'files', 'open', 'write', {}), false);
+  assert.equal(needsOk(caps, 'files', 'open', 'write', { untrustedContent: true }), true);
   // unmapped actions keep the built-in rules
   assert.equal(needsOk(undefined, 'some_thing', 'do_it', 'destructive', {}), true);
+});
+
+test('text someone else wrote makes the next write ask; Hollo\'s own data does not', () => {
+  const { isUntrustedSource } = require('../dist-electron/engine/permissions');
+  for (const c of ['web_search', 'feeds', 'email', 'whatsapp', 'telegram', 'files', 'chat_files', 'google_workspace', 'meetings', 'mac_system', 'mcp:github', 'custom-x', 'some_new_connector']) {
+    assert.equal(isUntrustedSource(c), true, c);
+    assert.equal(isUntrustedSource(c, 'read'), true, c);
+  }
+  for (const c of ['weather', 'memory', 'reminders', 'spaces', 'music', 'home_assistant', 'profile']) assert.equal(isUntrustedSource(c), false, c);
+  // a write's result is Hollo's own summary, except from MCP and plugins
+  assert.equal(isUntrustedSource('email', 'send'), false);
+  assert.equal(isUntrustedSource('mcp:github', 'write'), true);
+});
+
+test('programs and scripts are never opened, only shown', () => {
+  const { isRunnableFile } = require('../dist-electron/engine/fileAccess');
+  for (const f of ['/Users/a/Downloads/x.command', 'C:\\Users\\a\\setup.EXE', '/a/b/run.sh', '/a/Foo.app', '/a/Foo.app/Contents/MacOS/Foo', '/a/Installer.pkg', '/a/x.dmg', '/a/m.xlsm', '/a/s.ps1', '/a/no_extension', '/a/link.webloc'])
+    assert.equal(isRunnableFile(f), true, f);
+  for (const f of ['/a/report.pdf', '/a/photo.JPG', '/a/notes.docx', '/a/sheet.xlsx', '/a/song.mp3', '/a/movie.mov', '/a/data.csv'])
+    assert.equal(isRunnableFile(f), false, f);
+  const { quarantineValue } = require('../dist-electron/engine/quarantine');
+  assert.match(quarantineValue(0x10000 * 1000), /^0081;10000;Hollo;$/);
+});
+
+test('Home Assistant: only devices and scenes, and locks or covers always ask', () => {
+  const { controllableDomain, isHighStakesControl } = require('../dist-electron/connectors/builtin/homeAssistant');
+  assert.equal(controllableDomain('light.living_room'), 'light');
+  assert.equal(controllableDomain('script.wipe_everything'), null);
+  assert.equal(controllableDomain('automation.away'), null);
+  assert.equal(controllableDomain('light.x/../../api/services/homeassistant/restart'), null);
+  assert.equal(isHighStakesControl({ entityId: 'lock.front_door' }), true);
+  assert.equal(isHighStakesControl({ entityId: 'cover.garage' }), true);
+  assert.equal(isHighStakesControl({ entityId: 'light.kitchen' }), false);
 });
 
 test('third-party plugins fall under one switch', () => {

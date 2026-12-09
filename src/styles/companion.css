@@ -137,6 +137,8 @@
 .cmp-app[data-panel] .cmp-dock { padding: 4px max(40px, calc((100% - 620px) / 2)) 30px max(72px, calc((100% - 620px) / 2)); }
 .cmp-app[data-panel] .cmp-dock > :is(.cmp-suggest, .cmp-status, .cmp-notice) { width: auto; margin-inline: 0; }
 .cmp-notice { margin: 0 0 8px 44px; font-size: 14.5px; color: var(--on-grad); opacity: 0.9; }
+.cmp-notice__action { margin-inline-start: 10px; padding: 3px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; color: inherit; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.cmp-notice__action:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .cmp-suggest { display: flex; flex-wrap: wrap; gap: 14px; padding-inline-start: 44px; }
 .cmp-chip { height: 82px; padding: 0 30px 0 26px; border-radius: 26px; background: linear-gradient(180deg, rgba(255, 238, 224, 0.62), rgba(255, 222, 198, 0.46)) !important; border: 1px solid rgba(255, 255, 255, 0.5) !important; color: var(--glass-ink) !important;
   font-size: 21px; font-weight: 520; display: inline-flex; gap: 18px; align-items: center; backdrop-filter: blur(14px);

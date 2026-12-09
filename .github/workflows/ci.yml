@@ -27,4 +27,8 @@ jobs:
       - run: npm run test:model-routing
       - run: npm run test:coding
       - run: npm run test:help
+      - run: npm run test:meetings
+      - run: npm run test:voice
+      - run: npm run test:characters
+      - run: npm run test:tab-bar
       - run: npm run build

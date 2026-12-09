@@ -210,7 +210,9 @@ async function transcribePiece(id: string, pcm: Int16Array, at: number, seconds:
     writeJson(transcriptFile(id), segs);
   }
   updateMeta(id, (m) => {
-    m.transcribed = Math.max(m.transcribed, at + seconds);
+    // A piece that failed is not "transcribed": the audio stays so it can be tried again
+    if (error) m.failedPieces = (m.failedPieces || 0) + 1;
+    else m.transcribed = Math.max(m.transcribed, at + seconds);
     m.pending = Math.max(0, (m.pending || 1) - 1);
     if (engine) m.engine = engine;
     if (error) m.error = error;
@@ -327,7 +329,8 @@ function notify(m: MeetingRecord): void {
 async function settleAudio(m: MeetingRecord): Promise<void> {
   const pcm = pcmFile(m.id);
   if (!fs.existsSync(pcm)) return;
-  if (currentSettings().keepAudio) {
+  // Kept as a WAV when you asked for it, or when some of it couldn't be turned into text
+  if (currentSettings().keepAudio || (m.failedPieces || 0) > 0) {
     const size = fs.statSync(pcm).size;
     fs.writeFileSync(wavFile(m.id), wavHeader(size));
     await pipeline(fs.createReadStream(pcm), fs.createWriteStream(wavFile(m.id), { flags: 'a' }));

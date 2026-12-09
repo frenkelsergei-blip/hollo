@@ -1,16 +1,21 @@
 /**
- * Chat files plugin, the part that reads the chats (engine/chatFiles.ts is the pure part).
- * Reads only chats you did not turn off, in the apps you turned on in Settings → Messages, never
- * channels unless you ask, and copies a file only when you keep it.
+ * Inbox → Files, the part that reads the chats (engine/chatFiles.ts is the pure part).
+ * Reads only when Inbox may read your messages (engine/inboxAccess.ts), only chats you did not turn
+ * off, in the apps you turned on. Each chat's Files setting decides: Auto-save copies on its own, Ask
+ * me waits for you, Off skips it; chats you don't follow bring up only files that look important.
  */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getStore } from '../store';
+import { markDownloaded } from '../engine/quarantine';
 import { PrivateChatInfo } from '../types';
 import {
-  ChatFileItem, ChatFilesState, emptyChatFiles, FIRST_LOOK_DAYS, freeName, keepable, mergeFound, pending, readConfig, savePathFor,
+  ChatFileItem, ChatFilesState, emptyChatFiles, filesModeFor, FIRST_LOOK_DAYS, freeName, keepable, kindsFor, mergeFound, pending, readConfig, savePathFor, sortFound,
 } from '../engine/chatFiles';
+import { inboxMayRead } from '../engine/inboxAccess';
+import { featureMode } from '../engine/capabilities';
+import { levelOf } from '../engine/suggestions';
 import { whatsappAccess, whatsappMedia } from './whatsapp';
 import { telegramDownload, telegramMedia } from './telegram';
 
@@ -31,21 +36,26 @@ export function chatFilesState(): ChatFilesState {
 
 let running: Promise<ChatFileItem[]> | null = null;
 
-/** Look through the chats for new photos and files. Returns what is new. */
-export function scanChatFiles(): Promise<ChatFileItem[]> {
+/** Look through the chats for new photos and files. Returns what now waits for you. */
+export function scanChatFiles(opts: { byYou?: boolean } = {}): Promise<ChatFileItem[]> {
   if (running) return running;
   running = (async () => {
     const state = getStore().getState();
     const cfg = chatFilesConfig();
+    if (!cfg.on || !inboxMayRead(state.capabilities, Boolean(opts.byYou)).ok) return [];
     const now = Date.now();
     const files = state.chatFiles || emptyChatFiles();
     const off = new Set(state.privacy.offChats || []);
+    const followed = new Set([...(state.privacy.importantChats || []), ...(state.privacy.watchedGroups || []), ...(state.privacy.pickChannels || [])]);
+    const level = featureMode(state.capabilities, 'suggestions') === 'off' ? 'off' : levelOf(state.suggestionPrefs, state.persona?.proactive);
+    const modeOf = new Map(state.inbox.chats.map((c) => [c.id, filesModeFor(cfg, c, followed.has(c.id), off.has(c.id))]));
     const waOn = Boolean(state.privacy.whatsappEnabled) && whatsappAccess().status === 'ok';
     const tgOn = Boolean(state.privacy.telegramEnabled);
     const firstLook = now - FIRST_LOOK_DAYS * 86400000;
     const since = (c: PrivateChatInfo) => files.cursors[c.id] || firstLook;
     const chats = state.inbox.chats
-      .filter((c) => !off.has(c.id) && (cfg.channels || !c.isChannel) && c.lastAt > since(c) && !c.lastFromMe)
+      .filter((c) => (modeOf.get(c.id) || 'off') !== 'off' && !(modeOf.get(c.id) === 'important' && level === 'off'))
+      .filter((c) => c.lastAt > since(c) && !c.lastFromMe)
       .filter((c) => (c.source === 'telegram' ? tgOn : waOn))
       .sort((a, b) => b.lastAt - a.lastAt)
       .slice(0, MAX_CHATS_PER_LOOK);
@@ -74,27 +84,33 @@ export function scanChatFiles(): Promise<ChatFileItem[]> {
       }
     }
 
-    const wanted = found.filter((f) => cfg.kinds.includes(f.kind));
-    const merged = mergeFound(files, wanted, now);
+    const sorted = sortFound(found, (id) => modeOf.get(id) || 'off', (id) => kindsFor(cfg, id), level, cfg.autoKeepDocuments);
+    const autoKeys = new Set(sorted.auto.map((f) => `${f.source}:${f.chatId}:${f.msgId}`));
+    const merged = mergeFound(files, [...sorted.auto, ...sorted.ask], now);
     const cursors = { ...files.cursors };
     for (const c of chats) cursors[c.id] = now;
     getStore().updateState((d) => {
       d.chatFiles = { ...merged.state, cursors, lastScan: now };
     });
-    // Documents you said to keep on their own
-    if (cfg.autoKeepDocuments) {
-      const docs = merged.added.filter((i) => i.kind === 'document' && keepable(i)).map((i) => i.key);
-      if (docs.length) await keepChatFiles(docs);
-    }
-    return merged.added.filter((i) => !(cfg.autoKeepDocuments && i.kind === 'document' && keepable(i)));
+    // Chats set to Auto-save (and documents, if you said so): copied now. What can't be copied yet
+    // (WhatsApp still only on the phone) waits like any other.
+    const toKeep = merged.added.filter((i) => autoKeys.has(i.key) && keepable(i)).map((i) => i.key);
+    if (toKeep.length) await keepChatFiles(toKeep, { auto: true });
+    const keptNow = new Set(toKeep);
+    return merged.added.filter((i) => !keptNow.has(i.key));
   })().finally(() => {
     running = null;
   });
   return running;
 }
 
+/** What was saved on its own since a time (for one line in chat) */
+export function autoSavedSince(t: number): ChatFileItem[] {
+  return chatFilesState().items.filter((i) => i.status === 'kept' && i.auto && (i.decidedAt || 0) >= t);
+}
+
 /** Copy (WhatsApp) or download (Telegram) the chosen items into the folder */
-export async function keepChatFiles(keys: string[] | 'all'): Promise<{ kept: ChatFileItem[]; waiting: ChatFileItem[]; failed: ChatFileItem[] }> {
+export async function keepChatFiles(keys: string[] | 'all', opts: { auto?: boolean } = {}): Promise<{ kept: ChatFileItem[]; waiting: ChatFileItem[]; failed: ChatFileItem[] }> {
   const st = chatFilesState();
   const chosen = keys === 'all' ? pending(st) : st.items.filter((i) => keys.includes(i.key) && i.status !== 'kept');
   const base = chatFilesFolder();
@@ -112,7 +128,9 @@ export async function keepChatFiles(keys: string[] | 'all'): Promise<{ kept: Cha
       await fs.promises.mkdir(path.dirname(dest), { recursive: true });
       if (item.source === 'whatsapp') await fs.promises.copyFile(item.localFile!, dest, fs.constants.COPYFILE_EXCL);
       else if (!(await telegramDownload(item.chatId, item.msgId, dest))) throw new Error('download failed');
-      kept.push({ ...item, status: 'kept', savedTo: dest, decidedAt: Date.now() });
+      // Someone else sent it: macOS checks it before anything in it runs
+      await markDownloaded(dest);
+      kept.push({ ...item, status: 'kept', savedTo: dest, decidedAt: Date.now(), ...(opts.auto ? { auto: true } : {}) });
     } catch {
       failed.push(item);
     }

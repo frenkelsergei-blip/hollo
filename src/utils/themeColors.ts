@@ -195,6 +195,7 @@ export function normalizeAppearance(input?: Partial<AppearanceSettings> | null):
     companion: normalizeCompanion(a.companion),
     canvas: oneOf(a.canvas, ['ember', 'apricot', 'rose', 'dusk', 'plum', 'sage', 'ocean'] as const, 'ember'),
     companionStyle: oneOf(a.companionStyle, ['soft', 'hybrid', 'flat'] as const, 'soft'),
+    weather: oneOf(a.weather, ['moments', 'always', 'still', 'off'] as const, 'moments'),
   };
 }
 

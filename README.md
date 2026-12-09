@@ -85,7 +85,7 @@ private and offline. Cloud keys can be added later in **Settings → AI models**
 
 ### Platforms
 
-Hollo runs on **macOS** and **Windows** (Linux works for most features). A few things depend on
+Hollo runs on **macOS 13 (Ventura) or later** and **64-bit Windows 10/11** (Linux works for most features). A few things depend on
 the operating system and are hidden where they can't work:
 
 | Feature | macOS | Windows |
@@ -104,10 +104,23 @@ the operating system and are hidden where they can't work:
 
 - Your data stays in your user folder: settings, chats and keys in the app's data folder, the
   Brain in a folder you choose, plugins in `~/.hollo`.
-- Keys are kept in the app's settings on your computer and are never sent to the phone.
-- Private messages (WhatsApp, Telegram) are read by **local models only**.
-- Every action that changes something (sending, creating, running) waits for your OK in chat.
-- No telemetry. Hollo talks to the services you connect, and to nothing else.
+- Keys and sign-ins are sealed with the system keychain on your computer. The phone can add a key
+  but never reads one back.
+- Private messages (WhatsApp, Telegram), and mail, files, notes, contacts and meeting notes that
+  Hollo reads for an answer, are answered by **local models only**. After that, the rest of the
+  conversation stays local too.
+- **Sending, deleting and anything that can't be undone always waits for your OK**, and so does
+  everything else when the request came from the phone or after Hollo read text someone else
+  wrote (a web page, an email, a message, a file). Other everyday actions (a timer, a calendar
+  entry, a light) follow Settings → Permissions, where you can make any of them ask first.
+- Hollo never opens programs or scripts for you; it shows them in Finder / File Explorer.
+- No telemetry. Besides the services you connect, Hollo uses a few public services for public
+  information, and sends them only the question: weather (Open-Meteo, and an IP-based location
+  lookup if you haven't set a city), web search (DuckDuckGo, Wikipedia, and Jina Reader for pages
+  that need a browser), news feeds you choose, sports, currency and crypto prices, and parcel
+  tracking (Cainiao) when you ask about a package. The full list is in
+  [docs/PRIVACY.md](docs/PRIVACY.md).
+- Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## Extending Hollo
 

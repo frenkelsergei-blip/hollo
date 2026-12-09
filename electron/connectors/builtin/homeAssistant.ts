@@ -28,6 +28,22 @@ async function haRequest(baseUrl: string, token: string, endpoint: string, init?
 }
 
 const CONTROLLABLE_DOMAINS = new Set(['light', 'switch', 'climate', 'scene', 'cover', 'fan', 'media_player', 'lock']);
+/** "light.living_room": a known domain and a plain object id, nothing that changes the request path */
+const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+/** The entity's domain when the entity may be controlled here, else null (scripts, automations, the system) */
+export function controllableDomain(entityId: string): string | null {
+  const id = String(entityId || '').trim().toLowerCase();
+  if (!ENTITY_ID.test(id)) return null;
+  const domain = id.split('.')[0];
+  return CONTROLLABLE_DOMAINS.has(domain) ? domain : null;
+}
+
+/** Unlocking a door or opening a garage is not a light switch: it always waits for your OK */
+export function isHighStakesControl(params: Record<string, unknown> | undefined): boolean {
+  const domain = controllableDomain(String(params?.entityId ?? ''));
+  return domain === 'lock' || domain === 'cover';
+}
 
 export const homeAssistantConnector: HolloConnector = {
   id: 'home_assistant',
@@ -42,8 +58,8 @@ export const homeAssistantConnector: HolloConnector = {
   actions: [
     { name: 'home_summary', permission: 'read', description: 'Check which lights/devices are on and room temperatures' },
     { name: 'list_entities', permission: 'read', description: 'List controllable smart home entities', paramsSchema: { domain: 'light|switch|climate|scene?' } },
-    { name: 'control_device', permission: 'destructive', description: 'Turn on/off/toggle a device or set brightness/temperature', paramsSchema: { entityId: 'string', command: 'turn_on|turn_off|toggle', brightness: 'number?', temperature: 'number?' } },
-    { name: 'activate_scene', permission: 'destructive', description: 'Activate a Home Assistant scene', paramsSchema: { entityId: 'string' } },
+    { name: 'control_device', permission: 'write', description: 'Turn on/off/toggle a device or set brightness/temperature', paramsSchema: { entityId: 'string', command: 'turn_on|turn_off|toggle', brightness: 'number?', temperature: 'number?' } },
+    { name: 'activate_scene', permission: 'write', description: 'Activate a Home Assistant scene', paramsSchema: { entityId: 'string' } },
   ],
   promptInstructions: () => [
     '- connector="home_assistant", action="home_summary", params={} — Check smart home lights, switches, and climate.',
@@ -92,6 +108,7 @@ export const homeAssistantConnector: HolloConnector = {
       if (action === 'activate_scene') {
         const entityId = String(params.entityId || params.sceneId || '').trim();
         if (!entityId) return { ok: false, summary: 'scene entityId is required (e.g. scene.evening)' };
+        if (controllableDomain(entityId) !== 'scene') return { ok: false, summary: `${entityId} is not a scene (e.g. scene.evening)` };
         await haRequest(baseUrl, token, '/api/services/scene/turn_on', {
           method: 'POST',
           body: JSON.stringify({ entity_id: entityId }),
@@ -103,7 +120,8 @@ export const homeAssistantConnector: HolloConnector = {
         const entityId = String(params.entityId || '').trim();
         const command = String(params.command || 'toggle').trim().toLowerCase();
         if (!entityId || !entityId.includes('.')) return { ok: false, summary: 'Valid entityId is required (e.g. light.living_room)' };
-        const domain = entityId.split('.')[0];
+        const domain = controllableDomain(entityId);
+        if (!domain || domain === 'scene') return { ok: false, summary: `Hollo controls lights, switches, climate, covers, fans, media players and locks; ${entityId} is not one of them` };
         if (domain === 'climate' && typeof params.temperature === 'number') {
           await haRequest(baseUrl, token, '/api/services/climate/set_temperature', {
             method: 'POST',

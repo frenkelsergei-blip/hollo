@@ -328,7 +328,7 @@ export function gateAction(settings: CapabilitySettings | undefined, connector: 
   }
   const chosen = reads && settings?.sources?.[reads.source.id]?.method;
   // Same id on Mac and Windows ("outlook_app" is the system app there), so compare ids
-  if (reads && chosen && !reads.source.methods.some((m) => m.id === chosen && m.actions.includes(`${connector}.${action}`))) {
+  if (reads && chosen && !reads.source.methods.some((m) => m.id === chosen && (m.actions.includes(`${connector}.${action}`) || m.actions.includes(`${connector}.*`)))) {
     const way = reads.source.methods.find((m) => m.id === chosen)?.label || chosen;
     return { verdict: 'refuse', reason: `${reads.source.label} goes through ${way}, not ${reads.method.label}.`, setting: `Connections → ${reads.source.label}` };
   }
@@ -377,13 +377,16 @@ export function refusedForPrompt(settings: CapabilitySettings | undefined): stri
 }
 
 /**
- * Does this action wait for your OK? Your choice first: Ask me always asks, Never is refused before
- * it gets here. Allow skips the card, except when the request may not be yours (the phone, or after
- * the model read web pages, feeds or MCP output). Actions under no permission keep the built-in rules.
+ * Does this action wait for your OK? Speaking for you (send) and anything that can't be taken back
+ * (destructive) always do, whatever the switch says. Otherwise your choice: Ask me always asks,
+ * Never is refused before it gets here, and Allow skips the card except when the request may not be
+ * yours (the phone, or after the model read text someone else wrote). Actions under no permission
+ * keep the built-in rules.
  */
 export function needsOk(settings: CapabilitySettings | undefined, connector: string, action: string, level: ActionPermission, ctx: ActionContext = {}): boolean {
   const gate = gateAction(settings, connector, action, level);
   if (gate.verdict === 'refuse') return false;
+  if (level === 'send' || level === 'destructive') return true;
   if (gate.verdict === 'ask') return true;
   const id = permissionFor(connector, action, level);
   if (!id || level === 'read') return permissionNeedsConfirmation(level, ctx);

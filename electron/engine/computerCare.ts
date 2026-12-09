@@ -16,6 +16,7 @@ import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { psEscape } from './powershell';
 
 const execFileAsync = promisify(execFile);
 
@@ -436,7 +437,7 @@ export async function bigFiles(minBytes = 500e6, limit = 15, platform = carePlat
         '$ErrorActionPreference = "Stop"', '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
         '$c = New-Object -ComObject ADODB.Connection', '$r = New-Object -ComObject ADODB.Recordset',
         `$c.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")`,
-        `$r.Open('${sql.replace(/'/g, "''")}', $c)`,
+        `$r.Open('${psEscape(sql)}', $c)`,
         '$out = @()', 'while (-not $r.EOF) { $out += $r.Fields.Item("System.ItemPathDisplay").Value; $r.MoveNext() }',
         'ConvertTo-Json -Compress -InputObject @($out)',
       ].join('; ');
