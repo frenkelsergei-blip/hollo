@@ -26,12 +26,19 @@ import {
   Calendar,
   Home,
   Puzzle,
+  ListMusic,
+  Disc3,
+  Music4,
+  Tv,
+  Clapperboard,
+  Briefcase,
 } from 'lucide-react';
 import { Button, Field, Page, PageHeader, SelectInput, Switch, TextArea, TextInput } from '../ui';
 import { parseKeyValueLines } from '../../../electron/engine/mcpProtocol';
 import { ConnectorSummary, McpServerConfig, NavView, HolloAppState } from '../../types/hollo';
 import { assistantNameOf } from '../../utils/assistantName';
 import { extensionConnectorLooks } from '../../extensions';
+import { CONNECTION_GROUPS, GROUPED_IDS } from '../../utils/connectionGroups';
 
 // ---------- Small Studio primitives shared with screens that extensions add ----------
 
@@ -139,6 +146,12 @@ interface ConnectionsViewProps {
 
 const CONNECTOR_LOOK: Record<string, { icon: React.ReactNode; tone: CxTone }> = {
   music: { icon: <Music {...ICON} />, tone: 'rose' },
+  youtube_music: { icon: <ListMusic {...ICON} />, tone: 'rose' },
+  spotify: { icon: <Disc3 {...ICON} />, tone: 'sage' },
+  apple_music: { icon: <Music4 {...ICON} />, tone: 'lilac' },
+  netflix: { icon: <Tv {...ICON} />, tone: 'rose' },
+  streaming_guide: { icon: <Clapperboard {...ICON} />, tone: 'sand' },
+  microsoft365: { icon: <Briefcase {...ICON} />, tone: 'lilac' },
   feeds: { icon: <Rss {...ICON} />, tone: 'sand' },
   google_workspace: { icon: <Calendar {...ICON} />, tone: 'lilac' },
   home_assistant: { icon: <Home {...ICON} />, tone: 'sage' },
@@ -169,7 +182,15 @@ const CORE_ORDER = ['web_search', 'weather', 'mac_system'];
 const BUILT_IN_FEATURES = ['watches', 'helpers', 'spaces'];
 /** A Space's own records (data-<id>) live in Hollo: nothing to connect */
 const isSpaceRecords = (id: string) => id.startsWith('data-');
-const OFFICIAL_ORDER = ['music', 'feeds', 'google_workspace', 'home_assistant', 'whatsapp', 'telegram', 'email'];
+const OFFICIAL_ORDER = GROUPED_IDS;
+/** Filter chips over the page: everything, what's on, then one per group */
+type Filter = 'all' | 'connected' | string;
+/** Opens a sign-in window or the browser for accounts that have no API key to paste */
+const SIGN_IN: Record<string, { label: string; text: string }> = {
+  youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens. The same sign-in lets Hollo play music and read your history, likes and playlists.' },
+  netflix: { label: 'Sign in to Netflix', text: 'Sign in once and pick your profile in the window that opens. Hollo reads your viewing activity and My List on this computer only.' },
+  spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
+};
 const MCP_ROW = '__mcp';
 
 /**
@@ -202,6 +223,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const assistant = assistantNameOf(state);
   const onMac = !state.hostPlatform || state.hostPlatform === 'darwin';
   const [addStep, setAddStep] = useState<AddStep>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   /** Connector id (or MCP_ROW) whose manage dialog is open. */
   const [manageId, setManageId] = useState<string | null>(null);
   const [draftConfigs, setDraftConfigs] = useState<Record<string, Record<string, unknown>>>({});
@@ -405,6 +427,28 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     </div>
   );
 
+  // ----- sections: one per group, then Built in, From your plugins, For developers -----
+  const isOn = (c: ConnectorSummary) => c.enabled;
+  const customList = optionalList.filter((c) => c.isCustom);
+  const pluginList = optionalList.filter((c) => !c.isCustom);
+  const sectionsFor = (only: (c: ConnectorSummary) => boolean, mcpToo: boolean) => [
+    ...CONNECTION_GROUPS.map((g) => ({ key: g.key, title: g.title, hint: g.hint, list: (g.ids.map(byId).filter(Boolean) as ConnectorSummary[]).filter(only) })),
+    { key: 'builtin', title: 'Built into Hollo', hint: 'Come with Hollo, nothing to install. On means it’s working.', list: coreList.filter(only) },
+    { key: 'plugins', title: 'From your plugins and Spaces', hint: 'The accounts and sites your plugins and Spaces reach. Add or remove them in Plugins and Spaces.', list: pluginList.filter(only) },
+    { key: 'developers', title: 'For developers', hint: 'MCP servers and your own endpoints.', list: customList.filter(only), extra: mcpToo ? [mcpRow] : [] },
+  ]
+    .map((sec) => ({ ...sec, rows: [...sec.list.map(renderConnector), ...(('extra' in sec && sec.extra) || [])] }))
+    .filter((sec) => sec.rows.length > 0);
+  const allSections = sectionsFor(() => true, true);
+  const onSections = sectionsFor(isOn, mcpConnected > 0);
+  const onCount = connectors.filter((c) => c.enabled && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id)).length + (mcpConnected ? 1 : 0);
+  const filters: Array<{ key: Filter; label: string; count?: number }> = [
+    { key: 'all', label: 'All' },
+    { key: 'connected', label: 'On', count: onCount },
+    ...allSections.map((sec) => ({ key: sec.key, label: sec.title })),
+  ];
+  const shownSections = filter === 'all' ? allSections : filter === 'connected' ? onSections : allSections.filter((sec) => sec.key === filter);
+
   const panel = (title: string, rows: React.ReactNode[], hint?: string) => (
     <section className="cx-panel" key={title}>
       <CxPanelHead title={title} hint={hint} />
@@ -423,11 +467,14 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   );
 
   // ----- add-connection menu (concept: the not-yet-connected list) -----
-  const addItems: Array<{ key: string; label: string; hint?: string; icon: React.ReactNode; onClick: () => void }> = [
-    ...connectors
-      .filter((c) => !c.enabled)
-      .map((c) => ({ key: c.id, label: c.name, icon: React.cloneElement(lookOf(c).icon as React.ReactElement<{ size?: number }>, { size: 17 }), onClick: () => openManage(c.id) })),
+  type AddItem = { key: string; label: string; hint?: string; icon: React.ReactNode; onClick: () => void; group?: string };
+  const addItemOf = (c: ConnectorSummary): AddItem => ({ key: c.id, label: c.name, group: CONNECTION_GROUPS.find((g) => g.ids.includes(c.id))?.title || 'More', icon: React.cloneElement(lookOf(c).icon as React.ReactElement<{ size?: number }>, { size: 17 }), onClick: () => openManage(c.id) });
+  const notYet = connectors.filter((c) => !c.enabled && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id));
+  const addItems: AddItem[] = [
+    ...CONNECTION_GROUPS.flatMap((g) => g.ids.map((id) => notYet.find((c) => c.id === id)).filter(Boolean).map((c) => addItemOf(c!))),
+    ...notYet.filter((c) => !GROUPED_IDS.includes(c.id)).map(addItemOf),
     {
+      group: 'For developers',
       key: 'github',
       label: 'GitHub',
       hint: 'MCP server',
@@ -439,6 +486,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       },
     },
     {
+      group: 'For developers',
       key: 'files',
       label: 'Files on this computer',
       hint: 'MCP server',
@@ -449,8 +497,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
         setActionResult('Local files added under MCP servers — open MCP servers and click Connect to load its tools.');
       },
     },
-    { key: 'mcp', label: 'Any MCP server', hint: 'Local command or URL', icon: <Server size={17} strokeWidth={1.6} />, onClick: () => setAddStep('mcp') },
-    { key: 'custom', label: 'Webhook / REST', hint: 'Your own endpoint', icon: <Webhook size={17} strokeWidth={1.6} />, onClick: () => setAddStep('custom') },
+    { group: 'For developers', key: 'mcp', label: 'Any MCP server', hint: 'Local command or URL', icon: <Server size={17} strokeWidth={1.6} />, onClick: () => setAddStep('mcp') },
+    { group: 'For developers', key: 'custom', label: 'Webhook / REST', hint: 'Your own endpoint', icon: <Webhook size={17} strokeWidth={1.6} />, onClick: () => setAddStep('custom') },
   ];
 
   const managed = manageId && manageId !== MCP_ROW ? connectors.find((c) => c.id === manageId) : undefined;
@@ -546,7 +594,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       ? new Set(['open_youtube', 'open_x', 'search_podcasts', 'sync_apple_podcasts'])
       : isMusic
         ? new Set(['open_player'])
-        : new Set<string>();
+        : SIGN_IN[c.id]
+          ? new Set(['sign_in'])
+          : new Set<string>();
     const visibleTests = c.actions.filter((a) => !hiddenTestActions.has(a.name));
 
     const currentFeedsList = String(draft.rssFeeds || '')
@@ -695,15 +745,17 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
           {isMusic && (
             <div className="cx-quickbox">
-              <strong>Connect your music account</strong>
-              <p>Sign in once to YouTube Music so Hollo plays from your playlists and recommendations. Then just ask in chat: “Play Coldplay” or “תנגן שיר של עידן רייכל”.</p>
+              <strong>Plays on this computer</strong>
+              <p>Just ask in chat: “Play Coldplay” or “תנגן שיר של עידן רייכל”. To let Hollo also see your history and playlists, connect YouTube Music, Spotify or Apple Music under Music.</p>
               <div className="cx-actions">
                 <Button variant="primary" size="sm" onClick={() => void runAction(c, 'open_player')}>
-                  Open YouTube Music to sign in
+                  Open the YouTube Music player
                 </Button>
               </div>
             </div>
           )}
+
+          {c.id === 'streaming_guide' && <p className="cx-hint">Get a free key at themoviedb.org → Settings → API. List the services you pay for, and your country, so “what’s new” only shows what you can watch.</p>}
 
           {c.id === 'email' && (
             <div className="cx-tests">
@@ -723,6 +775,26 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           {primaryFields.length > 0 && (
             <div className="cx-manage-fields cx-form">
               {primaryFields.map(renderField)}
+            </div>
+          )}
+
+          {SIGN_IN[c.id] && (
+            <div className="cx-quickbox">
+              <strong>{c.status === 'online' ? 'Signed in' : 'Connect your account'}</strong>
+              <p dir="auto">{SIGN_IN[c.id].text}</p>
+              <div className="cx-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={async () => {
+                    // Save first, so a Client ID typed just now is used, and turn the connection on
+                    if (hasFields || !c.enabled) await window.hollo?.updateConnector(c.id, true, getDraft(c));
+                    await runAction(c, 'sign_in');
+                  }}
+                >
+                  {c.status === 'online' ? 'Sign in again' : SIGN_IN[c.id].label}
+                </Button>
+              </div>
             </div>
           )}
 
@@ -923,12 +995,18 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
       {actionResult && !dialogOpen && <CxNote onDismiss={() => setActionResult(null)}>{actionResult}</CxNote>}
 
-      <div className="cx-columns">
-        {panel('Apps and services', officialList.map(renderConnector), 'Connect only what you use. Off means Hollo doesn’t look at it.')}
-        <div className="cx-col-stack">
-          {panel('Built-in sources', [...coreList.map(renderConnector), mcpRow], 'Come with Hollo, nothing to install. On means it’s working.')}
-          {optionalList.length > 0 && panel('Used by your plugins and Spaces', optionalList.map(renderConnector), 'The accounts and sites your plugins and Spaces reach. Add or remove them in Plugins and Spaces.')}
-        </div>
+      <div className="cx-filters" role="tablist" aria-label="Show connections">
+        {filters.map((f) => (
+          <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} className="cx-filter" onClick={() => setFilter(f.key)}>
+            {f.label}
+            {f.count !== undefined && <small>{f.count}</small>}
+          </button>
+        ))}
+      </div>
+
+      <div className="cx-groups">
+        {shownSections.map((sec) => panel(sec.title, sec.rows, sec.hint))}
+        {shownSections.length === 0 && panel(filter === 'connected' ? 'Nothing connected yet' : 'Nothing here', [], undefined)}
       </div>
 
       {managed && renderManage(managed)}
@@ -938,12 +1016,15 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
         <StudioDialog key={`add-${addStep}`} title={addTitle} onClose={closeAdd} wide={addStep !== 'menu'}>
           {addStep === 'menu' && (
             <div className="cx-add-list">
-              {addItems.map((item) => (
-                <button key={item.key} type="button" onClick={item.onClick}>
-                  {item.icon}
-                  <span>{item.label}</span>
-                  {item.hint && <small>{item.hint}</small>}
-                </button>
+              {addItems.map((item, i) => (
+                <React.Fragment key={item.key}>
+                  {item.group && item.group !== addItems[i - 1]?.group && <span className="cx-add-group">{item.group}</span>}
+                  <button type="button" onClick={item.onClick}>
+                    {item.icon}
+                    <span>{item.label}</span>
+                    {item.hint && <small>{item.hint}</small>}
+                  </button>
+                </React.Fragment>
               ))}
             </div>
           )}

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { hostAppName } from './hostApp';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -618,6 +619,7 @@ function createDefaultState(): HolloAppState {
     conversations: [INITIAL_CONVERSATION],
     activeConversationId: INITIAL_CONVERSATION.id,
     hostPlatform: process.platform,
+    hostAppName: hostAppName(),
     missions: INITIAL_MISSIONS,
     memories: DEFAULT_MEMORIES,
     automations: DEFAULT_AUTOMATIONS,
@@ -834,6 +836,7 @@ class HolloStore {
               ? parsed.routingRules
               : defaults.routingRules,
           hostPlatform: process.platform,
+          hostAppName: hostAppName(),
           assistantName: parsed.assistantName || 'Hollo',
         });
       }

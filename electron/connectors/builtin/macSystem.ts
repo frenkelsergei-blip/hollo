@@ -1,4 +1,5 @@
 import { clipboard, Notification, shell } from 'electron';
+import { findContactsInDb, isDenied, nameVariants } from '../../engine/contactsDb';
 import { holloNotification } from '../../notify';
 import { deliver } from '../../engine/deliver';
 import os from 'os';
@@ -14,12 +15,12 @@ import { EventDraft, eventWhen, FoundEvent, macAddEventScript, macCancelEventScr
 import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
 import { filesConnector } from './files';
+import { mailtoUrl, noteFileName } from '../../engine/fileAccess';
 import fs from 'fs';
 import path from 'path';
 import { computerName, isMac, isWindows, tailscaleBin } from '../../platform';
 
 const execFileAsync = promisify(execFile);
-const activeTimers = new Map<string, NodeJS.Timeout>();
 
 let prevCpu = os.cpus().map((c) => c.times);
 
@@ -189,6 +190,8 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
     { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name or words inside (same as Files → search)', paramsSchema: { query: 'string' } },
+    { name: 'read_file', permission: 'read', description: 'Read the text of a file in your home folder (PDF, Word, Excel/CSV, text). Private: answered by a local model only', paramsSchema: { path: 'string' } },
+    { name: 'draft_email', permission: 'write', description: 'Open a new email draft in your own mail app (nothing is sent)', paramsSchema: { to: 'string?', cc: 'string?', subject: 'string?', body: 'string' } },
     { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
     { name: 'clipboard_write', permission: 'write', description: 'Copy text to the clipboard', paramsSchema: { text: 'string' } },
     { name: 'play_music', permission: 'write', description: 'Find and play a song/artist (YouTube Music, Spotify or Apple Music)', paramsSchema: { query: 'string', service: 'string?' } },
@@ -267,18 +270,10 @@ async function execute(action: string, params: Record<string, unknown>, config: 
       return { ok: false, summary: 'Timer duration must be more than 0 minutes.' };
     }
     const label = String(params.label || 'Timer').trim().slice(0, 80);
-    const id = `timer-${Date.now()}`;
-    const ms = Math.round(minutes * 60_000);
-    const handle = setTimeout(() => {
-      activeTimers.delete(id);
-      // Sound, the phone and Telegram, in quiet hours too: engine/deliver.ts
-      const body = `${label} (${minutes} min) is up!`;
-      if (!deliver({ kind: 'timer', title: 'Timer', body, open: 'home', notice: { title: `⏲ ${label}`, body } })) {
-        holloNotification({ title: 'Timer', body, silent: false });
-      }
-    }, ms);
-    activeTimers.set(id, handle);
-    return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.` };
+    // Kept with the reminders: it survives a restart, and "what timers do I have?" / "cancel the timer" work
+    const r = createReminder({ text: label, inMinutes: minutes }, String(params.conversationId ?? '').trim() || undefined, { timer: { minutes } });
+    if ('error' in r) return { ok: false, summary: r.error };
+    return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.`, data: { id: r.id, text: r.text, at: r.at, status: 'set', timer: true } };
   }
   if (action === 'create_note') {
     if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
@@ -308,6 +303,17 @@ async function execute(action: string, params: Record<string, unknown>, config: 
   if (action === 'find_files') {
     // Kept for automations made before the Files tool: same search (name or words inside)
     return filesConnector.execute('search', params, {});
+  }
+  if (action === 'read_file') {
+    // Same reader as Files → read (same safety checks, more of the text reaches the model)
+    return filesConnector.execute('read', params, {});
+  }
+  if (action === 'draft_email') {
+    const url = mailtoUrl(params);
+    if (typeof url !== 'string') return { ok: false, summary: url.error };
+    await shell.openExternal(url);
+    const to = String(params.to ?? '').trim();
+    return { ok: true, summary: `Opened an email draft${to ? ` to ${to}` : ''} in your mail app. Nothing is sent until you press Send there.` };
   }
   if (action === 'clipboard_read') {
     const text = clipboard.readText().slice(0, 2000);
@@ -473,6 +479,7 @@ function taskActions(b: TaskBackend): Record<string, (params: Record<string, unk
 
 /** The same reads on Windows, from the Outlook app (Notes has no Windows counterpart, so it stays Mac-only). */
 const WINDOWS_DESCRIPTIONS: Record<string, string> = {
+  create_note: 'Save a note as a Markdown file in Documents\\Hollo Notes',
   calendar_events: 'Read events from the Outlook calendar on this PC: day "today" or "tomorrow", or days = how many days ahead',
   list_reminders: 'Read open (not completed) Outlook tasks (the same list as Microsoft To Do when it syncs)',
   find_contact: 'Find a person in Outlook contacts: phone numbers, emails, birthday',
@@ -484,6 +491,22 @@ const WINDOWS_DESCRIPTIONS: Record<string, string> = {
   cancel_event: 'Delete an event from the Outlook calendar: event = words of its title, on = its day (optional)',
 };
 const WINDOWS_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  // No Apple Notes on Windows: a Markdown file in Documents\Hollo Notes
+  async create_note(params) {
+    const title = String(params.title || '').trim().slice(0, 140);
+    const body = String(params.body || '').trim().slice(0, 20000);
+    if (!body) return { ok: false, summary: 'Note body is required' };
+    try {
+      const dir = path.join(os.homedir(), 'Documents', 'Hollo Notes');
+      await fs.promises.mkdir(dir, { recursive: true });
+      let file = path.join(dir, noteFileName(title));
+      if (fs.existsSync(file)) file = file.replace(/\.md$/, ` (${Date.now().toString(36)}).md`);
+      await fs.promises.writeFile(file, `${title ? `# ${title}\n\n` : ''}${body}\n`, 'utf-8');
+      return { ok: true, summary: `Saved the note “${title || path.basename(file, '.md')}” in Documents\\Hollo Notes`, data: { file } };
+    } catch (err) {
+      return { ok: false, summary: 'Could not save the note', error: err instanceof Error ? err.message : String(err) };
+    }
+  },
   ...calendarWriteActions({
     app: 'Outlook',
     add: async (ev) => parseOutlookJson<{ id: string; calendar: string }>(await powershell(outlookAddEventScript(ev), 40000))[0],
@@ -588,8 +611,20 @@ const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<C
   async find_contact(params) {
     const name = String(params.name || '').trim().slice(0, 80);
     if (!name) return { ok: false, summary: 'Whose details should I look up?' };
+    // First the address book files (fast, no prompt; needs Full Disk Access), then the Contacts app
     try {
-      const people = parseScriptJson<{ name: string }>(await jxa(contactsScript(name, 5)));
+      const people = findContactsInDb(name, 5);
+      if (people) return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
+    } catch (err) {
+      if (!isDenied(err)) console.warn('[contacts] address book read failed, asking the Contacts app:', (err as Error).message);
+    }
+    try {
+      let people: Array<{ name: string }> = [];
+      // "Dad" → also the card saved as "אבא" (a few tries at most: each asks the Contacts app)
+      for (const variant of nameVariants(name).slice(0, 4)) {
+        people = parseScriptJson<{ name: string }>(await jxa(contactsScript(variant, 5)));
+        if (people.length) break;
+      }
       return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
     } catch (err) {
       return { ok: false, summary: appleErrorMessage('Contacts', err) };
