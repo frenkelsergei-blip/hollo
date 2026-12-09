@@ -169,6 +169,18 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
     });
   }
 
+  // The evening summary, once it is written and until it has been heard (that evening only)
+  const ev = state.eveningSummary;
+  if (ev?.date === ymd && ev.text && !ev.spokenAt) {
+    const heE = ev.lang === 'he';
+    out.push({
+      key: `evening:${ymd}`, eyebrow: heE ? 'ערב' : 'Evening summary', icon: 'brief', weight: 95, rtl: heE,
+      text: heE ? 'סיכום הערב שלך מוכן: מה נשאר פתוח ומה מחכה מחר. לשמוע?' : 'Your evening summary is ready: what is still open and what tomorrow holds. Want to hear it?',
+      chip: heE ? 'סיכום ערב' : 'Evening summary',
+      actions: [{ label: heE ? 'תקריא לי' : 'Play it', kind: 'brief', primary: true }, { label: heE ? 'אחר כך' : 'Later', kind: 'dismiss' }],
+    });
+  }
+
   // What's next on the calendar, within the next three hours
   for (const e of extensionCalendarEvents(state)) {
     if (!e.time || (e.date && e.date !== ymd) || !suggestsFrom(state, e.plugin)) continue;

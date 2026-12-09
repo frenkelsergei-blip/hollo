@@ -103,6 +103,8 @@ import { isUntrustedSource } from './engine/permissions';
 import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
 import { continueWithTools } from './engine/toolLoop';
 import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMorningBrief } from './engine/morning';
+import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
+import { isEveningSummaryRequest } from './engine/evening';
 import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
@@ -908,6 +910,17 @@ function registerIpcHandlers(): void {
     broadcastState();
     return true;
   });
+  // Evening summary: tonight's, writing it if needed (engine/evening.ts)
+  handleIpc('orion:eveningSummary', async (_e, opts?: { force?: boolean }) => {
+    const summary = await getEveningSummary(Boolean(opts?.force));
+    broadcastState();
+    return { summary };
+  });
+  handleIpc('orion:markEveningSpoken', () => {
+    markEveningSpoken();
+    broadcastState();
+    return true;
+  });
   handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => applyPrivacyPatch(patch || {}));
   handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
   handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
@@ -1562,6 +1575,23 @@ function registerIpcHandlers(): void {
           files: followUp ? loadChatFiles(fileIds) : readFilesResult,
           fileIds,
         }, history);
+      }
+
+      // "Summarize my day" / "סכם לי את היום": tonight's evening summary, the same one the evening card plays
+      if (!payload.forceDelegate && !images.length && isEveningSummaryRequest(userMsg.content)) {
+        const summary = await getEveningSummary().catch(() => null);
+        if (summary?.text) {
+          markEveningSpoken();
+          const reply: ChatMessage = { id: `msg-evening-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content: summary.text };
+          store.updateState((draft) => {
+            const target = draft.conversations.find((item) => item.id === conv.id);
+            if (!target) return;
+            target.messages.push(reply);
+            target.updatedAt = reply.timestamp;
+          });
+          broadcastState();
+          return reply;
+        }
       }
 
       const mode = parseModelModeCommand(userMsg.content, state.assistantName);
@@ -2968,6 +2998,21 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // The evening summary, at your evening time: a notification, the "ready" card, and out loud if you're here.
+  // It names who waits for your reply, so it never goes to Telegram.
+  startEveningSummary((summary) => {
+    broadcastState();
+    const he = summary.lang === 'he';
+    deliver({
+      kind: 'brief',
+      title: he ? 'סיכום ערב' : 'Evening summary',
+      from: assistantNameOf(getStore().getState()),
+      body: summary.text.replace(/[*#_`]/g, '').slice(0, 220),
+      telegram: null,
+      open: 'home',
+      notice: { ruleId: 'evening-summary', name: he ? 'סיכום ערב' : 'Evening summary', output: summary.text, isBrief: false, isEvening: true },
+    });
+  });
   // Extensions found in the extensions folder for the first time: the ones that ask to start off do
   // (Plugins → switch them on), the rest start on
   {
@@ -3070,6 +3115,7 @@ app.on('before-quit', () => {
   isQuitting = true;
   stopScheduler();
   stopMorningBrief();
+  stopEveningSummary();
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();

@@ -520,6 +520,20 @@ export function installMockBridge(): void {
       return { due: false, brief: state.dailyBrief };
     },
     markBriefSpoken: async () => true,
+    eveningSummary: async () => {
+      const d = new Date();
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (state.eveningSummary?.date !== date) {
+        state = { ...state, eveningSummary: { date, at: Date.now(), lang: 'en', text: 'Good evening. You got through the school pickup and dinner with Dana. Two tasks are still open, and Mom is still waiting for your reply. Tomorrow starts at 09:30 with the dentist, and it will be 16° with some rain. Anything you want me to remind you about tomorrow?' } };
+        emit();
+      }
+      return { summary: state.eveningSummary };
+    },
+    markEveningSpoken: async () => {
+      if (state.eveningSummary) state = { ...state, eveningSummary: { ...state.eveningSummary, spokenAt: Date.now() } };
+      emit();
+      return true;
+    },
     updatePersona: patch('persona'),
     updateProfile: patch('profile'),
     updateDiscover: async (action: import('../types/hollo').DiscoverAction) => {
