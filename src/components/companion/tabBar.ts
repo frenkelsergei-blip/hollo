@@ -3,7 +3,7 @@
  * (scripts/test-tab-bar.cjs).
  *
  * The phone shows 5 by default (Today, Discover, Routines, one plugin screen, More) and the computer 7
- * (the three fixed tabs, three plugin screens, More). Settings → Navigation can lower either one, down
+ * (the three fixed tabs, three plugin screens, More). Settings → Features can lower either one, down
  * to 2 (Today and More); it can't go above what fits nicely, so these defaults are also the maximums.
  */
 export const BAR_MAX = { phone: 5, desktop: 7 } as const;

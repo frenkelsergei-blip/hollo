@@ -9,6 +9,7 @@ import { clearWidgetCache, getWidgetData } from './widgetData';
 import { fetchFeedsDigest, readXProfile } from '../connectors/builtin/feeds';
 import { lastDue, recordRun } from './automationSchedule';
 import { addNote, helperBadge } from './helpers';
+import { featureMode } from './capabilities';
 
 /** The morning brief automation: delivered from today's brief (one brief a day, one voice). */
 export function isMorningBriefRule(rule: AutomationRule): boolean {
@@ -232,6 +233,9 @@ export function startScheduler(onResult: (rule: AutomationRule, output: string) 
     const now = new Date();
     const state = getStore().getState();
     for (const rule of state.automations) {
+      // Settings → Features: the morning brief belongs to Today, a helper's routine to Helpers
+      const feature = isMorningBriefRule(rule) ? 'today' : rule.helperId ? 'helpers' : 'routines';
+      if (featureMode(state.capabilities, feature) === 'off') continue;
       if (rule.xProfile && !(state.connectorEnabled.feeds && state.connectorConfigs.feeds?.useSignedInX)) continue;
       if (!rule.enabled || rule.trigger !== 'schedule' || !rule.schedule) continue;
       // The latest time it should have run in the last 3 hours — so a Mac that was asleep or

@@ -14,7 +14,8 @@ import { describeTaskAction } from './tasksWrite';
 import { findMemory } from './memoryTools';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
-import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
+import { type ActionContext, type ActionPermission, resolvePermission } from './permissions';
+import { gateAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
 
 /** JSON params line for an MCP tool from its input schema, e.g. {"path":"string","limit":"number?"} */
 function mcpParamsHint(schema?: Record<string, unknown>): string {
@@ -142,9 +143,14 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     '- Times you put in params are the user\'s LOCAL time ("YYYY-MM-DD HH:mm"), from the current date and time above; never convert them to UTC or into minutes yourself.',
     '- Say something is set, sent, created or saved only after its result says so. If a result is an error, tell the user in plain words what failed and what you can do instead; never show raw JSON or error codes.'
   );
-  // A connector you turned off isn't offered at all
+  // A connector you turned off isn't offered at all, nor an action you don't allow (Settings → Permissions)
   const off = Object.entries(state.connectorEnabled || {}).filter(([, on]) => on === false).map(([id]) => `connector="${id}"`);
-  return lines.filter((l) => !off.some((o) => l.includes(o))).join('\n');
+  const refused = (line: string) => {
+    const m = line.match(/connector="([^"]+)",\s*action="([^"]+)"/) || line.match(/^-\s*([a-z0-9_:-]+)\.([a-z0-9_]+)\s*:/i);
+    return Boolean(m && gateAction(state.capabilities, m[1], m[2], actionPermission(m[1], m[2])).verdict === 'refuse');
+  };
+  const note = refusedForPrompt(state.capabilities);
+  return [...lines.filter((l) => !off.some((o) => l.includes(o)) && !refused(l)), ...(note ? [note] : [])].join('\n');
 }
 
 /** Read one JSON object starting at `start` by matching braces (ignoring braces inside strings). */
@@ -260,6 +266,13 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
 
   for (const act of actions.slice(0, 4)) {
     try {
+      // Settings → Features / Permissions: Never and switched-off features are refused everywhere
+      const gate = gateAction(store.getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action));
+      if (gate.verdict === 'refuse') {
+        results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: refusalText(gate), data: { status: 'not_allowed', setting: gate.setting } });
+        continue;
+      }
+
       if (SKILL_CONNECTORS.includes(act.connector)) {
         const res = await runSkill(act.connector, act.action, act.params);
         results.push({ connectorId: act.connector, action: act.action, status: res.ok ? 'ok' : 'error', summary: res.summary, data: res.data });
@@ -346,7 +359,7 @@ export function actionPermission(connector: string, action: string): ActionPermi
  * web pages, feeds or MCP output that could carry instructions).
  */
 export function needsConfirmation(act: ParsedOrionAction, ctx: ActionContext = {}): boolean {
-  return permissionNeedsConfirmation(actionPermission(act.connector, act.action), ctx);
+  return needsOk(getStore().getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action), ctx);
 }
 
 export function describeAction(act: ParsedOrionAction): { label: string; preview: string } {
