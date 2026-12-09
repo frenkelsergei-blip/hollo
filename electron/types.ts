@@ -938,6 +938,8 @@ export interface Reminder {
   /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
   pluginId?: string;
   pluginName?: string;
+  /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
+  timer?: { minutes: number };
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */

@@ -13,12 +13,13 @@ import { dueText, FoundTask, macCompleteTaskScript, macCreateTaskScript, macFind
 import { EventDraft, eventWhen, FoundEvent, macAddEventScript, macCancelEventScript, macFindEventsScript, macMoveEventScript, outlookAddEventScript, outlookCancelEventScript, outlookFindEventsScript, outlookMoveEventScript, pickEvent, readEventParams, readMove, searchWindow } from '../../engine/calendarWrite';
 import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
+import { mailtoUrl, noteFileName, readablePath } from '../../engine/fileAccess';
+import { kindOf, readFiles } from '../../engine/attachments';
 import fs from 'fs';
 import path from 'path';
 import { computerName, isMac, isWindows, tailscaleBin } from '../../platform';
 
 const execFileAsync = promisify(execFile);
-const activeTimers = new Map<string, NodeJS.Timeout>();
 
 let prevCpu = os.cpus().map((c) => c.times);
 
@@ -188,6 +189,8 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
     { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name', paramsSchema: { query: 'string' } },
+    { name: 'read_file', permission: 'read', description: 'Read the text of a file in your home folder (PDF, Word, Excel/CSV, text). Private: answered by a local model only', paramsSchema: { path: 'string' } },
+    { name: 'draft_email', permission: 'write', description: 'Open a new email draft in your own mail app (nothing is sent)', paramsSchema: { to: 'string?', cc: 'string?', subject: 'string?', body: 'string' } },
     { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
     { name: 'clipboard_write', permission: 'write', description: 'Copy text to the clipboard', paramsSchema: { text: 'string' } },
     { name: 'play_music', permission: 'write', description: 'Find and play a song/artist (YouTube Music, Spotify or Apple Music)', paramsSchema: { query: 'string', service: 'string?' } },
@@ -266,18 +269,10 @@ async function execute(action: string, params: Record<string, unknown>, config: 
       return { ok: false, summary: 'Timer duration must be more than 0 minutes.' };
     }
     const label = String(params.label || 'Timer').trim().slice(0, 80);
-    const id = `timer-${Date.now()}`;
-    const ms = Math.round(minutes * 60_000);
-    const handle = setTimeout(() => {
-      activeTimers.delete(id);
-      // Sound, the phone and Telegram, in quiet hours too: engine/deliver.ts
-      const body = `${label} (${minutes} min) is up!`;
-      if (!deliver({ kind: 'timer', title: 'Timer', body, open: 'home', notice: { title: `⏲ ${label}`, body } })) {
-        holloNotification({ title: 'Timer', body, silent: false });
-      }
-    }, ms);
-    activeTimers.set(id, handle);
-    return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.` };
+    // Kept with the reminders: it survives a restart, and "what timers do I have?" / "cancel the timer" work
+    const r = createReminder({ text: label, inMinutes: minutes }, String(params.conversationId ?? '').trim() || undefined, { timer: { minutes } });
+    if ('error' in r) return { ok: false, summary: r.error };
+    return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.`, data: { id: r.id, text: r.text, at: r.at, status: 'set', timer: true } };
   }
   if (action === 'create_note') {
     if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
@@ -329,6 +324,29 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     } catch (err) {
       return { ok: false, summary: 'File search failed', error: err instanceof Error ? err.message : String(err) };
     }
+  }
+  if (action === 'read_file') {
+    const where = readablePath(String(params.path ?? params.file ?? ''), os.homedir(), (p) => fs.realpathSync.native(p));
+    if ('error' in where) return { ok: false, summary: where.error };
+    const name = path.basename(where.path);
+    if (!kindOf(name)) return { ok: false, summary: `Hollo reads PDF, Word, Excel/CSV and text files; "${name}" is none of these.` };
+    try {
+      const st = await fs.promises.stat(where.path);
+      if (!st.isFile()) return { ok: false, summary: 'That is a folder, not a file.' };
+      if (st.size > 7 * 1024 * 1024) return { ok: false, summary: 'That file is larger than 7 MB.' };
+      const [got] = await readFiles([{ name, mime: '', data: (await fs.promises.readFile(where.path)).toString('base64') }]);
+      if (!got || 'error' in got) return { ok: false, summary: `Could not read ${name}: ${got ? got.error : 'unknown error'}` };
+      return { ok: true, summary: `Read ${name}${got.detail ? ` (${got.detail})` : ''}${got.cut ? ', the start of it' : ''}`, data: { file: where.path.replace(os.homedir(), '~'), text: got.text } };
+    } catch (err) {
+      return { ok: false, summary: `Could not read ${name}`, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'draft_email') {
+    const url = mailtoUrl(params);
+    if (typeof url !== 'string') return { ok: false, summary: url.error };
+    await shell.openExternal(url);
+    const to = String(params.to ?? '').trim();
+    return { ok: true, summary: `Opened an email draft${to ? ` to ${to}` : ''} in your mail app. Nothing is sent until you press Send there.` };
   }
   if (action === 'clipboard_read') {
     const text = clipboard.readText().slice(0, 2000);
@@ -519,6 +537,7 @@ function taskActions(b: TaskBackend): Record<string, (params: Record<string, unk
 
 /** The same reads on Windows, from the Outlook app (Notes has no Windows counterpart, so it stays Mac-only). */
 const WINDOWS_DESCRIPTIONS: Record<string, string> = {
+  create_note: 'Save a note as a Markdown file in Documents\\Hollo Notes',
   calendar_events: 'Read events from the Outlook calendar on this PC: day "today" or "tomorrow", or days = how many days ahead',
   list_reminders: 'Read open (not completed) Outlook tasks (the same list as Microsoft To Do when it syncs)',
   find_contact: 'Find a person in Outlook contacts: phone numbers, emails, birthday',
@@ -530,6 +549,22 @@ const WINDOWS_DESCRIPTIONS: Record<string, string> = {
   cancel_event: 'Delete an event from the Outlook calendar: event = words of its title, on = its day (optional)',
 };
 const WINDOWS_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  // No Apple Notes on Windows: a Markdown file in Documents\Hollo Notes
+  async create_note(params) {
+    const title = String(params.title || '').trim().slice(0, 140);
+    const body = String(params.body || '').trim().slice(0, 20000);
+    if (!body) return { ok: false, summary: 'Note body is required' };
+    try {
+      const dir = path.join(os.homedir(), 'Documents', 'Hollo Notes');
+      await fs.promises.mkdir(dir, { recursive: true });
+      let file = path.join(dir, noteFileName(title));
+      if (fs.existsSync(file)) file = file.replace(/\.md$/, ` (${Date.now().toString(36)}).md`);
+      await fs.promises.writeFile(file, `${title ? `# ${title}\n\n` : ''}${body}\n`, 'utf-8');
+      return { ok: true, summary: `Saved the note “${title || path.basename(file, '.md')}” in Documents\\Hollo Notes`, data: { file } };
+    } catch (err) {
+      return { ok: false, summary: 'Could not save the note', error: err instanceof Error ? err.message : String(err) };
+    }
+  },
   ...calendarWriteActions({
     app: 'Outlook',
     add: async (ev) => parseOutlookJson<{ id: string; calendar: string }>(await powershell(outlookAddEventScript(ev), 40000))[0],

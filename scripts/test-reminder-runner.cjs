@@ -120,3 +120,22 @@ test('an "unless they reply" reminder: a reply closes it quietly; no reply or no
   assert.equal(due.length, 1);
   assert.match(due[0], /^Reminder: Invoice\nDani hasn't replied yet\./);
 });
+
+test('a timer is kept like a reminder: it survives a restart, can be cancelled, and says time is up', () => {
+  state = fresh();
+  const due = [];
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  const t = runner.createReminder({ text: 'Pasta', inMinutes: 10 }, 'conv-a', { timer: { minutes: 10 } });
+  assert.deepEqual(t.timer, { minutes: 10 });
+  const t2 = runner.createReminder({ text: 'Tea', inMinutes: 4 }, 'conv-a', { timer: { minutes: 4 } });
+  assert.equal(runner.cancelReminder(t2.id).status, 'cancelled');
+  runner.stopReminders();
+  state = JSON.parse(saved);
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  runner.deliverDue(Date.now() + 11 * 60_000);
+  runner.stopReminders();
+  assert.equal(due.length, 1);
+  assert.equal(due[0].r.timer.minutes, 10);
+  assert.match(due[0].text, /^Timer: Pasta \(10 min\)/);
+  assert.match(state.conversations.find((c) => c.id === 'conv-a').messages.at(-1).content, /^Time’s up ⏲/);
+});

@@ -56,7 +56,7 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       ? [
           '- connector="mac_system", action="open_app", params={"appName":"Safari"} — Open a macOS app.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. It survives a restart; "what timers are running?" / "cancel the timer" use reminders.list_reminders / cancel_reminder. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
@@ -64,9 +64,12 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       : [
           '- connector="mac_system", action="open_app", params={"appName":"notepad"} — Open an app on this computer by name.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. It survives a restart; "what timers are running?" / "cancel the timer" use reminders.list_reminders / cancel_reminder. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
+          ...(process.platform === 'win32' ? ['- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note (a Markdown file in Documents\\Hollo Notes).'] : []),
         ]),
+    '- connector="mac_system", action="read_file", params={"path":"~/Documents/contract.pdf"} — Read a file\'s text (PDF, Word, Excel/CSV, text) to answer about it ("what does the contract say about…"). Find it with find_files first. Answered by a local model only.',
+    '- connector="mac_system", action="draft_email", params={"to":"dani@example.com","subject":"...","body":"..."} — Open an email draft in the user\'s own mail app for them to check and send ("draft an email to…", "תכין לי מייל ל…"). Look up the address with find_contact first. Nothing is sent.',
     ...(isMac || process.platform === 'win32'
       ? [
           `- connector="mac_system", action="create_reminder", params={"title":"Pay the electricity bill","due":"YYYY-MM-DD","list":"optional","priority":"high|medium|low (optional)"} — Add a to-do to ${isMac ? 'Apple Reminders (synced to the iPhone)' : 'Outlook tasks (Microsoft To Do)'}. "due" is a day, or "YYYY-MM-DD HH:mm" local time, which also alerts there. Use it for "add to my to-do list / tasks", "תוסיף למשימות", "צריך לשלם עד יום חמישי". For "remind me at…" in Hollo use reminders.remind_at.`,
@@ -360,6 +363,8 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
         preview: [`Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n'),
       };
     }
+    case 'mac_system.draft_email':
+      return { label: p.to ? `Open an email draft to ${str(p.to)}` : 'Open an email draft', preview: [p.subject ? `Subject: ${str(p.subject)}` : '', str(p.body), '', 'Opens in your mail app. Nothing is sent.'].filter((x, i) => x || i > 1).join('\n') };
     case 'reminders.remind_at': {
       const req = readReminderParams(p, new Date());
       if ('error' in req) return { label: 'Set a reminder', preview: req.error };

@@ -292,7 +292,7 @@ export function repeatText(r: ReminderRepeat, at: number, he: boolean): string {
   }
 }
 
-export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string; unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string } } = {}): Reminder {
+export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string; unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer'] } = {}): Reminder {
   const createdAt = opts.now ?? Date.now();
   return {
     id: opts.id ?? `rem-${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -302,6 +302,7 @@ export function newReminder(req: ReminderRequest, opts: { conversationId?: strin
     ...(req.repeat ? { repeat: req.repeat } : {}),
     ...(opts.unlessReply ? { unlessReply: opts.unlessReply } : {}),
     ...(opts.plugin ? { pluginId: opts.plugin.id, pluginName: opts.plugin.name } : {}),
+    ...(opts.timer ? { timer: opts.timer } : {}),
     createdAt,
     conversationId: opts.conversationId,
     lang: HE.test(req.text) ? 'he' : 'en',
@@ -369,6 +370,7 @@ export function dueText(r: Reminder, now: number): string {
   const late = now - r.at >= LATE_AFTER_MS;
   const lateLine = late ? (he ? `\n(היה אמור להגיע ${whenText(r.at, true, new Date(now))}, כשהאפליקציה הייתה סגורה)` : `\n(This was due ${whenText(r.at, false, new Date(now))}, while the app was closed.)`) : '';
   const event = r.eventAt && r.eventAt > now ? (he ? ` · מתחיל ב־${hhmm(r.eventAt)}` : ` · starts at ${hhmm(r.eventAt)}`) : '';
+  if (r.timer) return `${he ? 'טיימר' : 'Timer'}: ${r.text} (${r.timer.minutes} ${he ? 'דק׳' : 'min'})${lateLine}`;
   const noReply = r.unlessReply ? (he ? `\nאין עדיין תשובה מ־${r.unlessReply.chatName}.` : `\n${r.unlessReply.chatName} hasn't replied yet.`) : '';
   return `${he ? 'תזכורת' : 'Reminder'}: ${r.text}${event}${noReply}${lateLine}`;
 }
