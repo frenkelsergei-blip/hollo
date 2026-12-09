@@ -240,6 +240,47 @@ function capGeometry(r, theta) {
   return g;
 }
 
+/**
+ * The vinyl toy's reflection: a smooth studio (bright above, soft floor below) with one big soft
+ * window up front on the left, so the gloss reads as a single clean highlight and a gentle sheen
+ * round the edges instead of the room's scattered light boxes.
+ */
+let vinylEnvTex = null;
+function vinylEnv() {
+  if (vinylEnvTex) return vinylEnvTex;
+  const W = 512, Hh = 256;
+  const [c, x] = canvas(W);
+  c.height = Hh;
+  const g = x.createLinearGradient(0, 0, 0, Hh);
+  g.addColorStop(0, '#fff6ee');
+  g.addColorStop(0.45, '#f3e8de');
+  g.addColorStop(0.6, '#c9b8ac');
+  g.addColorStop(1, '#8c7a70');
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, Hh);
+  const win = (u, v, rx, ry, a) => {
+    const cx = u * W, cy = v * Hh;
+    const rg = x.createRadialGradient(cx, cy, 0, cx, cy, rx);
+    rg.addColorStop(0, `rgba(255,255,255,${a})`);
+    rg.addColorStop(0.55, `rgba(255,255,255,${a * 0.6})`);
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.save();
+    x.translate(cx, cy);
+    x.scale(1, ry / rx);
+    x.translate(-cx, -cy);
+    x.fillStyle = rg;
+    x.fillRect(cx - rx, cy - rx, rx * 2, rx * 2);
+    x.restore();
+  };
+  win(0.82, 0.3, 70, 50, 1); // the key window, up front on the left
+  win(0.18, 0.36, 60, 40, 0.35); // a faint fill on the other side
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  vinylEnvTex = t;
+  return t;
+}
+
 /** Glasses frame shapes (look.faceStyle) */
 const FRAME_STYLES = ['round', 'square', 'cat', 'heart', 'aviator'];
 /** A lens outline in its own plane, x out towards the wearer's side (side = ±1), y up; r ≈ its radius. */
@@ -264,8 +305,8 @@ function frameOutline(style, r, side) {
     } else if (style === 'heart') {
       const hx = 16 * Math.pow(Math.sin(t), 3);
       const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
-      x = hx / 15;
-      y = hy / 15 + 0.12;
+      x = hx / 14;
+      y = hy / 14;
     } else if (style === 'aviator') {
       // a teardrop: a straight-ish brow, the bottom hanging lower towards the nose
       y = y > 0 ? y * 0.72 : y * (1.05 + 0.25 * Math.max(0, -x * side));
@@ -273,7 +314,14 @@ function frameOutline(style, r, side) {
     }
     out.push([x * r, y * r]);
   }
-  return out;
+  // centre the lens on the eye (the heart and the swept shapes aren't centred on their own)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [px, py] of out) {
+    x0 = Math.min(x0, px); x1 = Math.max(x1, px);
+    y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+  }
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (style === 'heart' ? r * 0.06 : 0);
+  return out.map(([px, py]) => [px - mx, py - my]);
 }
 /** A flat lens filling an outline, with UVs across its box (for the lens's glint texture) */
 function lensGeometry(line, inset) {
@@ -297,7 +345,7 @@ const MATERIALS = {
   // hand-made and matte: no gloss at all, the dents and thumb marks of the clay show
   clay: { roughness: 0.9, sheen: 0, sheenRoughness: 0.8, clearcoat: 0, clearcoatRoughness: 0.6, bump: 'clay', bumpScale: 1.2, env: 0.5 },
   // a glossy designer toy: smooth, a hard lacquer with crisp highlights and a clear reflection
-  vinyl: { roughness: 0.3, sheen: 0, sheenRoughness: 0.6, clearcoat: 1, clearcoatRoughness: 0.05, bump: null, bumpScale: 0, env: 1.8 },
+  vinyl: { roughness: 0.34, sheen: 0, sheenRoughness: 0.6, clearcoat: 1, clearcoatRoughness: 0.2, bump: null, bumpScale: 0, env: 0.75 },
 };
 
 /** A fan-triangulated patch projected onto the body (mouth, tongue, cheeks). Fixed vertex count, updated in place. */
@@ -518,7 +566,9 @@ export class Companion {
     this.accent = accent;
     const mk = this.opts.markings;
     // markings come dark (a deeper shade of the fur) or light (a soft cream of it)
-    const light = base.clone().lerp(new THREE.Color('#fff8ee'), 0.6);
+    // light markings: a soft, warm tint of the fur (not white), so they sit in the colour
+    const light = base.clone().offsetHSL(0, -0.08, 0).lerp(new THREE.Color('#fff3e4'), 0.38);
+    const cream = base.clone().lerp(new THREE.Color('#fff8ee'), 0.6); // two-tone and the heart
     const mkKind = mk.replace(/-light$/, '');
     const mkCol = mk.endsWith('-light') ? light : accent;
 
@@ -575,7 +625,7 @@ export class Companion {
       } else if (mk === 'twotone') {
         // dipped in cream: the lower half all round, with a soft wavy edge
         const edgeY = 0.4 * H + 0.035 * Math.sin(phi * 3 + 0.6);
-        c.lerp(light, 1 - THREE.MathUtils.smoothstep(y, edgeY - 0.025, edgeY + 0.025));
+        c.lerp(cream, 1 - THREE.MathUtils.smoothstep(y, edgeY - 0.025, edgeY + 0.025));
       } else if (mk === 'patch') {
         // a cream tummy and a dark patch round one eye, like a pup
         const bd = Math.hypot((y - 0.28 * H) / (0.24 * H), phi / 0.8);
@@ -630,21 +680,21 @@ export class Companion {
     const mat = MATERIALS[this.opts.material] || MATERIALS.plush;
     const bump = mat.bump ? this.tex[mat.bump] : null;
     for (const m of [this.bodyMat, this.limbMat, this.accentMat, this.earMat]) {
-      Object.assign(m, { roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat, clearcoatRoughness: mat.clearcoatRoughness, bumpMap: bump, bumpScale: mat.bumpScale, envMapIntensity: mat.env ?? 1 });
+      Object.assign(m, { roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat, clearcoatRoughness: mat.clearcoatRoughness, bumpMap: bump, bumpScale: mat.bumpScale, envMapIntensity: mat.env ?? 1, envMap: this.opts.material === 'vinyl' ? vinylEnv() : null });
       // a warm, saturated velvet glow at the rims (a white sheen washes the colour out)
       m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), 0.5);
       m.needsUpdate = true;
     }
     this.limbMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // same tone as the body; only the joints are shaded // the hands sit a shade deeper than the body
     this.earMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // ears match the fur, so they read as one figure
-    this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : mk.endsWith('-light') || mk === 'twotone' ? light : accent;
+    this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : mk.endsWith('-light') || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
     this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
     this.irisMat.needsUpdate = true;
 
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
-    if (mk === 'heart') this.buildHeart(light, mat);
+    if (mk === 'heart') this.buildHeart(cream, mat);
     this.shadeAll();
   }
 
@@ -723,7 +773,7 @@ export class Companion {
     }
     footGeo.setAttribute('color', new THREE.BufferAttribute(footCol, 3));
     // spots and stripes (dark or light) and two-tone colour the feet too, like socks
-    const socks = /^(spots|stripes)(-light)?$|^twotone$/.test(this.opts.markings);
+    const socks = /^(spots|stripes)$/.test(this.opts.markings);
     const footMat = withRim(socks ? this.accentMat.clone() : this.limbMat.clone(), 1.2, 0.5);
     footMat.vertexColors = true;
     if (!socks) footMat.color = this.base.clone().offsetHSL(0, 0.06, -0.045);
@@ -1035,7 +1085,7 @@ export class Companion {
           // a name goes above the number, like a team shirt (it takes the place of a small back logo)
           if (backLayers.some((l) => l.type !== 'logo')) backLayers = backLayers.filter((l) => l.type !== 'logo');
           const b = printBox(backLayers);
-          backLayers = [...backLayers, { ...base, y: b ? b.top + 0.085 : 0.05, size: 0.09, arc: jersey ? 0.2 : 0 }];
+          backLayers = [...backLayers, { ...base, y: b ? b.top + 0.12 : 0.05, size: 0.09 }];
         } else {
           // your words take the place of the shirt's own word (the biggest one), in its style;
           // a shirt with no word gets them under its print
@@ -1836,39 +1886,44 @@ export class Companion {
       knot.scale.set(1.15, 0.9, 0.75);
       this.acc.add(knot);
     } else if (neck === 'tie') {
-      // a neat necktie: a knot at the collar and a blade down the tummy, lying on the body
+      // a smart necktie: a little white collar, a knot, and a wide blade lying on the tummy
       const main = companionAccent(this.base);
-      const stripe = main.clone().lerp(new THREE.Color('#fff8ee'), 0.55);
-      const y0 = this.faceY - 0.38;
-      const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, sheen: 0.5, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.4), clearcoat: 0.25 });
-      const blade = new THREE.Shape();
-      blade.moveTo(-0.045, 0);
-      blade.lineTo(0.045, 0);
-      blade.lineTo(0.1, -0.36);
-      blade.lineTo(0, -0.45);
-      blade.lineTo(-0.1, -0.36);
-      blade.closePath();
-      const bg = new THREE.ExtrudeGeometry(blade, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 3, curveSegments: 4 });
-      const bp = bg.attributes.position;
-      const col = new Float32Array(bp.count * 3);
+      const y0 = this.faceY - 0.36;
+      // on a short or round body the tie stops above the tummy's curve under (where it would face the floor)
+      const fitLen = THREE.MathUtils.clamp((y0 - 0.24 * this.shape.H) / 0.52, 0.6, 1);
       const tmp = new THREE.Vector3();
-      for (let i = 0; i < bp.count; i++) {
-        const lx = bp.getX(i), ly = bp.getY(i), lz = bp.getZ(i);
-        const y = y0 - 0.06 + ly;
-        this.surface(y, lx / Math.max(0.25, this.radiusAt(y)), 0.03 + lz, tmp);
-        bp.setXYZ(i, tmp.x, tmp.y, tmp.z);
-        const k = Math.sin((lx * 1.0 + ly * 0.8) * 70) > 0.55 ? stripe : main; // diagonal stripes
-        col.set([k.r, k.g, k.b], i * 3);
-      }
-      bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      bg.computeVertexNormals();
-      const bm = new THREE.Mesh(bg, mat);
-      bm.castShadow = true;
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), new THREE.MeshPhysicalMaterial({ color: main, roughness: 0.5, sheen: 0.5 }));
-      this.surface(y0 - 0.03, 0, 0.045, knot.position);
-      this.orientOn(knot, y0 - 0.03, 0);
-      knot.scale.set(1.15, 1, 0.7);
-      this.acc.add(bm, knot);
+      // a flat shape (x across, y down from y0) laid onto the body, painted by colourAt
+      const laid = (shape, off, depth, colourAt) => {
+        const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.006, bevelSegments: 3, curveSegments: 6 });
+        const p = g.attributes.position;
+        const col = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) {
+          const lx = p.getX(i) * 1.25, ly = p.getY(i) * 1.25 * fitLen, lz = p.getZ(i);
+          const y = y0 + ly;
+          this.surface(y, lx / Math.max(0.25, this.radiusAt(y)), off + lz, tmp);
+          p.setXYZ(i, tmp.x, tmp.y, tmp.z);
+          const k = colourAt(lx / 1.25, ly / 1.25);
+          col.set([k.r, k.g, k.b], i * 3);
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        g.computeVertexNormals();
+        const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.55, sheen: 0.4, sheenColor: '#ffffff', clearcoat: 0.2 }));
+        m.castShadow = true;
+        this.acc.add(m);
+      };
+      const shape = (pts) => {
+        const sh = new THREE.Shape();
+        pts.forEach(([x, y], k) => (k ? sh.lineTo(x, y) : sh.moveTo(x, y)));
+        sh.closePath();
+        return sh;
+      };
+      const white = new THREE.Color('#fbf6ee');
+      // collar points either side of the knot
+      for (const sd of [-1, 1]) laid(shape([[sd * 0.03, 0.03], [sd * 0.17, 0.02], [sd * 0.11, -0.09], [sd * 0.035, -0.035]]), 0.012, 0.006, () => white);
+      // the blade: narrow under the knot, widest near the tip
+      laid(shape([[-0.032, -0.05], [0.032, -0.05], [0.075, -0.34], [0, -0.42], [-0.075, -0.34]]), 0.026, 0.012, () => main);
+      // the knot: a small trapezoid, wider on top
+      laid(shape([[-0.055, 0.02], [0.055, 0.02], [0.034, -0.062], [-0.034, -0.062]]), 0.03, 0.022, () => main.clone().offsetHSL(0, 0.03, -0.07));
     } else if (neck === 'medal') {
       // a gold medal on a ribbon that rounds the neck
       const ribbonCol = companionAccent(this.base);
