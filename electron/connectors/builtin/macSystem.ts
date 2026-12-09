@@ -1,5 +1,6 @@
 import { clipboard, Notification, shell } from 'electron';
 import { holloNotification } from '../../notify';
+import { deliver } from '../../engine/deliver';
 import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -263,13 +264,11 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     const ms = Math.round(minutes * 60_000);
     const handle = setTimeout(() => {
       activeTimers.delete(id);
-      try {
-        holloNotification({ title: 'Timer', body: `${label} (${minutes} min) is up!`, silent: false });
-      } catch {
-        // ignore notification error
+      // Sound, the phone and Telegram, in quiet hours too: engine/deliver.ts
+      const body = `${label} (${minutes} min) is up!`;
+      if (!deliver({ kind: 'timer', title: 'Timer', body, open: 'home', notice: { title: `⏲ ${label}`, body } })) {
+        holloNotification({ title: 'Timer', body, silent: false });
       }
-      if (isMac) execFile('afplay', ['/System/Library/Sounds/Glass.aiff'], () => undefined);
-      else shell.beep();
     }, ms);
     activeTimers.set(id, handle);
     return { ok: true, summary: `Timer set: “${label}” for ${minutes} minute${minutes === 1 ? '' : 's'}.` };

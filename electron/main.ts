@@ -8,7 +8,7 @@ import { checkForUpdates, downloadUpdate, getUpdateStatus, installUpdate, markLa
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses } from './engine/plugins';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
@@ -27,7 +27,6 @@ import {
   nativeTheme,
   dialog,
   globalShortcut,
-  Notification,
   powerMonitor,
   shell,
   systemPreferences,
@@ -121,6 +120,7 @@ import { startReminders, stopReminders } from './engine/reminderRunner';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
 import { notifyOwner } from './engine/telegramChat';
+import { deliver, setDelivery } from './engine/deliver';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
 import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
@@ -129,7 +129,7 @@ import { parseYouTubeTrackingIntent } from './engine/youtubeTrackingIntent';
 import { parseXProfile, parseXTrackingIntent } from './engine/xTrackingIntent';
 import { parseTeamTrackingIntent } from './engine/teamIntent';
 import { musicReply, parseMacMusicIntent, parseMusicAnswer } from './engine/musicIntent';
-import { inQuietHours, isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
+import { isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
 import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/telegram';
 import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
@@ -2882,16 +2882,40 @@ app.whenReady().then(async () => {
   // Chats' stories: regrouped and tidied every half hour too (and after each pause in the talk)
   startChatThreads(broadcastState);
 
+  // Everything Hollo announces on its own goes through one place (engine/deliver.ts)
+  setDelivery({
+    quietHours: () => {
+      const p = getStore().getState().privacy;
+      return { from: p?.quietFrom, to: p?.quietTo };
+    },
+    desktop: (d, sound) => {
+      holloNotification({ title: d.title, from: d.from, body: d.body, silent: !sound, onClick: () => openMainWindow(d.open || 'home') });
+      if (d.kind === 'timer') {
+        if (process.platform === 'darwin') execFile('afplay', ['/System/Library/Sounds/Glass.aiff'], () => undefined);
+        else shell.beep();
+      }
+    },
+    phone: (d) => {
+      // Routines and the brief: the window reads them aloud only if you're at the computer
+      if (d.kind === 'routine' || d.kind === 'brief') broadcast('orion:automationResult', { ...d.notice, idleSeconds: powerMonitor.getSystemIdleTime() });
+      else broadcast('orion:notice', { title: d.title, body: d.body, ...d.notice, kind: (d.notice?.kind as string | undefined) || d.kind });
+    },
+    telegram: (text) => notifyOwner(text),
+  });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
   startScheduler((rule, output) => {
     broadcastState();
-    // During quiet hours a result is filed in Briefings but not announced (no banner, no voice).
-    // The morning brief is exempt: it is what you asked to hear when you get up.
-    const p = getStore().getState().privacy;
-    if (!isMorningBriefRule(rule) && p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
-    // Spoken aloud only if you're at the Mac (no talking to an empty room)
-    broadcast('orion:automationResult', { ruleId: rule.id, name: rule.name, output, isBrief: isMorningBriefRule(rule), idleSeconds: powerMonitor.getSystemIdleTime() });
-    holloNotification({ title: rule.name, body: output.replace(/[*#_`]/g, '').slice(0, 220), onClick: () => openMainWindow('conversations') });
+    const brief = isMorningBriefRule(rule);
+    // Quiet hours, Telegram and the phone: engine/deliver.ts. A routine that reads your signed-in feeds
+    // stays on this computer.
+    deliver({
+      kind: brief ? 'brief' : 'routine',
+      title: rule.name,
+      body: output.replace(/[*#_`]/g, '').slice(0, 220),
+      telegram: brief || rule.xProfile || rule.connectorIds.includes('feeds') ? null : `${rule.name}\n\n${output}`,
+      open: 'conversations',
+      notice: { ruleId: rule.id, name: rule.name, output, isBrief: brief },
+    });
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
@@ -2912,8 +2936,7 @@ app.whenReady().then(async () => {
   for (const ext of extensions()) {
     ext.start?.({
       notify: (n) => {
-        broadcast('orion:notice', n);
-        holloNotification({ title: n.title, from: assistantNameOf(getStore().getState()), body: n.body, onClick: () => openMainWindow('home') });
+        deliver({ kind: (n as { kind?: string }).kind === 'reminder' ? 'reminder' : 'plugin', title: n.title, from: assistantNameOf(getStore().getState()), body: n.body, open: 'home', notice: { ...n } });
       },
       broadcastState,
       broadcast,
@@ -2928,25 +2951,25 @@ app.whenReady().then(async () => {
   startWatches({
     onChange: broadcastState,
     onAlert: (watch, text) => {
-      void notifyOwner(text).catch((err) => console.warn('[Hollo watches] telegram:', err));
-      broadcast('orion:notice', { title: watch.title, body: text, kind: 'watch' });
-      const p = getStore().getState().privacy;
-      if (p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
-      holloNotification({ title: watch.title, from: assistantNameOf(getStore().getState()), body: text.replace(/^🔔 .+\n/, '').slice(0, 220), onClick: () => openMainWindow('watches') });
+      deliver({ kind: 'watch', title: watch.title, from: assistantNameOf(getStore().getState()), body: text.replace(/^🔔 .+\n/, '').slice(0, 220), telegram: text, open: 'watches', notice: { title: watch.title, body: text } });
     },
     // A helper reported: Hollo passes it on (the message is already in the chat); a notification only when it found something
     onHelperReport: (helper, watch, text, alerted) => {
       const name = assistantNameOf(getStore().getState());
-      broadcast('orion:notice', { title: `${name} · ${helper.name}`, body: text, kind: 'helper' });
-      if (!alerted) return;
+      if (!alerted) {
+        broadcast('orion:notice', { title: `${name} · ${helper.name}`, body: text, kind: 'helper' });
+        return;
+      }
       // What a helper read in your chats never leaves this computer: Telegram only hears that it found something
-      void notifyOwner(watch?.chats?.length ? privateReportLine(helper) : `${helper.name} · ${text}`).catch((err) => console.warn('[Hollo helpers] telegram:', err));
-      const p = getStore().getState().privacy;
-      if (p?.quietFrom && p?.quietTo && inQuietHours(p.quietFrom, p.quietTo)) return;
-      if (!Notification.isSupported()) return;
-      const n = new Notification({ title: `${name} · ${helper.name}`, body: text.slice(0, 220) });
-      n.on('click', () => openMainWindow('home'));
-      n.show();
+      deliver({
+        kind: 'helper',
+        title: helper.name,
+        from: name,
+        body: text.slice(0, 220),
+        telegram: watch?.chats?.length ? privateReportLine(helper) : `${helper.name} · ${text}`,
+        open: 'home',
+        notice: { title: `${name} · ${helper.name}`, body: text },
+      });
     },
   });
   setHelpersChanged(broadcastState);
@@ -2957,10 +2980,15 @@ app.whenReady().then(async () => {
   startReminders({
     onChange: broadcastState,
     onDue: (reminder, text) => {
-      const name = assistantNameOf(getStore().getState());
-      broadcast('orion:notice', { title: `⏰ ${reminder.text}`, body: text, kind: 'reminder' });
-      void notifyOwner(`⏰ ${text}`).catch((err) => console.warn('[Hollo reminders] telegram:', err));
-      holloNotification({ title: reminder.lang === 'he' ? 'תזכורת' : 'Reminder', from: name, body: text.replace(/^[^:]+: /, '').slice(0, 220), silent: false, onClick: () => openMainWindow('home') });
+      deliver({
+        kind: 'reminder',
+        title: reminder.lang === 'he' ? 'תזכורת' : 'Reminder',
+        from: assistantNameOf(getStore().getState()),
+        body: text.replace(/^[^:]+: /, '').slice(0, 220),
+        telegram: `⏰ ${text}`,
+        open: 'home',
+        notice: { title: `⏰ ${reminder.text}`, body: text },
+      });
     },
   });
   // "For you today" suggestions stay fresh in the background
