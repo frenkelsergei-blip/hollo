@@ -752,7 +752,7 @@ export const App: React.FC = () => {
       setVoiceNotice(`${n.title}${n.body ? ` — ${n.body.split('\n')[0]}` : ''}`);
       window.setTimeout(() => setVoiceNotice(null), 12000);
       // A helper's report or a reminder: Hollo says it out loud too, when you're here to hear it
-      if ((n.kind === 'helper' || n.kind === 'reminder') && voiceSettings.ttsEnabled && voiceSettings.autoSpeakReplies && !document.hidden && !conversationCall.call) {
+      if ((n.kind === 'helper' || n.kind === 'reminder' || n.kind === 'timer') && voiceSettings.ttsEnabled && voiceSettings.autoSpeakReplies && !document.hidden && !conversationCall.call) {
         void voice.speak(n.body, { maxChars: 400 });
       }
     });
