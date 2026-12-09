@@ -36,7 +36,7 @@ test('every feature points at a real guide section and a real place', () => {
 test('questions find the right part of the guides, in English and Hebrew', () => {
   assert.match(pickSections('How do I use Hollo on my phone with Tailscale?', guide)[0].heading, /phone|Tailscale/);
   assert.match(pickSections('add an MCP server', guide).map((s) => s.heading).join('|'), /MCP/);
-  assert.match(pickSections('איך מחברים פלאגין חדש?', guide).map((s) => s.heading).join('|'), /Plugins/);
+  assert.match(pickSections('איך מחברים פלאגין חדש?', guide).map((s) => s.heading).join('|'), /Apps|Plugins/);
   assert.match(pickSections('איך מחברים טלגרם?', guide).map((s) => s.heading).join('|'), /Telegram/);
   assert.deepEqual(featuresFor('איך אני מדבר עם הולו בקול?').map((f) => f.id).slice(0, 1), ['voice']);
   assert.ok(pickSections('xyzzy plugh', guide).length === 0);

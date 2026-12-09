@@ -1254,7 +1254,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
         <details className="cx-adv" open={Boolean(q) && (advancedList.length > 0 || /mcp|webhook|rest/.test(q)) ? true : undefined}>
           <summary>
             <span>
-              <strong>Advanced</strong> MCP servers, webhooks, and the connections your plugins and Spaces use
+              <strong>Advanced</strong> MCP servers, webhooks, and the connections your apps use
             </span>
             {advancedOn > 0 && <CxChip tone="sage">{advancedOn} on</CxChip>}
           </summary>

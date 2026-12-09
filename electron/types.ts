@@ -1187,10 +1187,12 @@ export interface HolloAppState {
   pluginSuggestions?: Record<string, boolean>;
   /** Icons you picked for plugins (Settings → Plugins), by plugin id */
   pluginIcons?: Record<string, string>;
-  /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
+  /** Plugins that come with Hollo which you removed (they wait in the Gallery) */
   pluginsRemoved?: string[];
   /** Plugins that come with Hollo but start in the store, which you added */
   pluginsAdded?: string[];
+  /** Apps you added from a file someone shared (not built by you); their tiles say so */
+  pluginsFromFile?: string[];
   /** Extension folders on this computer that Hollo has already found (see electron/extensions.ts) */
   extensionsSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */

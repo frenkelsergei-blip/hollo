@@ -1,7 +1,7 @@
 /**
  * The Connections page sorts accounts and sources into a few groups people recognise, so the page
  * stays easy to scan as the list grows. Setup's "What do you use?" step uses the same groups.
- * A connector not named here lands in "From your plugins and Spaces" (or "Built in" for core ones).
+ * A connector not named here lands in "From your apps" (or "Built in" for core ones).
  */
 export interface ConnectionGroup {
   key: string;

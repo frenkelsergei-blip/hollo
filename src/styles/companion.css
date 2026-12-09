@@ -1143,3 +1143,84 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app .st-character .st-preset { background: transparent; }
 .cmp-app[data-night] .st-character .st-pill:not([aria-pressed='true']) { background: rgba(255, 255, 255, 0.07); }
 .cmp-app[data-night] .st-character__stick { background: transparent; }
+
+/* ---------- Apps: My apps and the Gallery (PluginsView AppsView, PluginSettings only="store").
+   Built by you wears purple (--mine); everything else keeps the palette's accent. ---------- */
+.cmp-app .cmp-apps { --mine: #7a4ae0; --mine-soft: rgba(122, 74, 224, 0.1); }
+.cmp-app[data-night] .cmp-apps { --mine: #b9a0ff; --mine-soft: rgba(185, 160, 255, 0.13); }
+.cmp-app .cmp-apps .pm-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-apps .pm-tabs__n { font-size: 12px; opacity: 0.6; margin-left: 2px; }
+/* How apps work: three steps, once */
+.cmp-apps__how { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; margin: 0 0 18px; padding: 16px 18px; border-radius: 22px;
+  background: color-mix(in srgb, var(--cmp-accent) 7%, var(--tile-bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cmp-accent) 18%, transparent); }
+.cmp-apps__how h3 { grid-column: 1 / -1; margin: 0 0 -2px; font: 600 17px/1.2 var(--cmp-serif); }
+.cmp-apps__how > div { display: flex; gap: 12px; align-items: flex-start; }
+.cmp-apps__how b { display: block; font-size: 14.5px; }
+.cmp-apps__how > div > span > span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-apps__how-n { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--cmp-accent); color: #fff; }
+.cmp-app[data-night] .cmp-apps__how-n { color: #1b1210; }
+.cmp-apps__how-n[data-mine] { background: var(--mine); }
+.cmp-app .cmp-apps__how-x { position: absolute; top: 10px; right: 12px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-app .cmp-apps__how-x:hover { background: var(--soft); }
+.cmp-app--phone .cmp-apps__how { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+/* Tiles: where each came from; yours in purple */
+.cmp-app .cmp-apps .cmp-plugins__tile[data-mine] .cmp-plugins__icon { background: linear-gradient(160deg, color-mix(in srgb, var(--mine) 70%, #fff), var(--mine)); box-shadow: 0 12px 22px -12px var(--mine), inset 0 1px 0 rgba(255, 255, 255, 0.28); }
+.cmp-app[data-night] .cmp-apps .cmp-plugins__tile[data-mine] .cmp-plugins__icon { color: #1b1210; }
+.cmp-apps .cmp-plugins__tile[data-off] { opacity: 0.62; }
+.cmp-apps__origin { margin-top: auto; padding-top: 10px; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-size: 12.5px; color: var(--text-secondary, var(--cmp-muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-apps__origin[data-origin='mine'] { color: var(--mine); font-weight: 600; }
+.cmp-apps__origin i { font-style: normal; color: var(--cmp-accent); font-weight: 600; }
+.cmp-apps .cmp-plugins__acts .cmp-plugins__pin { pointer-events: none; }
+.cmp-apps__menu { position: absolute; top: 56px; right: 14px; z-index: 5; min-width: 210px; padding: 6px; border-radius: 16px; background: var(--cmp-paper); box-shadow: 0 24px 50px -20px rgba(40, 12, 2, 0.5), 0 0 0 1px var(--cmp-rule); display: flex; flex-direction: column; }
+.cmp-app .cmp-apps__menu button { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; font-size: 14px; text-align: start; }
+.cmp-app .cmp-apps__menu button:hover:not(:disabled) { background: var(--soft); }
+.cmp-app .cmp-apps__menu button:disabled { opacity: 0.45; cursor: default; }
+.cmp-apps .cmp-plugins__tile { overflow: visible; }
+/* Share: the app goes, your entries stay */
+.cmp-apps__dim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(30, 12, 5, 0.38); }
+.cmp-app[data-night] .cmp-apps__dim { background: rgba(0, 0, 0, 0.55); }
+.cmp-apps__dlg { width: min(560px, 100%); padding: 24px; border-radius: 26px; background: var(--cmp-paper); color: var(--cmp-ink); box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.6); }
+.cmp-apps__dlg h3 { display: flex; align-items: center; gap: 10px; margin: 0; font: 600 26px/1.15 var(--cmp-serif); }
+.cmp-app .cmp-apps__dlg h3 button { margin-left: auto; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-apps__dlg > p { margin: 8px 0 6px; font-size: 14.5px; line-height: 1.5; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-apps__opt { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding: 14px 16px; border-radius: 18px; background: var(--soft); }
+.cmp-apps__opt > span { flex: 1; }
+.cmp-apps__opt b { display: block; font-size: 15.5px; }
+.cmp-apps__opt > span > span { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-app .cmp-apps__opt .cmp-plugins__add { margin: 0; }
+.cmp-apps__link { flex: none; padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--cmp-ink); background: color-mix(in srgb, var(--cmp-ink) 8%, transparent); text-decoration: none; }
+
+/* Gallery: a shop window, all free */
+.gal__bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.cmp-app .gal__search { flex: 1 1 220px; max-width: 360px; margin: 0; background: var(--soft); }
+.gal__file { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; }
+.gal__file .pm-link { font-size: 13.5px; }
+.gal__hero { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 22px 24px; border-radius: 26px; color: #fff; overflow: hidden;
+  background: radial-gradient(80% 120% at 100% 0%, rgba(255, 220, 170, 0.35), transparent 60%), linear-gradient(135deg, color-mix(in srgb, var(--cmp-accent) 88%, #000), var(--cmp-accent) 55%, color-mix(in srgb, var(--cmp-accent) 55%, #ffd2a8)); }
+.cmp-app[data-night] .gal__hero { background: radial-gradient(80% 120% at 100% 0%, rgba(255, 170, 69, 0.25), transparent 60%), linear-gradient(135deg, #3a231c, #5a3222 60%, #7a4526); }
+.gal__label { font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.85; }
+.gal__hero-icon { width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.gal__hero h3 { margin: 4px 0 0; font: 600 30px/1.05 var(--cmp-serif); color: #fff; }
+.gal__hero p { margin: 0; max-width: 46ch; font-size: 14.5px; line-height: 1.45; opacity: 0.94; }
+.gal__why { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; opacity: 0.9; }
+.gal__meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; }
+.gal__meta > span { opacity: 0.88; }
+.cmp-app .gal__get { padding: 9px 22px; border-radius: 999px; background: #fff; color: color-mix(in srgb, var(--cmp-accent) 85%, #000); font-weight: 700; font-size: 15px; }
+.cmp-app[data-night] .gal__get { background: var(--cmp-accent); color: #1b1210; }
+.gal__sec { margin-top: 26px; }
+.gal__sec h3 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; font: 600 21px/1.15 var(--cmp-serif); }
+.gal__sec h3 span { font: 400 13.5px/1.4 var(--cmp-sans); color: var(--text-secondary, var(--cmp-muted)); }
+.gal__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.cmp-app--phone .gal__grid { grid-template-columns: minmax(0, 1fr); }
+.gal__card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 18px; border-radius: 22px;
+  background: radial-gradient(130% 90% at 0% 0%, var(--tile-glow), transparent 58%), var(--tile-bg); box-shadow: var(--tile-shadow); }
+.gal__icon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; background: linear-gradient(160deg, var(--g2, var(--cmp-accent)), var(--cmp-accent)); margin-bottom: 4px; }
+.cmp-app[data-night] .gal__icon { color: #1b1210; }
+.gal__card b { font: 600 19px/1.15 var(--cmp-serif); }
+.gal__desc { font-size: 13.5px; line-height: 1.45; color: var(--text-secondary, var(--cmp-muted)); }
+.gal__by { font-size: 12.5px; color: var(--text-secondary, var(--cmp-muted)); }
+.cmp-app .gal__add { margin-top: auto; padding: 7px 18px; border-radius: 999px; background: var(--cmp-accent); color: #fff; font-size: 14px; font-weight: 600; }
+.cmp-app[data-night] .gal__add { color: #1b1210; }
+.gal__community { display: flex; flex-direction: column; gap: 4px; margin-top: 26px; padding: 16px 18px; border-radius: 20px; border: 1.5px dashed color-mix(in srgb, var(--cmp-ink) 16%, transparent); }
+.gal__community b { font: 600 17px/1.2 var(--cmp-serif); }
+.gal__community span { font-size: 13.5px; line-height: 1.45; color: var(--text-secondary, var(--cmp-muted)); }

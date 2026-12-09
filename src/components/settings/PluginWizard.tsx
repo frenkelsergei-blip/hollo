@@ -154,7 +154,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       <ol className="pw-steps">
         <li>
           <h3><span>1</span> What should it do?</h3>
-          <TextArea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="In any language, e.g. show Premier League results and the table" aria-label="What the Space should do" dir="auto" />
+          <TextArea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="In any language, e.g. show Premier League results and the table" aria-label="What the app should do" dir="auto" />
           <div className="pw-examples">
             {EXAMPLES.map((x) => <button key={x} type="button" onClick={() => setWhat(x)}>{x}</button>)}
           </div>
@@ -163,7 +163,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
           <h3><span>2</span> What does it connect to?</h3>
           <Choice label="What it connects to" value={connects} onChange={setConnects} options={[
             { id: 'nothing', title: 'Nothing', hint: 'Only topics for Discover' },
-            { id: 'records', title: 'My own records', hint: 'A Space: a tracker, log or list you fill in' },
+            { id: 'records', title: 'My own records', hint: 'A tracker, log or list you fill in' },
             { id: 'web', title: 'A website or web API', hint: 'Like a sports or weather service' },
             { id: 'computer', title: 'Something on this computer', hint: 'An app or files; built as code' },
           ]} />
@@ -178,7 +178,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
             { id: 'yes', title: 'A design of its own', hint: 'A coding agent draws it to your words' },
           ] : [
             { id: 'no', title: 'No', hint: 'The chat and Discover are enough' },
-            { id: 'yes', title: 'Yes, a screen of its own', hint: 'Under Spaces, and you can pin it to the tabs' },
+            { id: 'yes', title: 'Yes, a screen of its own', hint: 'In My apps, and you can pin it to the tabs' },
           ]} />
           {screen === 'yes' && (
             <TextArea rows={3} value={look} onChange={(e) => setLook(e.target.value)} placeholder="How should it look? e.g. a table of the league on top, the next match as a big card, results below" aria-label="How the screen should look" dir="auto" />
@@ -214,7 +214,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
       {error && <Note tone="rose">{error}</Note>}
 
       {job && (
-        <Panel className="pw-build" title={running ? 'Building your Space' : jobId ? 'Your Space is ready' : 'Waiting for your review'} description={running ? 'It works in a folder of its own and changes nothing until you install what it made.' : 'Look at what it adds, then install it.'}>
+        <Panel className="pw-build" title={running ? 'Building your app' : jobId ? 'Your app is ready' : 'Waiting for your review'} description={running ? 'It works in a folder of its own and changes nothing until you install what it made.' : 'Look at what it adds, then install it.'}>
           <CodingJobCard job={job} tidy />
           {/* A plugin it made is reviewed and installed on the job card itself (CodingJobCard) */}
           {results && results.servers.length > 0 && (
@@ -227,7 +227,7 @@ export function PluginWizard({ state, phone, onInstalled, onNavigate, initial = 
             </Rows>
           )}
           {results && !results.plugins.length && !results.servers.length && !running && (
-            <Note tone="sand">The agent didn’t leave a Space this time. Add more detail above and build again.</Note>
+            <Note tone="sand">The agent didn’t leave an app this time. Add more detail above and build again.</Note>
           )}
           {results?.problems.map((p) => <Note key={p} tone="rose">{p}</Note>)}
           {serverNote && <Note tone="sage">{serverNote}{onNavigate && <> <button type="button" className="pm-link" onClick={() => onNavigate('connections')}>Open Connections</button></>}</Note>}
@@ -273,12 +273,12 @@ export function PluginFromFile({ onInstalled }: { onInstalled: (msg: string) => 
   };
   return (
     <>
-      <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add a plugin file someone shared</button>
+      <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add from a file someone shared</button>
       {window.hollo?.installExtensionFolder && (
         <button type="button" className="pm-link" onClick={() => void window.hollo!.installExtensionFolder!().then((r) => {
           if (r?.ok && r.text) open(r.text);
           else if (r && !r.canceled) setError(r.error || 'Could not read that folder.');
-        })}><FolderOpen {...ICs} /> or a plugin folder</button>
+        })}><FolderOpen {...ICs} /> or a folder</button>
       )}
       <input ref={ref} type="file" accept=".json,.hollo-plugin,.hollo-extension,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then(open); }} />
       {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
@@ -302,7 +302,7 @@ export function extensionBundleInfo(text: string): { name: string; version: stri
   try {
     const v = JSON.parse(text) as { holloExtension?: number; extension?: { id?: unknown; name?: unknown; version?: unknown } };
     if (v?.holloExtension !== 1 || !v.extension) return null;
-    return { name: String(v.extension.name || v.extension.id || 'This plugin'), version: String(v.extension.version || '') };
+    return { name: String(v.extension.name || v.extension.id || 'This app'), version: String(v.extension.version || '') };
   } catch {
     return null;
   }

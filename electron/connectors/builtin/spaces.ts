@@ -15,27 +15,27 @@ import { parseUserPlugin } from '../../engine/userPluginManifest';
  */
 export const spacesConnector: HolloConnector = {
   id: 'spaces',
-  name: 'Spaces',
+  name: 'Make an app',
   category: 'productivity',
   tier: 'core',
-  description: 'Make a Space from chat: a tracker, log or list of your own (runs, expenses, books, a shopping list) with its own screen. Its records stay on this computer.',
+  description: 'Make an app from chat: a tracker, log or list of your own (runs, expenses, books, a shopping list) with its own screen. Its records stay on this computer.',
   configSchema: [],
   actions: [
-    { name: 'create_space', permission: 'write', description: 'Make a new Space (a tracker, log or list the user keeps) with its own screen', paramsSchema: { request: 'string (what the user wants to keep track of, in their words)' } },
-    { name: 'update_space', permission: 'write', description: 'Change one of the user’s Spaces: add a field, a goal, a chart, rename it. Its records stay.', paramsSchema: { space: 'string (its name)', request: 'string (the change, in the user’s words)' } },
-    { name: 'list_spaces', permission: 'read', description: 'List the user’s Spaces' },
+    { name: 'create_space', permission: 'write', description: 'Make a new app (a tracker, log or list the user keeps) with its own screen. It shows in Apps → My apps.', paramsSchema: { request: 'string (what the user wants to keep track of, in their words)' } },
+    { name: 'update_space', permission: 'write', description: 'Change one of the apps the user built: add a field, a goal, a chart, rename it. Its records stay.', paramsSchema: { space: 'string (its name)', request: 'string (the change, in the user’s words)' } },
+    { name: 'list_spaces', permission: 'read', description: 'List the apps the user built (with records of their own)' },
   ],
   promptInstructions: () => {
     const mine = loadUserPlugins().plugins.filter((p) => p.data);
     return [
       '- connector="spaces", action="create_space", params={"request":"the user\'s words"} — When the user asks you to build, make or start a tracker, log, journal or list of their own ("build me a tracker for my runs", "תבנה לי מעקב הוצאות"). Not for reminders or for watching things on the web.',
-      mine.length ? `The user's Spaces: ${mine.map((p) => `"${p.name}" (connector data-${p.id})`).join(', ')}. To add to or read one, use its own connector, not create_space.` : '',
-      mine.length ? '- connector="spaces", action="update_space", params={"space":"its name","request":"the change"} — When the user wants to change a Space they have: add or rename a field, set or change a goal, add a chart or a list ("add heart rate to my runs", "make the weekly goal 30 km"). Not for adding entries.' : '',
+      mine.length ? `Apps the user built, with records of their own: ${mine.map((p) => `"${p.name}" (connector data-${p.id})`).join(', ')}. To add to or read one, use its own connector, not create_space.` : '',
+      mine.length ? '- connector="spaces", action="update_space", params={"space":"its name","request":"the change"} — When the user wants to change an app they built: add or rename a field, set or change a goal, add a chart or a list ("add heart rate to my runs", "make the weekly goal 30 km"). Not for adding entries.' : '',
     ].filter(Boolean);
   },
   async healthCheck() {
     const n = loadUserPlugins().plugins.filter((p) => p.data).length;
-    return { status: 'online', detail: n ? `${n} Spaces` : 'No Spaces yet' };
+    return { status: 'online', detail: n ? `${n} apps you built` : 'No apps built yet' };
   },
   async execute(action, params) {
     if (action === 'list_spaces') {

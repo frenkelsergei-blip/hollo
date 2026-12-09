@@ -743,25 +743,37 @@ function registerIpcHandlers(): void {
     return { ok: true, json: JSON.stringify(manifest, null, 2) };
   });
   // Install (from the wizard, a file, or the catalog), or save an edit of one you added (replace)
-  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string } = {}) => {
+  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean } = {}) => {
     let raw: unknown;
     try {
       raw = JSON.parse(String(json || ''));
     } catch {
       return { ok: false, error: 'That isn’t valid JSON.' };
     }
-    return installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
+    const res = installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
+    // Apps says where each app came from: one added from a file someone shared isn't "Built by you"
+    const id = res.ok ? res.id : undefined;
+    if (id && !opts.replace) {
+      getStore().updateState((d) => {
+        const from = new Set(d.pluginsFromFile || []);
+        if (opts.fromFile) from.add(id);
+        else from.delete(id);
+        d.pluginsFromFile = [...from];
+      });
+      broadcastState();
+    }
+    return res;
   });
-  // Share a Space as a plugin: its manifest and its screen in one file anyone can add (Plugins → Store →
-  // from a file). Its records and keys stay here.
+  // Share an app you built: its manifest and its screen in one file anyone can add (Apps → Gallery →
+  // Add from a file). Its records and keys stay here.
   handleIpc('orion:sharePlugin', async (_e, id: string) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
-    if (!p) return { ok: false, error: 'Only Spaces you made can be shared.' };
+    if (!p) return { ok: false, error: 'Only apps you built can be shared.' };
     const plugin = JSON.parse(fs.readFileSync(p.file, 'utf-8')) as { screen?: { file?: string } };
     let screen: string | undefined;
     const screenFile = plugin.screen?.file ? path.resolve(path.dirname(p.file), plugin.screen.file) : '';
     if (screenFile && screenFile.startsWith(path.dirname(p.file) + path.sep) && fs.existsSync(screenFile)) screen = fs.readFileSync(screenFile, 'utf-8');
-    const res = await dialog.showSaveDialog({ title: 'Share as a plugin', defaultPath: path.join(app.getPath('downloads'), `${id}.hollo-plugin.json`), filters: [{ name: 'Hollo plugin', extensions: ['json'] }] });
+    const res = await dialog.showSaveDialog({ title: 'Share an app', defaultPath: path.join(app.getPath('downloads'), `${id}.hollo-plugin.json`), filters: [{ name: 'Hollo app', extensions: ['json'] }] });
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };
     fs.writeFileSync(res.filePath, JSON.stringify({ holloPlugin: 1, plugin, ...(screen ? { screen } : {}) }, null, 2));
     shell.showItemInFolder(res.filePath);
@@ -773,7 +785,7 @@ function registerIpcHandlers(): void {
   });
   // Uninstall: the plugin's file goes to the Trash (so it can be put back); its settings and keys
   // stay unless you ticked "Also delete its data"
-  // A plugin with its own code, from one file (Plugins → Store → "Add a plugin file"): takes effect after a restart
+  // A plugin with its own code, from one file (Apps → Gallery → "Add from a file"): takes effect after a restart
   handleIpc('orion:installExtensionFile', (_e, text: string) => {
     try {
       const r = installExtensionBundle(String(text || ''));
@@ -821,6 +833,7 @@ function registerIpcHandlers(): void {
       const cid = pluginConnectorId(id);
       getStore().updateState((d) => {
         if (d.plugins) delete d.plugins[id];
+        d.pluginsFromFile = (d.pluginsFromFile || []).filter((x) => x !== id);
         delete d.connectorConfigs[cid];
         delete d.connectorEnabled[cid];
       });
@@ -3268,7 +3281,7 @@ app.whenReady().then(async () => {
     const ok = Boolean(built && (built.plugins.length || built.servers.length));
     holloNotification({
       title: ok ? 'Your plugin is ready' : 'The plugin build stopped',
-      body: ok ? 'Install it from its card in the chat, or in Plugins → Make your own.' : 'Open Plugins → Make your own to see what happened.',
+      body: ok ? 'Add it from its card in the chat, or in Apps → Make an app.' : 'Open Apps → Make an app to see what happened.',
       onClick: () => openMainWindow('plugins'),
     });
   });
