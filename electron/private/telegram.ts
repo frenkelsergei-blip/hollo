@@ -263,3 +263,64 @@ export const telegramSource: MessageSource = {
 export function telegramAccount(): string | undefined {
   return config().account || undefined;
 }
+
+// ---------- Photos and files people sent (Chat files plugin) ----------
+
+export interface TgMediaFound {
+  msgId: number;
+  at: number;
+  sender: string;
+  kind: 'photo' | 'video' | 'document';
+  name?: string;
+  size: number;
+  caption?: string;
+  mime?: string;
+}
+
+/** Photos, videos and files in one chat after `sinceMs`, newest first (nothing is downloaded) */
+export async function telegramMedia(chatId: string, sinceMs: number, limit = 60): Promise<TgMediaFound[]> {
+  const c = await getClient();
+  if (!c) return [];
+  if (!peers.has(chatId)) await telegramSource.readChats();
+  const peer = peers.get(chatId);
+  if (!peer) return [];
+  const out: TgMediaFound[] = [];
+  for (const filter of [new Api.InputMessagesFilterPhotoVideo(), new Api.InputMessagesFilterDocument()]) {
+    const msgs = await c.getMessages(peer.input, { limit, filter });
+    for (const m of msgs) {
+      if (!(m instanceof Api.Message) || m.out) continue;
+      const at = (m.date || 0) * 1000;
+      if (at <= sinceMs) continue;
+      const sender = peer.isChannel ? m.postAuthor || peer.title : ((m.sender as Api.User | undefined)?.firstName || (m.sender as Api.Channel | undefined)?.title || peer.title);
+      const caption = (m.message || '').trim() || undefined;
+      if (m.media instanceof Api.MessageMediaPhoto) {
+        const photo = m.media.photo instanceof Api.Photo ? m.media.photo : null;
+        const sizes = (photo?.sizes || []).map((s) => Number((s as { size?: number }).size || 0) || Math.max(0, ...(((s as { sizes?: number[] }).sizes) || [0])));
+        out.push({ msgId: m.id, at, sender, kind: 'photo', size: Math.max(0, ...sizes), caption, mime: 'image/jpeg' });
+      } else if (m.media instanceof Api.MessageMediaDocument && m.media.document instanceof Api.Document) {
+        const doc = m.media.document;
+        const fileAttr = doc.attributes.find((a) => a instanceof Api.DocumentAttributeFilename) as Api.DocumentAttributeFilename | undefined;
+        const isSticker = doc.attributes.some((a) => a instanceof Api.DocumentAttributeSticker || a instanceof Api.DocumentAttributeAnimated);
+        const isVoice = doc.attributes.some((a) => a instanceof Api.DocumentAttributeAudio && a.voice);
+        if (isSticker || isVoice) continue;
+        const kind = /^video\//.test(doc.mimeType) ? 'video' : /^image\//.test(doc.mimeType) ? 'photo' : 'document';
+        out.push({ msgId: m.id, at, sender, kind, name: fileAttr?.fileName, size: Number(doc.size?.toString() || 0), caption, mime: doc.mimeType });
+      }
+    }
+  }
+  const seen = new Set<number>();
+  return out.filter((x) => (seen.has(x.msgId) ? false : (seen.add(x.msgId), true))).sort((a, b) => b.at - a.at);
+}
+
+/** Download one message's photo or file to `file`. Only when you chose to keep it. */
+export async function telegramDownload(chatId: string, msgId: number, file: string): Promise<boolean> {
+  const c = await getClient();
+  if (!c) return false;
+  if (!peers.has(chatId)) await telegramSource.readChats();
+  const peer = peers.get(chatId);
+  if (!peer) return false;
+  const [m] = await c.getMessages(peer.input, { ids: [msgId] });
+  if (!(m instanceof Api.Message) || !m.media) return false;
+  const res = await c.downloadMedia(m, { outputFile: file });
+  return res !== undefined;
+}

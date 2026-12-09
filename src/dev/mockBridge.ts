@@ -141,6 +141,9 @@ export function installMockBridge(): void {
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
   (state as { setupCompletedAt?: number }).setupCompletedAt = wantsSetup ? undefined : Date.now();
   const hr = 3600_000;
+  // ?chatfiles=1 (or ?view=chatfiles): the Chat files plugin is added from the store
+  { const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+    if (q.has('chatfiles') || q.get('view') === 'chatfiles') state.pluginsAdded = [...(state.pluginsAdded || []), 'chat-files']; }
   state.privacy = state.privacy || { whatsappEnabled: true, telegramEnabled: true, pickChannels: [], pickInterests: '', replyNudgeHours: 3, importantChats: [], watchedGroups: ['g1@g.us'], notify: true, quietFrom: '22:30', quietTo: '07:30' };
   state.inbox = state.inbox || {
     whatsapp: { status: 'ok', detail: 'Reading 4 chats on this Mac (read-only)', checkedAt: Date.now() },
@@ -463,6 +466,9 @@ export function installMockBridge(): void {
       const removed = new Set(state.pluginsRemoved || []);
       if (installed) removed.delete(id); else removed.add(id);
       state.pluginsRemoved = [...removed];
+      const added = new Set(state.pluginsAdded || []);
+      if (installed) added.add(id); else added.delete(id);
+      state.pluginsAdded = [...added];
       if (installed) state.plugins = { ...(state.plugins || {}), [id]: true };
       changed();
       return state;
@@ -850,6 +856,51 @@ export function installMockBridge(): void {
     usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
       buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
     usageCsv: async () => usageCsv(sampleUsageEvents()),
+    // Chat files plugin: made-up items (?chatfiles=empty for nothing waiting)
+    chatFiles: async (op: string, arg?: unknown) => {
+      const now = Date.now();
+      const h = 3600000;
+      if (!state.chatFiles) {
+        const empty = new URLSearchParams(location.search).get('chatfiles') === 'empty';
+        const it = (source: string, chatId: string, chatName: string, msgId: number, ago: number, sender: string, kind: string, extra: Record<string, unknown> = {}) =>
+          ({ key: `${source}:${chatId}:${msgId}`, source, chatId, chatName, msgId, at: now - ago * h, sender, kind, size: 0, status: 'new', ...extra });
+        state.chatFiles = {
+          cursors: {},
+          lastScan: now - 2 * h,
+          items: empty ? [] : [
+            it('whatsapp', 'g1', 'Family', 11, 1, 'Maya', 'photo', { size: 2_400_000, caption: 'Grandma’s birthday', localFile: '/x.jpg' }),
+            it('whatsapp', 'g1', 'Family', 12, 1.1, 'Maya', 'photo', { size: 2_100_000, localFile: '/y.jpg' }),
+            it('whatsapp', 'g1', 'Family', 13, 3, 'Dad', 'document', { size: 380_000, name: 'Insurance renewal 2027.pdf' }),
+            it('telegram', 't1', 'Tom (landlord)', 5, 5, 'Tom', 'document', { size: 640_000, name: 'Rental contract signed.pdf' }),
+            it('telegram', 't2', 'Running club', 7, 20, 'Noa', 'photo', { size: 1_300_000, caption: 'Sunday route' }),
+            it('whatsapp', 'g2', 'School parents', 21, 30, 'Dana', 'document', { size: 120_000, name: 'Trip permission form.docx', localFile: '/z.docx' }),
+            { ...it('telegram', 't1', 'Tom (landlord)', 2, 70, 'Tom', 'document', { size: 210_000, name: 'Meter reading.pdf' }), status: 'kept', savedTo: '/Users/you/Hollo Chat Files/Telegram/Tom (landlord)/2026-12-06 Tom - Meter reading.pdf', decidedAt: now - 60 * h },
+          ],
+        };
+        state.connectorConfigs = { ...(state.connectorConfigs || {}), chat_files: state.connectorConfigs?.chat_files || {} };
+      }
+      const cfgRaw = (state.connectorConfigs?.chat_files || {}) as Record<string, any>;
+      const config = { autoScan: cfgRaw.autoScan !== false, everyHours: cfgRaw.everyHours || 3, kinds: cfgRaw.kinds || ['photo', 'document'], channels: Boolean(cfgRaw.channels), autoKeepDocuments: Boolean(cfgRaw.autoKeepDocuments) };
+      const view = (extra: Record<string, unknown> = {}) => ({ ...state.chatFiles, folder: '~/Hollo Chat Files', config, active: true, whatsappHere: new URLSearchParams(location.search).get('care') !== 'win', ...extra });
+      const pick = (k: string) => arg === 'all' || (Array.isArray(arg) && arg.includes(k));
+      if (op === 'keep' || op === 'skip') {
+        let n = 0;
+        state.chatFiles.items = state.chatFiles.items.map((i: any) => {
+          if (i.status !== 'new' || !pick(i.key)) return i;
+          if (op === 'keep' && i.source === 'whatsapp' && !i.localFile) return i;
+          n += 1;
+          return op === 'keep' ? { ...i, status: 'kept', savedTo: `/Users/you/Hollo Chat Files/${i.source === 'whatsapp' ? 'WhatsApp' : 'Telegram'}/${i.chatName}/${i.name || 'Photo.jpg'}`, decidedAt: now } : { ...i, status: 'skipped', decidedAt: now };
+        });
+        changed();
+        return view({ result: op === 'keep' ? `Kept ${n} in ~/Hollo Chat Files` : `Skipped ${n}.` });
+      }
+      if (op === 'setConfig' && arg && typeof arg === 'object') {
+        state.connectorConfigs.chat_files = { ...cfgRaw, ...(arg as object) };
+        return (await (api as any).chatFiles('state'));
+      }
+      if (op === 'thumb') return null;
+      return view();
+    },
     // Computer care: a made-up Mac (?care=win for a PC)
     care: async (op: string) => {
       const win = new URLSearchParams(location.search).get('care') === 'win';

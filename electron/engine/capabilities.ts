@@ -115,6 +115,7 @@ const ACTION_PERMISSIONS: Record<string, string> = {
   'projects.remove_worktree': 'code.run',
   'helpers.give_code_task': 'code.run',
   'meetings.start_recording': 'microphone',
+  'chat_files.*': 'messages.read',
   'mac_system.read_mail': 'messages.read',
   'microsoft365.read_mail': 'messages.read',
   'google_workspace.search_gmail': 'messages.read',

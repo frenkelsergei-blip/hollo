@@ -350,6 +350,15 @@ The **Plugins** page (More → Plugins) has two tabs:
   in Discover"). An installed plugin is never listed here. More arrive from the community. **Add a
   plugin from a file** takes one someone shared with you.
 
+Some plugins come with Hollo but wait in the Store until you add them. **Chat files** is one:
+it finds the photos and documents people send you on WhatsApp and Telegram and asks about each
+one. **Keep** copies it to a folder on your computer (`~/Hollo Chat Files` by default, then by app
+and chat); **Skip** leaves it in the chat. It looks every few hours on its own and tells you once
+what came; you can also ask in chat ("keep the PDF Tom sent"). Telegram works on Mac and Windows.
+WhatsApp works on a Mac, from WhatsApp for Mac: only files it already downloaded can be kept, so
+open the chat there first if Hollo says a file is still only on your phone. Nothing is copied
+until you choose, unless you turn on "Keep documents without asking".
+
 Plugins can also live in a folder on your computer (`~/.hollo/extensions`): that's how features that
 are yours alone, like a family calendar of your own, stay installed through updates. See [PLUGINS.md](PLUGINS.md).
 

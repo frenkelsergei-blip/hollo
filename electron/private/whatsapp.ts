@@ -210,3 +210,73 @@ export const whatsappSource: MessageSource = {
     return readMessages(chatId, opts);
   },
 };
+
+// ---------- Photos and files people sent (Chat files plugin) ----------
+
+export interface WaMediaFound {
+  pk: number;
+  chatId: string;
+  at: number;
+  sender: string;
+  kind: 'photo' | 'video' | 'document';
+  name?: string;
+  size: number;
+  caption?: string;
+  /** Where WhatsApp for Mac keeps the file, when it downloaded it to this Mac */
+  file?: string;
+}
+
+/** WhatsApp for Mac keeps media under Message/ in its group folder; older versions at the root */
+export function whatsappMediaFile(rel: string | null | undefined): string | undefined {
+  if (!rel) return undefined;
+  const clean = rel.replace(/^\/+/, '');
+  if (clean.split('/').includes('..')) return undefined;
+  for (const base of [path.join(CONTAINER, 'Message'), CONTAINER]) {
+    const full = path.join(base, clean);
+    if (fs.existsSync(full)) return full;
+  }
+  return undefined;
+}
+
+/** Photos, videos and documents others sent in these chats after `sinceMs`, newest first */
+export function whatsappMedia(chatIds: string[], sinceMs: number, limit = 300): WaMediaFound[] {
+  if (!chatIds.length) return [];
+  return withDb((db, cols) => {
+    const m = cols('ZWAMESSAGE');
+    const media = cols('ZWAMEDIAITEM');
+    if (!m.has('ZMEDIAITEM') || !media.has('ZMEDIALOCALPATH')) return [];
+    const g = cols('ZWAGROUPMEMBER');
+    const memberName = m.has('ZGROUPMEMBER') && g.has('ZCONTACTNAME')
+      ? `(SELECT COALESCE(NULLIF(gm.ZCONTACTNAME, ''), gm.ZMEMBERJID) FROM ZWAGROUPMEMBER gm WHERE gm.Z_PK = m.ZGROUPMEMBER)`
+      : 'NULL';
+    const since = sinceMs ? sinceMs / 1000 - APPLE_EPOCH : 0;
+    const rows = db
+      .prepare(
+        `SELECT m.Z_PK AS pk, m.ZMESSAGEDATE AS d, COALESCE(m.ZMESSAGETYPE, 0) AS type, s.ZCONTACTJID AS jid, s.ZPARTNERNAME AS partner,
+                i.ZMEDIALOCALPATH AS rel, ${media.has('ZFILESIZE') ? 'i.ZFILESIZE' : '0'} AS size, ${media.has('ZTITLE') ? 'i.ZTITLE' : 'NULL'} AS title,
+                ${memberName} AS member
+         FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+         WHERE COALESCE(m.ZISFROMME, 0) = 0 AND m.ZMESSAGETYPE IN (1, 2, 8) AND m.ZMESSAGEDATE > ?
+           AND s.ZCONTACTJID IN (${chatIds.map(() => '?').join(',')})
+         ORDER BY m.ZMESSAGEDATE DESC LIMIT ?`
+      )
+      .all(since, ...chatIds, limit) as Array<{ pk: number; d: number; type: number; jid: string; partner: string | null; rel: string | null; size: number | null; title: string | null; member: string | null }>;
+    return rows.map((r) => {
+      const kind = r.type === 1 ? 'photo' as const : r.type === 2 ? 'video' as const : 'document' as const;
+      const partner = (r.partner || '').trim() || r.jid.split('@')[0];
+      const file = whatsappMediaFile(r.rel);
+      return {
+        pk: r.pk,
+        chatId: r.jid,
+        at: toMs(r.d),
+        sender: r.jid.endsWith('@g.us') ? (r.member || 'Someone').split('@')[0] : partner,
+        kind,
+        // A document's title is its file name; a photo's title is its caption
+        ...(kind === 'document' && r.title ? { name: r.title } : {}),
+        ...(kind !== 'document' && r.title?.trim() ? { caption: r.title.trim() } : {}),
+        size: Number(r.size) || 0,
+        ...(file ? { file } : {}),
+      };
+    });
+  });
+}
