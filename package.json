@@ -58,7 +58,7 @@
     "lucide-react": "^0.511.0",
     "mammoth": "^1.13.1",
     "msedge-tts": "^2.1.1",
-    "nodemailer": "^7.0.3",
+    "nodemailer": "^10.6.5",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -71,14 +71,14 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.6",
     "@types/node": "^22.15.17",
-    "@types/nodemailer": "^6.4.17",
+    "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.4",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.4.1",
     "concurrently": "^9.1.2",
-    "electron": "^35.3.0",
+    "electron": "^45.6.2",
     "electron-builder": "^26.18.0",
     "tailwindcss": "^4.1.6",
     "typescript": "^5.8.3",
@@ -156,5 +156,11 @@
   },
   "bugs": {
     "url": "https://github.com/frenkelsergei-blip/hollo/issues"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    }
   }
 }

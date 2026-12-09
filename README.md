@@ -85,7 +85,7 @@ private and offline. Cloud keys can be added later in **Settings → AI models**
 
 ### Platforms
 
-Hollo runs on **macOS** and **Windows** (Linux works for most features). A few things depend on
+Hollo runs on **macOS 13 (Ventura) or later** and **64-bit Windows 10/11** (Linux works for most features). A few things depend on
 the operating system and are hidden where they can't work:
 
 | Feature | macOS | Windows |
