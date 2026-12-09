@@ -1,4 +1,5 @@
 import { resolvePermission } from '../engine/permissions';
+import { gateAction, refusalText } from '../engine/capabilities';
 import { addLogEntry, shouldLog } from '../engine/actionLog';
 import { isMac } from '../platform';
 import { pluginBlockingAction } from '../engine/plugins';
@@ -200,6 +201,12 @@ export async function executeConnectorAction(
     return { ok: false, summary: 'Mac Local Hub is disabled in Hollo settings.', data: { status: 'disabled' } };
   }
   const config = state.connectorConfigs[connectorId] || {};
+  // Settings → Features / Permissions: the same check for chat, routines, helpers, plugin screens and the phone
+  const level = connectorId.startsWith('mcp:') ? resolvePermission(connectorId, action) : resolvePermission(connectorId, action, entry.connector.actions.find((a) => a.name === action)?.permission);
+  const gate = gateAction(state.capabilities, connectorId, action, level);
+  if (gate.verdict === 'refuse') {
+    return { ok: false, summary: refusalText(gate), data: { status: 'not_allowed', setting: gate.setting } };
+  }
   const permission = connectorId.startsWith('mcp:') ? resolvePermission(connectorId, action) : resolvePermission(connectorId, action, entry.connector.actions.find((a) => a.name === action)?.permission);
   if (!shouldLog(connectorId, action, permission)) return entry.connector.execute(action, params, config);
   let result: ConnectorActionResult;

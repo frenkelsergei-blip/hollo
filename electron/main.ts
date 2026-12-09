@@ -142,6 +142,7 @@ import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts 
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
+import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -895,6 +896,16 @@ function registerIpcHandlers(): void {
 
   handleIpc('orion:macInfo', () => getMacInfo());
 
+  // Settings → Features and Permissions (engine/capabilities.ts). Not callable from the phone (phoneAccess.ts).
+  handleIpc('orion:updateCapabilities', (_e, next: CapabilitySettings) => {
+    const clean = cleanCapabilities(next);
+    getStore().updateState((d) => {
+      d.capabilities = clean;
+    });
+    broadcastState();
+    return getStore().getState().capabilities || {};
+  });
+
   handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
     getStore().updateState((d) => {
       d.appearance = { ...d.appearance, ...patch };
@@ -1217,7 +1228,7 @@ function registerIpcHandlers(): void {
   // ---------- "Hey Hollo" (desktop window only: the phone has its own assistant button) ----------
   handleIpc('orion:wake:start', () => {
     const state = getStore().getState();
-    if (!state.voice.wakeWord) return { ok: false, error: 'off' };
+    if (!state.voice.wakeWord || featureMode(state.capabilities, 'voice') === 'off') return { ok: false, error: 'off' };
     return startWakeWord(wakePhrases(state.voice.wakePhrase, assistantNameOf(state)), state.voice.wakeSensitivity || 'normal');
   });
   handleIpc('orion:wake:reset', () => resetWakeWord());
@@ -2976,6 +2987,14 @@ app.whenReady().then(async () => {
     telegram: (text) => notifyOwner(text),
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
+  // Screens hidden in the old Settings → Navigation become Hidden in Settings → Features
+  getStore().updateState((d) => {
+    const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
+    if (moved) {
+      d.capabilities = moved.capabilities;
+      d.appearance = { ...d.appearance, hiddenNavigation: moved.hidden };
+    }
+  });
   startScheduler((rule, output) => {
     broadcastState();
     const brief = isMorningBriefRule(rule);

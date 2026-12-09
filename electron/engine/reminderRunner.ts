@@ -1,6 +1,7 @@
 import type { ChatMessage, HolloAppState, Reminder } from '../types';
 import { getStore } from '../store';
 import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminderParams, repliedText } from './reminders';
+import { featureMode } from './capabilities';
 
 /**
  * Keeps reminders and delivers them: a message in the chat it was set in (with a card), and through
@@ -139,6 +140,8 @@ export async function settleReplied(now = Date.now()): Promise<Reminder[]> {
 }
 
 async function tick(): Promise<void> {
+  // Settings → Features → Reminders off: nothing goes off until it is back on (then late ones catch up)
+  if (featureMode(getStore().getState().capabilities, 'reminders') === 'off') return;
   await settleReplied();
   deliverDue();
 }

@@ -9,11 +9,11 @@
  *             off     doesn't run in the background, has no screen, and its chat tools refuse
  *
  *  permission allow   just does it (still asks when the request came from the phone or after reading
- *                     text someone else wrote: see permissions.ts)
+ *                     text someone else wrote, so a web page can't send or delete in your name)
  *             ask     always shows you what it will do and waits for your OK
  *             never   refuses, in chat too, and the model is told it is off and where to turn it on
  */
-import type { ActionPermission } from './permissions';
+import { type ActionContext, type ActionPermission, permissionNeedsConfirmation } from './permissions';
 
 export type FeatureMode = 'on' | 'hidden' | 'off';
 export type PermissionMode = 'allow' | 'ask' | 'never';
@@ -38,8 +38,9 @@ export interface PermissionDef {
   detail: string;
   group: 'computer' | 'people' | 'apps' | 'outside';
   default: PermissionMode;
-  /** 'allow' is not offered: something that speaks for you or can't be undone always asks at least */
-  noAllow?: boolean;
+  /** Speaks for you or can't be undone: Allow is offered, with a warning, and still asks when the
+   *  request came from the phone or after Hollo read text someone else wrote */
+  risky?: boolean;
 }
 
 export const FEATURES: FeatureDef[] = [
@@ -55,6 +56,7 @@ export const FEATURES: FeatureDef[] = [
   { id: 'files', label: 'Files', detail: 'Find your files from chat.', screens: [], connectors: ['files'], group: 'yours', canTurnOff: true },
   { id: 'computer', label: 'Computer care', detail: 'Disk space, cleanup and installed apps.', screens: ['computer'], connectors: ['computer'], group: 'yours', canTurnOff: true },
   { id: 'voice', label: 'Voice', detail: 'Hollo speaks its replies, and listens for "Hey Hollo".', screens: [], group: 'app', canTurnOff: true },
+  { id: 'connections', label: 'Connections', detail: 'The accounts and apps Hollo reads from.', screens: ['connections'], group: 'app' },
   { id: 'chats', label: 'Chats', detail: 'Your past conversations.', screens: ['conversations'], group: 'app' },
   { id: 'usage', label: 'Usage', detail: 'Which models did what, and what Hollo did for you.', screens: ['usage'], group: 'app' },
   { id: 'help', label: 'Help', detail: 'How things work, and "Ask Hollo how".', screens: ['help'], group: 'app' },
@@ -63,14 +65,14 @@ export const FEATURES: FeatureDef[] = [
 export const PERMISSIONS: PermissionDef[] = [
   // On this computer
   { id: 'files.read', label: 'Look into your files', detail: 'Search your files and read one when you ask. Only local AI sees what is inside.', group: 'computer', default: 'allow' },
-  { id: 'files.delete', label: 'Delete files and apps', detail: 'Move files to the Trash, clean up caches, remove apps.', group: 'computer', default: 'ask', noAllow: true },
+  { id: 'files.delete', label: 'Delete files and apps', detail: 'Move files to the Trash, clean up caches, remove apps.', group: 'computer', default: 'ask', risky: true },
   { id: 'apps.control', label: 'Open apps and control the computer', detail: 'Open apps and links, volume, music, clipboard.', group: 'computer', default: 'allow' },
-  { id: 'shortcuts.run', label: 'Run Shortcuts and scripts', detail: 'Run your Shortcuts and other automations on this computer.', group: 'computer', default: 'ask', noAllow: true },
+  { id: 'shortcuts.run', label: 'Run Shortcuts and scripts', detail: 'Run your Shortcuts and other automations on this computer.', group: 'computer', default: 'ask', risky: true },
   { id: 'code.run', label: 'Run coding agents', detail: 'Start Claude Code, Codex and others on your projects.', group: 'computer', default: 'ask' },
   { id: 'microphone', label: 'Use the microphone', detail: 'Record meetings and calls.', group: 'computer', default: 'ask' },
   // People
   { id: 'messages.read', label: 'Read your messages', detail: 'WhatsApp, Telegram and email, read on this computer.', group: 'people', default: 'allow' },
-  { id: 'messages.send', label: 'Send messages for you', detail: 'WhatsApp, Telegram and email in your name.', group: 'people', default: 'ask', noAllow: true },
+  { id: 'messages.send', label: 'Send messages for you', detail: 'WhatsApp, Telegram and email in your name.', group: 'people', default: 'ask', risky: true },
   { id: 'contacts.read', label: 'Look up your contacts', detail: 'Find a phone number or email by name.', group: 'people', default: 'allow' },
   // Your apps
   { id: 'calendar.read', label: 'See your calendar', detail: 'Apple Calendar, Outlook, Google.', group: 'apps', default: 'allow' },
@@ -80,7 +82,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { id: 'memory.write', label: 'Remember things about you', detail: 'Save, change or forget facts in Memory.', group: 'apps', default: 'allow' },
   // Outside
   { id: 'web', label: 'Search the web', detail: 'Search and read web pages.', group: 'outside', default: 'allow' },
-  { id: 'plugins.third_party', label: 'Plugins made by others', detail: 'Actions from plugins, MCP servers and webhooks you added.', group: 'outside', default: 'ask', noAllow: true },
+  { id: 'plugins.third_party', label: 'Plugins made by others', detail: 'Actions from plugins, MCP servers and webhooks you added.', group: 'outside', default: 'ask', risky: true },
 ];
 
 const FEATURE_BY_ID = new Map(FEATURES.map((f) => [f.id, f]));
@@ -171,8 +173,7 @@ export function featureMode(settings: CapabilitySettings | undefined, id: string
 
 export function permissionMode(settings: CapabilitySettings | undefined, id: string): PermissionMode {
   const def = PERMISSION_BY_ID.get(id);
-  const mode = settings?.permissions?.[id] ?? def?.default ?? 'ask';
-  return mode === 'allow' && def?.noAllow ? 'ask' : mode;
+  return settings?.permissions?.[id] ?? def?.default ?? 'ask';
 }
 
 export type Gate =
@@ -209,7 +210,7 @@ export function hiddenScreens(settings: CapabilitySettings | undefined, ownHidde
 export const PRESETS: Array<{ id: string; label: string; detail: string; permissions: Record<string, PermissionMode> }> = [
   { id: 'careful', label: 'Careful', detail: 'Hollo looks things up; anything that changes something asks first.', permissions: Object.fromEntries(PERMISSIONS.map((p) => [p.id, p.group === 'outside' && p.id === 'web' ? 'allow' : p.id.endsWith('.read') ? 'allow' : 'ask'])) },
   { id: 'balanced', label: 'Balanced', detail: 'The defaults: everyday things just happen, sending and deleting ask.', permissions: Object.fromEntries(PERMISSIONS.map((p) => [p.id, p.default])) },
-  { id: 'hands_free', label: 'Hands-free', detail: 'Everything that may run on its own does; sending and deleting still ask.', permissions: Object.fromEntries(PERMISSIONS.map((p) => [p.id, p.noAllow ? 'ask' : 'allow'])) },
+  { id: 'hands_free', label: 'Hands-free', detail: 'Everything that may run on its own does; sending and deleting still ask.', permissions: Object.fromEntries(PERMISSIONS.map((p) => [p.id, p.risky ? 'ask' : 'allow'])) },
 ];
 
 /** For the model's tool list: what it must not try, said so it can tell the user where to change it */
@@ -222,4 +223,59 @@ export function refusedForPrompt(settings: CapabilitySettings | undefined): stri
     never.length ? `Not allowed: ${never.join('; ')}.` : '',
   ].filter(Boolean);
   return `${parts.join(' ')} Don't offer or try these. If asked, say it is switched off and that the user can change it in Settings (Features or Permissions). Never turn a permission on yourself.`;
+}
+
+/**
+ * Does this action wait for your OK? Your choice first: Ask me always asks, Never is refused before
+ * it gets here. Allow skips the card, except when the request may not be yours (the phone, or after
+ * the model read web pages, feeds or MCP output). Actions under no permission keep the built-in rules.
+ */
+export function needsOk(settings: CapabilitySettings | undefined, connector: string, action: string, level: ActionPermission, ctx: ActionContext = {}): boolean {
+  const gate = gateAction(settings, connector, action, level);
+  if (gate.verdict === 'refuse') return false;
+  if (gate.verdict === 'ask') return true;
+  const id = permissionFor(connector, action, level);
+  if (!id || level === 'read') return permissionNeedsConfirmation(level, ctx);
+  return ctx.origin === 'phone' || Boolean(ctx.untrustedContent);
+}
+
+/** Connector actions the model must not be offered (Never, or their feature is off) */
+export function refusedActions(settings: CapabilitySettings | undefined, actions: Array<{ connector: string; action: string; level?: ActionPermission }>): Set<string> {
+  return new Set(actions.filter((a) => gateAction(settings, a.connector, a.action, a.level).verdict === 'refuse').map((a) => `${a.connector}.${a.action}`));
+}
+
+/** What the model and the user read when an action is refused */
+export function refusalText(gate: Extract<Gate, { verdict: 'refuse' }>): string {
+  return `${gate.reason} You can change this in ${gate.setting}.`;
+}
+
+/** Keeps only known ids and modes (what comes over IPC is not trusted to be tidy) */
+export function cleanCapabilities(input: unknown): CapabilitySettings {
+  const raw = (input && typeof input === 'object' ? input : {}) as CapabilitySettings;
+  const features: Record<string, FeatureMode> = {};
+  for (const [id, mode] of Object.entries(raw.features || {})) {
+    if (FEATURE_BY_ID.has(id) && (mode === 'on' || mode === 'hidden' || mode === 'off')) features[id] = mode;
+  }
+  const permissions: Record<string, PermissionMode> = {};
+  for (const [id, mode] of Object.entries(raw.permissions || {})) {
+    if (PERMISSION_BY_ID.has(id) && (mode === 'allow' || mode === 'ask' || mode === 'never')) permissions[id] = mode;
+  }
+  return { features, permissions };
+}
+
+/**
+ * Screens hidden before Features existed (appearance.hiddenNavigation) become that feature's Hidden,
+ * once: returns the new settings and what stays in the old list (plugin screens), or null if nothing moves.
+ */
+export function migrateHiddenNavigation(settings: CapabilitySettings | undefined, hidden: string[] | undefined): { capabilities: CapabilitySettings; hidden: string[] } | null {
+  if (!hidden?.length) return null;
+  const features = { ...(settings?.features || {}) };
+  const moved = new Set<string>();
+  for (const f of FEATURES) {
+    if (!f.screens.length || features[f.id] || !f.screens.every((v) => hidden.includes(v))) continue;
+    features[f.id] = 'hidden';
+    f.screens.forEach((v) => moved.add(v));
+  }
+  if (!moved.size) return null;
+  return { capabilities: { ...(settings || {}), features }, hidden: hidden.filter((v) => !moved.has(v)) };
 }

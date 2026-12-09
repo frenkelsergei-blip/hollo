@@ -16,6 +16,7 @@ import { assistantNameOf } from './persona';
 import { addNote, helperBadge, personaLines, reportLine, shouldReport } from './helpers';
 import { readChatsForHelper } from '../private/inbox';
 import { deepResearch, deepResearchAvailable, wantsDeepResearch } from './deepResearch';
+import { featureMode } from './capabilities';
 import {
   planInLanguage, planSystem, alertText, overLimit, applyCheck, expireWatches, fallbackPlan, isDue, judgeInput, judgeSystem, newWatch, parseEvery,
   parsePlan, parseVerdict, type Verdict, type WatchPlan,
@@ -356,7 +357,9 @@ export function startWatches(d: WatchDeps): void {
     // The one waiting longest goes first
     // A paused helper pauses its watches
     const paused = new Set((state.helpers || []).filter((h) => h.status !== 'active').map((h) => h.id));
-    const due = watchesOf(state).filter((w) => isDue(w, now) && !(w.helperId && paused.has(w.helperId))).sort((a, b) => (a.lastCheckedAt || 0) - (b.lastCheckedAt || 0))[0];
+    // Settings → Features: Watches off stops your watches, Helpers off stops the helpers' ones
+    const featureOff = (w: Watch) => featureMode(state.capabilities, w.helperId ? 'helpers' : 'watches') === 'off';
+    const due = watchesOf(state).filter((w) => isDue(w, now) && !(w.helperId && paused.has(w.helperId)) && !featureOff(w)).sort((a, b) => (a.lastCheckedAt || 0) - (b.lastCheckedAt || 0))[0];
     if (due) void checkWatch(due.id).catch((err) => console.warn('[Hollo watches]', due.title, err));
   };
   timer = setInterval(tick, 60_000);

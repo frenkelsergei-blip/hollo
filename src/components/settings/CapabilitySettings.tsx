@@ -93,7 +93,7 @@ const MODE_LABEL: Record<PermissionMode, string> = { allow: 'Allow', ask: 'Ask m
 export function PermissionsSettings({ state, onOpenActions }: { state: HolloAppState; onOpenActions?: () => void }) {
   const { caps, save, error } = useCapabilities(state);
   const current = Object.fromEntries(PERMISSIONS.map((p) => [p.id, permissionMode(caps, p.id)]));
-  const preset = PRESETS.find((p) => PERMISSIONS.every((d) => (p.permissions[d.id] === 'allow' && d.noAllow ? 'ask' : p.permissions[d.id]) === current[d.id]))?.id ?? 'custom';
+  const preset = PRESETS.find((p) => PERMISSIONS.every((d) => p.permissions[d.id] === current[d.id]))?.id ?? 'custom';
   return (
     <div className="st-stack">
       <Panel
@@ -120,11 +120,12 @@ export function PermissionsSettings({ state, onOpenActions }: { state: HolloAppS
           <Rows>
             {PERMISSIONS.filter((p) => p.group === g.id).map((p) => {
               const mode = permissionMode(caps, p.id);
-              const options = (['allow', 'ask', 'never'] as PermissionMode[])
-                .filter((m) => !(m === 'allow' && p.noAllow))
-                .map((m) => ({ id: m, label: MODE_LABEL[m] }));
+              const options = (['allow', 'ask', 'never'] as PermissionMode[]).map((m) => ({ id: m, label: MODE_LABEL[m] }));
+              const hint = p.risky && mode === 'allow'
+                ? `${p.detail} Without asking you, and it can't be taken back. Hollo still asks when the request came from your phone or from something it read.`
+                : p.detail;
               return (
-                <Row key={p.id} title={p.label} hint={p.noAllow ? `${p.detail} Always asks at least.` : p.detail} className={`cap-row cap-row--${mode}`}>
+                <Row key={p.id} title={p.label} hint={hint} className={`cap-row cap-row--${mode}`}>
                   {ON_PHONE ? (
                     <span className="cap-state">{MODE_LABEL[mode]}</span>
                   ) : (
