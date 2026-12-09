@@ -1090,6 +1090,8 @@ export interface TrackedPackage {
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
+  /** Name of the running app in macOS privacy lists (Hollo, or Electron from source) */
+  hostAppName?: string;
   englishTracker?: EnglishTracker;
   userName: string;
   /** What the user calls the assistant (absent = "Hollo"; the app itself stays "Hollo"). */
