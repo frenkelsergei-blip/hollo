@@ -62,3 +62,55 @@ test('a streamed reply that goes quiet gives up (so the next model is tried) ins
   delete process.env.HOLLO_STREAM_FIRST_MS;
   delete process.env.HOLLO_STREAM_IDLE_MS;
 });
+
+// ---- second live test (1.2.6 at 3853d17) ----
+
+test('an email is drafted or sent only to an address you typed or a tool found; example.com is made up', () => {
+  const r = require('../dist-electron/engine/recipients');
+  assert.deepEqual(r.emailsIn('write to Dani@Work.co.il and x@y.com'), ['dani@work.co.il', 'x@y.com']);
+  assert.deepEqual(r.emailsIn({ emails: ['a@b.io'] }), ['a@b.io']);
+  for (const a of ['dad@example.com', 'x@mail.example.org', 'a@foo.test', 'b@bar.invalid', 'you@yourdomain.com']) assert.equal(r.isReservedEmail(a), true, a);
+  assert.equal(r.isReservedEmail('dad@gmail.com'), false);
+  assert.equal(r.madeUpAddress(['dad@example.com'], new Set()), 'dad@example.com');
+  assert.equal(r.madeUpAddress(['dad@gmail.com'], new Set(['dad@gmail.com'])), null);
+  assert.equal(r.madeUpAddress(['Dad'], new Set()), null, 'a name is looked up, not judged here');
+  assert.match(r.madeUpNote('dad@example.com', false), /example address/);
+  assert.match(r.madeUpNote('dad@gmail.com', true), /לא מצאתי באנשי הקשר/);
+});
+
+test('the live case: "Email Dad…", the lookup found nothing, the model drafted to dad@example.com: stopped', () => {
+  const ax = require('../dist-electron/engine/actionExecutor');
+  ax.resetRecipientLookups('Email Dad that the test is at 22:00 tomorrow');
+  const made = ax.prepareActions([{ connector: 'mac_system', action: 'draft_email', params: { to: 'dad@example.com', subject: 'Test', body: 'The test is at 22:00 tomorrow' } }]);
+  assert.equal(made.ready.length, 0);
+  assert.match(made.notes[0], /example address/);
+  // a draft to a name looks the person up first
+  ax.resetRecipientLookups('Draft an email to Dani about lunch');
+  const named = ax.prepareActions([{ connector: 'mac_system', action: 'draft_email', params: { to: 'Dani', body: 'Lunch?' } }]);
+  assert.deepEqual(named.ready.map((a) => `${a.connector}.${a.action}`), process.platform === 'darwin' || process.platform === 'win32' ? ['mac_system.find_contact'] : []);
+  // the address the contact lookup returned is fine; one you typed is fine, even example.com
+  ax.resetRecipientLookups('Email Dad that the test is at 22:00 tomorrow');
+  ax.trustAddressesFrom([{ name: 'Dad', emails: ['dad@gmail.com'] }]);
+  assert.equal(ax.prepareActions([{ connector: 'email', action: 'send_email', params: { to: 'dad@gmail.com', subject: 'x', text: 'y' } }]).ready.length, 1);
+  ax.resetRecipientLookups('Draft an email to test@example.com with subject Hollo test');
+  assert.equal(ax.prepareActions([{ connector: 'mac_system', action: 'draft_email', params: { to: 'test@example.com', subject: 'Hollo test', body: 'x' } }]).ready.length, 1);
+  ax.resetRecipientLookups();
+});
+
+test('"I\'ve prepared that email draft" with no tool behind it is caught', () => {
+  const c = require('../dist-electron/engine/claims');
+  assert.equal(c.asksForAction('Draft an email to test@example.com with subject Hollo test'), true);
+  assert.equal(c.asksForAction('תכין טיוטה למייל לדני'), true);
+  assert.equal(c.asksForAction('What is the weather tomorrow?'), false);
+  for (const s of ["I've prepared that email draft for you.", 'The draft is ready.', 'I opened a new draft in Mail.', 'הכנתי את הטיוטה.', 'המייל מוכן לשליחה.', 'Done!']) assert.equal(c.claimsActionDone(s), true, s);
+  for (const s of ['Who should the email go to?', 'It will be sunny.', 'מה לכתוב במייל?']) assert.equal(c.claimsActionDone(s), false, s);
+  assert.match(c.notDoneText(false), /no tool ran/);
+});
+
+test('deadlines: a model try, the whole answer and a tool all stop in time', async () => {
+  const { withDeadline, DeadlineError, limits } = require('../dist-electron/engine/deadline');
+  await assert.rejects(withDeadline(new Promise(() => {}), 50, 'mac_system.read_file'), (e) => e instanceof DeadlineError && /mac_system.read_file took too long/.test(e.message));
+  assert.equal(await withDeadline(Promise.resolve(7), 50, 'x'), 7);
+  const l = limits();
+  assert.ok(l.attemptMs < l.answerMs && l.answerMs <= 10 * 60_000, 'nothing waits 15 minutes');
+});

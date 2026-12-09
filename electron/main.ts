@@ -120,6 +120,7 @@ import { cancelReminder, createReminder, startReminders, stopReminders } from '.
 import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
+import { asksForAction, claimsActionDone, notDoneText } from './engine/claims';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -2272,7 +2273,7 @@ function registerIpcHandlers(): void {
       // the connectors an extension marks private-safe may be touched, and those only after your OK
       const privateSafe = ['profile', 'messages', ...extensions().flatMap((x) => x.privateSafeConnectors || [])];
       const privateNeedsOk = (a: ParsedOrionAction) => isPrivate && !['profile', 'messages'].includes(a.connector) && !/^(get|list|read)/.test(a.action);
-      resetRecipientLookups();
+      resetRecipientLookups(userMsg.content);
       const { ready: preparedActions, notes: actionNotes } = prepareActions(
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );
@@ -2430,6 +2431,11 @@ function registerIpcHandlers(): void {
         finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
           ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
           : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
+      }
+
+      // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly
+      if (!reminderSet && !toolTrace.some((t) => t.status === 'ok') && !pendingActions.length && asksForAction(userMsg.content) && claimsActionDone(finalReplyText)) {
+        finalReplyText = notDoneText(/[\u0590-\u05FF]/.test(userMsg.content));
       }
 
       const assistantMsg: ChatMessage = {
