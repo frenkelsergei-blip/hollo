@@ -133,3 +133,59 @@ test('a past clock time on a repeat moves on instead of failing; until stops it;
   assert.equal(readReminderParams({ text: 'x', at: '08:00', repeat: 'once' }, NOW).repeat, undefined);
   assert.equal(firstAt({ every: 'week', days: [3] }, at(9, 8, 0), NOW.getTime()), at(9, 8, 0), 'Wednesday fits as is');
 });
+
+test('reminder requests are read in code: the live-test cases', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  const p = (s) => parseReminderIntent(s, NOW);
+  assert.deepEqual(p('Remind me half an hour before Arsenal vs Real Madrid (tomorrow at 22:00)'), { text: 'Arsenal vs Real Madrid', at: at(9, 21, 30), eventAt: at(9, 22, 0) });
+  assert.deepEqual(p('Remind me half an hour before the test tomorrow at 22:00'), { text: 'test', at: at(9, 21, 30), eventAt: at(9, 22, 0) });
+  assert.deepEqual(p('Remind me in 2 minutes to test'), { text: 'test', at: NOW.getTime() + 2 * 60000, eventAt: undefined });
+  assert.deepEqual(p('remind me at 23:39 today'), { text: 'Reminder', at: at(8, 23, 39), eventAt: undefined });
+  assert.deepEqual(p('Hollo, remind me to call mom tomorrow at 9am'), { text: 'call mom', at: at(9, 9, 0), eventAt: undefined });
+  assert.deepEqual(p('remind me at 7:15 to take the pills'), { text: 'take the pills', at: at(9, 7, 15), eventAt: undefined }, 'passed today: tomorrow');
+  assert.deepEqual(p('can you remind me in an hour and a half about the oven'), { text: 'oven', at: NOW.getTime() + 90 * 60000, eventAt: undefined });
+});
+
+test('Hebrew reminder requests', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  const p = (s) => parseReminderIntent(s, NOW);
+  assert.deepEqual(p('תזכיר לי חצי שעה לפני המשחק של ארסנל מחר ב-22:00'), { text: 'המשחק של ארסנל', at: at(9, 21, 30), eventAt: at(9, 22, 0) });
+  assert.deepEqual(p('תזכיר לי בעוד 10 דקות להוציא את הכביסה'), { text: 'להוציא את הכביסה', at: NOW.getTime() + 10 * 60000, eventAt: undefined });
+  assert.deepEqual(p('תזכיר לי מחר ב-9 להתקשר לאמא'), { text: 'להתקשר לאמא', at: at(9, 9, 0), eventAt: undefined });
+  assert.deepEqual(p('תזכירי לי בשעה 23:00 על הפגישה'), { text: 'הפגישה', at: at(8, 23, 0), eventAt: undefined });
+  assert.deepEqual(p('תזכיר לי בעוד שעתיים'), { text: 'תזכורת', at: NOW.getTime() + 120 * 60000, eventAt: undefined });
+});
+
+test('what is not a one-time reminder at a time is left to the model', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  for (const s of [
+    'remind me what we talked about yesterday',
+    'can you remind me how the router works',
+    'remind me every day at 8 to drink water',
+    'תזכיר לי כל יום ב-8 לשתות מים',
+    'תזכיר לי מה אמרנו על הטיסה',
+    'remind me in Hebrew',
+    'what time is the game tomorrow at 22:00',
+    'set a timer for 10 minutes',
+    'remind me half an hour before the game',
+  ]) assert.equal(parseReminderIntent(s, NOW), null, s);
+});
+
+test('a model that subtracted "minutes before" itself is corrected; a right one is kept', () => {
+  const { fixDoubleOffset, claimsReminderSet } = require('../dist-electron/engine/reminders');
+  const user = 'Remind me half an hour before the test tomorrow at 22:00';
+  assert.equal(fixDoubleOffset({ text: 't', at: '2026-12-09 21:30', minutesBefore: 30 }, user, NOW).at, at(9, 22, 0));
+  assert.equal(fixDoubleOffset({ text: 't', at: '2026-12-09 22:00', minutesBefore: 30 }, user, NOW).at, '2026-12-09 22:00');
+  assert.equal(fixDoubleOffset({ text: 't', at: '2026-12-09 21:30' }, user, NOW).at, '2026-12-09 21:30');
+  assert.equal(claimsReminderSet("Done. I'll remind you at 21:30."), true);
+  assert.equal(claimsReminderSet('בסדר, אזכיר לך מחר.'), true);
+  assert.equal(claimsReminderSet('The game starts at 22:00.'), false);
+});
+
+test('repeating requests are left to the model (it sets remind_at with repeat)', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  for (const s of ['תזכיר לי כל יום ראשון ב-20:00 לשים את הפח', 'תזכיר לי כל חודש ב-1 ב-9:00 לשלם שכירות', 'תזכיר לי בימי חול ב-7 לקחת ויטמין', 'remind me every Monday at 9 to send the report', 'remind me monthly at 9:00 to pay rent', 'תזכיר לי פעם בשבוע ב-10 להתקשר לסבתא']) {
+    assert.equal(parseReminderIntent(s, NOW), null, s);
+  }
+  assert.ok(parseReminderIntent('תזכיר לי מחר ב-9 להתקשר לרופא', NOW), 'one-time still read in code');
+});
