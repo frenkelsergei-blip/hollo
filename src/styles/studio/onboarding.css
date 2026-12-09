@@ -312,3 +312,21 @@ html[data-host='win32'] .ob-top, html[data-host='linux'] .ob-top { padding-right
 
 /* the 3D stage draws the lantern's floor pool inside its own box: fade the box's sides so it never shows an edge */
 .ob-setup[data-night] .ob-buddy__char { -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
+
+/* ---------- "What do you use?": service chips by group (chosen = fill, never a ring) ---------- */
+.ob-connect { display: grid; gap: 16px; }
+.ob-connect__group { display: grid; gap: 8px; }
+.ob-connect__label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.ob-connect__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-setup .ob-chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px; border-radius: 999px;
+  background: var(--ob-field); color: var(--text-primary); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+.ob-setup .ob-chip:hover { background: var(--ob-field-hover); }
+.ob-setup .ob-chip[aria-pressed="true"] { background: var(--ob-chosen); color: var(--ob-chosen-ink); }
+.ob-setup .ob-chip:focus { outline: none; }
+.ob-connect__next { display: grid; gap: 6px; padding: 10px 12px; border-radius: 14px; background: var(--ob-field); }
+.ob-connect__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.88rem; color: var(--text-secondary); }
+.ob-setup .ob-btn.ob-btn--sm { min-height: 34px; padding: 0 14px; font-size: 0.85rem; }
+.ob-connect__note { font-size: 0.82rem; line-height: 1.45; color: var(--text-muted); }

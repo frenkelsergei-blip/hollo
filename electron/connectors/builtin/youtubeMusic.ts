@@ -330,3 +330,18 @@ export async function playYouTubeMusic(query: string): Promise<YouTubeMusicResul
     playingRequest = false;
   }
 }
+
+/** Start one of the user's playlists (or an album) by its list id, e.g. "LM" for Liked music. */
+export async function playYouTubeMusicList(listId: string): Promise<ConnectorActionResult> {
+  if (!/^[\w-]{2,64}$/.test(listId)) return { ok: false, summary: 'That is not a YouTube Music playlist id.' };
+  try {
+    const win = player();
+    const url = new URL('/watch', ORIGIN);
+    url.searchParams.set('list', listId);
+    await openPage(win, url);
+    win.showInactive();
+    return { ok: true, summary: 'Playing the playlist in YouTube Music.' };
+  } catch (err) {
+    return { ok: false, summary: 'Could not start the playlist in YouTube Music', error: err instanceof Error ? err.message : String(err) };
+  }
+}

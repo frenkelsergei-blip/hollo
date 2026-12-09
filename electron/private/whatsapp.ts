@@ -16,6 +16,7 @@ import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 import { PrivateChatInfo } from '../types';
 import { MessageSource } from './source';
+import { hostAppName } from '../hostApp';
 
 const CONTAINER = path.join(os.homedir(), 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared');
 // ORION_WA_DB: tests point this at a sample database
@@ -47,7 +48,7 @@ export function whatsappAccess(): { status: WaAccess; detail: string } {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'EPERM' || code === 'EACCES') {
-      return { status: 'needs_access', detail: 'macOS is blocking access — give Hollo (“Electron”) Full Disk Access' };
+      return { status: 'needs_access', detail: hostAppName() === 'Hollo' ? 'macOS is blocking access — give Hollo Full Disk Access' : `macOS is blocking access — give Hollo (“${hostAppName()}”) Full Disk Access` };
     }
     if (code === 'ENOENT') return { status: 'error', detail: 'WhatsApp has no chats on this computer yet — open it and sign in' };
     return { status: 'error', detail: (err as Error).message };

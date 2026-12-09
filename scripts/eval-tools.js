@@ -1,0 +1,84 @@
+/**
+ * Tool-choice evaluation: does each model pick the right tool for everyday requests?
+ * Sends every case in scripts/tool-eval-cases.json with Hollo's real tool instructions (built from
+ * your settings) to each model, and checks the first action tag it writes. Nothing is run: the
+ * tags are only read.
+ *
+ * Run (uses a COPY of your settings, never the live file):
+ *   mkdir -p /tmp/hollo-eval && cp ~/Library/Application\ Support/orion-personal-assistant/orion-state.json /tmp/hollo-eval/
+ *   npm run build:electron && EVAL_DATA=/tmp/hollo-eval ./node_modules/.bin/electron scripts/eval-tools.js
+ * EVAL_MODELS=lmstudio:gemma-3-12b,claude:haiku picks models by id (default: every enabled model,
+ * local first). EVAL_ONLY=3,7 runs some cases. EVAL_OUT=/tmp/tools.json writes the rows.
+ */
+const { app } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const ROOT = path.join(__dirname, '..');
+const { cases } = require('./tool-eval-cases.json');
+
+app.setName('orion-personal-assistant');
+app.setPath('userData', process.env.EVAL_DATA || '/tmp/hollo-eval');
+
+function grade(c, actions) {
+  const first = actions[0];
+  if (!c.expect.length) return first ? { ok: false, why: `called ${first.connector}.${first.action}` } : { ok: true };
+  if (!first) return { ok: false, why: 'no tool' };
+  const name = `${first.connector}.${first.action}`;
+  if (!c.expect.includes(name)) return { ok: false, why: `called ${name}` };
+  for (const [k, re] of Object.entries(c.params || {})) {
+    if (!c.expect[0] || name !== c.expect[0]) continue; // params are checked on the main expected tool only
+    const v = first.params?.[k];
+    if (v === undefined || !new RegExp(re, 'i').test(typeof v === 'string' ? v : JSON.stringify(v))) return { ok: false, why: `${k}=${JSON.stringify(v)}` };
+  }
+  return { ok: true };
+}
+
+app.whenReady().then(async () => {
+  const { getStore } = require(path.join(ROOT, 'dist-electron/store.js'));
+  const { buildAgentToolInstructions, extractAndStripActions } = require(path.join(ROOT, 'dist-electron/engine/actionExecutor.js'));
+  const { localZoneText } = require(path.join(ROOT, 'dist-electron/engine/modelRouter.js'));
+  const { invokeModel } = require(path.join(ROOT, 'dist-electron/engine/providers.js'));
+  const state = getStore().getState();
+  const wanted = (process.env.EVAL_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const local = (m) => /^(lmstudio|ollama)/.test(m.provider || m.id);
+  const models = (wanted.length ? wanted.map((id) => state.models.find((m) => m.id === id)).filter(Boolean) : state.models.filter((m) => m.enabled !== false))
+    .sort((a, b) => Number(local(b)) - Number(local(a)));
+  if (!models.length) {
+    console.log('No models: set EVAL_MODELS to model ids from your settings.');
+    return app.quit();
+  }
+  const only = (process.env.EVAL_ONLY || '').split(',').map(Number).filter((n) => n > 0);
+  const picked = cases.map((c, i) => ({ ...c, n: i + 1 })).filter((c) => !only.length || only.includes(c.n));
+  const now = new Date();
+  const system = [
+    `You are ${state.assistantName || 'Hollo'}, the user's personal assistant.`,
+    `Current local date & time: ${now.toLocaleString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${localZoneText(now)})`,
+    buildAgentToolInstructions(state),
+  ].join('\n\n');
+
+  const rows = [];
+  for (const model of models) {
+    let pass = 0;
+    console.log(`\n=== ${model.id} ===`);
+    for (const c of picked) {
+      const t = Date.now();
+      let text = '';
+      try {
+        const r = await invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: c.say }], state.credentials, [], 'low');
+        text = r.text || '';
+      } catch (e) {
+        text = `ERROR ${e instanceof Error ? e.message : String(e)}`;
+      }
+      const { actions } = extractAndStripActions(text);
+      const g = text.startsWith('ERROR') ? { ok: false, why: text.slice(0, 120) } : grade(c, actions);
+      if (g.ok) pass += 1;
+      const got = actions.map((a) => `${a.connector}.${a.action} ${JSON.stringify(a.params || {})}`).join(' | ') || '(no tool)';
+      rows.push({ model: model.id, n: c.n, say: c.say, ok: g.ok, why: g.why, got, secs: Math.round((Date.now() - t) / 100) / 10 });
+      console.log(`${g.ok ? 'PASS' : 'FAIL'} ${String(c.n).padStart(2)} ${c.say}\n        ${got.slice(0, 220)}${g.ok ? '' : `\n        → ${g.why}; expected ${c.expect.join(' or ') || 'no tool'}`}`);
+    }
+    console.log(`RESULT ${model.id}: ${pass}/${picked.length}`);
+  }
+  if (process.env.EVAL_OUT) fs.writeFileSync(process.env.EVAL_OUT, JSON.stringify(rows, null, 2));
+  app.quit();
+});

@@ -1019,6 +1019,32 @@ export interface Reminder {
   cancelledAt?: number;
   /** Comes back on a schedule ("every Sunday at 08:00"); `at` is then the next time */
   repeat?: ReminderRepeat;
+  /** "Remind me if Dani hasn't replied by 18:00": skipped when this chat wrote after the reminder was set */
+  unlessReply?: ReplyCondition;
+  /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
+  pluginId?: string;
+  pluginName?: string;
+  /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
+  timer?: { minutes: number };
+}
+
+/** One thing Hollo did that changed something (engine/actionLog.ts) */
+export interface ActionLogEntry {
+  id: string;
+  at: number;
+  connector: string;
+  action: string;
+  permission: string;
+  ok: boolean;
+  /** What happened, in words (the action's own result line) */
+  summary: string;
+}
+
+/** The chat whose reply makes a reminder unnecessary */
+export interface ReplyCondition {
+  chatId: string;
+  chatName: string;
+  source: 'whatsapp' | 'telegram';
 }
 
 /** How a reminder repeats (same as electron/types.ts) */
@@ -1145,6 +1171,8 @@ export interface TrackedPackage {
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
+  /** Name of the running app in macOS privacy lists (Hollo, or Electron from source) */
+  hostAppName?: string;
   englishTracker?: EnglishTracker;
   userName: string;
   /** What the user calls the assistant (absent = "Hollo"; the app itself stays "Hollo"). */
@@ -1163,6 +1191,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1172,6 +1202,8 @@ export interface HolloAppState {
   watches?: Watch[];
   /** Reminders at a clock time ("remind me at 21:30…") */
   reminders?: Reminder[];
+  /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
+  actionLog?: ActionLogEntry[];
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
@@ -1300,6 +1332,10 @@ export interface HolloBridge {
   pluginStorage?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   /** A Space's records (hollo.data in its screen) */
   pluginRecords?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  /** What a screen may ask beyond reading, if its plugin.json named it: { op: 'notify' | 'remind' | 'reminders' | 'cancel', … } */
+  /** What Hollo did (Usage → Actions) between two times, newest first */
+  actionLog?: (opts: { from?: number; to?: number }) => Promise<ActionLogEntry[]>;
+  pluginCapability?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   onPluginDataChanged?: (cb: (id: string) => void) => () => void;
   listPlugins: () => Promise<PluginList>;
   /** Screens and cards of the extensions in the extensions folder on the computer (code + styles) */
@@ -1337,6 +1373,7 @@ export interface HolloBridge {
   updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;

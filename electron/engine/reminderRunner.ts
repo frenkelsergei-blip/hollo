@@ -1,6 +1,7 @@
 import type { ChatMessage, HolloAppState, Reminder } from '../types';
 import { getStore } from '../store';
-import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminderParams } from './reminders';
+import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminderParams, repliedText } from './reminders';
+import { featureMode } from './capabilities';
 
 /**
  * Keeps reminders and delivers them: a message in the chat it was set in (with a card), and through
@@ -10,15 +11,17 @@ import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminde
 export interface ReminderDeps {
   onChange: () => void;
   onDue: (reminder: Reminder, text: string) => void;
+  /** "Unless they reply" reminders: did that chat write since the reminder was set? null = can't tell */
+  checkReply?: (reminder: Reminder) => Promise<boolean | null>;
 }
 
 let deps: ReminderDeps | null = null;
 let timer: NodeJS.Timeout | null = null;
 
-export function createReminder(params: Record<string, unknown>, conversationId?: string): Reminder | { error: string } {
+export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer'] } = {}): Reminder | { error: string } {
   const req = readReminderParams(params, new Date());
   if ('error' in req) return req;
-  const r = newReminder(req, { conversationId });
+  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin, timer: opts.timer });
   getStore().updateState((d) => {
     d.reminders = [...pruneReminders(d.reminders, Date.now()), r];
   });
@@ -50,8 +53,9 @@ function targetConversation(d: HolloAppState, r: Reminder) {
 }
 
 /** Delivers everything that is due (also what came due while the app was closed). */
-export function deliverDue(now = Date.now()): Reminder[] {
-  const due = dueReminders(getStore().getState().reminders, now);
+export function deliverDue(now = Date.now(), opts: { waitForReplyChecks?: boolean } = {}): Reminder[] {
+  // At start, "unless they reply" ones wait for their check (async), the rest come at once
+  const due = dueReminders(getStore().getState().reminders, now).filter((r) => !(opts.waitForReplyChecks && r.unlessReply && deps?.checkReply));
   if (!due.length) return [];
   const delivered: Array<{ r: Reminder; text: string }> = [];
   getStore().updateState((d) => {
@@ -80,7 +84,7 @@ export function deliverDue(now = Date.now()): Reminder[] {
         role: 'assistant',
         timestamp: now,
         // The card shows what and when; the message says it's time (and why it's late, if it is)
-        content: [r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰', ...text.split('\n').slice(1)].join('\n'),
+        content: [`${r.timer ? (r.lang === 'he' ? 'הטיימר נגמר ⏲' : 'Time’s up ⏲') : r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰'}${r.pluginName ? ` (${r.pluginName})` : ''}`, ...text.split('\n').slice(1)].join('\n'),
         reminder: { id: r.id, text: r.text, at: firedFor.at, eventAt: firedFor.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'due' },
       };
       conv.messages.push(msg);
@@ -100,6 +104,48 @@ export function deliverDue(now = Date.now()): Reminder[] {
   return delivered.map((x) => x.r);
 }
 
+/**
+ * Before delivering: an "unless they reply" reminder whose chat did write is closed with a quiet line
+ * in the chat (no notification). When the chat can't be read, the reminder comes as usual.
+ */
+export async function settleReplied(now = Date.now()): Promise<Reminder[]> {
+  const check = deps?.checkReply;
+  if (!check) return [];
+  const waiting = dueReminders(getStore().getState().reminders, now).filter((r) => r.unlessReply);
+  const replied: Reminder[] = [];
+  for (const r of waiting) {
+    let answer: boolean | null = null;
+    try {
+      answer = await check(r);
+    } catch (err) {
+      console.warn('[Hollo reminders] reply check:', err);
+    }
+    if (answer === true) replied.push(r);
+  }
+  if (!replied.length) return [];
+  getStore().updateState((d) => {
+    for (const item of replied) {
+      const r = (d.reminders || []).find((x) => x.id === item.id);
+      if (!r || r.status !== 'scheduled') continue;
+      r.status = 'done';
+      r.firedAt = now;
+      const conv = targetConversation(d, r);
+      if (!conv) continue;
+      conv.messages.push({ id: `msg-reminder-${crypto.randomUUID()}`, role: 'assistant', timestamp: now, content: repliedText(r) });
+      conv.updatedAt = now;
+    }
+  });
+  deps?.onChange();
+  return replied;
+}
+
+async function tick(): Promise<void> {
+  // Settings → Features → Reminders off: nothing goes off until it is back on (then late ones catch up)
+  if (featureMode(getStore().getState().capabilities, 'reminders') === 'off') return;
+  await settleReplied();
+  deliverDue();
+}
+
 /** Wakes at the next reminder (at most a minute away, so a sleeping computer catches up soon after). */
 function schedule(): void {
   if (!deps) return;
@@ -108,16 +154,15 @@ function schedule(): void {
   const wait = Math.max(500, Math.min(60_000, next - Date.now()));
   timer = setTimeout(() => {
     timer = null;
-    deliverDue();
-    schedule();
+    void tick().finally(schedule);
   }, wait);
 }
 
 export function startReminders(d: ReminderDeps): void {
   deps = d;
   // What came due while the app was closed is delivered now
-  deliverDue();
-  schedule();
+  deliverDue(Date.now(), { waitForReplyChecks: true });
+  void tick().finally(schedule);
 }
 
 export function stopReminders(): void {

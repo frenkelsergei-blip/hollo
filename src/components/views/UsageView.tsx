@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Cloud, Download, GitBranch, Laptop, LayoutDashboard, Loader2, Server, Sparkles } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Cloud, Download, GitBranch, Laptop, LayoutDashboard, ListChecks, Loader2, Server, Sparkles } from 'lucide-react';
 import type { UsageRange, UsageReport, UsageSlice, UsageSource, UsageTotals } from '../../../electron/engine/usageStats';
 import { Page } from '../ui';
+import type { ActionLogEntry } from '../../types/hollo';
 import '../../styles/usage.css';
 
 // ---------- numbers ----------
@@ -22,13 +23,50 @@ const RANGES: Array<{ id: UsageRange; label: string }> = [
   { id: 'month', label: 'Month' },
 ];
 
-type UsageTab = 'overview' | 'sources' | 'features' | 'routing';
+type UsageTab = 'overview' | 'sources' | 'features' | 'routing' | 'actions';
 const TABS: Array<{ id: UsageTab; label: string; icon: React.ElementType }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'sources', label: 'Sources', icon: Server },
   { id: 'features', label: 'Features', icon: Sparkles },
   { id: 'routing', label: 'Routing', icon: GitBranch },
+  { id: 'actions', label: 'Actions', icon: ListChecks },
 ];
+
+/** What Hollo did in this period that changed something: sent, added, moved, deleted */
+const ActionsTab: React.FC<{ report: UsageReport }> = ({ report }) => {
+  const [rows, setRows] = useState<ActionLogEntry[] | null>(null);
+  useEffect(() => {
+    setRows(null);
+    void window.hollo?.actionLog?.({ from: report.start, to: report.end }).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([]));
+  }, [report.start, report.end]);
+  if (!rows) return <p className="usg-muted"><Loader2 size={14} className="animate-spin inline" /> Reading…</p>;
+  if (!rows.length) return <div className="usg-empty"><p className="usg-muted">Nothing changed by Hollo in this period. Messages it sends, events and reminders it adds, and things it deletes show here.</p></div>;
+  const days = new Map<string, ActionLogEntry[]>();
+  for (const r of rows) {
+    const key = new Date(r.at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    days.set(key, [...(days.get(key) || []), r]);
+  }
+  return (
+    <section className="usg-card">
+      <div className="usg-card__head"><h3>What Hollo did</h3><span className="usg-muted">{rows.length} action{rows.length === 1 ? '' : 's'}</span></div>
+      {[...days.entries()].map(([day, list]) => (
+        <div key={day} className="usg-acts">
+          <h4 className="usg-acts__day">{day}</h4>
+          <ul>
+            {list.map((r) => (
+              <li key={r.id} className="usg-acts__row" data-failed={r.ok ? undefined : ''}>
+                <time>{new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                <span className="usg-acts__what" dir="auto">{r.summary || `${r.connector} · ${r.action}`}</span>
+                {!r.ok && <span className="usg-acts__tag">failed</span>}
+                {r.ok && r.permission === 'destructive' && <span className="usg-acts__tag usg-acts__tag--del">deleted</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+};
 
 const costOf = (x: { costUsd: number; planApiUsd: number }) => (x.costUsd > 0 ? fmtUsd(x.costUsd) : x.planApiUsd > 0 ? 'your plan' : 'free');
 
@@ -432,7 +470,9 @@ export const UsageView: React.FC = () => {
             ))}
           </div>
 
-          {t.calls === 0 && tab !== 'sources' ? (
+          {tab === 'actions' ? (
+            <ActionsTab report={report} />
+          ) : t.calls === 0 && tab !== 'sources' ? (
             <div className="usg-empty"><p className="usg-muted">No model calls {report.label === 'Today' || report.label.startsWith('This') ? 'yet' : 'in this period'}.</p></div>
           ) : tab === 'overview' ? (
             <>

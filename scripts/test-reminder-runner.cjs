@@ -96,3 +96,46 @@ test('what the chat passes for "half an hour before X at 22:00" (event time in m
   assert.equal(r.at, event - 30 * 60_000);
   assert.equal(r.eventAt, event);
 });
+
+test('an "unless they reply" reminder: a reply closes it quietly; no reply or no way to tell reminds', async () => {
+  state = fresh();
+  const due = [];
+  let answer = true;
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push(text), checkReply: async () => answer });
+  const who = { chatId: 'c1', chatName: 'Dani', source: 'whatsapp' };
+  const a = runner.createReminder({ text: 'Contract', inMinutes: 5 }, 'conv-a', { unlessReply: who });
+  assert.equal(a.unlessReply.chatName, 'Dani');
+  const later = Date.now() + 6 * 60_000;
+  assert.equal((await runner.settleReplied(later)).length, 1);
+  runner.deliverDue(later);
+  assert.equal(due.length, 0, 'replied: no notification');
+  assert.equal(state.reminders[0].status, 'done');
+  assert.match(state.conversations.find((c) => c.id === 'conv-a').messages.at(-1).content, /^Dani replied, so no reminder: Contract/);
+
+  answer = null; // can't read the chat now
+  runner.createReminder({ text: 'Invoice', inMinutes: 5 }, 'conv-a', { unlessReply: who });
+  assert.equal((await runner.settleReplied(later)).length, 0);
+  runner.deliverDue(later);
+  runner.stopReminders();
+  assert.equal(due.length, 1);
+  assert.match(due[0], /^Reminder: Invoice\nDani hasn't replied yet\./);
+});
+
+test('a timer is kept like a reminder: it survives a restart, can be cancelled, and says time is up', () => {
+  state = fresh();
+  const due = [];
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  const t = runner.createReminder({ text: 'Pasta', inMinutes: 10 }, 'conv-a', { timer: { minutes: 10 } });
+  assert.deepEqual(t.timer, { minutes: 10 });
+  const t2 = runner.createReminder({ text: 'Tea', inMinutes: 4 }, 'conv-a', { timer: { minutes: 4 } });
+  assert.equal(runner.cancelReminder(t2.id).status, 'cancelled');
+  runner.stopReminders();
+  state = JSON.parse(saved);
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  runner.deliverDue(Date.now() + 11 * 60_000);
+  runner.stopReminders();
+  assert.equal(due.length, 1);
+  assert.equal(due[0].r.timer.minutes, 10);
+  assert.match(due[0].text, /^Timer: Pasta \(10 min\)/);
+  assert.match(state.conversations.find((c) => c.id === 'conv-a').messages.at(-1).content, /^Time’s up ⏲/);
+});

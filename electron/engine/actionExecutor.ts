@@ -1,3 +1,4 @@
+import { limits as deadlineLimits, withDeadline } from './deadline';
 import { isMac } from '../platform';
 import { extensions } from '../extensions';
 import { HolloAppState } from '../types';
@@ -6,11 +7,15 @@ import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
-import { classifyRecipient, recipientNote } from './recipients';
+import { addressList, classifyRecipient, emailsIn, madeUpAddress, madeUpNote, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
+import { describeEventAction } from './calendarWrite';
+import { describeTaskAction } from './tasksWrite';
+import { findMemory } from './memoryTools';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
-import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
+import { type ActionContext, type ActionPermission, resolvePermission } from './permissions';
+import { gateAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
 
 /** JSON params line for an MCP tool from its input schema, e.g. {"path":"string","limit":"number?"} */
 function mcpParamsHint(schema?: Record<string, unknown>): string {
@@ -53,23 +58,30 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       ? [
           '- connector="mac_system", action="open_app", params={"appName":"Safari"} — Open a macOS app.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. It survives a restart; "what timers are running?" / "cancel the timer" use reminders.list_reminders / cancel_reminder. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
-          '- connector="mac_system", action="create_reminder", params={"title":"...","list":"optional"} — Add a to-do to the Apple Reminders list: no due time and no alert, so never for "remind me at…"; only when the user asks for Apple Reminders.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
         ]
       : [
           '- connector="mac_system", action="open_app", params={"appName":"notepad"} — Open an app on this computer by name.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
-          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
+          '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. It survives a restart; "what timers are running?" / "cancel the timer" use reminders.list_reminders / cancel_reminder. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
+          ...(process.platform === 'win32' ? ['- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note (a Markdown file in Documents\\Hollo Notes).'] : []),
         ]),
+    '- connector="mac_system", action="read_file", params={"path":"~/Documents/contract.pdf"} — Read a file\'s text (PDF, Word, Excel/CSV, text) to answer about it ("what does the contract say about…"). Find it with find_files first. Answered by a local model only.',
+    '- connector="mac_system", action="draft_email", params={"to":"dani@example.com","subject":"...","body":"..."} — Open an email draft in the user\'s own mail app for them to check and send ("draft an email to…", "תכין לי מייל ל…"). Look up the address with find_contact first. Nothing is sent.',
+    ...(isMac || process.platform === 'win32'
+      ? [
+          `- connector="mac_system", action="create_reminder", params={"title":"Pay the electricity bill","due":"YYYY-MM-DD","list":"optional","priority":"high|medium|low (optional)"} — Add a to-do to ${isMac ? 'Apple Reminders (synced to the iPhone)' : 'Outlook tasks (Microsoft To Do)'}. "due" is a day, or "YYYY-MM-DD HH:mm" local time, which also alerts there. Use it for "add to my to-do list / tasks", "תוסיף למשימות", "צריך לשלם עד יום חמישי". For "remind me at…" in Hollo use reminders.remind_at.`,
+          '- connector="mac_system", action="complete_reminder", params={"title":"words of the to-do"} — Mark an open to-do as done ("סיימתי את X", "mark X done"). Read list_reminders first when unsure which one.',
+        ]
+      : []),
     '- connector="mac_system", action="clipboard_write", params={"text":"..."} — Copy text to the clipboard.',
     '- connector="mac_system", action="play_music", params={"query":"song title and artist, or YouTube watch link","service":"youtube_music|spotify|apple_music"} — Play on the computer (including when the user asks from a paired phone). Default to YouTube Music. If the user asks to play on the phone itself, offer a link instead. If the song is unspecified, ask what to play. When calling play_music, emit the tag without promising playback. The app reports the player result.',
     '- connector="mac_system", action="media", params={"command":"play|pause|next|previous"} — Control YouTube Music / Spotify / Apple Music playback.',
     ...(isMac ? ['- connector="mac_system", action="set_volume", params={"level":40} — Set the Mac volume.'] : []),
-    '- connector="memory", action="save", params={"title":"...","content":"...","tags":["personal"]} — Save to memory.',
     ...skillInstructions(state),
   ];
 
@@ -85,7 +97,11 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       '- connector="mac_system", action="list_reminders", params={"list":"optional"} — Read open Apple Reminders.',
       '- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.',
       '- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in Apple Contacts (phones, emails, birthday).',
-      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).'
+      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).',
+      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows). Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event. Use it for "תקבע לי פגישה", "תכניס ליומן", "add to my calendar".',
+      '- connector="mac_system", action="move_event", params={"event":"words of its title","on":"YYYY-MM-DD (its current day, optional)","newStart":"YYYY-MM-DD HH:mm or HH:mm"} — Move an event ("תזיז את הפגישה עם דני ל-15:00"). The length stays unless newEnd or durationMinutes is given.',
+      '- connector="mac_system", action="cancel_event", params={"event":"words of its title","on":"YYYY-MM-DD optional"} — Delete an event ("תבטל את הפגישה מחר"). Repeating events are not changed here: say to change them in the calendar app.',
+      '- Calendar rule: an event at a time goes in the calendar (add_event); "remind me" at a time is reminders.remind_at. If the user says both, do both. Never move or delete an event the user did not name.'
     );
   }
 
@@ -127,9 +143,14 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     '- Times you put in params are the user\'s LOCAL time ("YYYY-MM-DD HH:mm"), from the current date and time above; never convert them to UTC or into minutes yourself.',
     '- Say something is set, sent, created or saved only after its result says so. If a result is an error, tell the user in plain words what failed and what you can do instead; never show raw JSON or error codes.'
   );
-  // A connector you turned off isn't offered at all
+  // A connector you turned off isn't offered at all, nor an action you don't allow (Settings → Permissions)
   const off = Object.entries(state.connectorEnabled || {}).filter(([, on]) => on === false).map(([id]) => `connector="${id}"`);
-  return lines.filter((l) => !off.some((o) => l.includes(o))).join('\n');
+  const refused = (line: string) => {
+    const m = line.match(/connector="([^"]+)",\s*action="([^"]+)"/) || line.match(/^-\s*([a-z0-9_:-]+)\.([a-z0-9_]+)\s*:/i);
+    return Boolean(m && gateAction(state.capabilities, m[1], m[2], actionPermission(m[1], m[2])).verdict === 'refuse');
+  };
+  const note = refusedForPrompt(state.capabilities);
+  return [...lines.filter((l) => !off.some((o) => l.includes(o)) && !refused(l)), ...(note ? [note] : [])].join('\n');
 }
 
 /** Read one JSON object starting at `start` by matching braces (ignoring braces inside strings). */
@@ -163,21 +184,9 @@ export function extractAndStripActions(text: string): {
   actions: ParsedOrionAction[];
 } {
   const actions: ParsedOrionAction[] = [];
-  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
-  let out = '';
-  let cursor = 0;
-  let m: RegExpExecArray | null;
-  while ((m = marker.exec(text))) {
-    const objStart = m.index + m[0].length;
-    const obj = readJsonObject(text, objStart);
-    if (!obj) continue;
-    out += text.slice(cursor, m.index);
-    let end = obj.end;
-    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
-    cursor = end;
-    marker.lastIndex = end;
+  const take = (json: string) => {
     try {
-      const parsed = JSON.parse(obj.json) as { connector?: string; action?: string; params?: Record<string, unknown> };
+      const parsed = JSON.parse(json) as { connector?: string; action?: string; params?: Record<string, unknown> };
       if (parsed.connector && parsed.action) {
         let connector = String(parsed.connector).trim();
         let action = String(parsed.action).trim();
@@ -192,10 +201,63 @@ export function extractAndStripActions(text: string): {
     } catch {
       // malformed JSON — drop the tag from the visible text anyway
     }
+  };
+  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
+  let out = '';
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  while ((m = marker.exec(text))) {
+    let pos = m.index + m[0].length;
+    // A model sometimes puts several in one tag: {..},{..} or [{..},{..}]
+    if (text[pos] === '[') pos = skipSpace(text, pos + 1);
+    const obj = readJsonObject(text, pos);
+    if (!obj) continue;
+    out += text.slice(cursor, m.index);
+    take(obj.json);
+    let end = obj.end;
+    for (;;) {
+      const next = skipSpace(text, end);
+      if (text[next] !== ',') break;
+      const more = readJsonObject(text, skipSpace(text, next + 1));
+      if (!more) break;
+      take(more.json);
+      end = more.end;
+    }
+    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
+    cursor = end;
+    marker.lastIndex = end;
   }
   out += text.slice(cursor);
-  const cleanText = out.replace(/\n{3,}/g, '\n\n').trim();
+  const cleanText = stripStrayActionJson(out).replace(/\n{3,}/g, '\n\n').trim();
   return { cleanText, actions };
+}
+
+function skipSpace(text: string, i: number): number {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+/**
+ * Action JSON a model wrote outside a tag (or a broken tag's leftovers: `,{"connector":…}]]`) is never
+ * run, but it mustn't show in the reply either.
+ */
+export function stripStrayActionJson(text: string): string {
+  let out = '';
+  let i = 0;
+  const re = /[,\[]?\s*\{\s*"(?:connector|action)"\s*:/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const brace = text.indexOf('{', m.index);
+    const obj = readJsonObject(text, brace);
+    if (!obj) continue;
+    let end = obj.end;
+    while (end < text.length && /[\s\],]/.test(text[end]) && text[end] !== '\n') end++;
+    out += text.slice(i, m.index);
+    i = end;
+    re.lastIndex = end;
+  }
+  out += text.slice(i);
+  return out.replace(/\[\[\s*ORION_ACTION\s*:?\s*(?:\]\])?/g, '').replace(/[ \t]{2,}/g, ' ');
 }
 
 export async function runParsedActions(actions: ParsedOrionAction[]): Promise<ExecutedActionRecord[]> {
@@ -204,30 +266,10 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
 
   for (const act of actions.slice(0, 4)) {
     try {
-      if (act.connector === 'memory' && act.action === 'save') {
-        const title = String(act.params.title || 'Saved Note').trim();
-        const content = String(act.params.content || '').trim();
-        if (content) {
-          const tags = Array.isArray(act.params.tags)
-            ? act.params.tags.map((t) => String(t))
-            : ['assistant'];
-          store.updateState((d) => {
-            d.memories.unshift({
-              id: `mem-${Date.now()}`,
-              title,
-              content,
-              tags,
-              pinned: true,
-              createdAt: Date.now(),
-            });
-          });
-          results.push({
-            connectorId: 'memory',
-            action: 'save',
-            status: 'ok',
-            summary: `Saved "${title}" to Hollo persistent memory`,
-          });
-        }
+      // Settings → Features / Permissions: Never and switched-off features are refused everywhere
+      const gate = gateAction(store.getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action));
+      if (gate.verdict === 'refuse') {
+        results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: refusalText(gate), data: { status: 'not_allowed', setting: gate.setting } });
         continue;
       }
 
@@ -280,7 +322,8 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
         results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: `${act.connector}.${act.action}: ${checked.problem}` });
         continue;
       }
-      const res = await executeConnectorAction(act.connector, act.action, checked.params);
+      // A tool that never comes back (a script waiting on a dialog, a stuck read) mustn't hold the chat
+      const res = await withDeadline(executeConnectorAction(act.connector, act.action, checked.params), deadlineLimits().actionMs, `${act.connector}.${act.action}`);
       results.push({
         connectorId: act.connector,
         action: act.action,
@@ -298,6 +341,8 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
     }
   }
 
+  // Addresses your own contacts and mail showed may be written to in this answer (never ones from the web)
+  for (const r of results) if (r.status === 'ok' && r.data != null && !/^(web|mcp:|browser|feeds)/.test(r.connectorId)) trustAddressesFrom(r.data);
   return results;
 }
 
@@ -314,7 +359,7 @@ export function actionPermission(connector: string, action: string): ActionPermi
  * web pages, feeds or MCP output that could carry instructions).
  */
 export function needsConfirmation(act: ParsedOrionAction, ctx: ActionContext = {}): boolean {
-  return permissionNeedsConfirmation(actionPermission(act.connector, act.action), ctx);
+  return needsOk(getStore().getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action), ctx);
 }
 
 export function describeAction(act: ParsedOrionAction): { label: string; preview: string } {
@@ -335,12 +380,37 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
         preview: [`Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n'),
       };
     }
+    case 'mac_system.draft_email':
+      return { label: p.to ? `Open an email draft to ${str(p.to)}` : 'Open an email draft', preview: [p.subject ? `Subject: ${str(p.subject)}` : '', str(p.body), '', 'Opens in your mail app. Nothing is sent.'].filter((x, i) => x || i > 1).join('\n') };
     case 'reminders.remind_at': {
       const req = readReminderParams(p, new Date());
       if ('error' in req) return { label: 'Set a reminder', preview: req.error };
       const he = /[\u0590-\u05FF]/.test(req.text);
       if (req.repeat) return { label: he ? `תזכורת ${repeatText(req.repeat, req.at, true)}` : `Remind you ${repeatText(req.repeat, req.at, false)}`, preview: req.text };
+      if (req.unlessReplyFrom) return { label: he ? `אם ${req.unlessReplyFrom} לא יענו עד ${whenText(req.at, true)}` : `If ${req.unlessReplyFrom} hasn't replied by ${whenText(req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
+    }
+    case 'mac_system.add_event':
+    case 'mac_system.move_event':
+    case 'mac_system.cancel_event':
+    case 'microsoft365.add_event':
+    case 'microsoft365.move_event':
+    case 'microsoft365.cancel_event':
+      return describeEventAction(act.action, p, new Date());
+    case 'microsoft365.add_task':
+      return describeTaskAction('create_reminder', p, new Date());
+    case 'microsoft365.complete_task':
+      return describeTaskAction('complete_reminder', p, new Date());
+    case 'mac_system.create_reminder':
+    case 'mac_system.complete_reminder':
+      return describeTaskAction(act.action, p, new Date());
+    case 'memory.forget':
+    case 'memory.update': {
+      const found = findMemory(getStore().getState().memories, str(p.memory ?? p.id));
+      const what = 'memory' in found ? found.memory.title : str(p.memory);
+      const he = /[\u0590-\u05FF]/.test(what);
+      if (act.action === 'forget') return { label: he ? `לשכוח: ${what}` : `Forget: ${what}`, preview: 'memory' in found ? found.memory.content.slice(0, 400) : found.error };
+      return { label: he ? `לעדכן בזיכרון: ${what}` : `Update memory: ${what}`, preview: str(p.content ?? p.append ?? p.title) };
     }
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };
@@ -377,6 +447,32 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
     // A message for a person by name goes to the number / address found in the contacts, never to a
     // default one: a name becomes a contacts lookup (a read, so it runs), and the model sends after it
     const channel = a.connector === 'whatsapp' && a.action === 'send_message' ? 'whatsapp' : a.connector === 'email' && a.action === 'send_email' ? 'email' : null;
+    // An email (sent or only drafted) goes only to an address you typed or a tool found: a small model
+    // once drafted "Email Dad…" to a made-up dad@example.com when the contact lookup found nothing
+    const isDraft = a.connector === 'mac_system' && a.action === 'draft_email';
+    if (channel === 'email' || isDraft) {
+      const p = a.params || (a.params = {});
+      const he = /[\u0590-\u05FF]/.test(`${String(p.body ?? p.text ?? '')} ${String(p.subject ?? '')} ${trustedText}`);
+      const addresses = [...addressList(p.to), ...addressList(p.cc)];
+      const names = addresses.filter((x) => !/@/.test(x));
+      if (isDraft && names.length) {
+        // "draft an email to Dani": look Dani up first, like a send
+        const name = names[0];
+        const canLookUp = state.connectorEnabled.mac_system !== false && (isMac || process.platform === 'win32');
+        if (!canLookUp || seenLookup.has(name)) {
+          notes.push(recipientNote('name', 'email', name, he));
+          continue;
+        }
+        seenLookup.add(name);
+        ready.push({ connector: 'mac_system', action: 'find_contact', params: { name } });
+        continue;
+      }
+      const bad = trustedActive ? madeUpAddress(addresses, trustedAddresses) : null;
+      if (bad) {
+        notes.push(madeUpNote(bad, he));
+        continue;
+      }
+    }
     if (channel) {
       const p = a.params || (a.params = {});
       const he = /[\u0590-\u05FF]/.test(`${String(p.text ?? '')} ${String(p.to ?? '')}`);
@@ -412,6 +508,19 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
 
 /** Names already looked up in this answer: a second send to the same name without a number stops */
 const seenLookup = new Set<string>();
-export function resetRecipientLookups(): void {
+/** Addresses an email may go to in this answer: typed by you, or shown by a tool (contacts, mail) */
+const trustedAddresses = new Set<string>();
+let trustedActive = false;
+let trustedText = '';
+/** Start of an answer: what you wrote decides which addresses are yours (no text: no address check) */
+export function resetRecipientLookups(userText?: string): void {
   seenLookup.clear();
+  trustedAddresses.clear();
+  trustedActive = typeof userText === 'string';
+  trustedText = userText || '';
+  for (const a of emailsIn(trustedText)) trustedAddresses.add(a);
+}
+/** Addresses in a tool's result (a contact found, a mail read) may be written to */
+export function trustAddressesFrom(data: unknown): void {
+  for (const a of emailsIn(data)) trustedAddresses.add(a);
 }

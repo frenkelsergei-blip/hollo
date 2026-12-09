@@ -118,7 +118,7 @@ The chat is always on screen, with your companion beside the input. Everything e
   Projects, Meetings or your Spaces), Chats, Memory, Connections, Usage, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, plugin screens you pin (Plugins → pin) get a tab of their
-own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Navigation →
+own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Features →
 **Tabs on top** lowers either number. On the phone a long name is shortened rather than pushed into
 More.
 
@@ -139,8 +139,8 @@ file or a small MCP server. Either way you review it before anything is installe
 
 Press **Everything** (or swipe up on the phone) to open the panel; on the phone, drag the sheet's
 bar to make it taller or close it. The companion notices what you
-open and sometimes has something to say about it. Settings → Navigation chooses which screens show
-as tabs.
+open and sometimes has something to say about it. Settings → Features chooses which screens show
+(see [Features and permissions](#features-and-permissions)).
 
 ## 4. Talking to Hollo
 
@@ -425,8 +425,11 @@ file are kept in `~/.hollo/plugins`. How to write a plugin by hand is in [PLUGIN
 
 ## 9. Connections and MCP
 
-**Connections** lists every connector with its status. Each has its own settings, a Test button
-and an on/off switch.
+**Connections** lists every connector with its status, sorted into groups (Messages, Mail &
+calendar, Music, Movies & TV, News & feeds, Home, Built into Hollo, For developers). The chips at
+the top show one group, or **On** for what's connected. Each connector has its own settings, a Test
+button and an on/off switch. Setup asks **What do you use?** once, so you can turn on the services you
+use right away, or skip it.
 
 | Connector | What it does |
 |---|---|
@@ -434,7 +437,12 @@ and an on/off switch.
 | Live Weather (Open-Meteo) | Forecast for your city, no key needed |
 | Live Web Search | Search and read pages for answers |
 | YouTube, X & Podcasts | Channels, accounts, podcasts and news for Discover |
-| YouTube Music & Spotify | Play and control music (full control on macOS; opened elsewhere) |
+| Play music | Play and control music on this computer with YouTube Music, Spotify or Apple Music |
+| YouTube Music | Your history, liked songs and playlists; play a playlist. Sign in once in its window (the same sign-in the player uses) |
+| Spotify | Recent plays, top songs and artists, playlists, play on your Spotify devices. Needs your own free Spotify app and Premium (below) |
+| Apple Music (macOS) | Playlists, recently and most played songs in the Music app; play a playlist |
+| Netflix | What you watched and your My List. Sign in once and pick your profile in its window |
+| Movies & TV | New and popular on the services you have, where a title streams in your country, titles like one you loved. Free TMDB API key |
 | Email (SMTP / Mail) | Send email from your account |
 | Google Calendar & Gmail | Upcoming events, search mail, create events |
 | Home Assistant | Lights, devices and scenes |
@@ -443,6 +451,21 @@ and an on/off switch.
 | WhatsApp: chat with Hollo (macOS) | Talk to Hollo in your own "Message yourself" chat: start a message with its name |
 | Projects | The Projects plugin's actions |
 | Meetings | Search your meeting notes from chat; start or stop a recording |
+
+**Spotify setup.** Spotify only lets apps in with a Client ID of your own: open
+[developer.spotify.com](https://developer.spotify.com/dashboard) → **Create app**, add the redirect
+URI `http://127.0.0.1:43821/callback`, tick *Web API*, and paste the app's **Client ID** in
+Connections → Spotify. Press **Sign in with Spotify**, allow access in the browser, and Hollo keeps the
+sign-in. Since 2026 Spotify requires Premium for these apps (up to five people per app).
+
+**Movies & TV setup.** Create a free account at [themoviedb.org](https://www.themoviedb.org), open
+Settings → API and copy the API key (or the read access token). List the services you pay for (for
+example `Netflix, Apple TV+, Amazon Prime Video`) and your country code, so "what's new" only shows
+what you can watch.
+
+YouTube Music and Netflix have no public API: Hollo reads their pages in a window on this computer
+that you signed in to, and nothing leaves the computer except the requests those sites see anyway.
+If a site changes its layout, a read can stop working until Hollo is updated.
 
 **MCP servers** (Model Context Protocol): press **Add MCP server**, choose *stdio* (a command,
 such as `npx -y @modelcontextprotocol/server-github`) or *HTTP* (a URL), add environment variables
@@ -512,12 +535,38 @@ your computer is opened to the internet.
 | **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
-| **Navigation** | Which screens are tabs, on the computer and on the phone; **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
 | **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
 | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
+
+### Features and permissions
+
+**Settings → Features** lists everything Hollo has, the core included. Each one is:
+
+- **On**: it runs and has its screen.
+- **Hidden**: its screen is gone from the tabs and More, but it still works when you ask in chat.
+- **Off**: nothing runs in the background (no routines, watches, helpers, reminders going off,
+  morning brief, learning or "Hey Hollo", depending on the feature), and its chat tools refuse.
+  Chats, Usage and Help can only be hidden.
+
+**Settings → Permissions** lists what Hollo may do: look into your files, delete files and apps,
+open apps, run Shortcuts and scripts, run coding agents, use the microphone, read and send messages,
+look up contacts, see and change your calendar, add notes and tasks, control your home, remember
+things about you, search the web, and run actions from plugins made by others. Each one is:
+
+- **Allow**: Hollo just does it.
+- **Ask me**: Hollo shows you exactly what it will do and waits for your OK.
+- **Never**: refused everywhere: in chat, routines, helpers, plugin screens and from the phone.
+  Hollo isn't offered the tool at all, and if you ask, it tells you where to switch it on.
+
+Even with **Allow**, Hollo still asks when the request came from your phone, or after it read text
+someone else wrote (a web page, a feed, an MCP tool), so nothing written by others can send or
+delete in your name. Hollo can never give itself a permission: these switches change only here, on
+the computer (the phone shows them read-only). Everything Hollo did is listed in Usage → Actions.
 
 ## 13. Your data and privacy
 
@@ -530,7 +579,8 @@ your computer is opened to the internet.
 
 - Nothing is sent anywhere except to the models and services you connect.
 - Private messages and private conversations are handled by local models only.
-- Actions that change something wait for your OK, every time.
+- What Hollo may do is yours to set in Settings → Permissions (below). By default, sending
+  messages, deleting and other people's plugins wait for your OK, every time.
 - To start over, quit Hollo and delete the data folder. Your Brain folder is yours and is not
   deleted with it.
 
