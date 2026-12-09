@@ -1,22 +1,32 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fa = require('../dist-electron/engine/fileAccess');
+const path = require('path');
 
 const home = '/Users/sam';
+const id = (p) => p;
 
 test('files Hollo may read: in the home folder, never keys or sign-ins', () => {
-  assert.deepEqual(fa.readablePath('~/Documents/contract.pdf', home), { path: '/Users/sam/Documents/contract.pdf' });
-  assert.deepEqual(fa.readablePath('Documents/a.txt', home), { path: '/Users/sam/Documents/a.txt' });
-  assert.match(fa.readablePath('/etc/passwd', home).error, /home folder only/);
-  assert.match(fa.readablePath('~/../other/x.txt', home).error, /home folder only/);
-  assert.match(fa.readablePath('~', home).error, /home folder only/);
+  assert.deepEqual(fa.readablePath('~/Documents/contract.pdf', home, id, path.posix), { path: '/Users/sam/Documents/contract.pdf' });
+  assert.deepEqual(fa.readablePath('Documents/a.txt', home, id, path.posix), { path: '/Users/sam/Documents/a.txt' });
+  assert.match(fa.readablePath('/etc/passwd', home, id, path.posix).error, /home folder only/);
+  assert.match(fa.readablePath('~/../other/x.txt', home, id, path.posix).error, /home folder only/);
+  assert.match(fa.readablePath('~', home, id, path.posix).error, /home folder only/);
   for (const p of ['~/.ssh/config', '~/.aws/credentials', '~/project/.env', '~/project/.env.local', '~/keys/server.pem', '~/Library/Keychains/login.keychain-db', '~/.config/gh/hosts.yml']) {
-    assert.match(fa.readablePath(p, home).error, /keys or sign-ins/, p);
+    assert.match(fa.readablePath(p, home, id, path.posix).error, /keys or sign-ins/, p);
   }
   // a link that leads out of the home folder is judged by where it leads
-  assert.match(fa.readablePath('~/link.txt', home, () => '/private/etc/hosts').error, /home folder only/);
-  assert.match(fa.readablePath('~/gone.txt', home, () => { throw new Error('ENOENT'); }).error, /does not exist/);
-  assert.match(fa.readablePath('', home).error, /Which file/);
+  assert.match(fa.readablePath('~/link.txt', home, () => '/private/etc/hosts', path.posix).error, /home folder only/);
+  assert.match(fa.readablePath('~/gone.txt', home, () => { throw new Error('ENOENT'); }, path.posix).error, /does not exist/);
+  assert.match(fa.readablePath('', home, id, path.posix).error, /Which file/);
+});
+
+test('the same on Windows', () => {
+  const winHome = 'C:\\Users\\sam';
+  assert.deepEqual(fa.readablePath('~\\Documents\\contract.pdf', winHome, id, path.win32), { path: 'C:\\Users\\sam\\Documents\\contract.pdf' });
+  assert.match(fa.readablePath('D:\\other\\x.txt', winHome, id, path.win32).error, /home folder only/);
+  assert.match(fa.readablePath('~\\.ssh\\id_ed25519', winHome, id, path.win32).error, /keys or sign-ins/);
+  assert.match(fa.readablePath('~\\AppData\\Roaming\\Microsoft\\Credentials\\x', winHome, id, path.win32).error, /keys or sign-ins/);
 });
 
 test('a note file name Windows accepts', () => {

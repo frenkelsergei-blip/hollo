@@ -10,17 +10,17 @@ const SECRET_PARTS = /(^|[\\/])(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.np
 const SECRET_FILE = /(^|[\\/])(\.env(\..*)?|id_[a-z0-9]+|.*\.(pem|key|p12|pfx|kdbx|keychain(-db)?))$/i;
 
 /** The real path to read, or why not: inside the home folder, not a secret, one of the kinds Hollo reads */
-export function readablePath(raw: string, home: string, realpath: (p: string) => string = (p) => p): { path: string } | { error: string } {
+export function readablePath(raw: string, home: string, realpath: (p: string) => string = (p) => p, paths: typeof path.posix = path): { path: string } | { error: string } {
   const given = String(raw || '').trim().replace(/^~(?=$|[\\/])/, home);
   if (!given) return { error: 'Which file? Give its path (find_files finds it by name).' };
   let full: string;
   try {
-    full = realpath(path.resolve(home, given));
+    full = realpath(paths.resolve(home, given));
   } catch {
     return { error: 'That file does not exist.' };
   }
-  const rel = path.relative(home, full);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { error: 'Hollo reads files in your home folder only.' };
+  const rel = paths.relative(home, full);
+  if (!rel || rel.startsWith('..') || paths.isAbsolute(rel)) return { error: 'Hollo reads files in your home folder only.' };
   if (SECRET_PARTS.test(rel) || SECRET_FILE.test(rel)) return { error: 'That file holds keys or sign-ins, so Hollo does not read it.' };
   return { path: full };
 }
