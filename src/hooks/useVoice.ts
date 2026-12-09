@@ -2,6 +2,7 @@ import { setSpeechAnalyser } from '../components/avatar/speechTap';
 import { isDuplicateSubmission, isFillerTranscript, SILENT_MIC_SPEAK_GAP_MS, silentMicMessage } from '../../electron/engine/turnTaking';
 import { takeSentences } from '../../electron/engine/speechStream';
 import { speakableTimes } from '../../electron/engine/speakTimes';
+import { cleanForSpeech, detectLang, normalizeSpeechPunctuation, prepareSpokenText } from '../../electron/engine/speechText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SignatureKind, SpeechLang, TtsResult, VoiceSettings } from '../types/hollo';
 import { connectVoiceInput } from './connectVoiceInput';
@@ -48,71 +49,7 @@ export function encodeWav16k(chunks: Float32Array[], inputRate: number): Uint8Ar
   return new Uint8Array(buf);
 }
 
-export function detectLang(text: string): SpeechLang {
-  const hebrew = (text.match(/[\u0590-\u05FF]/g) || []).length;
-  const latin = (text.match(/[A-Za-z]/g) || []).length;
-  return hebrew > 0 && hebrew >= latin * 0.6 ? 'he' : 'en';
-}
-
-function normalizeSpeechPunctuation(text: string): string {
-  return text
-    .replace(/\[[ \t]*\d+(?:[ \t]*[,–-][ \t]*\d+)*[ \t]*\]|\[\^[^\]\r\n]+\]/g, ' ')
-    .replace(/([-־])[([{【][ \t]*/g, '$1')
-    .replace(/[[\](){}【】]/g, ' ')
-    .replace(/["“”„«»״‘׳]|(?<!\p{Script=Latin})['’]|['’](?!\p{Script=Latin})/gu, '')
-    .replace(/[ \t]+([,.!?…:;])/g, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-}
-
-// Keep the brackets so linked source numbers can still be identified before playback.
-const MARKDOWN_LINK_LABEL = /(\[[^\]\r\n]+\])\([^\r\n)]*\)/g;
-
-/** Light cleanup for text that is spoken while it streams (voice-mode replies have little markup). */
-export function cleanForSpeech(raw: string): string {
-  return raw
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
-    // Tables are for reading, not hearing (a row being written is dropped too, so offsets stay put)
-    .replace(/^[ \t]*\|.*$/gm, '')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
-    .replace(/[*_~`>#]/g, '')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
-}
-
-/** Turn a chat reply (possibly markdown) into something pleasant to hear. */
-export function prepareSpokenText(raw: string, maxChars = 900): { text: string; truncated: boolean } {
-  let t = raw
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/^\s*\|.*\|\s*$/gm, ' ')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
-    .replace(/[*_~>#]/g, '')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
-    .replace(/\s*\n+\s*/g, (m) => (m.includes('\n\n') ? '. ' : ', '))
-    .replace(/([.!?])\s*[.,]\s*/g, '$1 ')
-    .replace(/,\s*,/g, ',')
-    .replace(/\s+/g, ' ')
-    .trim();
-  t = normalizeSpeechPunctuation(t);
-  if (t.length <= maxChars) return { text: t, truncated: false };
-  // Long written answers: speak the opening and point to the screen, like a person would
-  const sentences = t.match(/[^.!?]+[.!?]+/g) || [t];
-  let out = '';
-  for (const s of sentences) {
-    if ((out + s).length > Math.min(maxChars, 360)) break;
-    out += s;
-  }
-  out = out.trim() || t.slice(0, 300);
-  const tail = detectLang(t) === 'he' ? ' הפרטים המלאים על המסך.' : ' The full details are on screen.';
-  return { text: out + tail, truncated: true };
-}
+export { detectLang, cleanForSpeech, prepareSpokenText };
 
 /** Split into sentence-sized chunks (~ up to 220 chars) so speech starts fast. */
 export function splitForSpeech(text: string): string[] {

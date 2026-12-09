@@ -1,0 +1,115 @@
+// Turning a written reply (markdown, lists, links) into text that sounds right when spoken.
+// Shared by the app's voice (src/hooks/useVoice.ts) and kept free of browser APIs so it can be tested.
+import type { SpeechLang } from '../types';
+
+export function detectLang(text: string): SpeechLang {
+  const hebrew = (text.match(/[\u0590-\u05FF]/g) || []).length;
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  return hebrew > 0 && hebrew >= latin * 0.6 ? 'he' : 'en';
+}
+
+const HEB = '\u05D0-\u05EA';
+const GERSHAYIM = '\uE000';
+
+// A local model sometimes slips a Latin letter into a Hebrew word ("לfוקס"): write it in Hebrew
+const LATIN_TO_HEBREW: Record<string, string> = {
+  a: '', b: 'ב', c: 'ק', d: 'ד', e: '', f: 'פ', g: 'ג', h: 'ה', i: 'י', j: 'ג', k: 'ק', l: 'ל', m: 'מ',
+  n: 'נ', o: 'ו', p: 'פ', q: 'ק', r: 'ר', s: 'ס', t: 'ט', u: 'ו', v: 'ו', w: 'ו', x: 'קס', y: 'י', z: 'ז',
+};
+
+/** Latin letters glued inside a Hebrew word become Hebrew letters; anything else is left alone. */
+export function repairMixedScript(text: string): string {
+  if (!/[\u05D0-\u05EA][A-Za-z]|[A-Za-z][\u05D0-\u05EA]/.test(text)) return text;
+  return text.replace(new RegExp(`(?<=[${HEB}])[A-Za-z]{1,3}(?=[${HEB}])`, 'g'), (latin) =>
+    latin.toLowerCase().split('').map((c) => LATIN_TO_HEBREW[c] ?? c).join('')
+  );
+}
+
+/**
+ * The last step before a piece of text is spoken: no symbol may be read out as a word, and lists,
+ * headings and asides get the pauses a person would make. Hebrew voices read ":" at the end of a
+ * heading as "נקודתיים" and English labels in brackets ("(Overdue)") badly, so those go.
+ */
+export function normalizeSpeechPunctuation(text: string): string {
+  const he = detectLang(text) === 'he';
+  let t = text
+    .replace(/\[[ \t]*\d+(?:[ \t]*[,–-][ \t]*\d+)*[ \t]*\]|\[\^[^\]\r\n]+\]/g, ' ')
+    .replace(/([-־])[([{【][ \t]*/g, '$1');
+  if (he) {
+    t = repairMixedScript(t)
+      // An English aside in a Hebrew sentence ("(Overdue)") is a label for the eye, not for the ear
+      .replace(new RegExp(`[ \\t]*\\((?=[^()]*[A-Za-z])[^()${HEB}]*\\)`, 'g'), '')
+      // Acronyms keep their gershayim (לו"ז, צה"ל) so the voice reads them as one word
+      .replace(new RegExp(`([${HEB}])["״”](?=[${HEB}])`, 'g'), `$1${GERSHAYIM}`);
+  }
+  t = t
+    // An aside in brackets is said as one, between short pauses
+    .replace(/[ \t]*[([{【][ \t]*([^()[\]{}【】\n]*?)[ \t]*[)\]}】]/g, ', $1,')
+    .replace(/[[\](){}【】]/g, ' ')
+    .replace(/["“”„«»״‘׳]|(?<!\p{Script=Latin})['’]|['’](?!\p{Script=Latin})/gu, '')
+    .replace(new RegExp(GERSHAYIM, 'g'), '״')
+    // A heading or a label ends with ":" — a pause, never the word "colon" (times like 16:53 have no space)
+    .replace(/:[ \t]*(?=\n|$|[.,;!?])/g, '.')
+    .replace(/:[ \t]+/g, ', ')
+    // Lines (list items, headings) end with a stop
+    .replace(/[ \t]*\n+[ \t]*/g, (_m, offset: number, all: string) => (/[.,;!?…:]/.test(all[offset - 1] || '.') ? ' ' : '. '))
+    // A dash between phrases is a pause
+    .replace(/[ \t]+[-–—][ \t]+/g, ', ')
+    .replace(/[ \t]+([,.!?…:;])/g, '$1')
+    .replace(/,+(?=[.!?…;])|(?<=[.!?…;]),+/g, '')
+    .replace(/([.!?…])[.,]+/g, '$1')
+    .replace(/,{2,}/g, ',')
+    .replace(/^[\s,.;:]+/, '')
+    .replace(/[ \t]{2,}/g, ' ');
+  return t.trim();
+}
+
+// Keep the brackets so linked source numbers can still be identified before playback.
+const MARKDOWN_LINK_LABEL = /(\[[^\]\r\n]+\])\([^\r\n)]*\)/g;
+
+/** Light cleanup for text that is spoken while it streams (voice-mode replies have little markup). */
+export function cleanForSpeech(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(MARKDOWN_LINK_LABEL, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    // Tables are for reading, not hearing (a row being written is dropped too, so offsets stay put)
+    .replace(/^[ \t]*\|.*$/gm, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
+    .replace(/[*_~`>#]/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '');
+}
+
+/** Turn a chat reply (possibly markdown) into something pleasant to hear. */
+export function prepareSpokenText(raw: string, maxChars = 900): { text: string; truncated: boolean } {
+  let t = raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(MARKDOWN_LINK_LABEL, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/^\s*\|.*\|\s*$/gm, ' ')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
+    .replace(/[*_~>#]/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/\s*\n+\s*/g, (m) => (m.includes('\n\n') ? '. ' : ', '))
+    .replace(/([.!?])\s*[.,]\s*/g, '$1 ')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s+/g, ' ')
+    .trim();
+  t = normalizeSpeechPunctuation(t);
+  if (t.length <= maxChars) return { text: t, truncated: false };
+  // Long written answers: speak the opening and point to the screen, like a person would
+  const sentences = t.match(/[^.!?]+[.!?]+/g) || [t];
+  let out = '';
+  for (const s of sentences) {
+    if ((out + s).length > Math.min(maxChars, 360)) break;
+    out += s;
+  }
+  out = out.trim() || t.slice(0, 300);
+  const tail = detectLang(t) === 'he' ? ' הפרטים המלאים על המסך.' : ' The full details are on screen.';
+  return { text: out + tail, truncated: true };
+}
+

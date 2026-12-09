@@ -7,6 +7,7 @@ import { promisify } from 'util';
 import { execCli, executableNames, extraBinDirs, findExecutable, isMac, isWindows } from '../platform';
 import { ModelConfig, HolloAppState, ProviderCredentials, ProviderHealth, ProviderId, ReasoningEffort } from '../types';
 import { hasLocalModelEndpoint } from './modelMode';
+import { repairMixedScript } from './speechText';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
 import { recordModelCall } from './usageLog';
 
@@ -119,10 +120,12 @@ export async function pickBestLmStudioModel(baseUrl: string, available: string[]
 
 /** Remove <think>…</think> blocks some local reasoning models leak into content. */
 export function stripThinking(text: string): string {
-  return harmonyToActions(text)
+  const out = harmonyToActions(text)
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^[\s\S]*?<\/think>/i, '')
     .trim();
+  // gpt-oss sometimes writes a Latin letter inside a Hebrew word ("לfוקס")
+  return repairMixedScript(out);
 }
 
 /** The first JSON object at `start`, or null (strings and nested braces are respected) */
