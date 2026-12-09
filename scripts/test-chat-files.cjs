@@ -117,3 +117,27 @@ test('asking about files from the chats goes to Chat files, on this computer', (
   }
   assert.ok(!classifyTask('find my rental contract PDF').suggestedConnectors.includes('chat_files'));
 });
+
+test('"what files did I get on WhatsApp?" is answered from the list, in code', () => {
+  const ask = cf.parseChatFilesAsk;
+  assert.deepEqual(ask('What files did I get on WhatsApp?'), { source: 'whatsapp' });
+  assert.deepEqual(ask('what files did I get on Telegram?'), { source: 'telegram' });
+  assert.deepEqual(ask('Which photos did people send me this week?'), { kind: 'photo' });
+  assert.deepEqual(ask('אילו מסמכים שלחו לי בוואטסאפ?'), { source: 'whatsapp', kind: 'document' });
+  assert.deepEqual(ask('יש קבצים חדשים בטלגרם?'), { source: 'telegram' });
+  assert.deepEqual(ask('מה התמונות שקיבלתי בוואטסאפ'), { source: 'whatsapp', kind: 'photo' });
+  assert.equal(ask('find my rental contract PDF'), null, 'files on the computer are the Files tool');
+  assert.equal(ask('send the photo to Dana on WhatsApp'), null);
+  assert.equal(ask('what did Dana write on WhatsApp?'), null);
+  const items = [
+    { ...base, key: 'a', status: 'new' },
+    { ...base, key: 'b', status: 'new', source: 'telegram', kind: 'document', name: 'x.pdf', chatName: 'Tom' },
+  ];
+  assert.deepEqual(cf.itemsForAsk(items, { source: 'telegram' }).map((i) => i.key), ['b']);
+  assert.deepEqual(cf.itemsForAsk(items, { kind: 'photo' }).map((i) => i.key), ['a']);
+  const block = cf.chatFilesContextBlock(cf.itemsForAsk(items, {}), {}, false);
+  assert.match(block, /1 photo and 1 document/);
+  assert.match(block, /By chat: Family \(1\), Tom \(1\)/);
+  assert.match(block, /Do not keep or skip anything on your own/);
+  assert.match(cf.chatFilesContextBlock([], { source: 'whatsapp' }, true), /nothing from WhatsApp is waiting/);
+});
