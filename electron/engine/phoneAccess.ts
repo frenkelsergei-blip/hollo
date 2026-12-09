@@ -49,7 +49,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
  * own screen.
  */
 export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
-  'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain',
+  'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain', 'updateCapabilities',
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',

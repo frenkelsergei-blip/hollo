@@ -1185,6 +1185,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1361,6 +1363,7 @@ export interface HolloBridge {
   updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;

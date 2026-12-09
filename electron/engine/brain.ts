@@ -26,6 +26,7 @@ import { indexScore, KEEP_HEBREW, lostLanguage, parseIndex, IndexEntry } from '.
 import { describePageChange, linkTargets, pageExists, repairLinks, wikiLink } from './wikiLinks';
 import type { BrainStepStatus } from '../types';
 import { BRAIN_SCHEMA, ENTITY_SYSTEM, entityHub, entityMentions, entityPage, mergeEntities, parseEntities, PageLike, WikiEntity, withoutOwnPages, leadingName } from './wikiEntities';
+import { featureMode, permissionMode } from './capabilities';
 
 const CATEGORY_LABEL: Record<MemoryCategory, string> = {
   identity: 'Who I am',
@@ -541,7 +542,8 @@ const EXTRACT_SYSTEM = [
 
 export async function learnFromMessage(userText: string): Promise<number> {
   const state = getStore().getState();
-  if (!state.brain?.autoLearn) return 0;
+  // Settings → Features → Memory off, or Permissions → Remember things about you: Never
+  if (!state.brain?.autoLearn || featureMode(state.capabilities, 'memory') === 'off' || permissionMode(state.capabilities, 'memory.write') === 'never') return 0;
   const text = userText.trim();
   // Cheap pre-filter: most messages are requests, not facts about the user
   if (text.length < 12 || !/\b(i|i'm|im|my|me|we|our|i've|i'd)\b|אני|שלי|אשתי|הילדים|הבן|הבת|אנחנו|שלנו|עובד|גר /i.test(text)) return 0;
