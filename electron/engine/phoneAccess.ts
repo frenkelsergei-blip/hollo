@@ -11,7 +11,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
   'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
   // Look and names
-  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
+  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updateSuggestions', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
   'updateVoice', 'ttsSynthesize', 'ttsSignature', 'ttsTest', 'sttTranscribe', 'sttRestart', 'clearTtsCache',
   // Provider keys: add or replace only, never read (filtered by the server)

@@ -1,13 +1,13 @@
 import { sampleChats } from './sampleChats';
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
 import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
-import { extensionPlugins } from '../extensions';
+import { addRendererExtensions, extensionPlugins } from '../extensions';
 import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, SAMPLE_SPACE, samplePlugin, sampleRuns, sampleSpace } from './samplePlugin';
 import { applyRecordsOp, parseRecordsOp, type RecordsStore } from '../../electron/engine/pluginRecords';
 import { spaceScreenHtml } from '../../electron/engine/spaceScreen';
 
 let spaceRecords: RecordsStore = { runs: sampleRuns() as RecordsStore['runs'] };
-import type { AutomationRule, AutomationSettings, ChatThread } from '../types/hollo';
+import type { AutomationRule, AutomationSettings, ChatThread, HolloAppState } from '../types/hollo';
 /**
  * Dev-only stand-in for the Electron bridge so the UI can be previewed in a plain browser
  * (`npm run dev:vite`, then open http://localhost:5173). Uses sample data from mockData.json —
@@ -250,6 +250,30 @@ export function installMockBridge(): void {
     state.privacy = { ...state.privacy, mailInbox: true };
     state.eveningSummary = { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, at: Date.now(), lang: 'en', text: 'Good evening. Two tasks are still open, and Dana is waiting for your reply about Tuesday. Tomorrow starts at 09:30 with the dentist. Anything you want me to remind you about tomorrow?' };
     window.setTimeout(() => void (window as unknown as { hollo?: { mailScan?: () => Promise<unknown> } }).hollo?.mailScan?.(), 50);
+  }
+  // Suggestions preview (?sample=suggestions): a plugin that lists its own kinds and sent one, and a few
+  // things Hollo learned, so Settings → Suggestions and the "…" menu have something to show
+  if (new URLSearchParams(location.search).get('sample') === 'suggestions') {
+    addRendererExtensions([{ id: 'sample-family', plugins: [{
+      apiVersion: 1, id: 'family-hub', name: 'Family hub', description: 'The family calendar, pickups and the shopping list.', version: '1.0.0', icon: 'home', defaultEnabled: true,
+      suggestions: [
+        { id: 'pickup', label: 'Pickups & kids’ schedule', example: 'Ido’s practice ends in 30 min', importance: 'high', words: ['pickup', 'pickups', 'איסוף'] },
+        { id: 'chores', label: 'Chores & shopping list', detail: 'When something runs out', words: ['chores', 'shopping', 'קניות'] },
+      ],
+    }] }]);
+    const now = Date.now();
+    state.pluginSuggestionInbox = [{ id: 'fh-1', plugin: 'family-hub', kind: 'pickup', source: 'Ido', text: 'Ido’s football practice ends at 18:00. Leave in 20 minutes to be there on time?', title: 'Football practice · Ido', sub: 'Ends 18:00 · Sports center', importance: 'high', actions: [{ label: 'Remind me at 17:40', prompt: 'Remind me at 17:40 to leave for Ido’s practice.' }], at: now - 60_000, expires: now + 3 * 3600_000 }];
+    state.suggestionPrefs = {
+      level: 'balanced',
+      kinds: { 'needs-you:deal': 'less', 'hollo:coming-up': 'always' },
+      rules: [
+        { id: 'r1', effect: 'never', kind: 'needs-you:post', source: 'Tech news', by: 'you', at: now - 86400_000, label: 'No channel posts from Tech news' },
+        { id: 'r2', effect: 'less', kind: 'needs-you:deal', by: 'learned', at: now - 2 * 86400_000, label: 'Fewer deals', why: 'Skipped 6 in a row' },
+        { id: 'r3', effect: 'more', kind: 'hollo:games', by: 'learned', at: now - 3 * 86400_000, label: 'More games of your teams', why: 'Said yes to 4 in a row' },
+        { id: 'r4', effect: 'important', window: { from: '19:00', to: '23:59' }, by: 'chat', at: now - 4 * 86400_000, label: 'After 19:00: only important' },
+      ],
+    };
+    try { localStorage.removeItem('orion.nudges'); } catch { /* preview */ }
   }
   // Chats preview (?sample=chats): two weeks of talk, its stories, two tidied messages
   if (new URLSearchParams(location.search).get('sample') === 'chats') {
@@ -547,6 +571,14 @@ export function installMockBridge(): void {
         emit();
       }
       return { summary: state.eveningSummary };
+    },
+    updateSuggestions: async (next: { prefs?: HolloAppState['suggestionPrefs']; stats?: HolloAppState['suggestionStats']; doneIds?: string[] }) => {
+      state = { ...state,
+        suggestionPrefs: next.prefs ?? state.suggestionPrefs,
+        suggestionStats: next.stats ?? state.suggestionStats,
+        pluginSuggestionInbox: next.doneIds ? (state.pluginSuggestionInbox || []).filter((x: { id: string }) => !next.doneIds!.includes(x.id)) : state.pluginSuggestionInbox };
+      emit();
+      return { prefs: state.suggestionPrefs || {}, stats: state.suggestionStats || {} };
     },
     setDnd: async (opts: { minutes?: number; until?: number; off?: boolean }) => {
       state = { ...state, dnd: opts.off ? undefined : { until: opts.until || Date.now() + (opts.minutes || 60) * 60_000, startedAt: Date.now(), held: state.dnd?.held || [{ kind: 'routine', title: 'Weekly plan', body: '', at: Date.now() }] } };

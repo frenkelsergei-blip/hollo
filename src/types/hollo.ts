@@ -1197,6 +1197,10 @@ export interface HolloAppState {
   appearance: AppearanceSettings;
   /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
   capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
+  /** Settings → Suggestions (electron/engine/suggestions.ts) */
+  suggestionPrefs?: import('../../electron/engine/suggestions').SuggestionPrefs;
+  suggestionStats?: import('../../electron/engine/suggestions').SuggestionStats;
+  pluginSuggestionInbox?: import('../../electron/engine/suggestions').PluginSuggestion[];
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1382,6 +1386,8 @@ export interface HolloBridge {
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
   updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
+  /** Settings → Suggestions and the "…" menu: saves the settings and/or what was learned */
+  updateSuggestions?: (next: { prefs?: import('../../electron/engine/suggestions').SuggestionPrefs; stats?: import('../../electron/engine/suggestions').SuggestionStats; doneIds?: string[] }) => Promise<{ prefs: import('../../electron/engine/suggestions').SuggestionPrefs; stats: import('../../electron/engine/suggestions').SuggestionStats }>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;

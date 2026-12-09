@@ -265,7 +265,7 @@ export function checkUserFile(p: unknown, home = os.homedir(), opts: { folders?:
   try {
     real = fs.realpathSync(raw);
   } catch {
-    return { ok: false, error: 'That file is not there anymore.' };
+    return { ok: false, error: `There is no file at ${raw}.` };
   }
   // Compare real paths on both sides (macOS: /var is /private/var; a home behind a link)
   let realHome = home;
@@ -283,7 +283,7 @@ export function checkUserFile(p: unknown, home = os.homedir(), opts: { folders?:
   try {
     if (!opts.folders && !fs.statSync(real).isFile()) return { ok: false, error: 'That is a folder, not a file.' };
   } catch {
-    return { ok: false, error: 'That file is not there anymore.' };
+    return { ok: false, error: `There is no file at ${raw}.` };
   }
   return { ok: true, path: real };
 }

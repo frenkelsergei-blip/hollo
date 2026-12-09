@@ -9,7 +9,7 @@ import { ReminderCard } from '../reminders/ReminderCard';
 import { MicErrorText } from '../MicErrorText';
 import { HolloMark } from '../HolloMark';
 import { stamp } from '../../utils/stamp';
-import { NUDGE_ICON, NudgeLine, useNudges } from './Nudges';
+import { NUDGE_ICON, NudgeLine, SuggestLevelButton, SuggestNoteLine, useNudges } from './Nudges';
 import { quickActionsOf } from '../../utils/quickActions';
 import { isBriefRequest, playTodayBrief } from '../../utils/brief';
 import type { ChatFilePayload, ChatMessage, ChatImagePayload, Conversation, OrbStatus, HolloAppState } from '../../types/hollo';
@@ -50,6 +50,8 @@ export interface CompanionChatProps {
   onNewChat: () => void;
   onToggleNight: () => void;
   onEverything: () => void;
+  /** Opens Settings → Suggestions (from the "…" menu and the level button) */
+  onSuggestionSettings?: () => void;
   /** Names on the phone's sheet handle ("Today · Discover · Routines") */
   sheetNames?: string;
 }
@@ -95,7 +97,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
  */
 export const CompanionChat: React.FC<CompanionChatProps> = ({
   state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
-  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, sheetNames = 'Today · Discover · Routines',
+  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, sheetNames = 'Today · Discover · Routines',
 }) => {
   const [draft, setDraft] = useState('');
   // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
@@ -227,6 +229,15 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     const el = threadRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [nudges.shown.length, Object.keys(nudges.done).length]);
+  /** Suggestions (and the "Got it · Undo" lines after a choice) that came up between two moments */
+  const nudgeLines = (from: number, to: number, old: boolean) => [
+    ...nudges.shown.filter((x) => x.at >= from && x.at < to).map((x) => ({ at: x.at, el: (
+      <NudgeLine key={x.nudge.key} item={x} result={nudges.done[x.nudge.key]} old={old} onAction={(n, a) => void nudges.run(n, a)} api={nudges} onSettings={onSuggestionSettings} />
+    ) })),
+    ...nudges.notes.filter((x) => x.at >= from && x.at < to).map((x) => ({ at: x.at, el: (
+      <SuggestNoteLine key={x.key} note={x} onUndo={nudges.undo} onSettings={onSuggestionSettings} />
+    ) })),
+  ].sort((a, b) => a.at - b.at).map((x) => x.el);
   // A chip says what it is and when/where from; a tap brings the whole card into the chat, it never acts blind
   const nudgeChips = nudges.chips.map((n) => ({
     label: n.chip, sub: n.chipSub, icon: NUDGE_ICON[n.icon], run: () => { stick.current = true; nudges.reveal(n.key); },
@@ -313,9 +324,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         {messages.length === 0 && !streamingText && (
           <HolloLine text={`${greeting()}${firstName ? `, ${firstName}` : ''}. What's on your mind?`} />
         )}
-        {messages.length === 0 && nudges.shown.map((x) => (
-          <NudgeLine key={x.nudge.key} item={x} result={nudges.done[x.nudge.key]} onAction={(n, a) => void nudges.run(n, a)} />
-        ))}
+        {messages.length === 0 && nudgeLines(0, Infinity, false)}
         {messages.map((m, i) => {
           const old = i < messages.length - FRESH_MESSAGES;
           // a quiet divider where the talk turns to a new topic
@@ -324,8 +333,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             ? <div key={`t-${m.id}`} className="cmp-topic" data-old={old ? 'true' : undefined} dir="auto"><span>{m.topic}</span></div> : null;
           // suggestions Hollo brought up after this message (and before the next one)
           const nextAt = messages[i + 1]?.timestamp ?? Infinity;
-          const after = nudges.shown.filter((x) => x.at >= m.timestamp && x.at < nextAt)
-            .map((x) => <NudgeLine key={x.nudge.key} item={x} result={nudges.done[x.nudge.key]} old={i < messages.length - 1} onAction={(n, a) => void nudges.run(n, a)} />);
+          const after = nudgeLines(m.timestamp, nextAt, i < messages.length - 1);
           if (m.resume) return <ResumeCard key={m.id} r={m.resume} old={old} />;
           return m.role === 'user' ? (
             <React.Fragment key={m.id}>
@@ -447,6 +455,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
               dir="auto"
             />
             {/* Attach a picture: on the phone this offers the camera and the photo library */}
+            {!draft.trim() && <SuggestLevelButton level={nudges.level} onLevel={nudges.setLevel} onSettings={onSuggestionSettings} />}
             <input ref={fileRef} type="file" accept={`image/*,${FILE_ACCEPT}`} multiple hidden
               onChange={(e) => { void addPictures(Array.from(e.target.files || [])); e.target.value = ''; }} />
             <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
