@@ -330,7 +330,14 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'mac_system.add_event':
     case 'mac_system.move_event':
     case 'mac_system.cancel_event':
+    case 'microsoft365.add_event':
+    case 'microsoft365.move_event':
+    case 'microsoft365.cancel_event':
       return describeEventAction(act.action, p, new Date());
+    case 'microsoft365.add_task':
+      return describeTaskAction('create_reminder', p, new Date());
+    case 'microsoft365.complete_task':
+      return describeTaskAction('complete_reminder', p, new Date());
     case 'mac_system.create_reminder':
     case 'mac_system.complete_reminder':
       return describeTaskAction(act.action, p, new Date());

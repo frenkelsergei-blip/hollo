@@ -24,6 +24,7 @@ import { helpersConnector } from './builtin/helpers';
 import { remindersConnector } from './builtin/reminders';
 import { activityConnector } from './builtin/activity';
 import { memoryConnector } from './builtin/memory';
+import { microsoft365Connector } from './builtin/microsoft365';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -44,6 +45,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   musicConnector,
   feedsConnector,
   googleWorkspaceConnector,
+  microsoft365Connector,
   homeAssistantConnector,
   whatsappConnector,
   // Answers in WhatsApp by pressing keys in the Mac app: macOS only
