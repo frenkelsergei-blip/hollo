@@ -7,7 +7,7 @@
  */
 import type { Reminder } from '../types';
 
-export const PLUGIN_CAPABILITIES = ['notify', 'remind', 'calendar'] as const;
+export const PLUGIN_CAPABILITIES = ['notify', 'remind'] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 
 /** Notifications a plugin may show in 10 minutes, and reminders it may keep waiting */
@@ -85,7 +85,6 @@ export function runCapability(plugin: CapabilityPlugin, request: unknown, deps: 
 export function capabilityLines(caps: string[] | undefined): string[] {
   const out: string[] = [];
   if (caps?.includes('notify')) out.push(`Its screen may show notifications on this computer (at most ${NOTIFY_PER_10_MIN} in 10 minutes; never on Telegram).`);
-  if (caps?.includes('calendar')) out.push('Its screen may add events to a calendar you choose (Google, a calendar on this computer, or one from an extension). Hollo asks you each time, unless you say to always allow it; only from this computer, never from the phone.');
   if (caps?.includes('remind')) out.push('Its screen may set reminders that come even when it is closed (a notification, the phone, Telegram when connected). It sees and cancels only its own, and they stop when you uninstall it.');
   return out;
 }
