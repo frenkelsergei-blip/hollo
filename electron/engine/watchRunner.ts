@@ -312,6 +312,8 @@ function postReport(d: HolloAppState, helper: Helper, rep: HelperReport, text: s
     conv = { id: BRIEFINGS_ID, title: 'Briefings & automations', createdAt: now, updatedAt: now, messages: [] };
     d.conversations.push(conv);
   }
+  // A report from your chats: talking about it in this conversation stays on local models
+  if (helper.localOnly || (helper.sources || []).includes('chats')) conv.localOnly = true;
   conv.messages.push({
     id: `msg-helper-${crypto.randomUUID()}`,
     role: 'assistant',

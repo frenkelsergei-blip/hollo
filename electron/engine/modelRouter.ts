@@ -10,7 +10,7 @@ import {
   RoutingPolicy,
 } from '../types';
 import { connectedSourcesNote } from './connectedSources';
-import { scanPromptPrivacy } from './privacyGuard';
+import { holdsSecrets, scanPromptPrivacy } from './privacyGuard';
 import { classifyTask } from './taskClassifier';
 import { checkProviderHealth, invokeModel, ProviderMessage } from './providers';
 import { currentUsageTag, withUsage, type UsageTag } from './usageLog';
@@ -737,7 +737,7 @@ export async function quickComplete(
 ): Promise<string | null> {
   const cloud = async (): Promise<string | null> => {
     const rule = state.routingRules.find((r) => r.category === 'quick_chat');
-    if (state.modelRoutingMode === 'local_only' || rule?.allowCloud === false || (!opts.internalContext && scanPromptPrivacy(user, false).forceLocal)) return null;
+    if (state.modelRoutingMode === 'local_only' || rule?.allowCloud === false || (opts.internalContext ? holdsSecrets(user) : scanPromptPrivacy(user, false).forceLocal)) return null;
     const health = await getProviderHealth(state, ALL_PROVIDERS.filter((provider) => !isLocalProvider(provider)));
     const ordered = [rule?.primaryModelId, ...(rule?.fallbackModelIds || []), ...state.models.map((model) => model.id)];
     const candidates = state.modelRoutingMode === 'cloud_only'

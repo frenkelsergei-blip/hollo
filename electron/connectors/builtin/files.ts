@@ -5,7 +5,7 @@ import path from 'path';
 import { HolloConnector } from '../types';
 import { checkUserFile, filesForModel, readFileQuery, searchFiles, sizeText } from '../../engine/fileSearch';
 import { kindOf, readFiles } from '../../engine/attachments';
-import { readablePath } from '../../engine/fileAccess';
+import { isRunnableFile, readablePath } from '../../engine/fileAccess';
 
 /**
  * Your files, from chat: find them (by name or by words inside), read one, open it, show it in its
@@ -34,7 +34,7 @@ export const filesConnector: HolloConnector = {
       paramsSchema: { query: 'string?', kind: 'string? (any|pdf|document|spreadsheet|presentation|image|screenshot|video|audio|archive)', days: 'number? (changed in the last N days)', limit: 'number?' },
     },
     { name: 'read', permission: 'read', description: 'Read the text of one file (PDF, Word, Excel/CSV, text) so you can answer from it. Private: a local model answers', paramsSchema: { path: 'string' } },
-    { name: 'open', permission: 'write', description: 'Open a file in its usual app', paramsSchema: { path: 'string' } },
+    { name: 'open', permission: 'write', description: 'Open a document, picture or media file in its usual app (programs and scripts are only shown in their folder)', paramsSchema: { path: 'string' } },
     { name: 'show', permission: 'write', description: `Show a file in ${isWin ? 'File Explorer' : 'Finder'}`, paramsSchema: { path: 'string' } },
   ],
   promptInstructions: () => [
@@ -86,6 +86,11 @@ export const filesConnector: HolloConnector = {
       };
     }
     if (action === 'open') {
+      // A program, script or installer is shown, never run: the ask may have come from a message or a page
+      if (isRunnableFile(file.path)) {
+        shell.showItemInFolder(file.path);
+        return { ok: false, summary: `“${name}” is a program or script, so Hollo doesn't open it. It's shown in ${isWin ? 'File Explorer' : 'Finder'}: open it yourself if you trust it.` };
+      }
       const err = await shell.openPath(file.path);
       return err ? { ok: false, summary: `Couldn't open “${name}”`, error: err } : { ok: true, summary: `Opened “${name}”` };
     }
