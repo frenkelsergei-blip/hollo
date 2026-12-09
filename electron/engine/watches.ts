@@ -9,6 +9,7 @@
  */
 import type { Watch, WatchCheck } from '../types';
 import { isAssistantName } from './assistantNames';
+import { NO_REPLY_RE } from './reminders';
 
 export const DEFAULT_EVERY_MINUTES = 6 * 60;
 /** Each check is a search and a model call: never more often than this */
@@ -34,6 +35,8 @@ export function parseWatchIntent(prompt: string, assistantName = 'Hollo'): Watch
   const prefix = text.match(/^([^,:]+)[,:]\s*(.+)$/s);
   if (prefix && isAssistantName(prefix[1], assistantName)) text = prefix[2].trim();
   if (LIST.test(text)) return { action: 'list' };
+  // "let me know if Dani doesn't reply" is a reminder on a chat, not something to look for on the web
+  if (NO_REPLY_RE.test(text)) return null;
   if (!HE_START.test(text) && !EN_START.test(text)) return null;
   const explicit = /^(?:בבקשה\s+|אפשר\s+)?(?:תיצור|צור|תפתח|פתח|תגדיר|הגדר|תוסיף|הוסף)\s+(?:לי\s+)?(?:מעקב|משימת\s+רקע)|^(?:please\s+)?(?:create|set up|add|start)\s+(?:a\s+|an?\s+)?(?:watch|background)/i.test(text);
   // "track LP00123…" is a parcel; "follow @someone" and "follow the group…" have their own handlers

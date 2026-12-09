@@ -195,3 +195,25 @@ test('repeating requests are left to the model (it sets remind_at with repeat)',
   }
   assert.ok(parseReminderIntent('תזכיר לי מחר ב-9 להתקשר לרופא', NOW), 'one-time still read in code');
 });
+
+test('"if Dani doesn\'t reply" is a reply follow-up: not a plain reminder, kept one-time, said clearly', () => {
+  const r = require('../dist-electron/engine/reminders');
+  for (const s of ["remind me if Dani doesn't reply by 18:00", 'let me know if the landlord hasn\'t answered by tomorrow', 'תזכיר לי אם דני לא עונה עד 18:00', 'תזכיר לי מחר אם אמא לא חזרה אליי', 'אם אין עדיין תשובה מהבנק מחר ב-9 תזכיר לי']) {
+    assert.ok(r.NO_REPLY_RE.test(s), s);
+  }
+  for (const s of ['remind me to reply to Dani at 18:00', 'תזכיר לי לענות לדני ב-18:00', 'תזכיר לי מחר ב-9 לשלם חשבון']) assert.ok(!r.NO_REPLY_RE.test(s), s);
+  assert.equal(r.parseReminderIntent('תזכיר לי אם דני לא עונה עד 18:00', NOW), null);
+  assert.notEqual(r.parseReminderIntent('תזכיר לי ב-23:30 לענות לדני', NOW), null);
+
+  const req = readReminderParams({ text: 'דני לא ענה על החוזה', at: '2026-12-09 18:00', unlessReplyFrom: 'דני' }, NOW);
+  assert.equal(req.unlessReplyFrom, 'דני');
+  assert.match(readReminderParams({ text: 'x', at: '2026-12-09 18:00', repeat: 'daily', unlessReplyFrom: 'Dani' }, NOW).error, /one-time/);
+  const rem = newReminder(req, { now: NOW.getTime(), unlessReply: { chatId: 'c1', chatName: 'דני', source: 'whatsapp' } });
+  assert.match(setText(rem, NOW), /^אם דני לא יענו עד/);
+  assert.match(dueText(rem, rem.at), /אין עדיין תשובה מ־דני/);
+  assert.match(r.repliedText(rem), /^דני ענו, אז לא הזכרתי/);
+
+  const since = 1000;
+  assert.equal(r.repliedAfter([{ fromMe: true, at: 2000 }, { fromMe: false, at: 500 }], since), false);
+  assert.equal(r.repliedAfter([{ fromMe: true, at: 2000 }, { fromMe: false, at: 3000 }], since), true);
+});

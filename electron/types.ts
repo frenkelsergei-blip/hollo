@@ -933,6 +933,15 @@ export interface Reminder {
   cancelledAt?: number;
   /** Comes back on a schedule ("every Sunday at 08:00"); `at` is then the next time */
   repeat?: ReminderRepeat;
+  /** "Remind me if Dani hasn't replied by 18:00": skipped when this chat wrote after the reminder was set */
+  unlessReply?: ReplyCondition;
+}
+
+/** The chat whose reply makes a reminder unnecessary */
+export interface ReplyCondition {
+  chatId: string;
+  chatName: string;
+  source: 'whatsapp' | 'telegram';
 }
 
 /** How a reminder repeats. The clock time comes from its `at`. */

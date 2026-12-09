@@ -130,7 +130,7 @@ import { parseYouTubeTrackingIntent } from './engine/youtubeTrackingIntent';
 import { parseXProfile, parseXTrackingIntent } from './engine/xTrackingIntent';
 import { parseTeamTrackingIntent } from './engine/teamIntent';
 import { musicReply, parseMacMusicIntent, parseMusicAnswer } from './engine/musicIntent';
-import { isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
+import { chatRepliedSince, isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
 import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/telegram';
 import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
@@ -3028,6 +3028,7 @@ app.whenReady().then(async () => {
   // reminder you set for a time is delivered in quiet hours too.
   startReminders({
     onChange: broadcastState,
+    checkReply: (r) => (r.unlessReply ? chatRepliedSince(r.unlessReply.chatId, r.createdAt) : Promise.resolve(null)),
     onDue: (reminder, text) => {
       deliver({
         kind: 'reminder',

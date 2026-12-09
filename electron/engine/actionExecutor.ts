@@ -351,6 +351,7 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       if ('error' in req) return { label: 'Set a reminder', preview: req.error };
       const he = /[\u0590-\u05FF]/.test(req.text);
       if (req.repeat) return { label: he ? `תזכורת ${repeatText(req.repeat, req.at, true)}` : `Remind you ${repeatText(req.repeat, req.at, false)}`, preview: req.text };
+      if (req.unlessReplyFrom) return { label: he ? `אם ${req.unlessReplyFrom} לא יענו עד ${whenText(req.at, true)}` : `If ${req.unlessReplyFrom} hasn't replied by ${whenText(req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
     }
     case 'mac_system.add_event':
