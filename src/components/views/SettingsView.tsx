@@ -94,6 +94,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const assistant = assistantNameOf(state);
   const [tab, setTab] = useState<SettingsTab>(firstTab(initialTab));
+  // The version, always visible under the menu (it was only on Devices → Updates)
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    void window.hollo?.updates?.status().then((s) => setVersion(s?.current || '')).catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (initialTab) setTab(firstTab(initialTab));
   }, [initialTab]);
@@ -132,6 +137,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             );
           })}
+          {version && (
+            <button type="button" className="st-menu__version" title="Updates" onClick={() => setTab(MENU.some((m) => m.id === 'updates') ? 'updates' : tab)}>
+              Hollo {version}
+            </button>
+          )}
         </nav>
         {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy, This computer and Updates: change these on your computer.</p>}
 
