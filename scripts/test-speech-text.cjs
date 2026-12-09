@@ -53,7 +53,7 @@ test('days of the week written as letters', () => {
 });
 
 test('links leave no stray words behind', () => {
-  assert.equal(speak(prepareSpokenText('More at https://ynet.co.il/news/123 today.').text), 'More today.');
+  assert.equal(speak(prepareSpokenText('More at https://ynet.co.il/news/123 today.').text), 'More at the link today.');
 });
 
 test('a dash glued to one word only is still a pause', () => {

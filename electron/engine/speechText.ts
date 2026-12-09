@@ -2,7 +2,9 @@
 // Shared by the app's voice (src/hooks/useVoice.ts) and kept free of browser APIs so it can be tested.
 import type { SpeechLang } from '../types';
 
-export function detectLang(text: string): SpeechLang {
+export function detectLang(raw: string): SpeechLang {
+  // An address or a link says nothing about the language of the sentence around it
+  const text = raw.replace(/\S+@\S+|https?:\/\/\S+/g, ' ');
   const hebrew = (text.match(/[\u0590-\u05FF]/g) || []).length;
   const latin = (text.match(/[A-Za-z]/g) || []).length;
   return hebrew > 0 && hebrew >= latin * 0.6 ? 'he' : 'en';
@@ -106,7 +108,7 @@ export function cleanForSpeech(raw: string): string {
   return raw
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/(?:\b(?:at|on|see|visit|via)\s+)?https?:\/\/\S+/gi, ' ')
+    .replace(/https?:\/\/\S+/g, (_m, _o, all: string) => (detectLang(all) === 'he' ? 'בקישור' : 'the link'))
     // Tables are for reading, not hearing (a row being written is dropped too, so offsets stay put)
     .replace(/^[ \t]*\|.*$/gm, '')
     .replace(/^#{1,6}\s*/gm, '')
@@ -122,7 +124,7 @@ export function prepareSpokenText(raw: string, maxChars = 900): { text: string; 
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/(?:\b(?:at|on|see|visit|via)\s+)?https?:\/\/\S+/gi, ' ')
+    .replace(/https?:\/\/\S+/g, (_m, _o, all: string) => (detectLang(all) === 'he' ? 'בקישור' : 'the link'))
     .replace(/^\s*\|.*\|\s*$/gm, ' ')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')

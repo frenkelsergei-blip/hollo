@@ -119,7 +119,7 @@ test('fractions, versions, phone numbers, emails', () => {
   assert.equal(say('ב-1/2 מהמקרים', 'he'), 'בחצי מהמקרים');
   assert.equal(say('הגרסה 1.2.9', 'he'), 'הגרסה 1 נקודה 2 נקודה 9');
   assert.equal(say('054-1234567', 'he'), '0 5 4, 1 2 3, 4 5 6 7');
-  assert.equal(say('כתבתי ל-yael@gmail.com', 'he'), 'כתבתי אל yael שטרודל gmail נקודה com');
+  assert.equal(say('כתבתי ל-yael@gmail.com', 'he'), 'כתבתי לכתובת המייל', 'a Hebrew voice cannot say it; it is on screen');
   assert.equal(say('write to dan.c@mail.co', 'en'), 'write to dan dot c at mail dot co');
 });
 
@@ -128,4 +128,21 @@ test('English abbreviations the voices spell out', () => {
   assert.equal(say('Open Mon–Fri', 'en'), 'Open Monday to Friday');
   assert.equal(say('soon, i.e. today', 'en'), 'soon, that is, today');
   assert.equal(say('1h 25m', 'en'), '1 hour 25 minutes');
+});
+
+test('Latin words a Hebrew voice can say in Hebrew letters', () => {
+  assert.equal(say('קבעתי פגישה ב-Zoom', 'he'), 'קבעתי פגישה בזום');
+  assert.equal(say('שלחתי ב-WhatsApp', 'he'), 'שלחתי בוואטסאפ');
+});
+
+test('Hebrew ordinals agree with the noun', () => {
+  assert.equal(say('בקומה ה-3, דירה 12', 'he'), 'בקומה השלישית, דירה 12');
+  assert.equal(say('ביום ה-2', 'he'), 'ביום השני');
+  assert.equal(say('בפעם ה-5', 'he'), 'בפעם החמישית');
+  assert.equal(say('בדקה ה-34', 'he'), 'בדקה ה-34', 'the voice reads big ones right');
+  assert.equal(say('עד ה-5 לחודש', 'he'), 'עד ה-5 לחודש');
+});
+
+test('English names and pairs', () => {
+  assert.equal(say('USD/ILS is 3.62', 'en'), 'the dollar against the shekel is 3.62');
 });

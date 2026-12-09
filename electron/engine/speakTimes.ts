@@ -332,7 +332,7 @@ const EN_WORDS: Array<[RegExp, string]> = [
   [/\bkm\/h\b/g, 'kilometers per hour'], [/\bmph\b/g, 'miles per hour'],
   [/\b1\s?h\s?(\d+)\s?m(?:in)?\b/g, '1 hour $1 minutes'], [/\b(\d+)\s?h\s?(\d+)\s?m(?:in)?\b/g, '$1 hours $2 minutes'], [/\b(\d+)\s?km\b/g, '$1 kilometers'], [/\b(\d+)\s?min\b/g, '$1 minutes'],
   [/\bi\.e\.,?/gi, 'that is,'], [/\be\.g\.,?/gi, 'for example,'], [/\bvs\.?(?=\s)/gi, 'versus'], [/\betc\./gi, 'and so on'],
-  [/\bapprox\.?/gi, 'about'], [/\bMon\b/g, 'Monday'], [/\bTue\b/g, 'Tuesday'], [/\bWed\b/g, 'Wednesday'], [/\bThu\b/g, 'Thursday'],
+  [/\bapprox\.?/gi, 'about'], [/\bUSD\/ILS\b/g, 'the dollar against the shekel'], [/\bHapoel\b/g, 'Ha-po-el'], [/\bMon\b/g, 'Monday'], [/\bTue\b/g, 'Tuesday'], [/\bWed\b/g, 'Wednesday'], [/\bThu\b/g, 'Thursday'],
   [/\bFri\b/g, 'Friday'], [/\bSat\b/g, 'Saturday'], [/\bSun\b/g, 'Sunday'],
 ];
 
@@ -345,13 +345,45 @@ function rewriteEnglishWords(text: string): string {
 
 // ---------- Emails and links ----------
 
+// Hebrew voices cannot say Latin words ("ב-Zoom" was heard "בזדואם"): the common ones in Hebrew letters
+const HE_BRANDS: Record<string, string> = {
+  zoom: 'זום', whatsapp: 'וואטסאפ', google: 'גוגל', gmail: 'ג׳ימייל', telegram: 'טלגרם', youtube: 'יוטיוב',
+  spotify: 'ספוטיפיי', netflix: 'נטפליקס', iphone: 'אייפון', ipad: 'אייפד', mac: 'מק', macbook: 'מקבוק', teams: 'טימס',
+  outlook: 'אאוטלוק', waze: 'וייז', facebook: 'פייסבוק', instagram: 'אינסטגרם', apple: 'אפל', microsoft: 'מיקרוסופט',
+  chatgpt: 'צ׳אט ג׳י פי טי', claude: 'קלוד', hollo: 'הולו', amazon: 'אמזון', uber: 'אובר', gett: 'גט', wolt: 'וולט',
+  linkedin: 'לינקדאין', tiktok: 'טיקטוק', x: 'אקס', email: 'מייל', 'e-mail': 'מייל', ok: 'אוקיי', wifi: 'וייפיי', 'wi-fi': 'וייפיי',
+  bluetooth: 'בלוטות׳', android: 'אנדרואיד', windows: 'ווינדוס', excel: 'אקסל', word: 'וורד', pdf: 'פי די אף', ai: 'איי איי',
+};
+
+function rewriteBrandsHebrew(text: string): string {
+  return text.replace(/(?:([בלמהוכש])[-־]?)?\b([A-Za-z][A-Za-z-]*)\b/g, (whole, prefix: string | undefined, word: string) => {
+    const he = HE_BRANDS[word.toLowerCase()];
+    return he ? (prefix || '') + he : whole;
+  });
+}
+
+// "בקומה ה-3" was read "בקומה שלוש": an ordinal after a noun agrees with it
+const ORD_M = ['', 'ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'שמיני', 'תשיעי', 'עשירי'];
+const ORD_F = ['', 'ראשונה', 'שנייה', 'שלישית', 'רביעית', 'חמישית', 'שישית', 'שביעית', 'שמינית', 'תשיעית', 'עשירית'];
+const FEM_SINGULAR = new Set(['פעם', 'עיר', 'ארץ', 'דרך', 'שנה']);
+const NOT_A_NOUN = new Set(['עד', 'אחרי', 'לפני', 'החל', 'מאז', 'ב', 'מ', 'ל', 'של', 'גם', 'רק', 'עם']);
+
+function rewriteHebrewOrdinals(text: string): string {
+  return text.replace(/([\u05D0-\u05EA]+)\s+ה[-־](\d{1,2})(?!\d|[.,:/]\d|%)/g, (whole, noun: string, digits: string) => {
+    const n = Number(digits);
+    if (n < 1 || n > 10 || NOT_A_NOUN.has(noun)) return whole;
+    const bare = noun.replace(/^[בלמהוכש]{1,2}(?=[\u05D0-\u05EA]{3})/, '');
+    const fem = FEM_SINGULAR.has(bare) || FEM_SINGULAR.has(noun) || /[הת]$/.test(noun);
+    return `${noun} ה${(fem ? ORD_F : ORD_M)[n]}`;
+  });
+}
+
 function rewriteEmails(text: string, lang: SpeechLang): string {
   // "ל-yael@gmail.com" was read "למקף יעל כרוכית": say the address in words
   return text.replace(/(?:([בלמ])[-־])?([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)/g, (_m, prefix: string | undefined, user: string, domain: string) => {
-    const at = lang === 'he' ? ' שטרודל ' : ' at ';
-    const dot = lang === 'he' ? ' נקודה ' : ' dot ';
-    const lead = prefix ? (lang === 'he' ? { ב: 'בכתובת ', ל: 'אל ', מ: 'מ־' }[prefix] || '' : '') : '';
-    return lead + user.replace(/\./g, dot) + at + domain.replace(/\./g, dot);
+    // A Hebrew voice cannot say a Latin address ("yael" was heard "יאיר"): it is on the screen
+    if (lang === 'he') return `${prefix || ''}כתובת המייל`;
+    return `${user.replace(/\./g, ' dot ')} at ${domain.replace(/\./g, ' dot ')}`;
   });
 }
 
@@ -359,6 +391,7 @@ function rewriteEmails(text: string, lang: SpeechLang): string {
 export function speakableTimes(text: string, lang: SpeechLang): string {
   let t = rewriteEmails(text, lang);
   if (lang === 'en') t = rewriteEnglishWords(t);
+  else t = rewriteBrandsHebrew(t);
   if (!/\d/.test(t)) return t;
   t = rewriteDates(t, lang);
   t = rewriteDegrees(t, lang);
@@ -368,6 +401,6 @@ export function speakableTimes(text: string, lang: SpeechLang): string {
   t = rewriteVersions(t, lang);
   t = rewritePhones(t);
   t = rewriteTimes(t, lang);
-  if (lang === 'he') t = rewriteHebrewCounts(t);
+  if (lang === 'he') t = rewriteHebrewOrdinals(rewriteHebrewCounts(t));
   return t;
 }
