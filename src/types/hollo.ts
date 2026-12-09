@@ -1010,6 +1010,30 @@ export interface Reminder {
   cancelledAt?: number;
   /** Comes back on a schedule ("every Sunday at 08:00"); `at` is then the next time */
   repeat?: ReminderRepeat;
+  /** "Remind me if Dani hasn't replied by 18:00": skipped when this chat wrote after the reminder was set */
+  unlessReply?: ReplyCondition;
+  /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
+  pluginId?: string;
+  pluginName?: string;
+}
+
+/** One thing Hollo did that changed something (engine/actionLog.ts) */
+export interface ActionLogEntry {
+  id: string;
+  at: number;
+  connector: string;
+  action: string;
+  permission: string;
+  ok: boolean;
+  /** What happened, in words (the action's own result line) */
+  summary: string;
+}
+
+/** The chat whose reply makes a reminder unnecessary */
+export interface ReplyCondition {
+  chatId: string;
+  chatName: string;
+  source: 'whatsapp' | 'telegram';
 }
 
 /** How a reminder repeats (same as electron/types.ts) */
@@ -1163,6 +1187,8 @@ export interface HolloAppState {
   watches?: Watch[];
   /** Reminders at a clock time ("remind me at 21:30…") */
   reminders?: Reminder[];
+  /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
+  actionLog?: ActionLogEntry[];
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
@@ -1285,6 +1311,10 @@ export interface HolloBridge {
   pluginStorage?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   /** A Space's records (hollo.data in its screen) */
   pluginRecords?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  /** What a screen may ask beyond reading, if its plugin.json named it: { op: 'notify' | 'remind' | 'reminders' | 'cancel', … } */
+  /** What Hollo did (Usage → Actions) between two times, newest first */
+  actionLog?: (opts: { from?: number; to?: number }) => Promise<ActionLogEntry[]>;
+  pluginCapability?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   onPluginDataChanged?: (cb: (id: string) => void) => () => void;
   listPlugins: () => Promise<PluginList>;
   /** Screens and cards of the extensions in the extensions folder on the computer (code + styles) */

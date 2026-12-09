@@ -5,7 +5,9 @@
  * runs one of the plugin's own GET actions through Hollo (orion:runPluginAction checks that), and
  * `hollo.storage.get/set/remove/keys` for its own small settings (engine/pluginStorage.ts), and,
  * for a Space, `hollo.data.list/add/update/remove` on its own records (engine/pluginRecords.ts)
- * with `hollo.onChange(fn)`, called when they change from chat or another device.
+ * with `hollo.onChange(fn)`, called when they change from chat or another device. If its plugin.json
+ * names them ("capabilities"), `hollo.notify(title, body)` and `hollo.remind({text, at, repeat…})`,
+ * `hollo.reminders.list()` / `.cancel(id)` for its own reminders (engine/pluginCapabilities.ts).
  * Hollo's design kit comes in first (pluginScreenKit.ts: fonts, --hollo-* colours for day and
  * night, ready classes), so the page looks like Hollo; the page's own styles come after it.
  */
@@ -14,7 +16,7 @@ import { screenKitCss } from './pluginScreenKit';
 
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:";
 
-const BRIDGE = `(function(){var n=0,w={};function ask(m){return new Promise(function(res,rej){var id=++n;w[id]={res:res,rej:rej};m.id=id;parent.postMessage(m,'*');});}window.hollo={call:function(a,p){return ask({hollo:'call',action:String(a),params:p||{}});},storage:{get:function(k){return ask({hollo:'storage',request:{op:'get',key:String(k)}});},set:function(k,v){return ask({hollo:'storage',request:{op:'set',key:String(k),value:v}});},remove:function(k){return ask({hollo:'storage',request:{op:'remove',key:String(k)}});},keys:function(){return ask({hollo:'storage',request:{op:'keys'}});}},data:{list:function(c,o){var r={op:'list',collection:String(c)};o=o||{};for(var k in o)r[k]=o[k];return ask({hollo:'data',request:r});},add:function(c,v){return ask({hollo:'data',request:{op:'add',collection:String(c),values:v||{}}});},update:function(c,i,v){return ask({hollo:'data',request:{op:'update',collection:String(c),id:String(i),values:v||{}}});},remove:function(c,i){return ask({hollo:'data',request:{op:'remove',collection:String(c),id:String(i)}});}},onChange:function(f){ch.push(f);}};var ch=[];addEventListener('message',function(e){var d=e.data||{};if(d.hollo==='changed'){ch.forEach(function(f){try{f();}catch(x){}});return;}if(d.hollo==='result'&&w[d.id]){if(d.ok)w[d.id].res(d.data);else w[d.id].rej(new Error(d.error||'The call failed'));delete w[d.id];}});})();`;
+const BRIDGE = `(function(){var n=0,w={};function ask(m){return new Promise(function(res,rej){var id=++n;w[id]={res:res,rej:rej};m.id=id;parent.postMessage(m,'*');});}window.hollo={call:function(a,p){return ask({hollo:'call',action:String(a),params:p||{}});},storage:{get:function(k){return ask({hollo:'storage',request:{op:'get',key:String(k)}});},set:function(k,v){return ask({hollo:'storage',request:{op:'set',key:String(k),value:v}});},remove:function(k){return ask({hollo:'storage',request:{op:'remove',key:String(k)}});},keys:function(){return ask({hollo:'storage',request:{op:'keys'}});}},data:{list:function(c,o){var r={op:'list',collection:String(c)};o=o||{};for(var k in o)r[k]=o[k];return ask({hollo:'data',request:r});},add:function(c,v){return ask({hollo:'data',request:{op:'add',collection:String(c),values:v||{}}});},update:function(c,i,v){return ask({hollo:'data',request:{op:'update',collection:String(c),id:String(i),values:v||{}}});},remove:function(c,i){return ask({hollo:'data',request:{op:'remove',collection:String(c),id:String(i)}});}},notify:function(t,b){return ask({hollo:'cap',request:{op:'notify',title:String(t||''),body:String(b||'')}});},remind:function(o){return ask({hollo:'cap',request:{op:'remind',reminder:o||{}}});},reminders:{list:function(){return ask({hollo:'cap',request:{op:'reminders'}});},cancel:function(i){return ask({hollo:'cap',request:{op:'cancel',id:String(i)}});}},onChange:function(f){ch.push(f);}};var ch=[];addEventListener('message',function(e){var d=e.data||{};if(d.hollo==='changed'){ch.forEach(function(f){try{f();}catch(x){}});return;}if(d.hollo==='result'&&w[d.id]){if(d.ok)w[d.id].res(d.data);else w[d.id].rej(new Error(d.error||'The call failed'));delete w[d.id];}});})();`;
 
 function themeCss(night: boolean): string {
   const root = typeof document !== 'undefined' ? getComputedStyle(document.querySelector('.cmp-app') || document.documentElement) : null;
@@ -37,6 +39,11 @@ export const PluginScreenFrame: React.FC<{ id: string; night: boolean }> = ({ id
       if (d.hollo === 'data') {
         const r = await window.hollo?.pluginRecords?.(id, d.request).catch((err) => ({ ok: false, error: String(err), data: undefined }));
         frame.current?.contentWindow?.postMessage({ hollo: 'result', id: d.id, ok: Boolean(r?.ok), data: r?.data, error: r?.ok ? undefined : r?.error || 'Could not save' }, '*');
+        return;
+      }
+      if (d.hollo === 'cap') {
+        const r = await window.hollo?.pluginCapability?.(id, d.request).catch((err) => ({ ok: false, error: String(err), data: undefined }));
+        frame.current?.contentWindow?.postMessage({ hollo: 'result', id: d.id, ok: Boolean(r?.ok), data: r?.data, error: r?.ok ? undefined : r?.error || 'Not allowed' }, '*');
         return;
       }
       if (d.hollo === 'storage') {

@@ -78,7 +78,7 @@ import { continueThread, leaveThread, restoreNoise, setThreadDone, startChatThre
 import { threadContextBlock } from './engine/chatThreads';
 import { getAllProviderHealth, getRoutingProviderHealth, planRoute, planWebSearch, quickComplete, routeAndExecute } from './engine/modelRouter';
 import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engine/pluginWizard';
-import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
+import { parseUserPlugin, pluginConnectorId, pluginScreenView } from './engine/userPluginManifest';
 import { isLocalProvider, isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
 import { answerAboutImages, cleanImages, type ChatImageInput } from './engine/vision';
 import { cleanFiles, filesContext, readFiles, type ReadFile } from './engine/attachments';
@@ -116,7 +116,10 @@ import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBr
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
-import { createReminder, startReminders, stopReminders } from './engine/reminderRunner';
+import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
+import { runCapability } from './engine/pluginCapabilities';
+import { logBetween } from './engine/actionLog';
+import { setMemoryHooks } from './connectors/builtin/memory';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -130,7 +133,7 @@ import { parseYouTubeTrackingIntent } from './engine/youtubeTrackingIntent';
 import { parseXProfile, parseXTrackingIntent } from './engine/xTrackingIntent';
 import { parseTeamTrackingIntent } from './engine/teamIntent';
 import { musicReply, parseMacMusicIntent, parseMusicAnswer } from './engine/musicIntent';
-import { isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
+import { chatRepliedSince, isPrivateQuery, privateContextFor, scanPrivateInbox, startPrivateInbox, stopPrivateInbox } from './private/inbox';
 import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/telegram';
 import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
@@ -290,7 +293,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -659,6 +662,18 @@ function registerIpcHandlers(): void {
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
     return pluginStorageOp(PLUGIN_DATA_DIR, id, request);
   });
+  // What a screen may ask beyond reading, if its plugin.json named it: notifications and its own reminders
+  handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    return runCapability(p, request, {
+      now: Date.now(),
+      notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),
+      createReminder: (params) => createReminder(params, undefined, { plugin: { id: p.id, name: p.name } }),
+      reminders: () => getStore().getState().reminders || [],
+      cancelReminder,
+    });
+  });
   // A Space's records (hollo.data in its screen): list, add, change, delete; only while the plugin is on
   handleIpc('orion:pluginRecords', (_e, id: string, request: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
@@ -725,6 +740,8 @@ function registerIpcHandlers(): void {
     if (!p) return { ok: false, error: 'Only plugins you installed can be uninstalled; built-in ones can be turned off.' };
     const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
     await shell.trashItem(target);
+    // Its reminders stop with it
+    for (const r of (getStore().getState().reminders || []).filter((x) => x.pluginId === id && x.status === 'scheduled')) cancelReminder(r.id);
     if (deleteData) {
       const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
       if (stored) fs.rmSync(stored, { force: true });
@@ -1091,6 +1108,12 @@ function registerIpcHandlers(): void {
     });
   });
   handleIpc('orion:usage:csv', () => usageCsvAll());
+  // What Hollo did (Usage → Actions): the log between two times, newest first
+  handleIpc('orion:actionLog', (_e, opts: { from?: number; to?: number }) => {
+    const to = Number(opts?.to) || Date.now();
+    const from = Number(opts?.from) || to - 86_400_000;
+    return logBetween(getStore().getState().actionLog, from, to).slice(0, 300);
+  });
   // ---------- Meetings plugin ----------
   handleIpc('orion:meetings:list', () => listMeetings());
   handleIpc('orion:meetings:get', (_e, id: string) => getMeeting(String(id)));
@@ -1853,7 +1876,7 @@ function registerIpcHandlers(): void {
         const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
         const params = reminderIntent.eventAt
           ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
-          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id };
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}) };
         let content: string;
         let pendingActions: PendingAction[] | undefined;
         let reminder: ChatMessage['reminder'];
@@ -1868,7 +1891,7 @@ function registerIpcHandlers(): void {
             content = r.error;
           } else {
             content = reminderSetText(r);
-            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' };
+            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' };
           }
         }
         const reply: ChatMessage = { id: `msg-reminder-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, reminder };
@@ -2229,7 +2252,8 @@ function registerIpcHandlers(): void {
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
       const { cleanText, actions } = extractAndStripActions(result.text);
       withConversation(actions, conv.id, userMsg.content);
-      let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
+      // (a reply that was only stray action JSON is not shown raw)
+      let finalReplyText = actions.length > 0 || /"connector"\s*:/.test(result.text) ? cleanText : cleanText || result.text;
 
       // Sending messages / external writes wait for the user's OK (also protects against
       // instructions hidden in web pages that the model may have read)
@@ -3026,12 +3050,20 @@ app.whenReady().then(async () => {
   // Reminders at a set time ("remind me half an hour before the game"): the message is already in the
   // chat; here they also come as a notification, a notice on the phone and a Telegram message. A
   // reminder you set for a time is delivered in quiet hours too.
+  setMemoryHooks({
+    mirror: withProjectPagesMirrored,
+    changed: () => {
+      scheduleMarkdownSync();
+      broadcastState();
+    },
+  });
   startReminders({
     onChange: broadcastState,
+    checkReply: (r) => (r.unlessReply ? chatRepliedSince(r.unlessReply.chatId, r.createdAt) : Promise.resolve(null)),
     onDue: (reminder, text) => {
       deliver({
         kind: 'reminder',
-        title: reminder.lang === 'he' ? 'תזכורת' : 'Reminder',
+        title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),
         from: assistantNameOf(getStore().getState()),
         body: text.replace(/^[^:]+: /, '').slice(0, 220),
         telegram: `⏰ ${text}`,

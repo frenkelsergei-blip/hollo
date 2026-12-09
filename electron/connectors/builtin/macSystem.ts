@@ -9,6 +9,8 @@ import { outlookCalendarScript, outlookContactsScript, outlookErrorMessage, outl
 import { appleErrorMessage, calendarScript, CalEvent, contactsScript, dayWindow, expandRecurring, formatEvents, mailScript, notesSearchScript, parseScriptJson, remindersScript } from '../../engine/appleData';
 import { SystemTelemetry } from '../../types';
 import { createReminder } from '../../engine/reminderRunner';
+import { dueText, FoundTask, macCompleteTaskScript, macCreateTaskScript, macFindTasksScript, outlookCompleteTaskScript, outlookCreateTaskScript, outlookFindTasksScript, pickTask, readTaskParams, TaskDraft } from '../../engine/tasksWrite';
+import { EventDraft, eventWhen, FoundEvent, macAddEventScript, macCancelEventScript, macFindEventsScript, macMoveEventScript, outlookAddEventScript, outlookCancelEventScript, outlookFindEventsScript, outlookMoveEventScript, pickEvent, readEventParams, readMove, searchWindow } from '../../engine/calendarWrite';
 import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
 import fs from 'fs';
@@ -174,7 +176,7 @@ export const macSystemConnector: HolloConnector = {
 };
 
 /** What needs macOS (AppleScript, Shortcuts, the Apple apps); hidden elsewhere */
-const MAC_ONLY_ACTIONS = new Set(['create_note', 'create_reminder', 'run_shortcut', 'set_volume', 'calendar_events', 'list_reminders', 'search_notes', 'find_contact', 'read_mail']);
+const MAC_ONLY_ACTIONS = new Set(['create_note', 'create_reminder', 'run_shortcut', 'set_volume', 'calendar_events', 'list_reminders', 'search_notes', 'find_contact', 'read_mail', 'complete_reminder', 'add_event', 'move_event', 'cancel_event']);
 
 const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'telemetry', permission: 'read', description: 'Get live CPU, RAM, Disk, Ollama, and Tailscale status' },
@@ -182,7 +184,8 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'open_url', permission: 'write', description: 'Open a web page in the default browser', paramsSchema: { url: 'string' } },
     { name: 'set_timer', permission: 'write', description: 'Set a countdown timer with a notification when done', paramsSchema: { minutes: 'number', label: 'string?' } },
     { name: 'create_note', permission: 'write', description: 'Create a new note in Apple Notes', paramsSchema: { title: 'string', body: 'string' } },
-    { name: 'create_reminder', permission: 'write', description: 'Add a reminder to Apple Reminders', paramsSchema: { title: 'string', list: 'string?' } },
+    { name: 'create_reminder', permission: 'write', description: 'Add a to-do to Apple Reminders (synced to the iPhone): due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also alerts), list, notes, priority high|medium|low', paramsSchema: { title: 'string', due: 'string?', list: 'string?', notes: 'string?', priority: 'string?' } },
+    { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
     { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name', paramsSchema: { query: 'string' } },
     { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
@@ -191,6 +194,9 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'media', permission: 'write', description: 'Control playback in YouTube Music/Spotify/Apple Music: play, pause, playpause, next, previous', paramsSchema: { command: 'string' } },
     { name: 'set_volume', permission: 'write', description: 'Set the Mac output volume (0–100)', paramsSchema: { level: 'number' } },
     { name: 'calendar_events', permission: 'read', description: 'Read events from Apple Calendar (all calendars synced to this computer, incl. iCloud/Google/Exchange): day "today" or "tomorrow", or days = how many days ahead', paramsSchema: { day: 'string?', days: 'number?' } },
+    { name: 'add_event', permission: 'write', description: 'Add an event to Apple Calendar (local time "YYYY-MM-DD HH:mm"; a date alone = all day; 60 minutes unless end or durationMinutes)', paramsSchema: { title: 'string', start: 'string', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?', calendar: 'string?' } },
+    { name: 'move_event', permission: 'write', description: 'Move an Apple Calendar event: event = words of its title, on = its day (optional), newStart = new local time (or just "HH:mm" for the same day), newEnd/durationMinutes optional', paramsSchema: { event: 'string', on: 'string?', newStart: 'string?', newEnd: 'string?', durationMinutes: 'number?' } },
+    { name: 'cancel_event', permission: 'destructive', description: 'Delete an event from Apple Calendar: event = words of its title, on = its day (optional)', paramsSchema: { event: 'string', on: 'string?' } },
     { name: 'list_reminders', permission: 'read', description: 'Read open (not completed) Apple Reminders, optionally from one list', paramsSchema: { list: 'string?' } },
     { name: 'search_notes', permission: 'read', description: 'Search Apple Notes by words in the title or text', paramsSchema: { query: 'string' } },
     { name: 'find_contact', permission: 'read', description: 'Find a person in Apple Contacts: phone numbers, emails, birthday', paramsSchema: { name: 'string' } },
@@ -284,21 +290,6 @@ async function execute(action: string, params: Record<string, unknown>, config: 
       return { ok: true, summary: `Created Apple Note “${title}”` };
     } catch (err) {
       return { ok: false, summary: 'Could not create Apple Note (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-  if (action === 'create_reminder') {
-    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
-    const title = String(params.title || '').trim().slice(0, 200);
-    const list = String(params.list || '').trim().slice(0, 80);
-    if (!title) return { ok: false, summary: 'Reminder title is required' };
-    try {
-      const script = list
-        ? `tell application "Reminders" to tell list ${asString(list)} to make new reminder with properties {name:${asString(title)}}`
-        : `tell application "Reminders" to make new reminder with properties {name:${asString(title)}}`;
-      await osa(script);
-      return { ok: true, summary: `Added Apple Reminder “${title}”${list ? ` to ${list}` : ''}` };
-    } catch (err) {
-      return { ok: false, summary: 'Could not create Apple Reminder (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
     }
   }
   if (action === 'run_shortcut') {
@@ -419,14 +410,141 @@ async function powershell(script: string, timeoutMs = 25000): Promise<string> {
   return stdout;
 }
 
+interface CalendarBackend {
+  app: string;
+  add(ev: EventDraft): Promise<{ id: string; calendar: string }>;
+  find(from: number, to: number): Promise<FoundEvent[]>;
+  move(ev: FoundEvent, start: number, end: number): Promise<void>;
+  cancel(ev: FoundEvent): Promise<void>;
+  error(err: unknown): string;
+}
+
+/** add_event / move_event / cancel_event on one calendar app; the parts that need no app are in engine/calendarWrite.ts */
+function calendarWriteActions(b: CalendarBackend): Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> {
+  const he = (s: string) => /[\u0590-\u05FF]/.test(s);
+  const find = async (params: Record<string, unknown>): Promise<{ event: FoundEvent } | { result: ConnectorActionResult }> => {
+    const query = String(params.event ?? params.title ?? params.query ?? '').trim().slice(0, 120);
+    if (!query) return { result: { ok: false, summary: 'Which event? Give words from its title.' } };
+    const now = new Date();
+    const win = searchWindow(params, now);
+    const picked = pickEvent(await b.find(win.from, win.to), query, now.getTime());
+    if ('error' in picked) return { result: { ok: false, summary: picked.error, data: picked.candidates.length ? { candidates: picked.candidates.slice(0, 5) } : undefined } };
+    if (picked.event.recurring) {
+      return { result: { ok: false, summary: he(query) ? `"${picked.event.title}" הוא אירוע חוזר. כדי לא לשנות את כל הסדרה, שנה אותו ב-${b.app}.` : `"${picked.event.title}" repeats. So the whole series isn't changed by mistake, change it in ${b.app}.` } };
+    }
+    return { event: picked.event };
+  };
+  return {
+    async add_event(params) {
+      const ev = readEventParams(params, new Date());
+      if ('error' in ev) return { ok: false, summary: ev.error };
+      try {
+        const made = await b.add(ev);
+        calendarDayCache = null;
+        const when = eventWhen(ev.start, ev.allDay, he(ev.title));
+        return { ok: true, summary: he(ev.title) ? `"${ev.title}" נוסף ל-${b.app}: ${when}` : `Added "${ev.title}" to ${b.app}: ${when}`, data: { id: made?.id, calendar: made?.calendar, title: ev.title, start: new Date(ev.start).toISOString(), end: new Date(ev.end).toISOString(), allDay: ev.allDay } };
+      } catch (err) {
+        return { ok: false, summary: b.error(err) };
+      }
+    },
+    async move_event(params) {
+      try {
+        const found = await find(params);
+        if ('result' in found) return found.result;
+        const ev = found.event;
+        const to = readMove(params, ev, new Date());
+        if ('error' in to) return { ok: false, summary: to.error };
+        await b.move(ev, to.start, to.end);
+        calendarDayCache = null;
+        const when = eventWhen(to.start, ev.allDay, he(ev.title));
+        return { ok: true, summary: he(ev.title) ? `"${ev.title}" הוזז ל-${when}` : `Moved "${ev.title}" to ${when}`, data: { title: ev.title, from: ev.start, start: new Date(to.start).toISOString(), end: new Date(to.end).toISOString() } };
+      } catch (err) {
+        return { ok: false, summary: b.error(err) };
+      }
+    },
+    async cancel_event(params) {
+      try {
+        const found = await find(params);
+        if ('result' in found) return found.result;
+        const ev = found.event;
+        await b.cancel(ev);
+        calendarDayCache = null;
+        const when = eventWhen(new Date(ev.start).getTime(), ev.allDay, he(ev.title));
+        return { ok: true, summary: he(ev.title) ? `"${ev.title}" (${when}) נמחק מ-${b.app}` : `Deleted "${ev.title}" (${when}) from ${b.app}`, data: { title: ev.title, start: ev.start } };
+      } catch (err) {
+        return { ok: false, summary: b.error(err) };
+      }
+    },
+  };
+}
+
+interface TaskBackend {
+  app: string;
+  create(t: TaskDraft): Promise<{ id: string; list: string } | undefined>;
+  find(list: string): Promise<FoundTask[]>;
+  complete(t: FoundTask): Promise<void>;
+  error(err: unknown): string;
+}
+
+/** create_reminder / complete_reminder on one to-do app; the parts that need no app are in engine/tasksWrite.ts */
+function taskActions(b: TaskBackend): Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> {
+  const he = (s: string) => /[\u0590-\u05FF]/.test(s);
+  return {
+    async create_reminder(params) {
+      const t = readTaskParams(params, new Date());
+      if ('error' in t) return { ok: false, summary: t.error };
+      try {
+        const made = await b.create(t);
+        const due = t.due !== undefined ? dueText(t, he(t.title)) : '';
+        const where = made?.list || t.list || b.app;
+        return { ok: true, summary: he(t.title) ? `"${t.title}" נוסף ל-${where}${due ? `, עד ${due}` : ''}` : `Added "${t.title}" to ${where}${due ? `, due ${due}` : ''}`, data: { id: made?.id, list: where, title: t.title, due: t.due !== undefined ? new Date(t.due).toISOString() : '' } };
+      } catch (err) {
+        return { ok: false, summary: b.error(err) };
+      }
+    },
+    async complete_reminder(params) {
+      const query = String(params.title ?? params.task ?? params.query ?? '').trim().slice(0, 120);
+      if (!query) return { ok: false, summary: 'Which to-do? Give words from it.' };
+      try {
+        const picked = pickTask(await b.find(String(params.list ?? '').trim().slice(0, 80)), query);
+        if ('error' in picked) return { ok: false, summary: picked.error, data: picked.candidates.length ? { candidates: picked.candidates.slice(0, 5) } : undefined };
+        await b.complete(picked.task);
+        return { ok: true, summary: he(query) ? `"${picked.task.title}" סומן כבוצע` : `Marked "${picked.task.title}" done`, data: { title: picked.task.title, list: picked.task.list } };
+      } catch (err) {
+        return { ok: false, summary: b.error(err) };
+      }
+    },
+  };
+}
+
 /** The same reads on Windows, from the Outlook app (Notes has no Windows counterpart, so it stays Mac-only). */
 const WINDOWS_DESCRIPTIONS: Record<string, string> = {
   calendar_events: 'Read events from the Outlook calendar on this PC: day "today" or "tomorrow", or days = how many days ahead',
   list_reminders: 'Read open (not completed) Outlook tasks (the same list as Microsoft To Do when it syncs)',
   find_contact: 'Find a person in Outlook contacts: phone numbers, emails, birthday',
   read_mail: 'Read the newest messages in the Outlook inbox (sender, subject, preview). Private: answered by a local model only',
+  create_reminder: 'Add an Outlook task (the same list as Microsoft To Do when it syncs): due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also sets an alert), notes, priority high|medium|low',
+  complete_reminder: 'Mark an open Outlook task as done: title = words of it',
+  add_event: 'Add an event to the Outlook calendar on this PC (local time "YYYY-MM-DD HH:mm"; a date alone = all day; 60 minutes unless end or durationMinutes)',
+  move_event: 'Move an Outlook calendar event: event = words of its title, on = its day (optional), newStart = new local time (or just "HH:mm" for the same day), newEnd/durationMinutes optional',
+  cancel_event: 'Delete an event from the Outlook calendar: event = words of its title, on = its day (optional)',
 };
 const WINDOWS_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  ...calendarWriteActions({
+    app: 'Outlook',
+    add: async (ev) => parseOutlookJson<{ id: string; calendar: string }>(await powershell(outlookAddEventScript(ev), 40000))[0],
+    find: async (from, to) => parseOutlookJson<FoundEvent>(await powershell(outlookFindEventsScript(from, to), 40000)),
+    move: async (ev, start, end) => { await powershell(outlookMoveEventScript(ev.id, start, end), 40000); },
+    cancel: async (ev) => { await powershell(outlookCancelEventScript(ev.id), 40000); },
+    error: (err) => outlookErrorMessage('calendar', err),
+  }),
+  ...taskActions({
+    app: 'Outlook tasks',
+    create: async (t) => parseOutlookJson<{ id: string; list: string }>(await powershell(outlookCreateTaskScript(t), 40000))[0],
+    find: async () => parseOutlookJson<FoundTask>(await powershell(outlookFindTasksScript(), 40000)),
+    complete: async (t) => { await powershell(outlookCompleteTaskScript(t.id), 40000); },
+    error: (err) => outlookErrorMessage('tasks', err),
+  }),
   async calendar_events(params) {
     const win = dayWindow(params);
     try {
@@ -468,6 +586,21 @@ const WINDOWS_READS: Record<string, (params: Record<string, unknown>) => Promise
 
 /** Reading Calendar, Reminders, Notes, Contacts and Mail (read-only; the first use asks macOS for permission). */
 const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<ConnectorActionResult>> = {
+  ...calendarWriteActions({
+    app: 'Apple Calendar',
+    add: async (ev) => JSON.parse(await jxa(macAddEventScript(ev), 40000)) as { id: string; calendar: string },
+    find: async (from, to) => parseScriptJson<FoundEvent>(await jxa(macFindEventsScript(from, to), 60000)),
+    move: async (ev, start, end) => { await jxa(macMoveEventScript(ev.id, ev.calendar, start, end), 40000); },
+    cancel: async (ev) => { await jxa(macCancelEventScript(ev.id, ev.calendar), 40000); },
+    error: (err) => appleErrorMessage('Calendar', err),
+  }),
+  ...taskActions({
+    app: 'Apple Reminders',
+    create: async (t) => JSON.parse(await jxa(macCreateTaskScript(t), 40000)) as { id: string; list: string },
+    find: async (list) => parseScriptJson<FoundTask>(await jxa(macFindTasksScript(list), 60000)),
+    complete: async (t) => { await jxa(macCompleteTaskScript(t.id, t.list), 40000); },
+    error: (err) => appleErrorMessage('Reminders', err),
+  }),
   async calendar_events(params) {
     const win = dayWindow(params);
     try {

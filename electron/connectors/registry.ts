@@ -1,4 +1,5 @@
 import { resolvePermission } from '../engine/permissions';
+import { addLogEntry, shouldLog } from '../engine/actionLog';
 import { isMac } from '../platform';
 import { pluginBlockingAction } from '../engine/plugins';
 import { ConnectorSummary, CustomConnectorDefinition, PluginTier } from '../types';
@@ -26,6 +27,9 @@ import { watchesConnector } from './builtin/watches';
 import { spacesConnector } from './builtin/spaces';
 import { helpersConnector } from './builtin/helpers';
 import { remindersConnector } from './builtin/reminders';
+import { activityConnector } from './builtin/activity';
+import { memoryConnector } from './builtin/memory';
+import { microsoft365Connector } from './builtin/microsoft365';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -36,6 +40,8 @@ const CORE_CONNECTORS: HolloConnector[] = [
   macSystemConnector,
   watchesConnector,
   remindersConnector,
+  activityConnector,
+  memoryConnector,
   spacesConnector,
   helpersConnector,
   // Official universal plugins (opt-in)
@@ -50,6 +56,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   streamingGuideConnector,
   feedsConnector,
   googleWorkspaceConnector,
+  microsoft365Connector,
   homeAssistantConnector,
   whatsappConnector,
   // Answers in WhatsApp by pressing keys in the Mac app: macOS only
@@ -209,5 +216,27 @@ export async function executeConnectorAction(
     return { ok: false, summary: 'Mac Local Hub is disabled in Hollo settings.', data: { status: 'disabled' } };
   }
   const config = state.connectorConfigs[connectorId] || {};
-  return entry.connector.execute(action, params, config);
+  const permission = connectorId.startsWith('mcp:') ? resolvePermission(connectorId, action) : resolvePermission(connectorId, action, entry.connector.actions.find((a) => a.name === action)?.permission);
+  if (!shouldLog(connectorId, action, permission)) return entry.connector.execute(action, params, config);
+  let result: ConnectorActionResult;
+  try {
+    result = await entry.connector.execute(action, params, config);
+  } catch (err) {
+    recordAction(connectorId, action, permission, false, `${entry.connector.name} · ${action}: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
+  }
+  recordAction(connectorId, action, permission, Boolean(result?.ok), result?.summary || `${entry.connector.name} · ${action}`);
+  return result;
+}
+
+/** Notes what was done (engine/actionLog.ts): never in the way of the action itself */
+function recordAction(connector: string, action: string, permission: string, ok: boolean, summary: string): void {
+  try {
+    const at = Date.now();
+    getStore().updateState((d) => {
+      d.actionLog = addLogEntry(d.actionLog, { at, connector, action, permission, ok, summary });
+    });
+  } catch (err) {
+    console.warn('[Hollo] action log:', err);
+  }
 }

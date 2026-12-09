@@ -96,3 +96,27 @@ test('what the chat passes for "half an hour before X at 22:00" (event time in m
   assert.equal(r.at, event - 30 * 60_000);
   assert.equal(r.eventAt, event);
 });
+
+test('an "unless they reply" reminder: a reply closes it quietly; no reply or no way to tell reminds', async () => {
+  state = fresh();
+  const due = [];
+  let answer = true;
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push(text), checkReply: async () => answer });
+  const who = { chatId: 'c1', chatName: 'Dani', source: 'whatsapp' };
+  const a = runner.createReminder({ text: 'Contract', inMinutes: 5 }, 'conv-a', { unlessReply: who });
+  assert.equal(a.unlessReply.chatName, 'Dani');
+  const later = Date.now() + 6 * 60_000;
+  assert.equal((await runner.settleReplied(later)).length, 1);
+  runner.deliverDue(later);
+  assert.equal(due.length, 0, 'replied: no notification');
+  assert.equal(state.reminders[0].status, 'done');
+  assert.match(state.conversations.find((c) => c.id === 'conv-a').messages.at(-1).content, /^Dani replied, so no reminder: Contract/);
+
+  answer = null; // can't read the chat now
+  runner.createReminder({ text: 'Invoice', inMinutes: 5 }, 'conv-a', { unlessReply: who });
+  assert.equal((await runner.settleReplied(later)).length, 0);
+  runner.deliverDue(later);
+  runner.stopReminders();
+  assert.equal(due.length, 1);
+  assert.match(due[0], /^Reminder: Invoice\nDani hasn't replied yet\./);
+});

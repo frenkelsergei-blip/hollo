@@ -8,6 +8,9 @@ import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
 import { classifyRecipient, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
+import { describeEventAction } from './calendarWrite';
+import { describeTaskAction } from './tasksWrite';
+import { findMemory } from './memoryTools';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -55,7 +58,6 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
-          '- connector="mac_system", action="create_reminder", params={"title":"...","list":"optional"} — Add a to-do to the Apple Reminders list: no due time and no alert, so never for "remind me at…"; only when the user asks for Apple Reminders.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
         ]
@@ -65,11 +67,16 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
         ]),
+    ...(isMac || process.platform === 'win32'
+      ? [
+          `- connector="mac_system", action="create_reminder", params={"title":"Pay the electricity bill","due":"YYYY-MM-DD","list":"optional","priority":"high|medium|low (optional)"} — Add a to-do to ${isMac ? 'Apple Reminders (synced to the iPhone)' : 'Outlook tasks (Microsoft To Do)'}. "due" is a day, or "YYYY-MM-DD HH:mm" local time, which also alerts there. Use it for "add to my to-do list / tasks", "תוסיף למשימות", "צריך לשלם עד יום חמישי". For "remind me at…" in Hollo use reminders.remind_at.`,
+          '- connector="mac_system", action="complete_reminder", params={"title":"words of the to-do"} — Mark an open to-do as done ("סיימתי את X", "mark X done"). Read list_reminders first when unsure which one.',
+        ]
+      : []),
     '- connector="mac_system", action="clipboard_write", params={"text":"..."} — Copy text to the clipboard.',
     '- connector="mac_system", action="play_music", params={"query":"song title and artist, or YouTube watch link","service":"youtube_music|spotify|apple_music"} — Play on the computer (including when the user asks from a paired phone). Default to YouTube Music. If the user asks to play on the phone itself, offer a link instead. If the song is unspecified, ask what to play. When calling play_music, emit the tag without promising playback. The app reports the player result.',
     '- connector="mac_system", action="media", params={"command":"play|pause|next|previous"} — Control YouTube Music / Spotify / Apple Music playback.',
     ...(isMac ? ['- connector="mac_system", action="set_volume", params={"level":40} — Set the Mac volume.'] : []),
-    '- connector="memory", action="save", params={"title":"...","content":"...","tags":["personal"]} — Save to memory.',
     ...skillInstructions(state),
   ];
 
@@ -85,7 +92,11 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       '- connector="mac_system", action="list_reminders", params={"list":"optional"} — Read open Apple Reminders.',
       '- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.',
       '- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in Apple Contacts (phones, emails, birthday).',
-      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).'
+      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).',
+      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows). Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event. Use it for "תקבע לי פגישה", "תכניס ליומן", "add to my calendar".',
+      '- connector="mac_system", action="move_event", params={"event":"words of its title","on":"YYYY-MM-DD (its current day, optional)","newStart":"YYYY-MM-DD HH:mm or HH:mm"} — Move an event ("תזיז את הפגישה עם דני ל-15:00"). The length stays unless newEnd or durationMinutes is given.',
+      '- connector="mac_system", action="cancel_event", params={"event":"words of its title","on":"YYYY-MM-DD optional"} — Delete an event ("תבטל את הפגישה מחר"). Repeating events are not changed here: say to change them in the calendar app.',
+      '- Calendar rule: an event at a time goes in the calendar (add_event); "remind me" at a time is reminders.remind_at. If the user says both, do both. Never move or delete an event the user did not name.'
     );
   }
 
@@ -163,21 +174,9 @@ export function extractAndStripActions(text: string): {
   actions: ParsedOrionAction[];
 } {
   const actions: ParsedOrionAction[] = [];
-  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
-  let out = '';
-  let cursor = 0;
-  let m: RegExpExecArray | null;
-  while ((m = marker.exec(text))) {
-    const objStart = m.index + m[0].length;
-    const obj = readJsonObject(text, objStart);
-    if (!obj) continue;
-    out += text.slice(cursor, m.index);
-    let end = obj.end;
-    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
-    cursor = end;
-    marker.lastIndex = end;
+  const take = (json: string) => {
     try {
-      const parsed = JSON.parse(obj.json) as { connector?: string; action?: string; params?: Record<string, unknown> };
+      const parsed = JSON.parse(json) as { connector?: string; action?: string; params?: Record<string, unknown> };
       if (parsed.connector && parsed.action) {
         let connector = String(parsed.connector).trim();
         let action = String(parsed.action).trim();
@@ -192,10 +191,63 @@ export function extractAndStripActions(text: string): {
     } catch {
       // malformed JSON — drop the tag from the visible text anyway
     }
+  };
+  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
+  let out = '';
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  while ((m = marker.exec(text))) {
+    let pos = m.index + m[0].length;
+    // A model sometimes puts several in one tag: {..},{..} or [{..},{..}]
+    if (text[pos] === '[') pos = skipSpace(text, pos + 1);
+    const obj = readJsonObject(text, pos);
+    if (!obj) continue;
+    out += text.slice(cursor, m.index);
+    take(obj.json);
+    let end = obj.end;
+    for (;;) {
+      const next = skipSpace(text, end);
+      if (text[next] !== ',') break;
+      const more = readJsonObject(text, skipSpace(text, next + 1));
+      if (!more) break;
+      take(more.json);
+      end = more.end;
+    }
+    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
+    cursor = end;
+    marker.lastIndex = end;
   }
   out += text.slice(cursor);
-  const cleanText = out.replace(/\n{3,}/g, '\n\n').trim();
+  const cleanText = stripStrayActionJson(out).replace(/\n{3,}/g, '\n\n').trim();
   return { cleanText, actions };
+}
+
+function skipSpace(text: string, i: number): number {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+/**
+ * Action JSON a model wrote outside a tag (or a broken tag's leftovers: `,{"connector":…}]]`) is never
+ * run, but it mustn't show in the reply either.
+ */
+export function stripStrayActionJson(text: string): string {
+  let out = '';
+  let i = 0;
+  const re = /[,\[]?\s*\{\s*"(?:connector|action)"\s*:/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const brace = text.indexOf('{', m.index);
+    const obj = readJsonObject(text, brace);
+    if (!obj) continue;
+    let end = obj.end;
+    while (end < text.length && /[\s\],]/.test(text[end]) && text[end] !== '\n') end++;
+    out += text.slice(i, m.index);
+    i = end;
+    re.lastIndex = end;
+  }
+  out += text.slice(i);
+  return out.replace(/\[\[\s*ORION_ACTION\s*:?\s*(?:\]\])?/g, '').replace(/[ \t]{2,}/g, ' ');
 }
 
 export async function runParsedActions(actions: ParsedOrionAction[]): Promise<ExecutedActionRecord[]> {
@@ -204,33 +256,6 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
 
   for (const act of actions.slice(0, 4)) {
     try {
-      if (act.connector === 'memory' && act.action === 'save') {
-        const title = String(act.params.title || 'Saved Note').trim();
-        const content = String(act.params.content || '').trim();
-        if (content) {
-          const tags = Array.isArray(act.params.tags)
-            ? act.params.tags.map((t) => String(t))
-            : ['assistant'];
-          store.updateState((d) => {
-            d.memories.unshift({
-              id: `mem-${Date.now()}`,
-              title,
-              content,
-              tags,
-              pinned: true,
-              createdAt: Date.now(),
-            });
-          });
-          results.push({
-            connectorId: 'memory',
-            action: 'save',
-            status: 'ok',
-            summary: `Saved "${title}" to Hollo persistent memory`,
-          });
-        }
-        continue;
-      }
-
       if (SKILL_CONNECTORS.includes(act.connector)) {
         const res = await runSkill(act.connector, act.action, act.params);
         results.push({ connectorId: act.connector, action: act.action, status: res.ok ? 'ok' : 'error', summary: res.summary, data: res.data });
@@ -340,7 +365,30 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       if ('error' in req) return { label: 'Set a reminder', preview: req.error };
       const he = /[\u0590-\u05FF]/.test(req.text);
       if (req.repeat) return { label: he ? `תזכורת ${repeatText(req.repeat, req.at, true)}` : `Remind you ${repeatText(req.repeat, req.at, false)}`, preview: req.text };
+      if (req.unlessReplyFrom) return { label: he ? `אם ${req.unlessReplyFrom} לא יענו עד ${whenText(req.at, true)}` : `If ${req.unlessReplyFrom} hasn't replied by ${whenText(req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
+    }
+    case 'mac_system.add_event':
+    case 'mac_system.move_event':
+    case 'mac_system.cancel_event':
+    case 'microsoft365.add_event':
+    case 'microsoft365.move_event':
+    case 'microsoft365.cancel_event':
+      return describeEventAction(act.action, p, new Date());
+    case 'microsoft365.add_task':
+      return describeTaskAction('create_reminder', p, new Date());
+    case 'microsoft365.complete_task':
+      return describeTaskAction('complete_reminder', p, new Date());
+    case 'mac_system.create_reminder':
+    case 'mac_system.complete_reminder':
+      return describeTaskAction(act.action, p, new Date());
+    case 'memory.forget':
+    case 'memory.update': {
+      const found = findMemory(getStore().getState().memories, str(p.memory ?? p.id));
+      const what = 'memory' in found ? found.memory.title : str(p.memory);
+      const he = /[\u0590-\u05FF]/.test(what);
+      if (act.action === 'forget') return { label: he ? `לשכוח: ${what}` : `Forget: ${what}`, preview: 'memory' in found ? found.memory.content.slice(0, 400) : found.error };
+      return { label: he ? `לעדכן בזיכרון: ${what}` : `Update memory: ${what}`, preview: str(p.content ?? p.append ?? p.title) };
     }
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };

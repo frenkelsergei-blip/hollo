@@ -551,7 +551,7 @@ function migrateState(state: HolloAppState): HolloAppState {
     state.assistantName = 'Hollo';
   }
   // Watches, Reminders, Helpers and Spaces are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'reminders', 'helpers', 'spaces']) state.connectorEnabled[id] = true;
+  for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory']) state.connectorEnabled[id] = true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -640,6 +640,8 @@ function createDefaultState(): HolloAppState {
       mac_system: true,
       watches: true,
       reminders: true,
+      activity: true,
+      memory: true,
       // Helpers are part of Hollo (like Watches): on unless you turn them off
       helpers: true,
       spaces: true,
@@ -810,6 +812,7 @@ class HolloStore {
           packages: Array.isArray(parsed.packages) ? parsed.packages : [],
           watches: Array.isArray(parsed.watches) ? parsed.watches : [],
           reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
+          actionLog: Array.isArray(parsed.actionLog) ? parsed.actionLog : [],
           schemaVersion: parsed.schemaVersion || 1,
           accent: { ...defaults.accent, ...(parsed.accent || {}) },
           credentials: { ...defaults.credentials, ...(parsed.credentials || {}) },

@@ -226,6 +226,9 @@ export function appleErrorMessage(app: string, err: unknown): string {
     return `macOS hasn't allowed Hollo to use ${app} yet: System Settings → Privacy & Security → Automation → Hollo (or Electron) → ${app}.`;
   }
   if (/-600|isn't running|not running/i.test(msg)) return `${app} didn't start.`;
-  if (/timed out|ETIMEDOUT|SIGTERM/i.test(msg)) return `${app} took too long to answer.`;
+  // A first use waits on macOS's "allow access?" dialog; when nobody answers it, the script is killed
+  if (/timed out|ETIMEDOUT|SIGTERM/i.test(msg) || (err as { killed?: boolean })?.killed) {
+    return `${app} didn't answer in time. macOS is probably asking whether Hollo may use ${app}: look for that dialog on the Mac and allow it, or turn Hollo on in System Settings → Privacy & Security → Automation → ${app}${app === 'Contacts' || app === 'Calendar' || app === 'Reminders' ? ` (and → ${app})` : ''}. Then ask again.`;
+  }
   return `Could not read ${app}: ${msg.split('\n')[0].slice(0, 160)}`;
 }
