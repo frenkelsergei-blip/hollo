@@ -22,7 +22,7 @@ There are four ways to add to Hollo, from the lightest to the most powerful:
 5. [How plugins appear and hide](#5-how-plugins-appear-and-hide)
 6. [Built-in connectors](#6-built-in-connectors)
 7. [Remote access for plugins (Tailscale)](#7-remote-access-for-plugins-tailscale)
-8. [Idea: character plugins](#8-idea-character-plugins)
+8. [Characters and clothes as files](#8-characters-and-clothes-as-files)
 
 ---
 
@@ -378,33 +378,33 @@ home Wi-Fi or anywhere with [Tailscale](https://tailscale.com) (see the
 - Features that only work on the computer should be hidden on the phone (the interface knows it
   is on a phone through the bridge).
 
-## 8. Idea: character plugins
+## 8. Characters and clothes as files
 
-_A proposal, not built yet._ Characters could become plugins too, so anyone can add a companion:
+Characters and things to wear are not plugins: they are plain JSON files the app reads at start, so
+they work in the installed app with no code. The character maker (Settings → Character → New)
+writes them; you can also write or share them by hand.
+
+- `~/.hollo/characters/<id>.json`: a character, a look built from the 3D companion's parts.
 
 ```json
-{
-  "apiVersion": 2,
-  "id": "fox-companion",
-  "name": "Fox",
-  "character": {
-    "base": "egg",
-    "color": "#e8823a",
-    "ears": "fox",
-    "markings": "belly",
-    "accessories": ["scarf"],
-    "portrait": "portrait.png",
-    "voice": { "en": "en-US-AvaNeural", "he": "he-IL-HilaNeural" },
-    "greetings": ["Hey you!", "Back again?"],
-    "personality": "Curious and a little mischievous."
-  }
-}
+{ "name": "Juniper", "personality": "Calm and a little dreamy.",
+  "look": { "shape": "drop", "color": "#4d9e8e", "ears": "cat", "material": "clay", "markings": "spots",
+            "iris": "amber", "head": "none", "face": "none", "neck": "scarf", "shirt": "w:rocket-tee" } }
 ```
 
-- **Without code**: a look built from the parts the 3D companion already has (shapes, colours,
-  ears, materials, markings, eyes, hats and neckwear), plus a portrait, a default voice, greetings
-  and a personality line.
-- **With a model**: an optional glTF file with the same named animations (idle, listening,
-  thinking, speaking) for a character that isn't built from the shared parts.
-- They would appear in Settings → Appearance next to the built-in seven, and could be shared as
-  a file like any plugin.
+- `~/.hollo/characters/wardrobe/<id>.json`: a shirt (`tee`, `jersey`) or a `baseball` cap. A look wears
+  it as `"shirt": "w:<id>"` or `"head": "w:<id>"`.
+
+```json
+{ "name": "Turtles jersey", "style": "jersey", "color": "#1f6b4f", "trim": "#f7f1e8",
+  "print": [ { "type": "text", "value": "TURTLES", "y": 0.04, "size": 0.08, "font": "block", "arc": 0.35 },
+             { "type": "number", "value": "7", "y": -0.14, "size": 0.22 } ],
+  "back":  [ { "type": "number", "value": "7", "size": 0.32 } ] }
+```
+
+Print layers are `logo`, `text` or `number`, placed in body units from the middle of the chest
+(`x` right, `y` up, `size` is the height). A logo is `mark:<name>` (hollo, comet, moon, star, heart,
+bolt, paw, leaf, sun, wave, crown, note), `emoji:<emoji>`, `path:<SVG path in a 48×48 box>` or
+`image:<PNG/JPEG/WebP data URL>` (up to about 300 KB). Fonts: `block`, `serif`, `rounded`, `script`.
+The rules are in `electron/engine/characterData.ts`.
+

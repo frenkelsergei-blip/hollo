@@ -56,7 +56,7 @@ your choices; each step is one decision, and **Back** is always there:
 3. **Name your companion**: the app is always called Hollo, but the character can have any name
    (the default is Hollo). It understands its name in English and in Hebrew, and the name is also
    the wake phrase ("Hey" plus the name). Settings → Personality changes it later.
-4. **Pick a character** and dress it. Settings → Appearance changes it later.
+4. **Pick a character** and dress it. Settings → Character changes it later.
 5. **Connect your apps**: WhatsApp (macOS) or Telegram chats you pick, read on this computer, and
    notifications. You can change this any time in Settings → Messages privacy.
 6. **Plugins**: turn on the plugins that come with Hollo. Anything you skip can be turned on later.
@@ -534,13 +534,32 @@ your computer is opened to the internet.
 | **Personality** | The assistant's name, style (Companion, Butler, Friendly, Minimal), humour, reply length, what it calls you |
 | **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
-| **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
+| **Character** | Your companion: ready-made and your own characters, then Body, Face, Clothes (shirts in any colour) and Accessories (hats, a baseball cap in any colour, glasses, scarves). The figure stays in view while you change parts. **New** opens the character maker (below) |
+| **Appearance** | Light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
 | **Navigation** | Which screens are tabs, on the computer and on the phone; **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
 | **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
 | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
+
+### Make your own character or something to wear
+
+Settings → Character → **New** (or **Make something to wear** under Clothes and Accessories)
+opens the character maker. It comes with Hollo and works in the installed app on macOS and
+Windows: nothing you make changes the app, it is saved as a small file in `~/.hollo/characters`.
+
+- **A character**: describe it ("a sleepy teal fox with a warm scarf") and press **Make it**, or
+  **Surprise me** for a random one. An AI model picks the parts; then change any part, give it a
+  name and a line about who it is, and **Save and use**. It is drawn by the same 3D figure as
+  Hollo, so it has the soft shadow, the light, the animations and the talking mouth.
+- **Something to wear**: a tee, a basketball jersey or a baseball cap. Describe it ("a green
+  jersey, number 7, TURTLES") or start from one, then pick colours and what is printed on the
+  front and back: symbols, words, a number, an emoji or **your own picture** for a logo.
+- **Which model**: picking parts works with any model, local ones included. For new designs and
+  logos a cloud model does much better: Claude, ChatGPT or Gemini (Settings → AI models).
+- Things you make stay on your computer. To use them on another one, copy the files in
+  `~/.hollo/characters`.
 
 ## 13. Your data and privacy
 
@@ -549,6 +568,7 @@ your computer is opened to the internet.
 | Settings, chats, keys | The app's data folder: `~/Library/Application Support/Hollo` (macOS), `%APPDATA%\Hollo` (Windows). Settings → This computer opens it. |
 | The Brain | The folder you chose (default `Documents/Hollo Brain`) |
 | Your plugins, coding-job worktrees, local Whisper | `~/.hollo` |
+| Characters and clothes you made | `~/.hollo/characters` (one file each; `wardrobe/` holds shirts and caps) |
 | Meetings: transcripts (and audio, while it is needed or if you keep it) | `~/.hollo/meetings`; the notes are in the Brain folder under `Meetings/` |
 
 - Nothing is sent anywhere except to the models and services you connect.

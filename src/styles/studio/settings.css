@@ -840,7 +840,7 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
   background: var(--stage, var(--pill-bg));
 }
 .st-charstage__avatar { width: min(320px, 100%); height: calc(100% - 46px); margin-top: 4px; }
-.st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; z-index: 1; background: var(--surface, var(--bg-panel)); }
+.st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; width: max-content; flex-wrap: nowrap; z-index: 1; background: var(--surface, var(--bg-panel)); }
 .st-charstage__states > button { min-height: 28px; padding: 4px 9px; font-size: 0.76rem; }
 .st-charstage__caption { position: absolute; left: 10px; top: 10px; z-index: 1; }
 .st-character__back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px 4px 8px; border: 0; border-radius: 99px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); font-size: 0.8rem; font-weight: 650; cursor: pointer; }
@@ -897,4 +897,9 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
   .st-charstage { height: 200px; }
   .st-maker__fields { grid-template-columns: 1fr; }
   .st-dress .st-presets { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+}
+html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own, so Settings → Character's stage can stay in view */
+@media (max-width: 520px) {
+  .st-dress__tabs { width: 100%; justify-content: space-between; }
+  .st-dress__tabs > button { padding: 5px 8px; font-size: 0.78rem; }
 }
