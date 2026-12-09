@@ -1197,6 +1197,13 @@ export interface TrackedPackage {
   error?: string;
 }
 
+/** One app in the Gallery's list (electron/engine/gallery.ts GalleryApp) */
+export interface GalleryAppInfo {
+  id: string; name: string; description: string; icon?: string; version: string; author: string; category?: string;
+  sites: string[]; capabilities: string[]; screen: boolean; records: boolean; added?: string; updated?: string;
+  suggestFor?: { topics?: string[]; connectors?: string[] };
+}
+
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
@@ -1273,6 +1280,10 @@ export interface HolloAppState {
   pluginsAdded?: string[];
   /** Apps you added from a file someone shared (not built by you); their tiles say so */
   pluginsFromFile?: string[];
+  /** Apps added from the Gallery, with the version added (so an update can be offered) */
+  pluginsFromGallery?: Record<string, string>;
+  /** Gallery apps that were turned off because the Gallery took them out (each told once) */
+  galleryBlockedSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
@@ -1387,7 +1398,11 @@ export interface HolloBridge {
   reloadPlugins: () => Promise<boolean>;
   openPluginsFolder: () => Promise<string>;
   draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
-  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean; fromGallery?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  /** The Gallery's signed list of community apps (engine/gallery.ts) */
+  galleryList?: (force?: boolean) => Promise<{ ok: boolean; apps?: GalleryAppInfo[]; generated?: string; fetchedAt?: number; installed?: Record<string, string>; error?: string }>;
+  /** One Gallery app's file, checked against the list, for the review before Add */
+  galleryGet?: (id: string) => Promise<{ ok: boolean; text?: string; version?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
   /** Save a Space as a plugin file to share (asks where) */
   sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;

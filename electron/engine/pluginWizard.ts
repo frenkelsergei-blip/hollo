@@ -150,7 +150,7 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
   const topics = (p.discoverTopics || []).map((t) => (typeof t === 'string' ? t : t.label));
   if (topics.length) adds.push(`Discover topics: ${topics.join(', ')}`);
   if (p.data) adds.push(`Records of your own, kept on this computer: ${p.data.collections.map((c) => `${c.label} (${c.fields.map((f) => f.label).join(', ')})`).join('; ')}. ${HOLLO_NAME} can add, read and change them from chat`);
-  if (p.screen) adds.push(p.screen.template ? `A ready-made screen, “${p.screen.label}” (${p.screen.views?.map((v) => v.label).join(', ')}; in Plugins, and you can pin it)` : `A screen of its own, “${p.screen.label}” (in Plugins; you can pin it)`);
+  if (p.screen) adds.push(p.screen.template ? `A ready-made screen, “${p.screen.label}” (${p.screen.views?.map((v) => v.label).join(', ')}; in Apps, and you can pin it)` : `A screen of its own, “${p.screen.label}” (in Apps; you can pin it)`);
   if (p.http) {
     for (const a of p.http.actions) adds.push(`Chat action "${a.name}": ${a.description}`);
     const hosts = [...(p.http.baseUrl ? [new URL(p.http.baseUrl).host] : p.http.actions.some((a) => !a.site) ? ['an address you set in Connections'] : []), ...Object.values(p.http.sites || {}).map((u) => new URL(u).host)];
@@ -164,7 +164,7 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
   if (p.data) access.push('Its records stay in a file on this computer; deleting an entry from chat waits for your OK. Uninstalling with “Also delete its data” removes them.');
   if (p.screen) access.push('Its screen runs closed off: no internet of its own and no access to the rest of Hollo. It can keep its own settings (up to 64 KB), which are deleted when you uninstall it.');
   access.push(...capabilityLines(p.capabilities));
-  access.push('Installed turned off; you turn it on in Settings → Plugins.');
+  access.push('You can turn it off or remove it any time from its ··· menu in My apps.');
   if (p.ignored?.length) access.push(`Left out: ${p.ignored.join('; ')}.`);
   return { title: `${p.name} ${p.version}`, adds, access };
 }

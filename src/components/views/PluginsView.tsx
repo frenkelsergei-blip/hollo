@@ -48,8 +48,8 @@ export const ORIGIN_LABEL: Record<AppOrigin, string> = {
 type AppItem = PluginScreen & { off?: boolean; settingsOnly?: boolean };
 
 /** Where an installed app came from, from its plugin status */
-export const originOf = (p: Pick<PluginStatus, 'id' | 'source'>, fromFile: string[] | undefined): AppOrigin =>
-  p.source === 'builtin' ? 'hollo' : p.source === 'personal' ? 'file' : catalogEntry(p.id) ? 'gallery' : fromFile?.includes(p.id) ? 'file' : 'mine';
+export const originOf = (p: Pick<PluginStatus, 'id' | 'source'>, fromFile: string[] | undefined, fromGallery?: Record<string, string>): AppOrigin =>
+  p.source === 'builtin' ? 'hollo' : p.source === 'personal' ? 'file' : catalogEntry(p.id) || fromGallery?.[p.id] ? 'gallery' : fromFile?.includes(p.id) ? 'file' : 'mine';
 
 /** Apps the screen tiles don't show: ones without a screen, and ones that are off */
 function appsWithoutTiles(state: HolloAppState, list: PluginStatus[], shown: PluginScreen[]): AppItem[] {
@@ -65,7 +65,7 @@ function appsWithoutTiles(state: HolloAppState, list: PluginStatus[], shown: Plu
       return {
         view: `settings:plugins#${p.id}` as NavView, label: p.name, icon: pluginIconDrawing(isPluginIcon(picked) ? picked : p.icon),
         description: !p.enabled ? `Off. ${p.description}` : where.length ? `Works in ${where.join(', ')}. ${p.description}` : p.description,
-        origin: originOf(p, state.pluginsFromFile), off: !p.enabled, settingsOnly: true,
+        origin: originOf(p, state.pluginsFromFile, state.pluginsFromGallery), off: !p.enabled, settingsOnly: true,
       };
     });
 }
@@ -251,7 +251,7 @@ const ShareDialog: React.FC<{ s: PluginScreen; onClose: () => void; onSaveFile: 
       </div>
       <div className="cmp-apps__opt">
         <span><b>Put it in the Gallery</b><span>For everyone. Save the file, then send it to the Gallery with a pull request; it is checked before it is listed.</span></span>
-        <a className="cmp-apps__link" href="https://github.com/frenkelsergei-blip/hollo/blob/main/docs/PLUGINS.md#share-an-app-in-the-gallery" target="_blank" rel="noreferrer">How</a>
+        <a className="cmp-apps__link" href="https://github.com/frenkelsergei-blip/hollo-gallery/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">How</a>
       </div>
     </div>
   </div>

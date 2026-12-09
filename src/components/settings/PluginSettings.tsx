@@ -12,9 +12,9 @@
  * Nothing is added until you press Add in the review. docs/PLUGINS.md.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ExternalLink, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
 import { Button, TextArea } from '../ui';
-import type { HolloAppState, NavView, PluginList } from '../../types/hollo';
+import type { GalleryAppInfo, HolloAppState, NavView, PluginList } from '../../types/hollo';
 import { BUILTIN_PLUGINS, pluginRemoved, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
 import { isPluginIcon, PLUGIN_ICON_NAMES } from '../../../electron/engine/pluginIcons';
 import { extensionPlugins } from '../../extensions';
@@ -23,14 +23,14 @@ import { reviewPlugin } from '../../../electron/engine/pluginWizard';
 import { PLUGIN_CATALOG, type CatalogEntry } from '../../../electron/engine/pluginCatalog';
 import { Chip, IC, ICs, Note, Panel, Toggle } from './SettingsKit';
 import { PLUGIN_ICON_DRAWINGS, pluginIconDrawing } from './pluginIcons';
-import { latestWorkshopJob, PluginFromFile, PluginWizard } from './PluginWizard';
+import { latestWorkshopJob, PluginFromFile, PluginWizard, sharedFile } from './PluginWizard';
 
 const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and houseplant tips to Discover', 'Let me search Hacker News from chat'];
 
 /** Said after installing or removing a plugin that brings its own code */
 export const RESTART_NOTE = 'Restart Hollo to finish.';
 
-export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string; /** Its screen page, from the workshop */ screen?: string } | null;
+export type Editor = { from: 'ai' | 'file' | 'catalog' | 'gallery' | 'edit' | 'built'; json: string; /** From the Gallery: the version being added */ galleryVersion?: string; replace?: boolean; describe?: boolean; description?: string; /** Its screen page, from the workshop */ screen?: string } | null;
 
 const CORE = ['Today', 'Discover', 'Routines & Watches', 'Chats', 'Memory', 'Help', 'Connections'];
 const norm = (v: string) => v.normalize('NFKC').toLowerCase().trim();
@@ -202,11 +202,11 @@ export function PluginEditor({ editor, onClose, onInstalled }: { editor: NonNull
   };
   const install = async () => {
     // Reviewed and added from the Gallery or a file: it starts on, like an app you add anywhere else
-    const res = await window.hollo?.installPlugin(json, { replace: editor.replace, screenHtml: editor.screen, fromFile: editor.from === 'file', enable: editor.from === 'catalog' || editor.from === 'file' ? true : undefined }).catch(() => null);
+    const res = await window.hollo?.installPlugin(json, { replace: editor.replace, screenHtml: editor.screen, fromFile: editor.from === 'file', fromGallery: editor.from === 'gallery' ? editor.galleryVersion : undefined, enable: editor.from === 'catalog' || editor.from === 'file' || editor.from === 'gallery' ? true : undefined }).catch(() => null);
     if (res?.ok) onInstalled(editor.replace ? `Saved “${review?.title}”.` : `Added “${review?.title}” to My apps.`);
     else setError(res?.error || 'Could not install it.');
   };
-  const heading = editor.from === 'ai' ? 'Your app, ready to review' : editor.from === 'file' ? 'Add an app from a file' : editor.from === 'catalog' ? 'Add from the Gallery' : editor.from === 'built' ? 'Review the app the agent built' : 'Edit app';
+  const heading = editor.from === 'ai' ? 'Your app, ready to review' : editor.from === 'file' ? 'Add an app from a file' : editor.from === 'catalog' || editor.from === 'gallery' ? (editor.replace ? 'Update from the Gallery' : 'Add from the Gallery') : editor.from === 'built' ? 'Review the app the agent built' : 'Edit app';
   return (
     <Panel title={heading} aside={<Button size="sm" variant="ghost" onClick={onClose} disabled={busy}>Close</Button>}>
       <div className="flex flex-col gap-3">
@@ -285,6 +285,26 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
   const [review, setReview] = useState<Editor>(null);
   const [query, setQuery] = useState('');
   const [message, setMessage] = useState('');
+  // The community Gallery (hollo-gallery): its signed list, fetched when the Gallery opens
+  const [gallery, setGallery] = useState<{ apps: GalleryAppInfo[]; installed: Record<string, string>; error?: string; loading: boolean }>({ apps: [], installed: {}, loading: false });
+  const [fetching, setFetching] = useState('');
+  useEffect(() => {
+    if (tab !== 'store' || !window.hollo?.galleryList) return;
+    let live = true;
+    setGallery((g) => ({ ...g, loading: true }));
+    void window.hollo.galleryList().then((r) => {
+      if (live) setGallery({ apps: r?.apps || [], installed: r?.installed || {}, error: r?.error, loading: false });
+    }).catch(() => live && setGallery((g) => ({ ...g, loading: false, error: 'Could not reach the Gallery.' })));
+    return () => { live = false; };
+  }, [tab, state.pluginsFromGallery]);
+  const fromGallery = async (app: GalleryAppInfo, replace: boolean) => {
+    setFetching(app.id);
+    const r = await window.hollo?.galleryGet?.(app.id).catch(() => null);
+    setFetching('');
+    if (!r?.ok || !r.text) { setMessage(r?.error || 'Could not get it from the Gallery.'); return; }
+    const ed = sharedFile(r.text);
+    if (ed) setReview({ ...ed, from: 'gallery', galleryVersion: r.version, replace });
+  };
   // A plugin an agent built that you haven't installed yet: offered at the top of Installed
   const built = latestWorkshopJob(state.codingJobs);
   const [readyIds, setReadyIds] = useState<string[]>([]);
@@ -451,7 +471,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
               </label>
               {!phone && <div className="gal__file"><PluginFromFile onInstalled={installed_} /></div>}
             </div>
-            {review?.from === 'catalog' && <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />}
+            {(review?.from === 'catalog' || review?.from === 'gallery') && <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />}
             {empty ? (
               <p className="pm-empty">{q ? 'No app matches that.' : 'You have every app in the Gallery already.'}</p>
             ) : (
@@ -485,17 +505,45 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
                 {others.length > 0 && <GallerySection title="From the Hollo team">{others.map(galleryCard)}</GallerySection>}
               </>
             )}
-            <section className="gal__community">
-              <b>From the community</b>
-              <span>Apps people share will show here, checked before they are listed. Built one you like? Share it from its ··· menu in My apps.</span>
-            </section>
+            {(() => {
+              // From the community: the signed list from hollo-gallery, minus what Hollo already ships
+              const teamIds = new Set([...PLUGIN_CATALOG.map((e) => String(e.manifest.id)), ...BUILTIN_PLUGINS.map((m) => m.id)]);
+              const apps = gallery.apps.filter((a) => !teamIds.has(a.id));
+              const updates = apps.filter((a) => gallery.installed[a.id] && installed.has(a.id) && newerVersion(a.version, gallery.installed[a.id]));
+              const fresh = apps.filter((a) => !installed.has(a.id) && matches(a));
+              const card = (a: GalleryAppInfo, update = false) => (
+                <GalleryCard key={a.id} icon={a.icon} name={a.name} by={`@${a.author}`} description={a.description} phone={phone}
+                  where={[a.screen ? 'its own screen' : '', a.records ? 'your records' : '', 'chat'].filter(Boolean)}
+                  addLabel={fetching === a.id ? 'Getting it…' : update ? `Update to ${a.version}` : 'Add'}
+                  onAdd={() => void fromGallery(a, update)} />
+              );
+              return (
+                <>
+                  {updates.length > 0 && <GallerySection title="Updates" note="Newer versions of apps you added.">{updates.map((a) => card(a, true))}</GallerySection>}
+                  {fresh.length > 0 ? (
+                    <GallerySection title="From the community" note="Free, shared by people who use Hollo, checked before they are listed.">{fresh.map((a) => card(a))}</GallerySection>
+                  ) : (
+                    <section className="gal__community">
+                      <b>From the community</b>
+                      <span>
+                        {gallery.loading ? 'Looking in the Gallery…'
+                          : gallery.error && !gallery.apps.length ? gallery.error
+                          : q ? 'No community app matches that.'
+                          : 'Nothing new here yet. Built one you like? Share it from its ··· menu in My apps, and it can be listed here for everyone.'}
+                      </span>
+                      <a className="cmp-apps__link" href={GALLERY_REPO} target="_blank" rel="noreferrer"><ExternalLink size={13} strokeWidth={1.8} /> The Gallery on GitHub</a>
+                    </section>
+                  )}
+                </>
+              );
+            })()}
           </div>
         );
       })()}
 
       {tab === 'own' && (
         <>
-          {review && review.from !== 'catalog' ? (
+          {review && review.from !== 'catalog' && review.from !== 'gallery' ? (
             <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />
           ) : (
             only === 'own' ? (
@@ -528,7 +576,7 @@ function GallerySection({ title, note, children }: { title: string; note?: strin
 }
 
 /** One app in the Gallery: what it does, who made it, where it works, and Add */
-function GalleryCard({ icon, name, why, by, description, where, phone, onAdd }: { icon?: string; name: string; why?: string; by: string; description: string; where: string[]; phone?: boolean; onAdd: () => void }) {
+function GalleryCard({ icon, name, why, by, description, where, phone, onAdd, addLabel = 'Add' }: { icon?: string; name: string; why?: string; by: string; description: string; where: string[]; phone?: boolean; onAdd: () => void; addLabel?: string }) {
   const Icon = pluginIconDrawing(icon);
   return (
     <div className="gal__card">
@@ -537,7 +585,17 @@ function GalleryCard({ icon, name, why, by, description, where, phone, onAdd }: 
       {why && <span className="pm-why"><Sparkles size={12} strokeWidth={1.8} /> {why}</span>}
       <span className="gal__desc" dir="auto">{description}</span>
       <span className="gal__by">by {by}{where.length ? ` · works in ${where.join(', ')}` : ''}</span>
-      {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__add" onClick={onAdd}>Add</button>}
+      {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__add" onClick={onAdd}>{addLabel}</button>}
     </div>
   );
+}
+
+export const GALLERY_REPO = 'https://github.com/frenkelsergei-blip/hollo-gallery';
+
+/** Is version a newer than b? (x.y.z; the same rule as engine/gallery.ts, which needs Node) */
+export function newerVersion(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
 }

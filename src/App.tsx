@@ -861,7 +861,7 @@ export const App: React.FC = () => {
       view: p.screenView as NavView, label: p.screens?.[0] || p.name, description: p.description,
       icon: pluginIconDrawing(isPluginIcon(state.pluginIcons?.[p.id]) ? state.pluginIcons?.[p.id] : p.icon),
       // From the Gallery, added from a file someone shared, or built by you in Hollo
-      origin: (catalogEntry(p.id) ? 'gallery' : state.pluginsFromFile?.includes(p.id) ? 'file' : 'mine') as AppOrigin,
+      origin: (catalogEntry(p.id) || state.pluginsFromGallery?.[p.id] ? 'gallery' : state.pluginsFromFile?.includes(p.id) ? 'file' : 'mine') as AppOrigin,
     })),
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
