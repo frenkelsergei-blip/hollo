@@ -190,3 +190,24 @@ test('the Space screen: edit in place, and Hebrew text right to left', () => {
   assert.match(page, /documentElement\.dir='rtl'/);
   assert.match(page, /חצי מרתון/);
 });
+
+test('numbers: thousands separators are not decimal points, and a damaged file is never wiped', () => {
+  const { numberText } = require('../dist-electron/engine/pluginRecords');
+  assert.equal(Number(numberText('1,200')), 1200);
+  assert.equal(Number(numberText('8,5')), 8.5);
+  assert.equal(Number(numberText('1.200,50')), 1200.5);
+  assert.equal(Number(numberText('1,200.50')), 1200.5);
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { pluginRecordsOp } = require('../dist-electron/engine/pluginRecordsStore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hollo-rec-'));
+  const file = path.join(dir, 'half-marathon.records.json');
+  fs.writeFileSync(file, '{"items": [ broken');
+  const data = parseUserPlugin(space, 'f').plugin.data;
+  const r = pluginRecordsOp(dir, 'half-marathon', data, { op: 'add', km: 12 }, NOW);
+  assert.equal(r.ok, false);
+  assert.equal(fs.readFileSync(file, 'utf-8'), '{"items": [ broken');
+  assert.ok(fs.readdirSync(dir).some((f) => f.includes('.damaged-')));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

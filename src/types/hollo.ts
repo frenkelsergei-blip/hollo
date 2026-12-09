@@ -1305,6 +1305,8 @@ export interface MeetingRecord {
   endedAt?: number;
   duration: number;
   transcribed: number;
+  /** Pieces of audio the speech engine failed on: the audio is kept so nothing is lost */
+  failedPieces?: number;
   pending?: number;
   lang?: 'he' | 'en';
   summary?: { title: string; summary: string; decisions: string[]; actionItems: MeetingActionItem[]; people: string[]; facts: string[] };
