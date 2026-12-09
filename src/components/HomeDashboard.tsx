@@ -10,7 +10,10 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  CloudLightning,
+  CloudFog,
   Wind,
+  Wand2,
   Droplets,
   CalendarDays,
   Newspaper,
@@ -1147,6 +1150,46 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
  * The side panel's Today, as in the Companion concept: the date, "Today in <city>" with the weather,
  * the brief buttons, then "Coming up" as a quiet timeline. Replaces the page title and the Today card there.
  */
+/** The colour of the weather in the Today header: a small tinted badge, the rest stays quiet text. */
+function weatherToneOf(condition = ''): { tone: string; icon: LucideIcon } {
+  const c = condition.toLowerCase();
+  if (/thunder|storm/.test(c)) return { tone: 'storm', icon: CloudLightning };
+  if (/snow|sleet|hail|ice/.test(c)) return { tone: 'snow', icon: CloudSnow };
+  if (/rain|drizzle|shower/.test(c)) return { tone: 'rain', icon: CloudRain };
+  if (/fog|mist|haze/.test(c)) return { tone: 'fog', icon: CloudFog };
+  if (/partly|mostly|few|scattered|mainly/.test(c)) return { tone: 'partly', icon: CloudSun };
+  if (/cloud|overcast/.test(c)) return { tone: 'cloud', icon: Cloud };
+  if (/wind|breeze|gale/.test(c)) return { tone: 'wind', icon: Wind };
+  return { tone: 'sun', icon: Sun };
+}
+
+/** "10° · partly cloudy · feels 8°", with the weather's own colour and a quick switch for the weather around Hollo. */
+const TodayWeather: React.FC<{ state: HolloAppState; weather: WeatherData }> = ({ state, weather }) => {
+  const { tone, icon: Icon } = weatherToneOf(weather.current.condition);
+  const mode = state.appearance?.weather || 'moments';
+  const on = mode !== 'off';
+  const toggle = () => {
+    // off remembers how it was shown, so on brings back the same
+    if (on) { try { localStorage.setItem('hollo.weatherMode', mode); } catch { /* private mode */ } }
+    const back = (() => { try { return localStorage.getItem('hollo.weatherMode'); } catch { return null; } })();
+    void window.hollo?.updateAppearance({ weather: on ? 'off' : back === 'always' || back === 'still' ? back : 'moments' });
+  };
+  return (
+    <p className="today-head__weather" data-tone={tone}>
+      <span className="today-wx__badge" aria-hidden><Icon size={17} strokeWidth={1.9} /></span>
+      <strong>{Math.round(weather.current.temperature)}°</strong>
+      <span>{weather.current.condition.toLowerCase()}</span>
+      <span className="today-wx__dot" aria-hidden>·</span>
+      <span>feels {Math.round(weather.current.feelsLike)}°</span>
+      <button type="button" className="today-wx__fx" aria-pressed={on} onClick={toggle}
+        title={on ? 'Weather around Hollo is on. Click to turn it off' : 'Weather around Hollo is off. Click to turn it on'}
+        aria-label={on ? 'Turn off the weather around Hollo' : 'Turn on the weather around Hollo'}>
+        <Wand2 size={14} strokeWidth={1.8} />
+      </button>
+    </p>
+  );
+};
+
 const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weatherCity?: string; onNavigate: DashboardProps['onNavigate']; tools: React.ReactNode }> = ({ state, onSendPrompt, weatherCity, onNavigate, tools }) => {
   const weather = useWidgetData<WeatherData>('weather', weatherParams(weatherCity), 10 * 60_000).data;
   const [open, setOpen] = useState(false);
@@ -1156,7 +1199,6 @@ const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
   const todayBrief = evening ? todaysBrief(state.eveningSummary) : todaysBrief(state.dailyBrief);
   const briefLabel = evening ? 'Evening summary' : 'Brief me';
   const city = (weather?.location || weatherCity || state.profile?.city || '').split(',')[0];
-  const WeatherIcon = weatherIconOf(weather?.current.condition);
   const brief = async () => {
     setOpen(true);
     setBriefBusy(!todayBrief);
@@ -1174,14 +1216,7 @@ const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
           <div className="today-head__tools">{tools}</div>
         </div>
         <h1 className="today-head__title">{city ? <>Today in <bdi>{city}</bdi></> : 'Today'}</h1>
-        {weather && (
-          <p className="today-head__weather">
-            <WeatherIcon size={20} strokeWidth={SW} aria-hidden="true" />
-            <span>{Math.round(weather.current.temperature)}°</span>
-            <span>· {weather.current.condition.toLowerCase()}</span>
-            <span>· feels {Math.round(weather.current.feelsLike)}°</span>
-          </p>
-        )}
+        {weather && <TodayWeather state={state} weather={weather} />}
         <div className="today-head__actions">
           <Button
             size="sm"

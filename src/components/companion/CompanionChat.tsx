@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, ChevronsRight, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet, Link2, CornerDownRight } from 'lucide-react';
+import { WeatherFx, type WeatherScene } from './weather/WeatherFx';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
 import { PendingActionCards } from '../PendingActionCards';
@@ -54,6 +55,8 @@ export interface CompanionChatProps {
   onSuggestionSettings?: () => void;
   /** Names on the phone's sheet handle ("Today · Discover · Routines") */
   sheetNames?: string;
+  /** The weather around the companion right now (Settings → Appearance → Weather) */
+  weather?: WeatherScene;
 }
 
 /** Text that opens in Hebrew or Arabic reads right to left. */
@@ -97,7 +100,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
  */
 export const CompanionChat: React.FC<CompanionChatProps> = ({
   state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
-  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, sheetNames = 'Today · Discover · Routines',
+  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, sheetNames = 'Today · Discover · Routines', weather,
 }) => {
   const [draft, setDraft] = useState('');
   // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
@@ -429,6 +432,9 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           </div>
         )}
         <div className="cmp-ask-row">
+          {weather && weather.kind !== 'none' && (
+            <WeatherFx kind={weather.kind} mode={weather.mode} night={night} reduced={state.appearance?.motion === 'reduced'} />
+          )}
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
             {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}

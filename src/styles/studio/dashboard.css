@@ -710,9 +710,26 @@ html:root .orion-page.dash-page:has(> .today-head) { gap: 0; }
   letter-spacing: -0.01em;
   color: var(--text-primary);
 }
-.today-head__weather { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text-secondary); font-size: 0.92rem; }
-.today-head__weather svg { color: var(--text-primary); margin-inline-end: 2px; }
-.today-head__weather span:first-of-type { color: var(--text-primary); font-weight: 600; }
+/* the weather line: a small badge in the weather's own colour, then quiet text */
+.today-head__weather { --wx-a: #f6b13c; --wx-b: #ffe2a3; --wx-ink: #a2560c;
+  display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--text-secondary); font-size: 0.92rem; }
+.today-head__weather[data-tone='partly'] { --wx-a: #f4b545; --wx-b: #d9e3f2; --wx-ink: #8a5a12; }
+.today-head__weather[data-tone='cloud'] { --wx-a: #b9c3d3; --wx-b: #e7ecf3; --wx-ink: #4f5d75; }
+.today-head__weather[data-tone='rain'] { --wx-a: #7fa6d9; --wx-b: #dbe8f8; --wx-ink: #2f5a91; }
+.today-head__weather[data-tone='storm'] { --wx-a: #8b86c9; --wx-b: #e2e0f4; --wx-ink: #47407f; }
+.today-head__weather[data-tone='snow'] { --wx-a: #a9c8ee; --wx-b: #f2f7fd; --wx-ink: #3d6699; }
+.today-head__weather[data-tone='fog'] { --wx-a: #b8b4bc; --wx-b: #eeebef; --wx-ink: #5b5660; }
+.today-head__weather[data-tone='wind'] { --wx-a: #8cc7bf; --wx-b: #e1f3f0; --wx-ink: #2c6b63; }
+.today-wx__badge { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; flex: none; color: var(--wx-ink);
+  background: radial-gradient(circle at 32% 28%, var(--wx-b), color-mix(in srgb, var(--wx-a) 55%, var(--wx-b)) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 3px 8px -4px color-mix(in srgb, var(--wx-a) 80%, transparent); }
+.today-head__weather strong { color: var(--text-primary); font-weight: 650; font-size: 1.02rem; }
+.today-wx__dot { opacity: 0.5; }
+.today-wx__fx { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-inline-start: 2px; border-radius: 50%; color: var(--text-secondary);
+  opacity: 0.55; transition: opacity 0.2s, background 0.2s; }
+.today-wx__fx:hover { opacity: 1; background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.today-wx__fx[aria-pressed='false'] { opacity: 0.35; text-decoration: line-through; }
+.today-wx__fx[aria-pressed='false'] svg { opacity: 0.6; }
 .today-head__actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .today-head__brief { margin: 12px 0 0; color: var(--text-secondary); font-size: 0.88rem; line-height: 1.55; white-space: pre-line; }
 

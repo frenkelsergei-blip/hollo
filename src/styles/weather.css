@@ -1,0 +1,122 @@
+/* Weather around the companion (src/components/companion/weather). Everything that moves uses only
+   transform and opacity, so the compositor runs it without repainting the page. */
+
+.wx-layer, .wx-cap { position: absolute; pointer-events: none; }
+/* falling things: only around the character, fading out towards the edges */
+.wx-layer { z-index: 1; overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 50% 62% at 50% 62%, #000 55%, transparent 100%);
+          mask-image: radial-gradient(ellipse 50% 62% at 50% 62%, #000 55%, transparent 100%); }
+.wx-layer i, .wx-layer u, .wx-cap i, .wx-cap u { position: absolute; display: block; text-decoration: none; }
+.wx-layer i, .wx-layer u { will-change: transform, opacity; }
+.cmp-app[data-wxfx] .cmp-buddy { z-index: 3; }
+/* traces that lie on the input (puddles, snow, leaves, icicles) sit just above its top edge */
+.wx-cap { z-index: 4; height: 0; }
+.wx-cap svg { display: block; overflow: visible; }
+.wx-group { position: absolute; inset: 0; transition: opacity 3s ease; }
+.wx-layer[data-calm] .wx-group--extra { opacity: 0; }
+.wx-layer[data-paused] *, .wx-cap[data-paused] * { animation-play-state: paused !important; }
+/* Still: the colours and the traces stay, nothing falls or drifts */
+.wx-layer[data-still] { display: none; }
+.wx-cap[data-still] * { animation: none !important; }
+.wx-cap[data-still] .wx-moving { display: none; }
+
+/* rain */
+.wx-drop { top: 0; width: 1.6px; border-radius: 2px; background: linear-gradient(180deg, transparent, var(--wx-rain)); animation: wx-fall linear infinite; }
+@keyframes wx-fall { from { transform: translate3d(0, -40px, 0) rotate(var(--sl)); opacity: 0 } 8% { opacity: var(--o) } 92% { opacity: var(--o) } to { transform: translate3d(var(--dx), var(--fall), 0) rotate(var(--sl)); opacity: 0 } }
+.wx-puddle { height: var(--ph); overflow: hidden; border-radius: var(--pr);
+  -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent); mask-image: radial-gradient(closest-side, #000 72%, transparent);
+  background: linear-gradient(180deg, var(--wx-pool2) 0%, var(--wx-pool1) 50%, var(--wx-pool3) 100%);
+  box-shadow: inset 0 -1.5px 0 var(--wx-poolrim), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.wx-glint { border-radius: 50%; background: radial-gradient(closest-side, var(--wx-glint), transparent); opacity: 0.8; }
+.wx-ring { border-radius: 50%; border: 1px solid var(--wx-ring); animation: wx-ring ease-out infinite; opacity: 0; }
+@keyframes wx-ring { 0% { transform: scale(0.15); opacity: 0 } 12% { opacity: 0.9 } 100% { transform: scale(1); opacity: 0 } }
+.wx-splash { width: 3px; height: 3px; border-radius: 50%; background: var(--wx-rain); animation: wx-splash ease-out infinite; opacity: 0; }
+@keyframes wx-splash { 0% { transform: translate(0, 0); opacity: 0 } 10% { opacity: 0.9 } 100% { transform: translate(var(--sx), -14px); opacity: 0 } }
+.wx-bead { border-radius: 50%; opacity: 0.9;
+  background: radial-gradient(circle at 38% 32%, var(--wx-shine) 0 14%, transparent 22%), radial-gradient(circle at 50% 60%, transparent 40%, var(--wx-bead) 70%, transparent 74%); }
+.wx-flash { inset: 0; background: radial-gradient(ellipse 60% 55% at 50% 40%, var(--wx-flash), transparent 70%); animation: wx-flash 11s linear infinite; opacity: 0; }
+/* a soft warm glow, never a hard strobe */
+@keyframes wx-flash { 0%, 62% { opacity: 0 } 63% { opacity: 0.55 } 64.5% { opacity: 0.1 } 66% { opacity: 0.4 } 72%, 100% { opacity: 0 } }
+
+/* snow */
+.wx-flake, .wx-fleaf { top: 0; animation: wx-snow linear infinite; }
+.wx-flake > u { width: var(--fs); height: var(--fs); border-radius: 50%; background: var(--wx-snow); box-shadow: 0 0 6px var(--wx-snowglow); animation: wx-sway ease-in-out infinite alternate; }
+@keyframes wx-snow { from { transform: translate3d(0, -20px, 0); opacity: 0 } 10% { opacity: var(--o) } 88% { opacity: var(--o) } to { transform: translate3d(var(--dx), var(--fall), 0); opacity: 0 } }
+@keyframes wx-sway { from { transform: translateX(-9px) } to { transform: translateX(9px) } }
+
+/* wind: slow curls and a leaf now and then */
+.wx-swoosh { animation: wx-swoosh ease-in-out infinite; opacity: 0; }
+@keyframes wx-swoosh { 0% { transform: translateX(-60px); opacity: 0 } 25% { opacity: var(--o) } 75% { opacity: var(--o) } 100% { transform: translateX(var(--run)); opacity: 0 } }
+.wx-leaf { animation: wx-leaf linear infinite; opacity: 0; }
+.wx-leaf > u { animation: wx-tumble 3.2s ease-in-out infinite alternate; }
+@keyframes wx-leaf { 0% { transform: translate(-30px, 0); opacity: 0 } 10% { opacity: 0.9 } 50% { transform: translate(calc(var(--run) * 0.5), -24px) } 90% { opacity: 0.9 } 100% { transform: translate(var(--run), 10px); opacity: 0 } }
+@keyframes wx-tumble { from { transform: rotate(-30deg) scaleY(1) } to { transform: rotate(200deg) scaleY(0.4) } }
+
+/* heat: a warm sun in the corner, slow beams, motes, and a drop of sweat on the head */
+.wx-sun { border-radius: 50%; background: radial-gradient(closest-side, var(--wx-sun), transparent); animation: wx-breathe 6s ease-in-out infinite alternate; }
+@keyframes wx-breathe { from { transform: scale(0.92); opacity: 0.65 } to { transform: scale(1.06); opacity: 1 } }
+.wx-beam { transform-origin: 100% 50%; height: var(--bh); border-radius: 50%;
+  -webkit-mask-image: linear-gradient(0deg, transparent, #000 40%, #000 60%, transparent); mask-image: linear-gradient(0deg, transparent, #000 40%, #000 60%, transparent);
+  background: linear-gradient(270deg, transparent, var(--wx-beam) 25%, transparent 95%); animation: wx-beam ease-in-out infinite alternate; opacity: 0; }
+@keyframes wx-beam { from { opacity: 0.15 } to { opacity: var(--o) } }
+.wx-mote { width: var(--ms); height: var(--ms); border-radius: 50%; background: var(--wx-mote); box-shadow: 0 0 6px var(--wx-mote); animation: wx-mote linear infinite; opacity: 0; }
+@keyframes wx-mote { 0% { transform: translate(0, 0); opacity: 0 } 20% { opacity: 0.8 } 80% { opacity: 0.6 } 100% { transform: translate(var(--dx), -140px); opacity: 0 } }
+.wx-drip { width: var(--dw); height: var(--dw); z-index: 5; animation: wx-drip 14s linear infinite; opacity: 0; }
+.wx-drip > u { position: absolute; inset: 0; border-radius: 50% 0 50% 50%; transform: rotate(-45deg);
+  background: radial-gradient(circle at 34% 62%, #fff 0 16%, rgba(255, 255, 255, 0.9) 24%, rgba(236, 246, 255, 0.7) 48%, rgba(190, 222, 250, 0.62) 78%);
+  box-shadow: inset -1.5px 1.5px 2.5px rgba(120, 170, 225, 0.45), 0 1.5px 2.5px rgba(140, 50, 20, 0.22); }
+@keyframes wx-drip {
+  0%, 58% { transform: translate(0, 0) scale(0); opacity: 0 }
+  61% { transform: translate(0, 0) scale(1.15); opacity: 1; animation-timing-function: ease-out }
+  63% { transform: translate(0, 0) scale(0.95) }
+  65% { transform: translate(0, 0) scale(1) }
+  76% { transform: translate(0, 0) scale(1); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.6) }
+  90% { transform: translate(var(--dx2), var(--dy)) scale(0.95, 1.05); opacity: 1 }
+  96%, 100% { transform: translate(var(--dx2), calc(var(--dy) * 1.25)) scale(0.7); opacity: 0 } }
+
+/* cold: a frosted rim, small icicles under the input, a puff of breath */
+.wx-icicle { width: var(--iw); height: var(--ih); border-radius: 2px; clip-path: polygon(0 0, 100% 0, 62% 70%, 50% 100%, 40% 72%);
+  background: linear-gradient(90deg, transparent 0 20%, rgba(255, 255, 255, 0.55) 35%, transparent 50%), linear-gradient(180deg, var(--wx-ice1), var(--wx-ice2) 70%, transparent); }
+.wx-iced { left: 6%; right: 6%; top: -2px; height: 9px; border-radius: 50%; background: radial-gradient(ellipse 50% 100% at 50% 0%, var(--wx-ice1), transparent 75%); opacity: 0.55; }
+.wx-breath { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, var(--wx-ice1), transparent); animation: wx-breath 6s ease-out infinite; opacity: 0; }
+@keyframes wx-breath { 0%, 55% { transform: translate(0, 0) scale(0.4); opacity: 0 } 62% { opacity: 0.8 } 100% { transform: translate(18px, -26px) scale(2.2); opacity: 0 } }
+
+/* fog: low mist drifting on the floor */
+.wx-mist { border-radius: 50%; background: radial-gradient(closest-side, var(--wx-fog), transparent); animation: wx-drift ease-in-out infinite alternate; }
+@keyframes wx-drift { from { transform: translateX(-60px) } to { transform: translateX(60px) } }
+
+/* autumn: leaves resting on the floor, and one drifting down now and then */
+.wx-rest { transform: rotate(var(--rot)) scaleY(0.8); filter: drop-shadow(0 1px 1px rgba(90, 30, 10, 0.25)); }
+.wx-fl { animation: wx-flsway ease-in-out infinite alternate; }
+@keyframes wx-flsway { from { transform: translateX(-26px) rotate(-35deg) } to { transform: translateX(26px) rotate(40deg) } }
+
+/* ---------- the weather's own background (rain, storm, snow, fog) ---------- */
+.wx-sky { position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 2.5s ease; }
+.wx-sky[data-on] { opacity: 1; }
+.wx-sky[data-leaving] { z-index: -2; transition-delay: 2.5s; }
+/* the floor light, the input, its buttons and the chips follow the weather's cooler colours */
+.cmp-app[data-wx]:not([data-night]) .cmp-talk::before { background: radial-gradient(ellipse 50% 32% at 52% 32%, rgba(40, 52, 84, 0.14), transparent 78%); }
+.cmp-app[data-wx]:not([data-night]) .cmp-buddy::before {
+  background: radial-gradient(closest-side, rgba(250, 252, 255, 0.85), rgba(236, 242, 250, 0.45) 40%, rgba(220, 230, 244, 0.12) 72%, transparent); }
+.cmp-app[data-wx]:not([data-night]) .cmp-ask { background: linear-gradient(180deg, rgba(250, 251, 253, 0.94), rgba(238, 242, 248, 0.9)); border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 26px 50px -28px rgba(30, 40, 70, 0.45), 0 4px 12px -6px rgba(30, 40, 70, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+.cmp-app[data-wx]:not([data-night]) .cmp-ask__mic, .cmp-app[data-wx]:not([data-night]) .cmp-ask__pic {
+  color: var(--cmp-accent); background: rgba(255, 255, 255, 0.9) !important; box-shadow: 0 4px 12px -6px rgba(30, 40, 70, 0.3); }
+.cmp-app[data-wx]:not([data-night]) .cmp-chip { background: linear-gradient(180deg, rgba(246, 249, 253, 0.7), rgba(232, 238, 247, 0.52)) !important; }
+.cmp-app[data-wx]:not([data-night]) .cmp-chip:hover { background: var(--glass) !important; }
+/* the normal backgrounds give text and cards a warm red-brown shadow; under a cool sky it turns slate */
+.cmp-app[data-wx]:not([data-night]) .cmp-msg__body { text-shadow: 0 1px 2px rgba(30, 40, 70, 0.16), 0 6px 26px rgba(30, 40, 70, 0.26); }
+.cmp-app[data-wx]:not([data-night]) .cmp-msg--you p { text-shadow: 0 1px 10px rgba(30, 40, 70, 0.18); }
+.cmp-app[data-wx]:not([data-night]) .cmp-msg__mark { filter: drop-shadow(0 2px 4px rgba(30, 40, 70, 0.25)); }
+.cmp-app[data-wx]:not([data-night]) .cmp-msg__you { background: rgba(240, 244, 250, 0.2); box-shadow: 0 6px 16px -8px rgba(30, 40, 70, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.cmp-app[data-wx]:not([data-night]) .cmp-ghost { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 22px -16px rgba(30, 40, 70, 0.4); }
+.cmp-app[data-wx]:not([data-night]) .cmp-chip { box-shadow: 0 20px 36px -20px rgba(30, 40, 70, 0.45), 0 3px 8px -3px rgba(30, 40, 70, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.75); }
+.cmp-app[data-wx]:not([data-night]) .cmp-nudge__card { background: linear-gradient(180deg, rgba(246, 249, 253, 0.84), rgba(232, 238, 247, 0.74));
+  box-shadow: 0 14px 30px -20px rgba(30, 40, 70, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.55); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-layer { display: none; }
+  .wx-cap * { animation: none !important; }
+  .wx-cap .wx-moving { display: none; }
+  .wx-sky { transition: none; }
+}
