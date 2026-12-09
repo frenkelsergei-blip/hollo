@@ -23,6 +23,7 @@ import { spacesConnector } from './builtin/spaces';
 import { helpersConnector } from './builtin/helpers';
 import { remindersConnector } from './builtin/reminders';
 import { activityConnector } from './builtin/activity';
+import { memoryConnector } from './builtin/memory';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -34,6 +35,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   watchesConnector,
   remindersConnector,
   activityConnector,
+  memoryConnector,
   spacesConnector,
   helpersConnector,
   // Official universal plugins (opt-in)

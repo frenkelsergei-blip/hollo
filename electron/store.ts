@@ -551,7 +551,7 @@ function migrateState(state: HolloAppState): HolloAppState {
     state.assistantName = 'Hollo';
   }
   // Watches, Reminders, Helpers and Spaces are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity']) state.connectorEnabled[id] = true;
+  for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory']) state.connectorEnabled[id] = true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -641,6 +641,7 @@ function createDefaultState(): HolloAppState {
       watches: true,
       reminders: true,
       activity: true,
+      memory: true,
       // Helpers are part of Hollo (like Watches): on unless you turn them off
       helpers: true,
       spaces: true,

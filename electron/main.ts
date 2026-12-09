@@ -119,6 +119,7 @@ import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
 import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
+import { setMemoryHooks } from './connectors/builtin/memory';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -3048,6 +3049,13 @@ app.whenReady().then(async () => {
   // Reminders at a set time ("remind me half an hour before the game"): the message is already in the
   // chat; here they also come as a notification, a notice on the phone and a Telegram message. A
   // reminder you set for a time is delivered in quiet hours too.
+  setMemoryHooks({
+    mirror: withProjectPagesMirrored,
+    changed: () => {
+      scheduleMarkdownSync();
+      broadcastState();
+    },
+  });
   startReminders({
     onChange: broadcastState,
     checkReply: (r) => (r.unlessReply ? chatRepliedSince(r.unlessReply.chatId, r.createdAt) : Promise.resolve(null)),
