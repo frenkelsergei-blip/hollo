@@ -187,7 +187,7 @@ const BuiltPlugins: React.FC<{ jobId: string }> = ({ jobId }) => {
             </ul>
             <div className="job-card__plugin-actions">
               {done ? (
-                <Button size="sm" variant="primary" onClick={() => void window.hollo?.openMainWindow(view || 'plugins')}>{view ? 'Open it' : 'See it in Plugins'}</Button>
+                <Button size="sm" variant="primary" onClick={() => void window.hollo?.openMainWindow(view || 'plugins')}>{view ? 'Open it' : 'See it in Apps'}</Button>
               ) : (
                 <Button size="sm" variant="primary" disabled={busy !== ''} icon={busy === p.id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} onClick={() => void install(p, view)}>
                   {view ? 'Install and open' : 'Install and turn on'}

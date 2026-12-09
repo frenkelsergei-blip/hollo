@@ -12,7 +12,7 @@ works on macOS and Windows. Where something differs between them, the guide says
 5. [Voice](#5-voice)
 6. [The Brain](#6-the-brain)
 7. [Today, Discover and Routines](#7-today-discover-and-routines)
-8. [Plugins and Spaces](#8-plugins-and-spaces)
+8. [Apps](#8-apps)
 9. [Connections and MCP](#9-connections-and-mcp)
 10. [Hollo on your phone (Wi-Fi and Tailscale)](#10-hollo-on-your-phone)
 11. [Telegram: a private line to Hollo](#11-telegram-a-private-line-to-hollo)
@@ -114,10 +114,10 @@ The chat is always on screen, with your companion beside the input. Everything e
 - **Today**: your dashboard.
 - **Discover**: news, videos, posts and podcasts on your topics.
 - **Routines**: Helpers, Routines and Watches, the things that run on their own.
-- **More**: always the same short list: Plugins (every screen a plugin adds, such as Needs you,
-  Projects, Meetings or your Spaces), Chats, Memory, Connections, Usage, Help and Settings.
+- **More**: always the same short list: Apps (every app you have, such as Inbox, Projects,
+  Meetings or the ones you built, and the Gallery), Chats, Memory, Connections, Usage, Help and Settings.
 
-**Tabs on top.** Next to the fixed tabs, plugin screens you pin (Plugins → pin) get a tab of their
+**Tabs on top.** Next to the fixed tabs, apps you pin (Apps → ··· → Pin to the tabs) get a tab of their
 own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Features →
 **Tabs on top** lowers either number. On the phone a long name is shortened rather than pushed into
 More.
@@ -157,7 +157,7 @@ Type or talk. Some things it can do in chat:
   budget cap). It needs the `claude` command-line tool, and is never used in Local only mode or
   for private conversations.
 - **Coding jobs** (with the Projects plugin): "add a dark mode toggle in my-app with Claude Code".
-  See [Plugins and Spaces](#8-plugins-and-spaces).
+  See [Apps](#8-apps).
 - **Pictures and files**: press the paperclip next to the microphone, paste a picture, or drop
   pictures and files on the chat, then ask about them ("what's wrong with this plant?", "total the
   second column"). Pictures go to a model on this computer that can see (a vision model in LM
@@ -354,79 +354,85 @@ chat in its name. You choose how often it checks, how it reports (**Only when it
 something**, **Every time**, or quietly **In the morning brief**), which model it uses, and where it
 looks (**The web** or **Your chats**; a coding job uses a project).
 
-## 8. Plugins and Spaces
+## 8. Apps
 
-Everything in Hollo is one of four kinds:
+Everything you add to Hollo is an **app**, whoever made it: a screen of its own, a tracker, things Hollo
+can do in chat, topics in Discover or a Today card. They all live in one place, **More → Apps**, which
+has two tabs:
 
-| Kind | What it is | Where | Status |
-|---|---|---|---|
-| **Core** | Part of Hollo, always there: chat, Today, Discover, Routines (with Watches and Helpers), Chats, Memory, Usage, Help | The tabs and More | None: it's simply there |
-| **Connection** | An account or source Hollo reads from or acts in: Google, WhatsApp, Telegram, email, web search, an MCP server | More → Connections | Connected, Off, or what it still needs |
-| **Plugin** | A ready-made package someone made: a screen, actions in chat, a Today card, anything. You install it, or remove it | More → Plugins | On or Off |
-| **Space** | Something you make for yourself: a tracker, a log, a list, or a screen of your own | More → Spaces | Yours |
+| Tab | What it is |
+|---|---|
+| **My apps** | Every app you have, in one list: the ones that came with Hollo, the ones you added from the Gallery or from a file, and the ones you built. Each tile says where it came from. |
+| **Gallery** | Free apps from the Hollo team and the community. **Add** shows what an app adds and which sites it calls, then puts it in My apps. **Add from a file** takes one someone shared with you. |
 
-A plugin or a Space can use a connection (a Meetings plugin can use your calendar), and a Space you're proud of can be
-shared as a plugin.
+The rest of Hollo is not an app: **Connections** are the accounts and sources Hollo reads from or acts in
+(Google, WhatsApp, email, MCP servers under Advanced), and **Routines** are what runs on its own
+(Routines, Watches and Helpers). An app can use a connection: Meetings uses your calendar.
 
-### Plugins
+### My apps
 
-The **Plugins** page (More → Plugins) has two tabs:
+Tap a tile to open the app. Its **···** menu pins it to the tabs on top, shares it (if you built it), or
+opens its settings. The first time, a short **How apps work** box explains the three steps (get one, make
+one, share one); close it with its ×. Each tile says where the app came from:
 
-- **Installed**: every screen your plugins add, as tiles. Open one, or pin it to the tabs on top.
-- **Store**: what you haven't installed, with search and suggestions first ("Because you follow AI
-  in Discover"). An installed plugin is never listed here. More arrive from the community. **Add a
-  plugin from a file** takes one someone shared with you.
+- **Came with Hollo**: Inbox, Projects, Meetings and the other built-in apps. You can remove one;
+  it goes back to the Gallery.
+- **From the Gallery**: one you added.
+- **Built by you** (purple): one you made in Hollo. Only these can be changed and shared.
+- **Added from a file**: one someone shared with you, or one with its own code (like a family calendar
+  you wrote, kept in `~/.hollo/extensions` so it stays through updates). See [PLUGINS.md](PLUGINS.md).
 
-Some plugins come with Hollo but wait in the Store until you add them. **Chat files** is one:
-it finds the photos and documents people send you on WhatsApp and Telegram and asks about each
-one. **Keep** copies it to a folder on your computer (`~/Hollo Chat Files` by default, then by app
-and chat); **Skip** leaves it in the chat. It looks every few hours on its own and tells you once
-what came; you can also ask in chat ("keep the PDF Tom sent"). Telegram works on Mac and Windows.
-WhatsApp works on a Mac, from WhatsApp for Mac: only files it already downloaded can be kept, so
-open the chat there first if Hollo says a file is still only on your phone. Nothing is copied
-until you choose, unless you turn on "Keep documents without asking".
+An app without a screen of its own (Hacker News, say: it works in chat and Discover) has a tile too,
+which opens its settings.
 
-Plugins can also live in a folder on your computer (`~/.hollo/extensions`): that's how features that
-are yours alone, like a family calendar of your own, stay installed through updates. See [PLUGINS.md](PLUGINS.md).
+Some apps come with Hollo but wait in the Gallery until you add them: removed one by mistake? Add it
+back from **Gallery → Came with Hollo**, and its settings are still there.
 
-### Spaces
+### Make an app
 
-A **Space** is anything you make for yourself. Make one in two ways:
+**Make an app** (the button at the top of Apps) or just ask in chat:
 
 - **Ask in chat**, for example "build me a tracker for my half-marathon training": Hollo makes it in
   under a minute and opens its screen (a few numbers with goals, a chart and the list, with a form to
   add an entry). From then on just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the
   entry; ask "how far did I run this month?" and it answers from your records.
-- **More → Spaces → Make a Space**: three questions: what it should do, what it connects to, and
-  whether it gets a screen of its own (and how it looks). The AI on this computer writes simple ones;
-  a coding agent (Claude Code, Codex) builds ones that need code or a custom screen (a football table,
-  say) in a few minutes. You can leave the page meanwhile: when it's done, a notification and a card in
-  the chat show what it built, which sites it calls, and **Install and open**.
+- **Make an app** asks three questions: what it should do, what it connects to, and whether it gets a
+  screen of its own (and how it looks). The AI on this computer writes simple ones; a coding agent
+  (Claude Code, Codex) builds ones that need code or a custom screen (a football table, say) in a few
+  minutes. You can leave the page meanwhile: when it's done, a notification and a card in the chat show
+  what it built, which sites it calls, and **Install and open**.
 
-To change a Space, say so ("add heart rate to my runs", "make the weekly goal 30 km"): Hollo updates
-it and keeps your records. On its screen, tap an entry to change it. A Space named in Hebrew shows its
-screen right to left. Spaces open on the phone too and keep their records on your computer.
+To change an app you built, say so ("add heart rate to my runs", "make the weekly goal 30 km"): Hollo
+updates it and keeps your records. On its screen, tap an entry to change it. An app named in Hebrew shows
+its screen right to left. Apps open on the phone too and keep their records on your computer.
 
-**Share as plugin** (on a Space's tile, on the computer) saves it as one file, its screen included but
-not your entries. Anyone can add it with Plugins → Store → **Add a plugin from a file**. To put it in
-the Store for everyone, open a pull request (see [PLUGINS.md](PLUGINS.md)).
+### Share an app
 
-**Settings → Plugins** keeps the settings of the plugins you have: on or off, the icon (tap it to
-pick another), Suggest in chat, edit, and uninstall. Your Spaces and personal plugins are grouped under **Personal**.
-Plugins that come with Hollo can be removed: they go back to the Store.
+**Share** (in the ··· menu of an app you built, on the computer) has two steps:
 
-| Plugin | What it adds | Shows when |
+1. **Send it as a file**: saves the app as one file, its screen included but not your entries. Anyone
+   adds it with Apps → Gallery → **Add from a file**.
+2. **Put it in the Gallery**: for everyone. Send the file to the Gallery with a pull request; it is
+   checked before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
+
+### App settings
+
+An app's settings open from its **···** menu (**On or off, and settings**): on or off, the icon (tap it
+to pick another), Suggest in chat, edit, and remove. Apps that come with Hollo can be removed: they go
+back to the Gallery.
+
+| App | What it adds | Shows when |
 |---|---|---|
-| **Needs you** | Who is waiting for your reply, what came up in groups you follow, picks from channels | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
+| **Inbox** | Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in groups you follow, picks from channels, and the files people sent you | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
 | **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
 | **Meetings** | Records meetings and calls (or takes a recording), transcribes them on this computer, writes notes and action items | Always |
 | **Computer apps** | Reading the calendar, reminders, contacts and mail when you ask (Apple's apps on a Mac, Outlook on Windows) | With Computer Control on |
-| **Hacker News, Wikipedia** | Search from chat | Installed from the plugin store |
+| **Hacker News, Wikipedia** | Search from chat | Added from the Gallery |
 
-A plugin whose source isn't connected stays hidden and Settings says what it is waiting for.
-Turning a plugin off hides it and keeps its data.
+An app whose source isn't connected stays hidden and Settings says what it is waiting for.
+Turning an app off hides it and keeps its data.
 
-**Needs you** reads your chats on this computer with a local model. It only nudges you about
+**Inbox** reads your chats on this computer with a local model. It only nudges you about
 the people you choose (Settings → Messages privacy), never everyone by default.
 
 **Coding jobs**: Projects lists the folders in your projects folder and your GitHub repositories
@@ -435,7 +441,7 @@ project (a git worktree under `~/.hollo/worktrees`) on a new branch. Your workin
 touched and nothing is pushed. You see each step live, and at the end the list of changes.
 **Continue** gives the job another instruction.
 
-**Meetings** (More → Plugins → Meetings) turns a meeting or a call into notes:
+**Meetings** (More → Apps → Meetings) turns a meeting or a call into notes:
 
 - **Record**: give it a title if you like and press **Start recording**. Hollo records your
   microphone and, on the computer, its own sound (the other people in a Zoom, Meet or Teams call).
@@ -470,8 +476,8 @@ touched and nothing is pushed. You see each step live, and at the end the list o
   for the notes are used only if you turn them on in the Meetings settings. The audio is deleted
   once the text is written, unless you choose to keep it.
 
-**Making a Space** always shows a review before anything is added. Spaces and plugins added from a
-file are kept in `~/.hollo/plugins`. How to write a plugin by hand is in [PLUGINS.md](PLUGINS.md).
+**Making an app** always shows a review before anything is added. Apps you built or added from a file
+are kept in `~/.hollo/plugins`. How to write one by hand is in [PLUGINS.md](PLUGINS.md).
 
 ## 9. Connections and MCP
 
@@ -589,7 +595,7 @@ your computer is opened to the internet.
 | **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
 | **Suggestions** | How much Hollo brings up on its own (Off, Only important, Balanced, Lots); every kind by where it comes from (Hollo, each plugin, each helper) with Always / Normal / Less / Never; hours; hold during do not disturb; what Hollo learned, with Undo |
 | **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
-| **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
+| **Apps** | The apps you have: each on or off, with its icon, Suggest in chat, edit, remove |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
 | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |

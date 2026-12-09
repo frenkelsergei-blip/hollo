@@ -42,14 +42,14 @@ connected stays out of sight.
 | **One calendar, with holidays** | Your own events in Hollo, copied to Google, Microsoft 365 or your computer's calendar if you like, next to every connected calendar and app. Holidays of the traditions you pick (Jewish, Christian, Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and more), worked out offline in English and Hebrew, each with its own icon, and a word in chat the day before. |
 | **Pictures and files in chat** | Attach, paste or drop a picture, PDF, Excel, Word or CSV file and ask about it. Read by a model on your computer first, the cloud only when none can. |
 | **Helpers, Routines and Watches** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. Routines run on a schedule; Watches stay quiet until something happens, then tell you once. |
-| **Spaces** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
+| **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
 | **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
 | **A Brain you can read** | Facts from your conversations, projects from your code folder, and imports from ChatGPT or notes, written as linked Markdown pages (Obsidian-friendly), and shown as a 3D graph you can explore. |
 | **Usage** | Every call to every model, local and cloud: tokens, answer time, cost and what ran on your computer. Only numbers are kept, never what you asked. |
 | **Updates you can undo** | Hollo updates itself from GitHub Releases, backs up your settings first, and can go back to the version before. |
 | **On your phone** | Hollo serves its own interface to your phone over Wi-Fi or [Tailscale](https://tailscale.com), paired with a PIN. Nothing is opened to the internet. |
-| **Plugins** | Needs you (who is waiting for your reply on WhatsApp or Telegram), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Meetings (record a meeting or call, transcribe it locally with Whisper, get notes and action items), Computer apps, a plugin store (Hacker News, Wikipedia, more from the community), plus your own. **Make your own** asks three questions; the AI on your computer writes simple plugins and a coding agent builds ones with a screen of their own, with a review before anything is installed. |
+| **Apps** | Inbox (your WhatsApp and Telegram in one place: who is waiting for your reply, and the files people sent you), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Meetings (record a meeting or call, transcribe it locally with Whisper, get notes and action items), Computer apps, a Gallery of free apps to add (Hacker News, Wikipedia, more from the community), plus your own, all in **More → Apps**. **Make an app** asks three questions; the AI on your computer writes simple plugins and a coding agent builds ones with a screen of their own, with a review before anything is installed. |
 | **MCP** | Connect any Model Context Protocol server (stdio or HTTP) and its tools become actions Hollo can use, each with your OK. |
 | **Day and night** | Two palettes, Ember by day and Lantern by night, with adjustable colours. |
 
@@ -81,7 +81,7 @@ private and offline. Cloud keys can be added later in **Settings → AI models**
 | `npm run dist:mac` / `npm run dist:win` | Build an installer (DMG or NSIS) into `release/` |
 | `npm run test:model-routing` | Routing, Brain, plugins and settings tests |
 | `npm run test:coding` | Coding jobs, Telegram line, deep research, watches, helpers, pictures and usage tests |
-| `npm run test:help` | Help center, plugin sites and Spaces tests |
+| `npm run test:help` | Help center, app sites and records tests |
 | `npm run test:voice` / `npm run test:meetings` / `npm run test:update` | Local voice and wake word, Meetings, and app update tests |
 
 ### Platforms
@@ -91,7 +91,7 @@ the operating system and are hidden where they can't work:
 
 | Feature | macOS | Windows |
 |---|---|---|
-| Chat, Brain, plugins, MCP, phone access, coding jobs, helpers, Spaces | ✓ | ✓ |
+| Chat, Brain, plugins, MCP, phone access, coding jobs, helpers, apps | ✓ | ✓ |
 | Pictures and files in chat, Usage | ✓ | ✓ |
 | "Hey Hollo" wake word, local English voice (Kokoro) | ✓ | ✓ |
 | Meetings: the call's own sound | macOS 13+ (asks for Screen & System Audio Recording once) | ✓ |
@@ -126,7 +126,7 @@ the operating system and are hidden where they can't work:
 ## Extending Hollo
 
 - **Plugins** are a `plugin.json` in `~/.hollo/plugins`: Discover topics, HTTP actions on up to
-  four sites, records of their own (Spaces), and a sandboxed screen of their own, limited to what
+  four sites, records of their own, and a sandboxed screen of their own, limited to what
   they declare. Or let **Make your own** write one for you. See [docs/PLUGINS.md](docs/PLUGINS.md) and the
   [example](docs/examples/plugins/hacker-news/plugin.json).
 - **MCP servers** are added in Connections.

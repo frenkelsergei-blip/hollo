@@ -104,7 +104,7 @@ export interface HolloExtension {
 
 /**
  * An extension in a folder on this computer: ~/.hollo/extensions/<id>/, installed from one file with
- * Plugins → Store → "Add a plugin file" (see installExtensionBundle). It is yours alone: the app
+ * Apps → Gallery → "Add from a file" (see installExtensionBundle). It is yours alone: the app
  * updates never touch that folder, and nothing in it is part of the public source.
  *
  *   extension.json  { "apiVersion": 1, "id": "family-hub", "name": "Family hub", "version": "1.0.0",
@@ -372,7 +372,7 @@ export async function myDay(state: HolloAppState, refresh: boolean): Promise<Day
 // ---------- One-file extension bundles ("Add from file" in Plugins) ----------
 
 /**
- * An extension packed into one file, so it can be installed from Plugins → Store → "Add a plugin
+ * An extension packed into one file, so it can be installed from Apps → Gallery → "Add from a
  * file" like any shared plugin, with no folder to find:
  *   { "holloExtension": 1, "extension": {…extension.json…}, "files": { "main.js": "…", "renderer.js": "…" } }
  * Files are flat names only (.js, .css, .json, .md, .txt), at most 5 MB in all.

@@ -53,7 +53,7 @@ export const FEATURES: FeatureDef[] = [
   { id: 'helpers', label: 'Helpers', detail: 'Little agents like Zip that work on a job and report back.', screens: ['helpers'], connectors: ['helpers'], group: 'proactive', canTurnOff: true },
   { id: 'suggestions', label: 'Suggestions in chat', detail: 'Cards and chips about things that may need you.', screens: [], group: 'proactive', canTurnOff: true },
   { id: 'memory', label: 'Memory', detail: 'What Hollo learns and remembers about you.', screens: ['brain'], connectors: ['memory'], group: 'yours', canTurnOff: true },
-  { id: 'spaces', label: 'Spaces', detail: 'Trackers and screens you make yourself.', screens: ['spaces'], connectors: ['spaces'], group: 'yours', canTurnOff: true },
+  { id: 'spaces', label: 'Making apps', detail: 'Trackers, logs and screens you make yourself (Make an app).', screens: ['spaces'], connectors: ['spaces'], group: 'yours', canTurnOff: true },
   { id: 'files', label: 'Files', detail: 'Find your files from chat.', screens: [], connectors: ['files'], group: 'yours', canTurnOff: true },
   { id: 'computer', label: 'Computer care', detail: 'Disk space, cleanup and installed apps.', screens: ['computer'], connectors: ['computer'], group: 'yours', canTurnOff: true },
   { id: 'voice', label: 'Voice', detail: 'Hollo speaks its replies, and listens for "Hey Hollo".', screens: [], group: 'app', canTurnOff: true },
@@ -87,7 +87,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { id: 'memory.write', label: 'Remember things about you', detail: 'Save, change or forget facts in Memory.', group: 'apps', default: 'allow' },
   // Outside
   { id: 'web', label: 'Search the web', detail: 'Search and read web pages.', group: 'outside', default: 'allow' },
-  { id: 'plugins.third_party', label: 'Plugins made by others', detail: 'Actions from plugins, MCP servers and webhooks you added.', group: 'outside', default: 'ask', risky: true },
+  { id: 'plugins.third_party', label: 'Apps made by others', detail: 'Actions from apps, MCP servers and webhooks you added.', group: 'outside', default: 'ask', risky: true },
 ];
 
 const FEATURE_BY_ID = new Map(FEATURES.map((f) => [f.id, f]));

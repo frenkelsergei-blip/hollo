@@ -20,6 +20,7 @@ import { startRecording, stopRecording } from './hooks/meetingRecorder';
 import { pendingInbox } from './components/PrivateInboxCard';
 import { mailNeedsCount } from './components/MailNeeds';
 import { BUILTIN_PLUGINS, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
+import { catalogEntry } from '../electron/engine/pluginCatalog';
 import { pluginIconDrawing } from './components/settings/pluginIcons';
 import { isPluginIcon } from '../electron/engine/pluginIcons';
 import { PluginScreenFrame } from './components/views/PluginScreenFrame';
@@ -30,16 +31,17 @@ import { extensionPlugins, extensionScreen, extensionScreens } from './extension
 // app first draws (src/extensionHost.ts)
 let allPluginsCache: ReturnType<typeof extensionPlugins> | null = null;
 const allPlugins = () => (allPluginsCache ??= [...BUILTIN_PLUGINS, ...extensionPlugins()]);
-// Every screen a plugin adds (built-in plugins' `nav`, then extension screens), for the Plugins grid
+// Every screen a plugin adds (built-in plugins' `nav`, then extension screens), for Apps
 let pluginScreensCache: PluginScreen[] | null = null;
 const allPluginScreens = (): PluginScreen[] => (pluginScreensCache ??= (() => {
   const ext = extensionScreens();
   const out: PluginScreen[] = [];
   for (const p of allPlugins()) for (const n of p.nav || []) {
     const x = ext.find((e) => e.view === n.view);
-    if (!out.some((o) => o.view === n.view)) out.push({ view: n.view as NavView, label: n.label, icon: x?.icon || PLUGIN_ICONS[n.view] || Puzzle, description: p.description, defaultTab: x?.tab });
+    // An extension (its own code, from a file or folder) is yours; the rest came with Hollo
+    if (!out.some((o) => o.view === n.view)) out.push({ view: n.view as NavView, label: n.label, icon: x?.icon || PLUGIN_ICONS[n.view] || Puzzle, description: p.description, defaultTab: x?.tab, origin: p.source === 'personal' ? 'file' : 'hollo' });
   }
-  for (const x of ext) if (!out.some((o) => o.view === x.view)) out.push({ view: x.view, label: x.label, icon: x.icon, defaultTab: x.tab });
+  for (const x of ext) if (!out.some((o) => o.view === x.view)) out.push({ view: x.view, label: x.label, icon: x.icon, defaultTab: x.tab, origin: 'file' });
   return out;
 })());
 import { DiscoverCarousel, DiscoverList, DiscoverView } from './components/discover/Discover';
@@ -62,8 +64,8 @@ import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
 import { CompanionChat } from './components/companion/CompanionChat';
 import { ChatsScreen } from './components/companion/ChatsScreen';
 import { barItems } from './components/companion/tabBar';
-import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
-import { PluginsView, RunsOnItsOwnTabs, SpacesView } from './components/views/PluginsView';
+import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type AppOrigin, type PanelSize, type PluginScreen } from './components/companion/CompanionPanel';
+import { AppsView, RunsOnItsOwnTabs } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
 import { useWeatherScene, WeatherSky } from './components/companion/weather/WeatherFx';
@@ -859,8 +861,8 @@ export const App: React.FC = () => {
     ...userScreens.filter((p) => p.active && p.screenView).map((p) => ({
       view: p.screenView as NavView, label: p.screens?.[0] || p.name, description: p.description,
       icon: pluginIconDrawing(isPluginIcon(state.pluginIcons?.[p.id]) ? state.pluginIcons?.[p.id] : p.icon),
-      // Made by you (not from the Store): a Space
-      space: p.personal,
+      // From the Gallery, added from a file someone shared, or built by you in Hollo
+      origin: (catalogEntry(p.id) ? 'gallery' : state.pluginsFromFile?.includes(p.id) ? 'file' : 'mine') as AppOrigin,
     })),
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
@@ -963,12 +965,8 @@ export const App: React.FC = () => {
           {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
           {(activeView === 'watches' || activeView === 'helpers') && <HelpersView state={state} />}
-          {activeView === 'plugins' && (
-            <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => !x.space)} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
-              onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
-          )}
-          {activeView === 'spaces' && (
-            <SpacesView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => x.space)} pinned={pinned.map((x) => x.view)} onOpen={navigate}
+          {(activeView === 'plugins' || activeView === 'spaces') && (
+            <AppsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
           {activeView === 'calendar' && <CalendarView state={state} phone={isPhone} />}
