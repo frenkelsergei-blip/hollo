@@ -123,6 +123,7 @@ import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
 import { bigFiles, careReport, carePlatform, installedApps, macAppPathOk } from './engine/computerCare';
 import { checkUserFile } from './engine/fileSearch';
+import { asksForAction, claimsActionDone, notDoneText } from './engine/claims';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -145,6 +146,7 @@ import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts 
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
+import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -296,7 +298,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'files.read']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -898,6 +900,16 @@ function registerIpcHandlers(): void {
 
   handleIpc('orion:macInfo', () => getMacInfo());
 
+  // Settings → Features and Permissions (engine/capabilities.ts). Not callable from the phone (phoneAccess.ts).
+  handleIpc('orion:updateCapabilities', (_e, next: CapabilitySettings) => {
+    const clean = cleanCapabilities(next);
+    getStore().updateState((d) => {
+      d.capabilities = clean;
+    });
+    broadcastState();
+    return getStore().getState().capabilities || {};
+  });
+
   handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
     getStore().updateState((d) => {
       d.appearance = { ...d.appearance, ...patch };
@@ -1094,8 +1106,8 @@ function registerIpcHandlers(): void {
   });
   handleIpc('orion:openFullDiskAccess', async () => {
     await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
-    // Also show the app that needs the permission (Hollo runs as "Electron"), so it can be dragged
-    // into the list — it's buried in node_modules and easy to confuse with WhatsApp itself
+    // Also show the app that needs the permission (Hollo.app, or Electron.app when run from source),
+    // so it can be dragged into the list — easy to confuse with WhatsApp itself
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
@@ -1244,7 +1256,7 @@ function registerIpcHandlers(): void {
   // ---------- "Hey Hollo" (desktop window only: the phone has its own assistant button) ----------
   handleIpc('orion:wake:start', () => {
     const state = getStore().getState();
-    if (!state.voice.wakeWord) return { ok: false, error: 'off' };
+    if (!state.voice.wakeWord || featureMode(state.capabilities, 'voice') === 'off') return { ok: false, error: 'off' };
     return startWakeWord(wakePhrases(state.voice.wakePhrase, assistantNameOf(state)), state.voice.wakeSensitivity || 'normal');
   });
   handleIpc('orion:wake:reset', () => resetWakeWord());
@@ -1903,7 +1915,7 @@ function registerIpcHandlers(): void {
         const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
         const params = reminderIntent.eventAt
           ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
-          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id };
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}) };
         let content: string;
         let pendingActions: PendingAction[] | undefined;
         let reminder: ChatMessage['reminder'];
@@ -1918,7 +1930,7 @@ function registerIpcHandlers(): void {
             content = r.error;
           } else {
             content = reminderSetText(r);
-            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' };
+            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' };
           }
         }
         const reply: ChatMessage = { id: `msg-reminder-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, reminder };
@@ -2279,7 +2291,8 @@ function registerIpcHandlers(): void {
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
       const { cleanText, actions } = extractAndStripActions(result.text);
       withConversation(actions, conv.id, userMsg.content);
-      let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
+      // (a reply that was only stray action JSON is not shown raw)
+      let finalReplyText = actions.length > 0 || /"connector"\s*:/.test(result.text) ? cleanText : cleanText || result.text;
 
       // Sending messages / external writes wait for the user's OK (also protects against
       // instructions hidden in web pages that the model may have read)
@@ -2287,7 +2300,7 @@ function registerIpcHandlers(): void {
       // the connectors an extension marks private-safe may be touched, and those only after your OK
       const privateSafe = ['profile', 'messages', ...extensions().flatMap((x) => x.privateSafeConnectors || [])];
       const privateNeedsOk = (a: ParsedOrionAction) => isPrivate && !['profile', 'messages'].includes(a.connector) && !/^(get|list|read)/.test(a.action);
-      resetRecipientLookups();
+      resetRecipientLookups(userMsg.content);
       const { ready: preparedActions, notes: actionNotes } = prepareActions(
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );
@@ -2445,6 +2458,11 @@ function registerIpcHandlers(): void {
         finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
           ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
           : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
+      }
+
+      // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly
+      if (!reminderSet && !toolTrace.some((t) => t.status === 'ok') && !pendingActions.length && asksForAction(userMsg.content) && claimsActionDone(finalReplyText)) {
+        finalReplyText = notDoneText(/[\u0590-\u05FF]/.test(userMsg.content));
       }
 
       const assistantMsg: ChatMessage = {
@@ -3002,6 +3020,14 @@ app.whenReady().then(async () => {
     telegram: (text) => notifyOwner(text),
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
+  // Screens hidden in the old Settings → Navigation become Hidden in Settings → Features
+  getStore().updateState((d) => {
+    const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
+    if (moved) {
+      d.capabilities = moved.capabilities;
+      d.appearance = { ...d.appearance, hiddenNavigation: moved.hidden };
+    }
+  });
   startScheduler((rule, output) => {
     broadcastState();
     const brief = isMorningBriefRule(rule);
@@ -3087,6 +3113,11 @@ app.whenReady().then(async () => {
     onChange: broadcastState,
     checkReply: (r) => (r.unlessReply ? chatRepliedSince(r.unlessReply.chatId, r.createdAt) : Promise.resolve(null)),
     onDue: (reminder, text) => {
+      if (reminder.timer) {
+        const body = `${reminder.text} (${reminder.timer.minutes} min) is up!`;
+        deliver({ kind: 'timer', title: 'Timer', body, from: assistantNameOf(getStore().getState()), open: 'home', notice: { title: `⏲ ${reminder.text}`, body } });
+        return;
+      }
       deliver({
         kind: 'reminder',
         title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),

@@ -434,6 +434,12 @@ export function installMockBridge(): void {
     getState: async () => state,
     getProviderHealth: async () => mock.health,
     listConnectors: async () => mock.connectors,
+    updateConnector: async (id: string, enabled: boolean, config: Record<string, unknown> = {}) => {
+      const hit = (mock.connectors as Array<{ id: string; enabled: boolean; config?: unknown }>).find((c) => c.id === id);
+      if (hit) Object.assign(hit, { enabled, config });
+      changed();
+      return state;
+    },
     // Help: the helper finds the real guide sections; the answer itself is a sample
     helpInfo: async () => ({ platform: 'darwin', codingAgents: ['claude', 'codex'], workshop: '~/.hollo/plugin-workshop' }),
     helpAsk: async (question: string) => {
@@ -538,6 +544,7 @@ export function installMockBridge(): void {
       return profile;
     },
     updateAppearance: patch('appearance'),
+    updateCapabilities: async (next: Record<string, unknown>) => { state = { ...state, capabilities: next }; emit(); return next; },
     updateBrain: patch('brain'),
     updatePrivacy: patch('privacy'),
     updateMessagePreferences: patch('privacy'),

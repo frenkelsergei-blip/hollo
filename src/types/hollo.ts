@@ -1017,6 +1017,8 @@ export interface Reminder {
   /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
   pluginId?: string;
   pluginName?: string;
+  /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
+  timer?: { minutes: number };
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */
@@ -1162,6 +1164,8 @@ export interface TrackedPackage {
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
+  /** Name of the running app in macOS privacy lists (Hollo, or Electron from source) */
+  hostAppName?: string;
   englishTracker?: EnglishTracker;
   userName: string;
   /** What the user calls the assistant (absent = "Hollo"; the app itself stays "Hollo"). */
@@ -1180,6 +1184,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1354,6 +1360,7 @@ export interface HolloBridge {
   updateProfile: (patch: Partial<UserProfile>) => Promise<UserProfile>;
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
+  updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;

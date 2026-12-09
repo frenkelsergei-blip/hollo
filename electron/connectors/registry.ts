@@ -1,4 +1,5 @@
 import { resolvePermission } from '../engine/permissions';
+import { gateAction, refusalText } from '../engine/capabilities';
 import { addLogEntry, shouldLog } from '../engine/actionLog';
 import { isMac } from '../platform';
 import { pluginBlockingAction } from '../engine/plugins';
@@ -13,6 +14,11 @@ import { weatherConnector } from './builtin/weather';
 import { webSearchConnector } from './builtin/webSearch';
 import { musicConnector } from './builtin/music';
 import { feedsConnector } from './builtin/feeds';
+import { youtubeMusicAccountConnector } from './builtin/youtubeMusicAccount';
+import { spotifyConnector } from './builtin/spotify';
+import { appleMusicConnector } from './builtin/appleMusic';
+import { netflixConnector } from './builtin/netflix';
+import { streamingGuideConnector } from './builtin/streamingGuide';
 import { homeAssistantConnector } from './builtin/homeAssistant';
 import { googleWorkspaceConnector } from './builtin/googleWorkspace';
 import { projectsConnector } from './builtin/projects';
@@ -47,6 +53,12 @@ const CORE_CONNECTORS: HolloConnector[] = [
   projectsConnector,
   meetingsConnector,
   musicConnector,
+  youtubeMusicAccountConnector,
+  spotifyConnector,
+  // The Music app can be scripted on macOS only
+  ...(isMac ? [appleMusicConnector] : []),
+  netflixConnector,
+  streamingGuideConnector,
   feedsConnector,
   googleWorkspaceConnector,
   microsoft365Connector,
@@ -72,6 +84,11 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   projects: 'official',
   meetings: 'official',
   music: 'official',
+  youtube_music: 'official',
+  spotify: 'official',
+  apple_music: 'official',
+  netflix: 'official',
+  streaming_guide: 'official',
   feeds: 'official',
   google_workspace: 'official',
   home_assistant: 'official',
@@ -204,6 +221,12 @@ export async function executeConnectorAction(
     return { ok: false, summary: 'Mac Local Hub is disabled in Hollo settings.', data: { status: 'disabled' } };
   }
   const config = state.connectorConfigs[connectorId] || {};
+  // Settings → Features / Permissions: the same check for chat, routines, helpers, plugin screens and the phone
+  const level = connectorId.startsWith('mcp:') ? resolvePermission(connectorId, action) : resolvePermission(connectorId, action, entry.connector.actions.find((a) => a.name === action)?.permission);
+  const gate = gateAction(state.capabilities, connectorId, action, level);
+  if (gate.verdict === 'refuse') {
+    return { ok: false, summary: refusalText(gate), data: { status: 'not_allowed', setting: gate.setting } };
+  }
   const permission = connectorId.startsWith('mcp:') ? resolvePermission(connectorId, action) : resolvePermission(connectorId, action, entry.connector.actions.find((a) => a.name === action)?.permission);
   if (!shouldLog(connectorId, action, permission)) return entry.connector.execute(action, params, config);
   let result: ConnectorActionResult;

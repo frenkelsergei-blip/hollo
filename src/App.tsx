@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { featureMode, hiddenScreens } from '../electron/engine/capabilities';
 import { setBriefPlayer, todaysBrief } from './utils/brief';
 import { useHolloStore } from './hooks/useHolloStore';
 import { detectLang, primeVoiceAudio, useVoice } from './hooks/useVoice';
@@ -192,8 +193,8 @@ export const App: React.FC = () => {
     if (activeView.startsWith('plugin:') && !userScreens.some((p) => p.active && p.screenView === activeView) && userScreens.length) setActiveView('home');
   }, [activeView, userScreens]);
   const hiddenNavigation = useMemo(
-    () => [...(state?.appearance.hiddenNavigation || []), ...(pluginHidden as NavView[])],
-    [state?.appearance.hiddenNavigation, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
+    () => [...(hiddenScreens(state?.capabilities, state?.appearance.hiddenNavigation || []) as NavView[]), ...(pluginHidden as NavView[])],
+    [state?.appearance.hiddenNavigation, state?.capabilities, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The conversation is always on screen and everything else opens in a panel beside it,
   // so "show the thread" has nothing to do.
@@ -233,7 +234,10 @@ export const App: React.FC = () => {
     return () => { unsub?.(); window.removeEventListener('orion:navigate', onGo); };
   }, [navigate]);
 
-  const voiceSettings = state?.voice || DEFAULT_VOICE;
+  // Settings → Features → Voice off: no spoken replies (you can still press play on a message)
+  const voiceOff = featureMode(state?.capabilities, 'voice') === 'off';
+  const baseVoice = state?.voice || DEFAULT_VOICE;
+  const voiceSettings = useMemo(() => (voiceOff ? { ...baseVoice, autoSpeakReplies: false, wakeWord: false } : baseVoice), [baseVoice, voiceOff]);
 
   const sendPromptRef = React.useRef<((text: string, opts?: SendOptions) => Promise<void>) | null>(null);
   /** The current exchange started by voice: when Hollo finishes saying the answer, it's your turn again */
@@ -510,7 +514,7 @@ export const App: React.FC = () => {
   // "Hey Hollo" (Settings → Voice; off by default): the main window listens while nothing else is going on
   // Not during setup: its own "say Hey <name>" test step listens then
   const inSetup = setupMode === 'force' || (setupMode === 'auto' && Boolean(state) && !(state as { setupCompletedAt?: number }).setupCompletedAt);
-  const wakeEnabled = Boolean(state?.voice.wakeWord) && !isWidgetMode && !inSetup;
+  const wakeEnabled = Boolean(voiceSettings.wakeWord) && !isWidgetMode && !inSetup;
   const wakePhraseList = (state?.voice.wakePhrase?.trim() || `Hey ${assistantName}`).split(/[,;\n]/).map((p) => p.trim()).filter(Boolean);
   const wake = useWakeWord({
     enabled: wakeEnabled,

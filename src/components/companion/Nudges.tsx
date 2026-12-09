@@ -5,6 +5,7 @@ import { stamp } from '../../utils/stamp';
 import { playTodayBrief } from '../../utils/brief';
 import { buildNudges, PACE, readLog, relatedToTalk, writeLog, type Nudge, type NudgeAction, type SportsNext } from '../../utils/nudges';
 import type { HolloAppState } from '../../types/hollo';
+import { featureMode } from '../../../electron/engine/capabilities';
 
 export const NUDGE_ICON: Record<Nudge['icon'], React.ElementType> = {
   reply: MessageCircle, event: CalendarPlus, deal: Tag, post: Newspaper, game: Trophy, calendar: CalendarClock, brief: Sun,
@@ -22,7 +23,8 @@ export interface ShownNudge { nudge: Nudge; at: number }
  * suggestions that are about what you are talking about.
  */
 export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: string) => void, talk = '') {
-  const mode = state.persona?.proactive ?? 'often';
+  // Settings → Features → Suggestions in chat off is the same as Personality → Suggestions off
+  const mode = featureMode(state.capabilities, 'suggestions') === 'off' ? 'off' : state.persona?.proactive ?? 'often';
   const [sports, setSports] = useState<SportsNext[]>([]);
   const [log, setLog] = useState(readLog);
   const [done, setDone] = useState<Record<string, string>>({});

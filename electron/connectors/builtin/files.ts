@@ -1,9 +1,11 @@
 import { shell } from 'electron';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { HolloConnector } from '../types';
 import { checkUserFile, filesForModel, readFileQuery, searchFiles, sizeText } from '../../engine/fileSearch';
 import { kindOf, readFiles } from '../../engine/attachments';
+import { readablePath } from '../../engine/fileAccess';
 
 /**
  * Your files, from chat: find them (by name or by words inside), read one, open it, show it in its
@@ -65,6 +67,9 @@ export const filesConnector: HolloConnector = {
 
     const file = checkUserFile(params.path ?? params.file);
     if (!file.ok) return { ok: false, summary: file.error };
+    // Keys and sign-ins (.env, id_rsa, .pem, password stores) are never read or opened
+    const secret = readablePath(file.path, os.homedir(), (p) => fs.realpathSync(p));
+    if ('error' in secret) return { ok: false, summary: secret.error };
     const name = path.basename(file.path);
 
     if (action === 'read') {

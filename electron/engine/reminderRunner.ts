@@ -1,6 +1,7 @@
 import type { ChatMessage, HolloAppState, Reminder } from '../types';
 import { getStore } from '../store';
 import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminderParams, repliedText } from './reminders';
+import { featureMode } from './capabilities';
 
 /**
  * Keeps reminders and delivers them: a message in the chat it was set in (with a card), and through
@@ -17,10 +18,10 @@ export interface ReminderDeps {
 let deps: ReminderDeps | null = null;
 let timer: NodeJS.Timeout | null = null;
 
-export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string } } = {}): Reminder | { error: string } {
+export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer'] } = {}): Reminder | { error: string } {
   const req = readReminderParams(params, new Date());
   if ('error' in req) return req;
-  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin });
+  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin, timer: opts.timer });
   getStore().updateState((d) => {
     d.reminders = [...pruneReminders(d.reminders, Date.now()), r];
   });
@@ -83,7 +84,7 @@ export function deliverDue(now = Date.now(), opts: { waitForReplyChecks?: boolea
         role: 'assistant',
         timestamp: now,
         // The card shows what and when; the message says it's time (and why it's late, if it is)
-        content: [`${r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰'}${r.pluginName ? ` (${r.pluginName})` : ''}`, ...text.split('\n').slice(1)].join('\n'),
+        content: [`${r.timer ? (r.lang === 'he' ? 'הטיימר נגמר ⏲' : 'Time’s up ⏲') : r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰'}${r.pluginName ? ` (${r.pluginName})` : ''}`, ...text.split('\n').slice(1)].join('\n'),
         reminder: { id: r.id, text: r.text, at: firedFor.at, eventAt: firedFor.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'due' },
       };
       conv.messages.push(msg);
@@ -139,6 +140,8 @@ export async function settleReplied(now = Date.now()): Promise<Reminder[]> {
 }
 
 async function tick(): Promise<void> {
+  // Settings → Features → Reminders off: nothing goes off until it is back on (then late ones catch up)
+  if (featureMode(getStore().getState().capabilities, 'reminders') === 'off') return;
   await settleReplied();
   deliverDue();
 }

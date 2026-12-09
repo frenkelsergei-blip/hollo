@@ -73,6 +73,7 @@ const holloApi = {
   updateProfile: (patch: Partial<UserProfile>) => ipcRenderer.invoke('orion:updateProfile', patch),
   macInfo: () => ipcRenderer.invoke('orion:macInfo'),
   updateAppearance: (patch: Partial<AppearanceSettings>) => ipcRenderer.invoke('orion:updateAppearance', patch),
+  updateCapabilities: (next: unknown) => ipcRenderer.invoke('orion:updateCapabilities', next),
   updateBrain: (patch: Partial<BrainSettings>) => ipcRenderer.invoke('orion:updateBrain', patch),
   morningBrief: (opts?: { onlyIfDue?: boolean; force?: boolean }) => ipcRenderer.invoke('orion:morningBrief', opts),
   markBriefSpoken: () => ipcRenderer.invoke('orion:markBriefSpoken'),
