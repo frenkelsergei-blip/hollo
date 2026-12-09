@@ -110,7 +110,7 @@ import { isEveningSummaryRequest } from './engine/evening';
 import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
 import { dndOffText, dndOnText, heldSummary, parseDndIntent, untilText } from './engine/dnd';
 import { endDnd, holdItem, isDndOn, startDnd, startDndWatch, stopDndWatch } from './engine/dndRunner';
-import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
+import { extensionForConnector, extensions, firstSeenOff, installExtensionBundle, localExtensionOfPlugin, packExtensionFolder, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
 import { invalidateRecommendations, startRecommendationRefresher, userWritesHebrew } from './engine/recommendations';
@@ -764,8 +764,41 @@ function registerIpcHandlers(): void {
   });
   // Uninstall: the plugin's file goes to the Trash (so it can be put back); its settings and keys
   // stay unless you ticked "Also delete its data"
+  // A plugin with its own code, from one file (Plugins → Store → "Add a plugin file"): takes effect after a restart
+  handleIpc('orion:installExtensionFile', (_e, text: string) => {
+    try {
+      const r = installExtensionBundle(String(text || ''));
+      console.log(`[extensions] installed ${r.id} ${r.version}${r.replaced !== undefined ? ` (replaced ${r.replaced || 'an earlier copy'})` : ''}`);
+      return { ok: true, ...r };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+  // The same, from a folder with extension.json (what a developer builds)
+  handleIpc('orion:installExtensionFolder', async () => {
+    const res = await dialog.showOpenDialog({ title: 'Add a plugin folder', properties: ['openDirectory'] });
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true };
+    try {
+      if (!fs.existsSync(path.join(res.filePaths[0], 'extension.json'))) return { ok: false, error: 'That folder has no extension.json, so it isn’t a Hollo plugin.' };
+      const text = packExtensionFolder(res.filePaths[0]);
+      const meta = (JSON.parse(text) as { extension: { name?: string; version?: string } }).extension;
+      return { ok: true, text, name: String(meta.name || ''), version: String(meta.version || '') };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+  handleIpc('orion:relaunchApp', () => {
+    app.relaunch();
+    app.quit();
+  });
   handleIpc('orion:uninstallPlugin', async (_e, id: string, deleteData = false) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    const ext = p ? undefined : localExtensionOfPlugin(id);
+    if (ext) {
+      // A plugin that came with its own code: its whole folder goes to the Trash; gone after a restart
+      await shell.trashItem(ext.dir);
+      return { ok: true, restart: true };
+    }
     if (!p) return { ok: false, error: 'Only plugins you installed can be uninstalled; built-in ones can be turned off.' };
     const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
     await shell.trashItem(target);

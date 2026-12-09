@@ -57,7 +57,7 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'uninstallPlugin', 'installBuiltServer',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'installExtensionFile', 'installExtensionFolder', 'relaunchApp', 'uninstallPlugin', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
   'meetingsSettings', 'meetingsSummarize', 'meetingsRename', 'meetingsDelete', 'meetingsAddTasks', 'meetingsPickFiles', 'meetingsPickFolder', 'meetingsPendingFiles',
   'meetingsReadFile', 'meetingsSkipFile', 'meetingsShowNote', 'meetingsCaptureStatus', 'meetingsOpenCaptureSettings', 'onMeetingsCommand', 'onMeetingsFiles',

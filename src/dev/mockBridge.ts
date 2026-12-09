@@ -1021,6 +1021,11 @@ export function installMockBridge(): void {
     ttsSignature: async () => ({ ok: false, lang: 'en', error: 'preview' }),
     onStateChanged: (cb: Listener) => { listeners.add(cb); return () => listeners.delete(cb); },
     onMissionUpdate: () => () => undefined,
+    // A plugin with its own code, from a file: the preview pretends it installed
+    installExtensionFile: async (text: string) => {
+      const v = JSON.parse(text) as { extension?: { id?: string; name?: string; version?: string } };
+      return { ok: true, id: v.extension?.id, name: v.extension?.name, version: v.extension?.version, replaced: '1.0.0' };
+    },
     // Preview only: window.__go('needs') switches screens (used by the screenshot scripts, also at phone size).
     onNavigate: (cb: (view: string) => void) => {
       (window as unknown as { __go?: (v: string) => void }).__go = cb;
