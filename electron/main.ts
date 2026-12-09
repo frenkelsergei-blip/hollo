@@ -103,6 +103,7 @@ import { collectSystemTelemetry } from './connectors/builtin/macSystem';
 import { mcpBridge } from './connectors/builtin/mcpBridge';
 import { classifyTask } from './engine/taskClassifier';
 import { assistantNameOf, detectSpeechLang, pickSignaturePhrase, userLabel } from './engine/persona';
+import { repairMixedScript } from './engine/speechText';
 import { isUntrustedSource } from './engine/permissions';
 import { isMorningBriefRule, runAutomationRule, startScheduler, stopScheduler } from './engine/scheduler';
 import { continueWithTools } from './engine/toolLoop';
@@ -244,7 +245,7 @@ function visibleStreamText(raw: string): string {
   // gpt-oss tool calls in its own form (<|channel|>…): they become actions once the reply is done
   const openHarmony = t.indexOf('<|');
   if (openHarmony >= 0) t = t.slice(0, openHarmony);
-  return t.replace(/\n{3,}/g, '\n\n').trimStart();
+  return repairMixedScript(t.replace(/\n{3,}/g, '\n\n').trimStart());
 }
 
 /** The one notice when do not disturb ends: what was held, grouped (nothing held: nothing to say) */

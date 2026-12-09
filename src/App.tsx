@@ -128,7 +128,8 @@ function timeOfDayGreeting(): SignatureKind {
 }
 
 /**
- * Voice replies start as soon as the first sentence is written (owner, 7 Dec 2026), instead of after
+ * Spoken replies start as soon as the first sentence is written (owner, 7 Dec 2026; typed questions and
+ * quick actions with automatic voice replies too, 9 Dec), instead of after
  * the whole answer. What made streaming sound wrong before is handled: an answer that the router will
  * redo ("I can't check live data…") is held back (holdStreamedSpeech), and when tools run, the
  * sentence being heard finishes and the new answer is read from its start (restartSpeechStream).
@@ -325,7 +326,7 @@ export const App: React.FC = () => {
         return { conversationId: ev.conversationId, streamId: ev.streamId, text: ev.text };
       });
       const req = activeRequestRef.current;
-      if (!req || !req.voiceMode || !req.willSpeak || (req.callAudio && !req.callAudio()) || ev.done
+      if (!req || !req.willSpeak || (req.callAudio && !req.callAudio()) || ev.done
         || (req.conversationId && req.conversationId !== ev.conversationId) || (req.streamId && req.streamId !== ev.streamId)
         || ev.streamId.startsWith('practice-')) return;
       req.streamId = ev.streamId;
@@ -352,7 +353,8 @@ export const App: React.FC = () => {
       if (!ev.text) return;
       // Looks like an answer that will be thrown away and redone: say nothing of it yet
       if (ev.phase === 'answer' && holdStreamedSpeech(ev.text, req.prompt)) return;
-      if (!req.speaking) req.speaking = voice.beginSpeechStream(Boolean(req.callAudio), 900);
+      // Typed questions and quick actions are spoken while written too, up to their shorter length
+      if (!req.speaking) req.speaking = voice.beginSpeechStream(Boolean(req.callAudio), req.voiceMode ? 900 : 420);
       if (req.speaking) voice.pushSpeechStream(ev.text);
     });
     return () => unsub?.();
