@@ -57,11 +57,11 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
   { id: 'phone', label: 'Phone pairing', icon: Smartphone, title: 'Phone pairing', description: 'Use Hollo from your phone — at home or anywhere — as a private app served by this computer.' },
   { id: 'device', label: 'This computer', icon: Monitor, title: 'This computer', description: 'Live status of your computer, local AI, permissions and Hollo’s data.' },
-  { id: 'updates', label: 'Updates', icon: RefreshCw, title: 'Updates', description: 'New versions of Hollo, and going back to the one before.' },
+  { id: 'updates', label: 'About & updates', icon: RefreshCw, title: 'About & updates', description: 'New versions of Hollo, and going back to the one before.' },
 ];
 
 /**
- * Six groups instead of sixteen tabs: the menu lists the groups, and a group with more than one
+ * Seven groups instead of sixteen tabs: the menu lists the groups, and a group with more than one
  * section shows them as a strip on top. Every section keeps its id, so links like settings:models
  * still open the right place. Plugins are managed in More → Apps.
  */
@@ -71,7 +71,9 @@ const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsT
   { id: 'voice', label: 'Voice', icon: Mic, tabs: ['voice'] },
   { id: 'models', label: 'AI models', icon: Brain, tabs: ['models', 'routing'] },
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck, tabs: ['permissions', 'private', 'navigation'] },
-  { id: 'devices', label: 'Devices', icon: Monitor, tabs: ['phone', 'device', 'updates'] },
+  { id: 'devices', label: 'Devices', icon: Monitor, tabs: ['phone', 'device'] },
+  // Like most apps: the version and updates have their own place at the bottom
+  { id: 'about', label: 'About & updates', icon: RefreshCw, tabs: ['updates'] },
 ];
 
 /** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
@@ -94,6 +96,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const assistant = assistantNameOf(state);
   const [tab, setTab] = useState<SettingsTab>(firstTab(initialTab));
+  // The version, always visible under the menu (it was only on Devices → Updates)
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    void window.hollo?.updates?.status().then((s) => setVersion(s?.current || '')).catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (initialTab) setTab(firstTab(initialTab));
   }, [initialTab]);
@@ -132,6 +139,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             );
           })}
+          {version && (
+            <button type="button" className="st-menu__version" title="Updates" onClick={() => setTab(MENU.some((m) => m.id === 'updates') ? 'updates' : tab)}>
+              Hollo {version}
+            </button>
+          )}
         </nav>
         {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy, This computer and Updates: change these on your computer.</p>}
 
