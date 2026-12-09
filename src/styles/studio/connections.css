@@ -499,3 +499,44 @@ html:root .orion-page.cx-page > .cx-note + .cx-columns { margin-top: 16px; }
 
 /* MCP env / header values: hidden like password fields unless you're typing in the box */
 .cx-secret-lines:not(:focus) { -webkit-text-security: disc; }
+
+/* ---------- Connections sorted into groups: filter chips + two flowing columns ---------- */
+.cx-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.cx-filters::-webkit-scrollbar { display: none; }
+.cx-filter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, var(--text-secondary));
+  font-size: 0.83rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 160ms, color 160ms;
+}
+.cx-filter:hover { color: var(--ink, var(--text-primary)); }
+.cx-filter > small { font-size: 0.72rem; font-weight: 700; opacity: 0.7; }
+/* chosen = fill, never a ring */
+.cx-filter[aria-selected="true"] { background: var(--accent-soft, var(--accent-glow)); color: var(--accent-primary); }
+.cx-filter:focus { outline: none; }
+.cx-groups { columns: 2 380px; column-gap: 16px; }
+.cx-groups > .cx-panel { break-inside: avoid; margin-bottom: 16px; }
+.cx-groups .cx-row > .cx-copy { margin-inline-end: auto; }
+.cx-groups .cx-end { flex-wrap: nowrap; }
+.cx-groups .cx-end .cx-icon-btn { width: 30px; }
+.cx-add-group {
+  margin: 10px 13px 2px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, var(--text-muted));
+}
+.cx-add-group:first-child { margin-top: 0; }
+@media (max-width: 720px) {
+  .cx-groups > .cx-panel { margin-bottom: 9px; }
+}

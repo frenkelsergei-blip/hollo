@@ -425,8 +425,11 @@ file are kept in `~/.hollo/plugins`. How to write a plugin by hand is in [PLUGIN
 
 ## 9. Connections and MCP
 
-**Connections** lists every connector with its status. Each has its own settings, a Test button
-and an on/off switch.
+**Connections** lists every connector with its status, sorted into groups (Messages, Mail &
+calendar, Music, Movies & TV, News & feeds, Home, Built into Hollo, For developers). The chips at
+the top show one group, or **On** for what's connected. Each connector has its own settings, a Test
+button and an on/off switch. Setup asks **What do you use?** once, so you can turn on the services you
+use right away, or skip it.
 
 | Connector | What it does |
 |---|---|
@@ -434,7 +437,12 @@ and an on/off switch.
 | Live Weather (Open-Meteo) | Forecast for your city, no key needed |
 | Live Web Search | Search and read pages for answers |
 | YouTube, X & Podcasts | Channels, accounts, podcasts and news for Discover |
-| YouTube Music & Spotify | Play and control music (full control on macOS; opened elsewhere) |
+| Play music | Play and control music on this computer with YouTube Music, Spotify or Apple Music |
+| YouTube Music | Your history, liked songs and playlists; play a playlist. Sign in once in its window (the same sign-in the player uses) |
+| Spotify | Recent plays, top songs and artists, playlists, play on your Spotify devices. Needs your own free Spotify app and Premium (below) |
+| Apple Music (macOS) | Playlists, recently and most played songs in the Music app; play a playlist |
+| Netflix | What you watched and your My List. Sign in once and pick your profile in its window |
+| Movies & TV | New and popular on the services you have, where a title streams in your country, titles like one you loved. Free TMDB API key |
 | Email (SMTP / Mail) | Send email from your account |
 | Google Calendar & Gmail | Upcoming events, search mail, create events |
 | Home Assistant | Lights, devices and scenes |
@@ -443,6 +451,21 @@ and an on/off switch.
 | WhatsApp: chat with Hollo (macOS) | Talk to Hollo in your own "Message yourself" chat: start a message with its name |
 | Projects | The Projects plugin's actions |
 | Meetings | Search your meeting notes from chat; start or stop a recording |
+
+**Spotify setup.** Spotify only lets apps in with a Client ID of your own: open
+[developer.spotify.com](https://developer.spotify.com/dashboard) → **Create app**, add the redirect
+URI `http://127.0.0.1:43821/callback`, tick *Web API*, and paste the app's **Client ID** in
+Connections → Spotify. Press **Sign in with Spotify**, allow access in the browser, and Hollo keeps the
+sign-in. Since 2026 Spotify requires Premium for these apps (up to five people per app).
+
+**Movies & TV setup.** Create a free account at [themoviedb.org](https://www.themoviedb.org), open
+Settings → API and copy the API key (or the read access token). List the services you pay for (for
+example `Netflix, Apple TV+, Amazon Prime Video`) and your country code, so "what's new" only shows
+what you can watch.
+
+YouTube Music and Netflix have no public API: Hollo reads their pages in a window on this computer
+that you signed in to, and nothing leaves the computer except the requests those sites see anyway.
+If a site changes its layout, a read can stop working until Hollo is updated.
 
 **MCP servers** (Model Context Protocol): press **Add MCP server**, choose *stdio* (a command,
 such as `npx -y @modelcontextprotocol/server-github`) or *HTTP* (a URL), add environment variables

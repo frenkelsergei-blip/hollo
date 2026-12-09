@@ -1,5 +1,6 @@
 import { HolloConnector } from '../types';
 import { getStore } from '../../store';
+import { hostAppName } from '../../hostApp';
 import { normalizeNumber, sendToSelf, whatsappSelfStatus } from '../../engine/whatsappSelf';
 
 /** Settings and status for chatting with Hollo in WhatsApp's "Message yourself" chat. */
@@ -31,7 +32,7 @@ export const whatsappSelfConnector: HolloConnector = {
       return { ok: true, summary: 'Sent. Check your “Message yourself” chat in WhatsApp.' };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return { ok: false, summary: /not allowed|1002|assistive|accessibility/i.test(msg) ? 'macOS blocked the key press: allow Hollo (Electron) in System Settings → Privacy & Security → Accessibility.' : msg.split('\n')[0] };
+      return { ok: false, summary: /not allowed|1002|assistive|accessibility/i.test(msg) ? `macOS blocked the key press: allow ${hostAppName()} in System Settings → Privacy & Security → Accessibility.` : msg.split('\n')[0] };
     }
   },
 };

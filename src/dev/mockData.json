@@ -857,6 +857,221 @@
         "allowAppleScript": true
       },
       "isCustom": false
+    },
+    {
+      "id": "music",
+      "name": "Play music",
+      "category": "media",
+      "description": "Play songs, control playback (pause, skip, previous), and check what is playing across YouTube Music, Spotify, and Apple Music.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Ready · default YouTube Music",
+      "actions": [
+        {
+          "name": "now_playing",
+          "permission": "read",
+          "description": "Check what track is currently playing"
+        }
+      ],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "youtube_music",
+      "name": "YouTube Music",
+      "category": "media",
+      "description": "Your YouTube Music account: what you listened to lately, liked songs and playlists.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Signed in · history, likes and playlists",
+      "actions": [
+        {
+          "name": "sign_in",
+          "permission": "write",
+          "description": "Open YouTube Music to sign in"
+        },
+        {
+          "name": "history",
+          "permission": "read",
+          "description": "Songs you played lately"
+        },
+        {
+          "name": "playlists",
+          "permission": "read",
+          "description": "Your playlists"
+        }
+      ],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "category": "media",
+      "description": "Your Spotify account: what you played lately, your top songs and artists, playlists, and playing on your Spotify devices.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Add your Spotify app Client ID, then sign in",
+      "actions": [
+        {
+          "name": "sign_in",
+          "permission": "write",
+          "description": "Sign in with Spotify"
+        },
+        {
+          "name": "recently_played",
+          "permission": "read",
+          "description": "Songs you played lately"
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "clientId",
+          "label": "Spotify app Client ID",
+          "type": "text",
+          "placeholder": "From developer.spotify.com → Dashboard → your app"
+        }
+      ],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "apple_music",
+      "name": "Apple Music",
+      "category": "media",
+      "description": "Your library in the Music app on this Mac: playlists, what you played lately and your most played songs.",
+      "enabled": false,
+      "status": "online",
+      "statusDetail": "Music app · 12 playlists",
+      "actions": [
+        {
+          "name": "playlists",
+          "permission": "read",
+          "description": "Your playlists"
+        }
+      ],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "category": "media",
+      "description": "What you watched on Netflix and your My List, so Hollo can pick up where you left off and suggest what to watch next.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Signed in · viewing activity and My List",
+      "actions": [
+        {
+          "name": "sign_in",
+          "permission": "write",
+          "description": "Open Netflix to sign in"
+        },
+        {
+          "name": "history",
+          "permission": "read",
+          "description": "Titles you watched lately"
+        },
+        {
+          "name": "my_list",
+          "permission": "read",
+          "description": "Your My List"
+        }
+      ],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "streaming_guide",
+      "name": "Movies & TV",
+      "category": "media",
+      "description": "What’s new and popular on the streaming services you have, where a movie or series is streaming, and what’s like something you loved. Data from TMDB.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Add a free TMDB API key",
+      "actions": [
+        {
+          "name": "new_on_my_services",
+          "permission": "read",
+          "description": "New on your services"
+        },
+        {
+          "name": "trending",
+          "permission": "read",
+          "description": "Trending this week"
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "apiKey",
+          "label": "TMDB API key",
+          "type": "password",
+          "placeholder": "themoviedb.org → Settings → API (free)"
+        },
+        {
+          "key": "services",
+          "label": "Your streaming services",
+          "type": "text",
+          "placeholder": "Netflix, Apple TV+, Amazon Prime Video, Disney Plus"
+        },
+        {
+          "key": "region",
+          "label": "Country (2 letters)",
+          "type": "text",
+          "placeholder": "US, IL, GB…"
+        },
+        {
+          "key": "language",
+          "label": "Language for titles",
+          "type": "text",
+          "placeholder": "en-US or he-IL"
+        }
+      ],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "feeds",
+      "name": "YouTube, X & Podcasts",
+      "category": "media",
+      "description": "Follow YouTube channels, X accounts and podcasts.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "3 sources",
+      "actions": [],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "google_workspace",
+      "name": "Google Workspace",
+      "category": "productivity",
+      "description": "Read upcoming Google Calendar events, create events, and search Gmail.",
+      "enabled": true,
+      "status": "online",
+      "statusDetail": "Connected · Google Calendar",
+      "actions": [],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "home_assistant",
+      "name": "Home Assistant",
+      "category": "smarthome",
+      "description": "Control lights and devices through your Home Assistant.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Add your Home Assistant URL and token",
+      "actions": [],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
     }
   ],
   "health": {

@@ -434,6 +434,12 @@ export function installMockBridge(): void {
     getState: async () => state,
     getProviderHealth: async () => mock.health,
     listConnectors: async () => mock.connectors,
+    updateConnector: async (id: string, enabled: boolean, config: Record<string, unknown> = {}) => {
+      const hit = (mock.connectors as Array<{ id: string; enabled: boolean; config?: unknown }>).find((c) => c.id === id);
+      if (hit) Object.assign(hit, { enabled, config });
+      changed();
+      return state;
+    },
     // Help: the helper finds the real guide sections; the answer itself is a sample
     helpInfo: async () => ({ platform: 'darwin', codingAgents: ['claude', 'codex'], workshop: '~/.hollo/plugin-workshop' }),
     helpAsk: async (question: string) => {
@@ -807,6 +813,18 @@ export function installMockBridge(): void {
     usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
       buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
     usageCsv: async () => usageCsv(sampleUsageEvents()),
+    actionLog: async (opts: { from?: number; to?: number }) => {
+      const now = Date.now();
+      const sample = [
+        { min: 25, connector: 'whatsapp', action: 'send_message', permission: 'send', ok: true, summary: 'Sent a WhatsApp message to Dani (+972 50-123-4567)' },
+        { min: 90, connector: 'mac_system', action: 'add_event', permission: 'write', ok: true, summary: 'Added "Dentist" to Apple Calendar: Thu 10 Dec 09:30' },
+        { min: 140, connector: 'reminders', action: 'remind_at', permission: 'write', ok: true, summary: 'If Dani hasn\'t replied by today 18:00, I\'ll remind you: the contract' },
+        { min: 26 * 60, connector: 'mac_system', action: 'cancel_event', permission: 'destructive', ok: true, summary: 'Deleted "Yoga" (Wed 9 Dec 19:00) from Apple Calendar' },
+        { min: 27 * 60, connector: 'email', action: 'send_email', permission: 'send', ok: false, summary: 'Could not send the email: the mail account is not connected' },
+        { min: 50 * 60, connector: 'mac_system', action: 'create_reminder', permission: 'write', ok: true, summary: 'Added "Pay electricity" to Reminders, due Sun 13 Dec' },
+      ].map((x, i) => ({ id: `a${i}`, at: now - x.min * 60_000, connector: x.connector, action: x.action, permission: x.permission, ok: x.ok, summary: x.summary }));
+      return sample.filter((e) => e.at >= (opts.from || 0) && e.at < (opts.to || now + 1));
+    },
     // Meetings plugin: fictional sample meetings
     platform: 'darwin',
     // Website screenshots (?site=1): English only

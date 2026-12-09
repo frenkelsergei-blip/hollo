@@ -65,7 +65,7 @@ export const MicErrorText: React.FC<{ error: string }> = ({ error }) => {
   if (error !== 'MIC_DENIED') return <>{error}</>;
   return (
     <span>
-      {/Mac/.test(navigator.platform) ? 'macOS is blocking the microphone for Hollo (shown as “Electron”).' : 'Windows is blocking the microphone for desktop apps.'}{' '}
+      {/Mac/.test(navigator.platform) ? 'macOS is blocking the microphone for Hollo.' : 'Windows is blocking the microphone for desktop apps.'}{' '}
       <button
         type="button"
         onClick={() => window.hollo?.openMicSettings?.()}

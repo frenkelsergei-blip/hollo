@@ -101,3 +101,8 @@ test('verdicts must say met true or false', () => {
   assert.equal(parseVerdict('{"met":"yes"}'), null);
   assert.equal(parseVerdict('I think yes'), null);
 });
+
+test('"let me know if X doesn\'t reply" is not a web watch', () => {
+  assert.equal(parseWatchIntent("let me know if Dani doesn't reply by tonight"), null);
+  assert.equal(parseWatchIntent('תודיע לי אם דני לא עונה עד הערב'), null);
+});
