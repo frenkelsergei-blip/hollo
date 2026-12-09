@@ -3463,6 +3463,9 @@ function retireTopicPacks(): void {
 }
 
 app.whenReady().then(async () => {
+  // Keys open in the background on a Mac. Usually that takes a moment; if macOS is asking you to
+  // allow Keychain access, Hollo starts anyway and the keys arrive once you answer.
+  await getStore().keysOpened(3000);
   initUsageLog(path.join(app.getPath('userData'), 'usage'));
   initNotifications();
   // keys saved before the rename open after macOS asks: refresh the windows then
