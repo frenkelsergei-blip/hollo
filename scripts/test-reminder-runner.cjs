@@ -88,3 +88,11 @@ test('a repeating reminder is delivered once (even after missing several) and co
   runner.stopReminders();
   assert.equal(state.reminders[0].status, 'cancelled');
 });
+
+test('what the chat passes for "half an hour before X at 22:00" (event time in ms + minutesBefore)', () => {
+  state = fresh();
+  const event = Date.now() + 3 * 3600_000;
+  const r = runner.createReminder({ text: 'Game', at: event, minutesBefore: 30 }, 'conv-a');
+  assert.equal(r.at, event - 30 * 60_000);
+  assert.equal(r.eventAt, event);
+});
