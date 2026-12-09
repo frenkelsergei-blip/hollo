@@ -12,6 +12,7 @@ import { CompanionPicker } from '../settings/CompanionPicker';
 import { matchChats, understandHelper } from '../../../electron/engine/helpers';
 import { parseEvery } from '../../../electron/engine/watches';
 import '../../styles/helpers.css';
+import { WatchesView } from './WatchesView';
 
 const rtl = (s?: string) => (s && /^[^A-Za-z֐-׿]*[֐-׿]/.test(s) ? 'rtl' : 'auto');
 
@@ -495,6 +496,8 @@ export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
           {helpers.map((h) => <HelperCard key={h.id} h={h} jobs={jobs[h.id] || []} models={state.models} chatNames={chatNames} onEdit={() => setForm(h.id)} />)}
         </div>
       )}
+      {/* Watches are one-off helpers: the quick ones live here too, not on a page of their own */}
+      <WatchesView state={state} embedded />
     </Page>
   );
 };

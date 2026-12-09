@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Eye, Pin, Plus, Repeat, Settings2, Shapes, Share2, Sparkles } from 'lucide-react';
+import { ArrowLeft, Pin, Plus, Repeat, Settings2, Shapes, Share2, Sparkles } from 'lucide-react';
 import type { Helper, HolloAppState, NavView } from '../../types/hollo';
 import { HelperAvatar } from '../helpers/HelperAvatar';
 import { PHONE_PIN_LIMIT, PIN_LIMIT, type PluginScreen } from '../companion/CompanionPanel';
@@ -187,7 +187,6 @@ export const SpacesView: React.FC<SpacesProps> = ({ state, phone, screens, pinne
 const RUNS_TABS = [
   { v: 'helpers', label: 'Helpers', Icon: Sparkles },
   { v: 'automations', label: 'Routines', Icon: Repeat },
-  { v: 'watches', label: 'Watches', Icon: Eye },
 ] as const;
 
 const TEAM_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts'>> = [
