@@ -267,7 +267,14 @@ export function checkUserFile(p: unknown, home = os.homedir(), opts: { folders?:
   } catch {
     return { ok: false, error: 'That file is not there anymore.' };
   }
-  const rel = path.relative(home, real);
+  // Compare real paths on both sides (macOS: /var is /private/var; a home behind a link)
+  let realHome = home;
+  try {
+    realHome = fs.realpathSync(home);
+  } catch {
+    /* keep it */
+  }
+  const rel = path.relative(realHome, real);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, error: 'Only files in your home folder.' };
   const segs = rel.split(/[\\/]/);
   // Never a whole top folder (Documents, Desktop…) in one go
