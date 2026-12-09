@@ -514,7 +514,7 @@ const LAUNCH_AGENT = path.join(app.getPath('home'), 'Library', 'LaunchAgents', '
 function applyOpenAtLogin(on: boolean): void {
   try {
     if (app.isPackaged) {
-      app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+      app.setLoginItemSettings({ openAtLogin: on });
       return;
     }
     if (!isMac) {
