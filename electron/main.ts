@@ -118,6 +118,7 @@ import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
 import { runCapability } from './engine/pluginCapabilities';
+import { logBetween } from './engine/actionLog';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -1106,6 +1107,12 @@ function registerIpcHandlers(): void {
     });
   });
   handleIpc('orion:usage:csv', () => usageCsvAll());
+  // What Hollo did (Usage → Actions): the log between two times, newest first
+  handleIpc('orion:actionLog', (_e, opts: { from?: number; to?: number }) => {
+    const to = Number(opts?.to) || Date.now();
+    const from = Number(opts?.from) || to - 86_400_000;
+    return logBetween(getStore().getState().actionLog, from, to).slice(0, 300);
+  });
   // ---------- Meetings plugin ----------
   handleIpc('orion:meetings:list', () => listMeetings());
   handleIpc('orion:meetings:get', (_e, id: string) => getMeeting(String(id)));
