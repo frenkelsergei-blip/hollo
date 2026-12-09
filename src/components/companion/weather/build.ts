@@ -28,7 +28,7 @@ const PAL = {
     rain: 'rgba(240,246,255,.8)', ring: 'rgba(255,255,255,.8)', bead: 'rgba(140,120,150,.5)', shine: 'rgba(255,255,255,.9)',
     pool1: 'color-mix(in srgb, var(--wg3, #e08a70) 75%, transparent)', pool2: 'color-mix(in srgb, var(--wg5, #fff0e6) 85%, white)',
     pool3: 'color-mix(in srgb, var(--wg2, #a04c3a) 70%, transparent)', poolrim: 'rgba(255,255,255,.35)', glint: 'rgba(255,255,255,1)',
-    snow: '#ffffff', snowglow: 'rgba(255,255,255,.9)', capTop: '#ffffff', capBot: '#d6deec', capShade: 'rgba(40,60,100,.3)',
+    snow: '#ffffff', snowglow: 'rgba(255,255,255,.9)', capTop: '#ffffff', capBot: '#dfe6f2', capShade: 'rgba(48,66,104,.28)',
     swoosh: 'rgba(255,255,255,.8)', sun: 'rgba(255,244,200,.85)', beam: 'rgba(255,250,230,.7)', mote: 'rgba(255,240,190,.95)',
     fog: 'rgba(255,250,245,.9)', flash: 'rgba(255,255,255,.9)', ice1: 'rgba(236,240,255,.98)', ice2: 'rgba(190,200,240,.6)',
   },
@@ -56,32 +56,52 @@ function rng(seed: number) {
   };
 }
 
-/** One soft drift resting on the input: thin at the ends, fuller where the character stands. */
-function driftSvg(w: number, night: boolean, p: typeof PAL.day, peakAt: number, peak: number, R: (a: number, b: number) => number): string {
-  const h = peak + 8, n = 28, pts: Array<[number, number]> = [];
+/**
+ * One soft drift lying on the input's top edge: its underside follows the box's rounded outline exactly
+ * (so it sits ON the box, never inside it), thin where the box curves away, fuller under the character.
+ */
+function driftSvg(w: number, boxH: number, night: boolean, p: typeof PAL.day, peakAt: number, peak: number, R: (a: number, b: number) => number): string {
+  const r = boxH / 2, top = peak + 6, n = 64;
+  const base = (x: number) => {
+    const dx = x < r ? r - x : x > w - r ? x - (w - r) : 0;
+    return top + r - Math.sqrt(Math.max(0, r * r - dx * dx));
+  };
+  const under: Array<[number, number]> = [], over: Array<[number, number]> = [];
+  const ph = R(0, 6);
   for (let i = 0; i <= n; i++) {
-    const u = i / n;
-    const env = Math.pow(Math.sin(u * Math.PI), 0.7);
-    const hump = Math.exp(-Math.pow((u - peakAt) / 0.16, 2));
-    const lump = 1 + 0.18 * Math.sin(u * 37) + 0.1 * Math.sin(u * 83);
-    pts.push([u * w, h - env * (5 + hump * (peak - 5)) * lump]);
+    const u = i / n, x = u * w;
+    // fades out a little way down each rounded end
+    const ends = Math.min(1, Math.max(0, (Math.min(x, w - x) - r * 0.5) / (r * 0.85)));
+    const hump = Math.exp(-Math.pow((u - peakAt) / 0.2, 2));
+    const lump = 1 + 0.16 * Math.sin(u * 31 + ph) + 0.08 * Math.sin(u * 79 + ph * 2);
+    const t = Math.pow(ends, 0.8) * (8 + hump * (peak - 8)) * lump;
+    under.push([x, base(x) + 1.5]);
+    over.push([x, base(x) - t]);
   }
-  let d = `M0 ${h} L${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-    d += ` Q${x0} ${y0} ${(x0 + x1) / 2} ${(y0 + y1) / 2}`;
-  }
-  d += ` L${w} ${h} Z`;
+  const smooth = (pts: Array<[number, number]>) => {
+    let d = '';
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      d += ` Q${x0.toFixed(1)} ${y0.toFixed(1)} ${((x0 + x1) / 2).toFixed(1)} ${((y0 + y1) / 2).toFixed(1)}`;
+    }
+    return d;
+  };
+  const back = [...under].reverse();
+  const d = `M${over[0][0]} ${over[0][1]}${smooth(over)} L${back[0][0]} ${back[0][1]}${smooth(back)} Z`;
   let spark = '';
-  for (let i = 0; i < Math.round(w / 40); i++) {
-    const u = R(0.1, 0.9);
-    spark += `<circle cx="${u * w}" cy="${pts[Math.round(u * n)][1] + R(3, 7)}" r="${R(0.6, 1.4)}" fill="${night ? '#ffd9a8' : '#ffffff'}" opacity="${R(0.5, 1)}"/>`;
+  for (let i = 0; i < Math.round(w / 34); i++) {
+    const k = Math.round(R(0.12, 0.88) * n), [x, y] = over[k], depth = under[k][1] - y;
+    if (depth < 6) continue;
+    spark += `<circle cx="${x.toFixed(1)}" cy="${(y + R(2, Math.min(7, depth - 2))).toFixed(1)}" r="${R(0.6, 1.3).toFixed(2)}" fill="${night ? '#ffe2bd' : '#ffffff'}" opacity="${R(0.55, 1).toFixed(2)}"/>`;
   }
   const id = `wxd${night ? 'n' : 'd'}${Math.round(R(0, 1e6))}`;
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">`
-    + `<stop offset="0" stop-color="${p.capTop}"/><stop offset=".7" stop-color="${p.capBot}"/><stop offset="1" stop-color="${p.capBot}" stop-opacity="0"/></linearGradient>`
-    + `<filter id="${id}s" x="-5%" y="-60%" width="110%" height="220%"><feDropShadow dx="0" dy="-1" stdDeviation="1.2" flood-color="${p.capShade}"/></filter></defs>`
-    + `<path d="${d}" fill="url(#${id})" filter="url(#${id}s)"/>${spark}</svg>`;
+  const h = top + r;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>`
+        + `<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="0" y1="${top - peak}" x2="0" y2="${top + 2}">`
+    + `<stop offset="0" stop-color="${p.capTop}"/><stop offset=".55" stop-color="${p.capTop}"/><stop offset="1" stop-color="${p.capBot}"/></linearGradient>`
+    + `<filter id="${id}s" x="-5%" y="-40%" width="110%" height="200%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="${p.capShade}"/></filter></defs>`
+    + `<path d="${d}" fill="url(#${id}g)" filter="url(#${id}s)"/>`
+    + `<path d="M${over[0][0]} ${over[0][1]}${smooth(over)}" fill="none" stroke="${night ? 'rgba(255,236,210,.7)' : 'rgba(255,255,255,.95)'}" stroke-width="1.2"/>${spark}</svg>`;
 }
 
 export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): WeatherMount | null {
@@ -184,11 +204,10 @@ export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): W
         '--dx': `${R(-20, 20)}px`, '--fall': `${H - R(0, 20)}px`, '--o': R(0.55, 1) }, pick());
       el('', { '--fs': `${R(2.5, 6.5)}px`, animationDuration: `${R(1.8, 3.4)}s`, animationDelay: `${-R(0, 3)}s` }, f, 'u');
     }
-    const inset = ar.height * 0.42, cw = ar.width - inset * 2;
-    const peakAt = Math.min(0.85, Math.max(0.15, (br.left + br.width / 2 - ar.left - inset) / cw));
-    const ph = (phone ? 15 : 22) * Math.max(scale, 0.7);
-    const c = el('', { left: `${inset}px`, top: `${-(ph + 8) + 6}px` }, cap);
-    c.innerHTML = driftSvg(cw, opts.night, p, peakAt, ph, R);
+    const peakAt = Math.min(0.82, Math.max(0.18, (br.left + br.width / 2 - ar.left) / ar.width));
+    const ph = (phone ? 20 : 24) * Math.min(1.15, Math.max(scale, 0.9));
+    const c = el('', { left: '0px', top: `${-(ph + 6)}px` }, cap);
+    c.innerHTML = driftSvg(ar.width, ar.height, opts.night, p, peakAt, ph, R);
   };
 
   const wind = (curls: number) => {
