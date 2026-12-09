@@ -1,7 +1,7 @@
 {
   "name": "hollo",
   "productName": "Hollo",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "Hollo: a local-first personal AI companion for macOS and Windows, with voice, memory, multi-model routing and plugins.",
   "license": "MIT",
   "main": "dist-electron/main.js",
