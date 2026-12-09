@@ -403,6 +403,14 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'microsoft365.add_event':
     case 'microsoft365.move_event':
     case 'microsoft365.cancel_event':
+    case 'calendar.add_events': {
+      const list = (Array.isArray(p.events) ? p.events : []) as Array<Record<string, unknown>>;
+      const where = str(p.newCalendar) || str(p.calendar) || 'My calendar';
+      const he = /[\u0590-\u05FF]/.test(`${where} ${list.map((e) => e?.title).join(' ')}`);
+      const lines = list.slice(0, 8).map((e) => `${str(e?.start)} · ${str(e?.title)}`);
+      if (list.length > 8) lines.push(he ? `ועוד ${list.length - 8}` : `and ${list.length - 8} more`);
+      return { label: he ? `להוסיף ${list.length} אירועים ל"${where}"` : `Add ${list.length} events to “${where}”`, preview: lines.join('\n') };
+    }
     case 'calendar.add_event':
     case 'calendar.move_event':
     case 'calendar.cancel_event':

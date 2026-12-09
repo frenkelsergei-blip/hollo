@@ -129,7 +129,7 @@ import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
-import { runCapability } from './engine/pluginCapabilities';
+import { calendarRequest, runCapability } from './engine/pluginCapabilities';
 import { netFetcher, pluginImage } from './engine/pluginImages';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
@@ -160,7 +160,7 @@ import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts 
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
-import { addEvent, calendarView, deleteEvent, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
+import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
@@ -787,6 +787,12 @@ function registerIpcHandlers(): void {
   handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    // Its own calendars in the Hollo calendar
+    const cal = calendarRequest(p, request);
+    if (cal && 'error' in cal) return { ok: false, error: cal.error };
+    if (cal?.op === 'list') return { ok: true, data: appCalendarList(p.id) };
+    if (cal?.op === 'remove') return removeAppCalendar(p.id, cal.name);
+    if (cal?.op === 'set') return setAppCalendar(p.id, cal.name, cal.events, cal.color);
     return runCapability(p, request, {
       now: Date.now(),
       notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),
@@ -934,6 +940,8 @@ function registerIpcHandlers(): void {
     await shell.trashItem(target);
     // Its reminders stop with it
     for (const r of (getStore().getState().reminders || []).filter((x) => x.pluginId === id && x.status === 'scheduled')) cancelReminder(r.id);
+    // and so do its calendars (and their copies in your accounts)
+    await removeAppCalendar(id).catch(() => undefined);
     if (deleteData) {
       const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
       if (stored) fs.rmSync(stored, { force: true });

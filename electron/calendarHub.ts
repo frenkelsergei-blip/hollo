@@ -3,7 +3,7 @@ import { extensions } from './extensions';
 import { sourceAllows, permissionMode } from './engine/capabilities';
 import {
   ACCOUNT_SOURCES, CalendarDef, CalendarEntry, CalendarState, HOLIDAYS, HolloEvent, MINE,
-  cleanCalendarState, homeGuess, holloEntries, localDate, localTime, mergeEntries, newEventId, withAccountCalendars,
+  appCalendarId, applyAppEvents, cleanCalendarState, homeGuess, holloEntries, readAppEvents, localDate, localTime, mergeEntries, newEventId, withAccountCalendars,
 } from './engine/calendar';
 import { Holiday, holidayLine, holidaysBetween } from './engine/holidays';
 import type { HolloAppState } from './types';
@@ -300,10 +300,18 @@ export async function addEvent(input: EventInput): Promise<{ event: HolloEvent; 
   return { event: done, ...(problem ? { problem } : {}) };
 }
 
+/** Events in a calendar an app keeps are changed by the app */
+function ownerName(cal: CalendarState, calendarId: string): string | null {
+  const c = cal.calendars.find((x) => x.id === calendarId);
+  return c?.owner ? `“${c.name}” is kept up to date by an app, so its events change there. You can hide the calendar or stop copying it.` : null;
+}
+
 export async function updateEvent(id: string, patch: Partial<EventInput>): Promise<{ event: HolloEvent; problem?: string } | { error: string }> {
   const cal = calendarNow();
   const before = cal.events.find((e) => e.id === id);
   if (!before) return { error: 'That event is not in your Hollo calendar.' };
+  const keeper = ownerName(cal, before.calendarId);
+  if (keeper) return { error: keeper };
   const title = patch.title !== undefined ? String(patch.title).replace(/\s+/g, ' ').trim().slice(0, 200) : before.title;
   if (!title) return { error: 'What is the event called?' };
   const timeChanged = patch.start !== undefined || patch.end !== undefined || patch.durationMinutes !== undefined || patch.allDay !== undefined;
@@ -325,6 +333,8 @@ export async function deleteEvent(id: string): Promise<{ ok: true; problem?: str
   const cal = calendarNow();
   const e = cal.events.find((x) => x.id === id);
   if (!e) return { error: 'That event is not in your Hollo calendar.' };
+  const keeper = ownerName(cal, e.calendarId);
+  if (keeper) return { error: keeper };
   let problem: string | undefined;
   for (const c of e.copies || []) {
     const r = await removeCopy(c, e).catch((err) => ({ ok: false, summary: String(err?.message || err) }));
@@ -372,4 +382,109 @@ export function holloWeek(state: HolloAppState, he: boolean): { events: Array<{ 
     }
   }
   return { events: [...days, ...mine].sort((a, b) => `${a.date} ${'time' in a ? a.time : '00:00'}`.localeCompare(`${b.date} ${'time' in b ? b.time : '00:00'}`)), any: true };
+}
+
+// ---------- Many at once, and calendars apps keep ----------
+
+/** Copies (or updates, or removes) a batch of events in the account their calendar copies to, one after another */
+async function syncBatch(cal: CalendarState, items: Array<{ next?: HolloEvent; before?: HolloEvent }>): Promise<{ copies: Map<string, HolloEvent['copies']>; problems: number; problem?: string }> {
+  const copies = new Map<string, HolloEvent['copies']>();
+  let problems = 0;
+  let problem: string | undefined;
+  for (const { next, before } of items) {
+    if (!next && before) {
+      for (const c of before.copies || []) {
+        const r = await removeCopy(c, before).catch((err) => ({ ok: false, summary: String(err?.message || err) }));
+        if (!r.ok) { problems++; problem = r.summary; }
+      }
+      continue;
+    }
+    if (!next) continue;
+    const to = copyTarget(cal, next.calendarId);
+    if (!to && !next.copies?.length) continue;
+    const r = await syncCopy(next, to, before);
+    copies.set(next.id, r.copies);
+    if (r.problem) { problems++; problem = r.problem; }
+  }
+  return { copies, problems, problem };
+}
+
+function withCopies(events: HolloEvent[], copies: Map<string, HolloEvent['copies']>): HolloEvent[] {
+  return events.map((e) => (copies.has(e.id) ? { ...e, copies: copies.get(e.id)?.length ? copies.get(e.id) : undefined } : e));
+}
+
+/** Several events into one of your calendars (a new one by that name when asked), with their copies */
+export async function addEvents(inputs: EventInput[], target: { calendarId?: string; newCalendar?: string }): Promise<{ events: HolloEvent[]; calendarId: string; skipped: string[]; problems: number; problem?: string } | { error: string }> {
+  if (!inputs.length) return { error: 'No events to add.' };
+  if (inputs.length > 400) return { error: 'At most 400 events at once.' };
+  let cal = calendarNow();
+  let calendarId = target.calendarId && cal.calendars.some((c) => c.id === target.calendarId && c.kind === 'hollo' && !c.owner) ? target.calendarId : cal.defaultCalendar || MINE;
+  const name = (target.newCalendar || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (name) {
+    const existing = cal.calendars.find((c) => c.kind === 'hollo' && !c.owner && c.name.toLowerCase() === name.toLowerCase());
+    if (existing) calendarId = existing.id;
+    else {
+      calendarId = `cal-${Date.now().toString(36)}`;
+      const colors = ['#7a4ae0', '#2f8a5b', '#c8102e', '#b5762a', '#d0637a', '#3f6fc4', '#1f8a80'];
+      cal = { ...cal, calendars: [...cal.calendars, { id: calendarId, name, color: colors[cal.calendars.length % colors.length], kind: 'hollo', shown: true }] };
+    }
+  }
+  const now = Date.now();
+  const made: HolloEvent[] = [];
+  const skipped: string[] = [];
+  for (const [i, input] of inputs.entries()) {
+    const title = String(input.title || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const when = title ? readWhen({ ...input, title }) : { error: 'no title' };
+    if ('error' in when) { skipped.push(title || `#${i + 1}`); continue; }
+    // The same event already there (asked twice) is not added again
+    if (cal.events.some((e) => e.calendarId === calendarId && e.start === when.start && e.title.toLowerCase() === title.toLowerCase())) { skipped.push(title); continue; }
+    made.push({
+      id: `${newEventId(now)}${i.toString(36)}`, calendarId, title, ...when,
+      ...(input.location?.trim() ? { location: input.location.trim().slice(0, 200) } : {}),
+      ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 2000) } : {}),
+      created: now, updated: now,
+    });
+  }
+  cal = save({ ...cal, events: [...cal.events, ...made] });
+  const sync = await syncBatch(cal, made.map((next) => ({ next })));
+  const fresh = calendarNow();
+  save({ ...fresh, events: withCopies(fresh.events, sync.copies) });
+  return { events: made, calendarId, skipped, problems: sync.problems, ...(sync.problem ? { problem: sync.problem } : {}) };
+}
+
+/** An app keeps its own calendar ("Blazers games"): what it sends replaces what it sent before */
+export async function setAppCalendar(owner: string, name: string, rawEvents: unknown, color?: string): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
+  const read = readAppEvents(rawEvents);
+  if ('error' in read) return { ok: false, error: read.error };
+  const applied = applyAppEvents(calendarNow(), owner, name, read.events, Date.now(), color);
+  if ('error' in applied) return { ok: false, error: applied.error };
+  const cal = save(applied.cal);
+  const sync = await syncBatch(cal, [
+    ...applied.added.map((next) => ({ next })),
+    ...applied.changed.map(([before, next]) => ({ next, before })),
+    ...applied.removed.map((before) => ({ before })),
+  ]);
+  const fresh = calendarNow();
+  save({ ...fresh, events: withCopies(fresh.events, sync.copies) });
+  return { ok: true, data: { calendar: applied.calendarId, added: applied.added.length, changed: applied.changed.length, removed: applied.removed.length, ...(sync.problems ? { copyProblems: sync.problems, problem: sync.problem } : {}) } };
+}
+
+/** An app's own calendars, with their events */
+export function appCalendarList(owner: string): unknown {
+  const cal = calendarNow();
+  return cal.calendars.filter((c) => c.owner === owner).map((c) => ({
+    name: c.name, shown: c.shown, ...(c.copyTo ? { copiedTo: cal.calendars.find((x) => x.id === c.copyTo)?.name || c.copyTo } : {}),
+    events: cal.events.filter((e) => e.calendarId === c.id).map((e) => ({ id: e.ext, title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), allDay: e.allDay })),
+  }));
+}
+
+/** Removes an app's calendar (and the copies of its events); all of them when no name is given (uninstall) */
+export async function removeAppCalendar(owner: string, name?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const cal = calendarNow();
+  const ids = cal.calendars.filter((c) => c.owner === owner && (!name || c.id === appCalendarId(owner, name))).map((c) => c.id);
+  if (!ids.length) return name ? { ok: false, error: 'No calendar of this app by that name.' } : { ok: true };
+  const gone = cal.events.filter((e) => ids.includes(e.calendarId));
+  save({ ...cal, calendars: cal.calendars.filter((c) => !ids.includes(c.id)), events: cal.events.filter((e) => !ids.includes(e.calendarId)) });
+  await syncBatch(cal, gone.map((before) => ({ before })));
+  return { ok: true };
 }

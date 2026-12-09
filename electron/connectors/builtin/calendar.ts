@@ -1,6 +1,6 @@
 import { HolloConnector } from '../types';
 import { getStore } from '../../store';
-import { addEvent, calendarNow, calendarView, deleteEvent, updateEvent } from '../../calendarHub';
+import { addEvent, addEvents, calendarNow, calendarView, deleteEvent, updateEvent } from '../../calendarHub';
 import { calendarByName, eventLine, HOLIDAYS, localDate, localTime } from '../../engine/calendar';
 import { FoundEvent, pickEvent, readEventParams, readMove, searchWindow } from '../../engine/calendarWrite';
 import { holidayLine, holidaysBetween, TRADITIONS } from '../../engine/holidays';
@@ -58,19 +58,21 @@ export const calendarConnector: HolloConnector = {
   actions: [
     { name: 'list_events', permission: 'read', description: 'Everything on the calendar for a day or days: your events, connected calendars, apps and holidays', paramsSchema: { day: 'string? (YYYY-MM-DD, today, tomorrow)', from: 'string?', to: 'string?', days: 'number?' } },
     { name: 'add_event', permission: 'write', description: 'Add an event (local "YYYY-MM-DD HH:mm"; a date alone = all day). Goes to My calendar (and its copy) unless a calendar is named.', paramsSchema: { title: 'string', start: 'string', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?', calendar: 'string? (a calendar name: "My calendar", "Work", "Google")' } },
+    { name: 'add_events', permission: 'write', description: 'Add many events at once (a season of games, a course timetable): one list, one OK. Into My calendar, a calendar you name, or a new calendar by that name.', paramsSchema: { events: 'array of {title, start, end?, durationMinutes?, allDay?, location?}', calendar: 'string?', newCalendar: 'string? (name of a new calendar to make, e.g. "Blazers games")' } },
     { name: 'move_event', permission: 'write', description: 'Move or rename one of your Hollo events: event = words of its title, on = its day (optional), newStart = new local time (or "HH:mm" for the same day)', paramsSchema: { event: 'string', on: 'string?', newStart: 'string?', newEnd: 'string?', durationMinutes: 'number?', title: 'string?' } },
     { name: 'cancel_event', permission: 'destructive', description: 'Delete one of your Hollo events (and its copy): event = words of its title, on = its day (optional)', paramsSchema: { event: 'string', on: 'string?' } },
     { name: 'holidays', permission: 'read', description: 'Holidays you follow in the coming days', paramsSchema: { days: 'number? (default 30)' } },
   ],
   promptInstructions: () => {
     const cal = calendarNow(getStore().getState());
-    const names = cal.calendars.filter((c) => c.kind === 'hollo').map((c) => `"${c.name}"${c.copyTo ? ` (copied to ${cal.calendars.find((x) => x.id === c.copyTo)?.name || c.copyTo})` : ''}`).join(', ');
-    const others = cal.calendars.filter((c) => c.kind === 'account' || c.kind === 'app').map((c) => `"${c.name}"`).join(', ');
+    const names = cal.calendars.filter((c) => c.kind === 'hollo' && !c.owner).map((c) => `"${c.name}"${c.copyTo ? ` (copied to ${cal.calendars.find((x) => x.id === c.copyTo)?.name || c.copyTo})` : ''}`).join(', ');
+    const others = cal.calendars.filter((c) => c.kind === 'account' || c.kind === 'app' || c.owner).map((c) => `"${c.name}"${c.owner ? ' (kept by an app)' : ''}`).join(', ');
     const followed = TRADITIONS.filter((t) => cal.holidays.traditions[t.id]?.on).map((t) => t.name.en).join(', ') || 'none';
     return [
       `- connector="calendar" is the user's ONE calendar (Hollo calendar). Their own calendars: ${names}.${others ? ` Also shown there: ${others}.` : ''} Holidays they follow: ${followed}.`,
       '- connector="calendar", action="list_events", params={"day":"today"} or {"from":"YYYY-MM-DD","days":7} — What is on: their events, every connected calendar and app, and holidays. Use it for "what do I have tomorrow", "מה יש לי השבוע", "when is Hanukkah".',
       '- connector="calendar", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Add an event ("תכניס ליומן", "add to my calendar", "book dinner Friday 20:00"). LOCAL time, no Z; a date alone is all day. It goes to My calendar and its copy; give "calendar":"<name>" only when the user names one (e.g. "in my work calendar", "in Google").',
+      '- connector="calendar", action="add_events", params={"newCalendar":"Blazers games","events":[{"title":"Blazers vs Lakers","start":"2026-12-12 05:00","durationMinutes":150},…]} — Many events at once ("add all the Blazers games to my calendar", "put my course timetable in"). First get the list (e.g. from the app or a web search), then send it in ONE call; never call add_event in a loop. Use newCalendar for a set that belongs together (a team\'s season), so it can be hidden or copied as one. Times are LOCAL.',
       '- connector="calendar", action="move_event" {"event":"words of its title","on":"YYYY-MM-DD","newStart":"..."} | "cancel_event" {"event","on"} — Change or delete an event the user made in Hollo. For an event that is only in an account calendar, use that account\'s own move_event / cancel_event.',
       '- connector="calendar", action="holidays", params={"days":30} — Upcoming holidays they follow.',
       '- Calendar rule: an event at a time goes in the calendar (calendar.add_event); "remind me" at a time is reminders.remind_at. If the user says both, do both. Never move or delete an event the user did not name.',
@@ -125,6 +127,37 @@ export const calendarConnector: HolloConnector = {
         const copyText = copied?.length ? (he ? ` (הועתק גם ל-${copied.join(', ')})` : ` (also copied to ${copied.join(', ')})`) : '';
         const problem = r.problem ? (he ? ` ההעתקה לא הצליחה: ${r.problem}` : ` The copy didn't work: ${r.problem}`) : '';
         return { ok: true, summary: (he ? `נוסף ליומן: ${line}` : `Added to your calendar: ${line}`) + copyText + problem, data: { id: r.event.id, status: 'added' } };
+      }
+      case 'add_events': {
+        const raw = Array.isArray(params.events) ? params.events : typeof params.events === 'string' ? (() => { try { return JSON.parse(params.events as string); } catch { return []; } })() : [];
+        const list = (Array.isArray(raw) ? raw : []).filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object');
+        if (!list.length) return { ok: false, summary: 'Give the events as a list: [{"title":"…","start":"YYYY-MM-DD HH:mm"}, …].' };
+        const cal = calendarNow();
+        const named = params.calendar ? calendarByName(cal, String(params.calendar)) : undefined;
+        if (params.calendar && !params.newCalendar && (!named || named.kind !== 'hollo' || named.owner)) {
+          return { ok: false, summary: `Many events go into one of your Hollo calendars (${cal.calendars.filter((c) => c.kind === 'hollo' && !c.owner).map((c) => c.name).join(', ')}), or a new one: give "newCalendar":"<name>".` };
+        }
+        const inputs = list.map((e) => {
+          const ev = readEventParams(e, now);
+          if ('error' in ev) return { title: String(e.title ?? ''), start: '' };
+          return { title: ev.title, ...(ev.allDay ? { start: localDate(ev.start), end: localDate(ev.end - 1), allDay: true } : { start: stamp(ev.start), end: stamp(ev.end) }), location: ev.location, notes: ev.notes };
+        });
+        const r = await addEvents(inputs, { calendarId: named?.id, newCalendar: params.newCalendar ? String(params.newCalendar) : undefined });
+        if ('error' in r) return { ok: false, summary: r.error };
+        const after = calendarNow();
+        const c = after.calendars.find((x) => x.id === r.calendarId);
+        const copy = c?.copyTo ? after.calendars.find((x) => x.id === c.copyTo)?.name : undefined;
+        const he = list.some((e) => HE.test(String(e.title ?? ''))) || HE.test(String(params.newCalendar ?? ''));
+        const first = r.events.slice(0, 3).map((e) => eventLine(e, undefined, he)).join('; ');
+        return {
+          ok: true,
+          summary: (he ? `נוספו ${r.events.length} אירועים ל"${c?.name}"` : `Added ${r.events.length} events to “${c?.name}”`)
+            + (copy ? (he ? ` (מועתקים גם ל-${copy})` : ` (also copied to ${copy})`) : '')
+            + (r.skipped.length ? (he ? `. דילגתי על ${r.skipped.length} (כבר שם או בלי זמן)` : `. Skipped ${r.skipped.length} (already there or no time)`) : '')
+            + (r.problems ? (he ? `. ${r.problems} לא הועתקו: ${r.problem}` : `. ${r.problems} weren't copied: ${r.problem}`) : '')
+            + (first ? `. ${first}${r.events.length > 3 ? '…' : ''}` : ''),
+          data: { calendar: c?.name, added: r.events.length, skipped: r.skipped.length, status: 'added' },
+        };
       }
       case 'move_event':
       case 'cancel_event': {

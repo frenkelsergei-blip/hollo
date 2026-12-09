@@ -87,3 +87,16 @@ test('remind: only reminder params pass; the plugin lists and cancels only its o
   for (let i = 0; i < cap.MAX_PLUGIN_REMINDERS; i++) cap.runCapability(p, { op: 'remind', reminder: { text: `r${i}`, inMinutes: 5 } }, w.deps);
   assert.match(cap.runCapability(p, { op: 'remind', reminder: { text: 'too many', inMinutes: 5 } }, w.deps).error, /at most 30/);
 });
+
+test('calendar requests need the calendar capability and a name', () => {
+  const P = require(require('path').join(__dirname, '..', 'dist-electron', 'engine', 'pluginCapabilities.js'));
+  const plain = { id: 'p', name: 'Plain', capabilities: ['notify'] };
+  const teams = { id: 'my-teams', name: 'My teams', capabilities: ['calendar'] };
+  assert.equal(P.calendarRequest(teams, { op: 'notify' }), null);
+  assert.match(P.calendarRequest(plain, { op: 'calendar.list' }).error, /calendar/);
+  assert.deepEqual(P.calendarRequest(teams, { op: 'calendar.list' }), { op: 'list' });
+  assert.match(P.calendarRequest(teams, { op: 'calendar.set', events: [] }).error, /name/);
+  assert.deepEqual(P.calendarRequest(teams, { op: 'calendar.set', name: ' Blazers  games ', events: [1], color: '#c8102e' }), { op: 'set', name: 'Blazers games', events: [1], color: '#c8102e' });
+  assert.deepEqual(P.calendarRequest(teams, { op: 'calendar.remove', name: 'Blazers games' }), { op: 'remove', name: 'Blazers games' });
+  assert.ok(P.capabilityLines(['calendar'])[0].includes('calendars of its own'));
+});
