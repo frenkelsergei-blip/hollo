@@ -332,11 +332,11 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   return (
     <Page wide className="auto-page">
       <PageHeader
-        title="Automations"
-        subtitle="Choose what runs, when it runs, and which sources it uses."
+        title="Reminders & routines"
+        subtitle="Reminders you set, and jobs that run on a schedule. For something that keeps watching or works on its own, make a helper."
         actions={
           <Button variant="primary" icon={<Plus size={17} strokeWidth={1.8} />} onClick={() => showEditor()}>
-            New rule
+            New routine
           </Button>
         }
       />
@@ -393,7 +393,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
             <strong>No rules yet</strong>
             <span>Create a routine, like a morning summary or a weekly reminder.</span>
             <Button variant="ghost" icon={<Plus size={16} strokeWidth={1.8} />} onClick={() => showEditor()}>
-              New rule
+              New routine
             </Button>
           </div>
         ) : (
@@ -755,7 +755,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                 </div>
                 <div className="auto-modal__actions">
                   <Button type="submit" variant="primary" disabled={saving || (xWatch ? !xHandle.trim() : !name.trim() || !promptTemplate.trim())}>
-                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Create rule'}
+                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Create routine'}
                   </Button>
                 </div>
               </form>

@@ -186,7 +186,7 @@ export const SpacesView: React.FC<SpacesProps> = ({ state, phone, screens, pinne
  *  stand out (with the faces of your helpers), since they are the ones that work for you. */
 const RUNS_TABS = [
   { v: 'helpers', label: 'Helpers', Icon: Sparkles },
-  { v: 'automations', label: 'Routines', Icon: Repeat },
+  { v: 'automations', label: 'Reminders & routines', Icon: Repeat },
 ] as const;
 
 const TEAM_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts'>> = [
