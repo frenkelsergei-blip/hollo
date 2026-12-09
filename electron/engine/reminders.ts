@@ -1,4 +1,5 @@
-import type { Reminder } from '../types';
+import type { Reminder, ReminderRepeat } from '../types';
+import { inQuietHours } from './quietHours';
 
 /**
  * Reminders at a clock time ("remind me half an hour before the game tomorrow at 22:00"). Pure, so it
@@ -68,6 +69,7 @@ export interface ReminderRequest {
   at: number;
   /** The event's own time, when the reminder is "N minutes before" it */
   eventAt?: number;
+  repeat?: ReminderRepeat;
 }
 
 /**
@@ -83,7 +85,11 @@ export function readReminderParams(params: Record<string, unknown>, now: Date): 
   const inMinutes = Number(params.inMinutes ?? params.minutes);
   let at: number | null;
   let eventAt: number | undefined;
-  if (params.at !== undefined && params.at !== null && String(params.at).trim()) {
+  const hasAt = params.at !== undefined && params.at !== null && String(params.at).trim() !== '';
+  const repeatRead = readRepeat(params, hasAt ? parseClock(params.at, now) ?? now.getTime() : now.getTime(), he, now);
+  if (repeatRead && 'error' in repeatRead) return repeatRead;
+  const repeat = repeatRead || undefined;
+  if (hasAt) {
     at = parseClock(params.at, now);
     if (at === null) {
       return { error: he ? `לא הבנתי את השעה "${String(params.at)}". תן תאריך ושעה, למשל 2026-12-09 21:30.`
@@ -95,8 +101,18 @@ export function readReminderParams(params: Record<string, unknown>, now: Date): 
     }
   } else if (Number.isFinite(inMinutes) && inMinutes > 0) {
     at = now.getTime() + Math.round(inMinutes * 60_000);
+  } else if (repeat?.every === 'minutes') {
+    at = now.getTime() + repeat.minutes! * 60_000;
   } else {
     return { error: he ? 'מתי להזכיר?' : 'When should I remind you?' };
+  }
+  if (repeat) {
+    // The first time is the first one that fits the schedule ("every Sunday" set on a Wednesday),
+    // and one already past today moves on to the next instead of being refused
+    const first = firstAt(repeat, at, now.getTime());
+    if (first === null) return { error: he ? 'אין מועד שמתאים לחזרה הזאת.' : 'No time fits that repeat.' };
+    if (eventAt !== undefined) eventAt += first - at;
+    at = first;
   }
   if (at <= now.getTime() - 60_000) {
     return { error: he ? `השעה ${whenText(at, true, now)} כבר עברה.` : `${whenText(at, false, now)} has already passed.` };
@@ -104,7 +120,164 @@ export function readReminderParams(params: Record<string, unknown>, now: Date): 
   if (at > now.getTime() + MAX_AHEAD_DAYS * 24 * 3600_000) {
     return { error: he ? 'אפשר לקבוע תזכורת עד שנה קדימה.' : 'Reminders can be set up to a year ahead.' };
   }
-  return { text, at: Math.max(at, now.getTime()), eventAt };
+  return { text, at: Math.max(at, now.getTime()), eventAt, repeat };
+}
+
+// ---------- Repeating reminders ("every Sunday at 08:00", "every 3 hours") ----------
+
+/** An interval reminder can't come more often than this */
+export const MIN_REPEAT_MINUTES = 15;
+
+const DAY_NAMES: Array<[RegExp, number]> = [
+  [/^(?:sun(?:day)?|su|א|ראשון|יום ראשון|א׳|א')$/i, 0],
+  [/^(?:mon(?:day)?|mo|ב|שני|יום שני|ב׳|ב')$/i, 1],
+  [/^(?:tue(?:s(?:day)?)?|tu|ג|שלישי|יום שלישי|ג׳|ג')$/i, 2],
+  [/^(?:wed(?:nesday)?|we|ד|רביעי|יום רביעי|ד׳|ד')$/i, 3],
+  [/^(?:thu(?:rs(?:day)?)?|th|ה|חמישי|יום חמישי|ה׳|ה')$/i, 4],
+  [/^(?:fri(?:day)?|fr|ו|שישי|יום שישי|ו׳|ו')$/i, 5],
+  [/^(?:sat(?:urday)?|sa|ש|שבת|יום שבת|ש׳|ש')$/i, 6],
+];
+
+function dayIndex(word: string): number | null {
+  const w = word.trim();
+  if (/^[0-6]$/.test(w)) return Number(w);
+  for (const [re, i] of DAY_NAMES) if (re.test(w)) return i;
+  return null;
+}
+
+/** "sun,tue", ["Sunday","Tuesday"], "ראשון ושלישי" → [0, 2]; null if any word isn't a day */
+export function readDays(input: unknown): number[] | null {
+  const words = Array.isArray(input) ? input.map(String) : String(input ?? '').split(/\s*(?:,|\/|\+|&|\band\b|\s+ו(?=\S)|\s)\s*/i);
+  const days = words.map((w) => w.trim()).filter(Boolean).map(dayIndex);
+  if (!days.length || days.some((d) => d === null)) return null;
+  return [...new Set(days as number[])].sort((a, b) => a - b);
+}
+
+/**
+ * The repeat in the model's params: repeat = "daily" | "weekdays" | "weekly" | "monthly" | "yearly" |
+ * "hourly" | "every 3 hours" | "sun,tue" (or an object like the saved one), days = weekdays for weekly,
+ * everyMinutes / everyHours for intervals, until = last date. Weekdays follow the user's week: Sunday to
+ * Thursday for Hebrew, Monday to Friday otherwise. null when there is no repeat.
+ */
+export function readRepeat(params: Record<string, unknown>, at: number, he: boolean, now: Date): ReminderRepeat | { error: string } | null {
+  const raw = params.repeat;
+  const everyMinutes = Number(params.everyMinutes ?? (params.everyHours !== undefined ? Number(params.everyHours) * 60 : NaN));
+  const until = params.until !== undefined && params.until !== null && String(params.until).trim() ? parseClock(/^\d{4}-\d{1,2}-\d{1,2}$/.test(String(params.until).trim()) ? `${String(params.until).trim()} 23:59` : params.until, now) : undefined;
+  if (until === null) return { error: he ? `לא הבנתי עד מתי ("${String(params.until)}").` : `I couldn't read the end date "${String(params.until)}".` };
+  const base = new Date(at);
+  const fin = (r: ReminderRepeat): ReminderRepeat | { error: string } => {
+    if (r.every === 'minutes' && !(Number(r.minutes) >= MIN_REPEAT_MINUTES)) {
+      return { error: he ? `אפשר לחזור לכל היותר כל ${MIN_REPEAT_MINUTES} דקות.` : `A reminder can repeat at most every ${MIN_REPEAT_MINUTES} minutes.` };
+    }
+    if (r.every === 'week' && !r.days?.length) r.days = [base.getDay()];
+    if (r.every === 'month' || r.every === 'year') r.dayOfMonth = r.dayOfMonth ?? base.getDate();
+    if (r.every === 'year') r.month = r.month ?? base.getMonth();
+    return until ? { ...r, until } : r;
+  };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const o = raw as Partial<ReminderRepeat>;
+    if (!o.every || !['day', 'week', 'month', 'year', 'minutes'].includes(o.every)) return { error: he ? 'לא הבנתי כל כמה לחזור.' : "I couldn't read how often to repeat." };
+    return fin({ ...o, every: o.every, days: o.days ? readDays(o.days) || undefined : undefined });
+  }
+  const daysParam = params.days !== undefined ? readDays(params.days) : undefined;
+  if (daysParam === null) return { error: he ? `לא הבנתי את הימים "${String(params.days)}".` : `I couldn't read the days "${String(params.days)}".` };
+  const s = String(raw ?? '').trim().toLowerCase().replace(/^every\s+day$/, 'daily').replace(/^כל\s+/, 'כל ');
+  if (!s) {
+    if (Number.isFinite(everyMinutes) && everyMinutes > 0) return fin({ every: 'minutes', minutes: Math.round(everyMinutes) });
+    if (daysParam) return fin({ every: 'week', days: daysParam });
+    return null;
+  }
+  if (/^(?:none|once|no|never|false|פעם אחת)$/.test(s)) return null;
+  if (/^(?:daily|day|days|כל יום|יומי|יומית|every\s*day)$/.test(s)) return fin({ every: 'day' });
+  if (/^(?:weekdays?|workdays?|work days|business days|ימי חול|ימי עבודה|ימי חול בלבד)$/.test(s)) return fin({ every: 'week', days: he ? [0, 1, 2, 3, 4] : [1, 2, 3, 4, 5] });
+  if (/^(?:weekends?|סופ"ש|סוף שבוע|סופי שבוע)$/.test(s)) return fin({ every: 'week', days: he ? [5, 6] : [0, 6] });
+  if (/^(?:weekly|week|every week|כל שבוע|שבועי|שבועית)$/.test(s)) return fin({ every: 'week', days: daysParam || undefined });
+  if (/^(?:monthly|month|every month|כל חודש|חודשי|חודשית)$/.test(s)) return fin({ every: 'month' });
+  if (/^(?:yearly|annually|annual|year|every year|כל שנה|שנתי|שנתית)$/.test(s)) return fin({ every: 'year' });
+  if (/^(?:hourly|every hour|כל שעה)$/.test(s)) return fin({ every: 'minutes', minutes: 60 });
+  const interval = s.match(/^(?:every|כל)\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|דקות|שעות)$/);
+  if (interval) return fin({ every: 'minutes', minutes: Math.round(Number(interval[1]) * (/^(?:h|ש)/.test(interval[2]) ? 60 : 1)) });
+  if (/^(?:minutes|interval)$/.test(s) && Number.isFinite(everyMinutes)) return fin({ every: 'minutes', minutes: Math.round(everyMinutes) });
+  const named = readDays(s.replace(/^(?:every|כל|בימי|ימי)\s+/, ''));
+  if (named) return fin({ every: 'week', days: named });
+  return { error: he ? `לא הבנתי כל כמה לחזור ("${String(raw)}").` : `I couldn't read how often to repeat ("${String(raw)}").` };
+}
+
+function lastDayOfMonth(y: number, m: number): number {
+  return new Date(y, m + 1, 0).getDate();
+}
+
+function fits(r: ReminderRepeat, d: Date): boolean {
+  switch (r.every) {
+    case 'day': return true;
+    case 'week': return (r.days || []).includes(d.getDay());
+    case 'month': return d.getDate() === Math.min(r.dayOfMonth || 1, lastDayOfMonth(d.getFullYear(), d.getMonth()));
+    case 'year': return d.getMonth() === (r.month ?? 0) && d.getDate() === Math.min(r.dayOfMonth || 1, lastDayOfMonth(d.getFullYear(), d.getMonth()));
+    default: return false;
+  }
+}
+
+/**
+ * The next time after `after`, at the clock time of `anchor` (intervals: anchor + n × minutes, skipping
+ * quiet hours when given). null when the repeat has ended.
+ */
+export function nextAt(r: ReminderRepeat, anchor: number, after: number, quiet?: { from?: string; to?: string }): number | null {
+  let next: number | null = null;
+  if (r.every === 'minutes') {
+    const step = Math.max(MIN_REPEAT_MINUTES, r.minutes || 60) * 60_000;
+    let t = anchor + Math.max(1, Math.ceil((after - anchor + 1) / step)) * step;
+    if (anchor > after) t = anchor;
+    // "Every 3 hours, drink water" shouldn't ring at 3 a.m.
+    for (let i = 0; i < 400 && quiet?.from && quiet?.to && inQuietHours(quiet.from, quiet.to, new Date(t)); i++) t += step;
+    next = t;
+  } else {
+    const a = new Date(anchor);
+    const start = new Date(Math.max(after, 0));
+    for (let i = 0; i <= 800; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, a.getHours(), a.getMinutes(), 0, 0);
+      if (d.getTime() > after && fits(r, d)) { next = d.getTime(); break; }
+    }
+  }
+  if (next === null || (r.until && next > r.until)) return null;
+  return next;
+}
+
+/** The first time that fits, at or after `at` (never before `now`) */
+export function firstAt(r: ReminderRepeat, at: number, now: number): number | null {
+  if (r.every === 'minutes') return at >= now - 60_000 ? at : nextAt(r, at, now);
+  return nextAt(r, at, Math.max(at, now) - 1);
+}
+
+const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const EN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const EN_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "every Sunday at 08:00", "Sun–Thu at 07:30", "every 3 hours" (Hebrew: "כל יום ראשון ב־08:00"…) */
+export function repeatText(r: ReminderRepeat, at: number, he: boolean): string {
+  const time = hhmm(at);
+  const days = r.days || [];
+  const range = (list: number[]) => list.length > 2 && list.every((d, i) => i === 0 || d === list[i - 1] + 1);
+  switch (r.every) {
+    case 'minutes': {
+      const m = r.minutes || 60;
+      if (m % 60 === 0) {
+        const h = m / 60;
+        return he ? (h === 1 ? 'כל שעה' : h === 2 ? 'כל שעתיים' : `כל ${h} שעות`) : h === 1 ? 'every hour' : `every ${h} hours`;
+      }
+      return he ? `כל ${m} דקות` : `every ${m} minutes`;
+    }
+    case 'day': return he ? `כל יום ב־${time}` : `every day at ${time}`;
+    case 'week':
+      if (days.length === 1) return he ? `כל יום ${HE_DAYS[days[0]]} ב־${time}` : `every ${EN_DAYS[days[0]]} at ${time}`;
+      if (range(days)) return he ? `בימים ${HE_DAYS[days[0]]} עד ${HE_DAYS[days[days.length - 1]]} ב־${time}` : `${EN_SHORT[days[0]]}–${EN_SHORT[days[days.length - 1]]} at ${time}`;
+      return he ? `בימי ${days.map((d) => HE_DAYS[d]).join(', ')} ב־${time}` : `every ${days.map((d) => EN_SHORT[d]).join(', ')} at ${time}`;
+    case 'month': return he ? `כל חודש ב־${r.dayOfMonth} לחודש ב־${time}` : `every month on day ${r.dayOfMonth} at ${time}`;
+    case 'year': {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return he ? `כל שנה ב־${r.dayOfMonth}.${(r.month ?? 0) + 1} ב־${time}` : `every year on ${r.dayOfMonth} ${months[r.month ?? 0]} at ${time}`;
+    }
+    default: return '';
+  }
 }
 
 export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string } = {}): Reminder {
@@ -114,6 +287,7 @@ export function newReminder(req: ReminderRequest, opts: { conversationId?: strin
     text: req.text,
     at: req.at,
     eventAt: req.eventAt,
+    ...(req.repeat ? { repeat: req.repeat } : {}),
     createdAt,
     conversationId: opts.conversationId,
     lang: HE.test(req.text) ? 'he' : 'en',
@@ -160,6 +334,11 @@ export function setText(r: Reminder, now = new Date()): string {
   const he = r.lang === 'he';
   const before = r.eventAt ? Math.round((r.eventAt - r.at) / 60000) : 0;
   const event = before > 0 ? (he ? ` (${before} דקות לפני ${hhmm(r.eventAt!)})` : ` (${before} min before ${hhmm(r.eventAt!)})`) : '';
+  if (r.repeat) {
+    return he
+      ? `אזכיר לך ${repeatText(r.repeat, r.at, true)}${event}, בפעם הראשונה ${whenText(r.at, true, now)}: ${r.text}`
+      : `I'll remind you ${repeatText(r.repeat, r.at, false)}${event}, first ${whenText(r.at, false, now)}: ${r.text}`;
+  }
   return he
     ? `אזכיר לך ${whenText(r.at, true, now)}${event}: ${r.text}`
     : `I'll remind you ${whenText(r.at, false, now)}${event}: ${r.text}`;
@@ -182,7 +361,7 @@ function hhmm(at: number): string {
 export function listText(list: Reminder[] | undefined, he: boolean, now = new Date()): string {
   const up = upcomingReminders(list);
   if (!up.length) return he ? 'אין תזכורות פתוחות.' : 'No upcoming reminders.';
-  return up.map((r) => `- ${whenText(r.at, he, now)}: ${r.text} (${r.id})`).join('\n');
+  return up.map((r) => `- ${whenText(r.at, he, now)}${r.repeat ? ` (${repeatText(r.repeat, r.at, he)})` : ''}: ${r.text} (${r.id})`).join('\n');
 }
 
 /** A reminder by id, or by words of its text */
@@ -225,14 +404,15 @@ const REMIND = /^(?:(?:hey|hi|ok|okay)\s+)?(?:[\p{L}]+[,،]\s*)?(?:please\s+|can
  *   "remind me at 05:39" / "remind me to call mom tomorrow at 9am"
  *   "remind me half an hour before Arsenal vs Real Madrid (tomorrow at 22:00)" → 21:30, event 22:00
  *   "תזכיר לי חצי שעה לפני המשחק מחר ב-22:00" / "תזכיר לי בעוד 10 דקות להוציא כביסה"
- * Repeating ones ("every day…") are routines, not reminders: null.
+ * Repeating ones ("every day…", "כל חודש") are left to the model (remind_at with repeat): null.
  */
 export function parseReminderIntent(input: string, now: Date): ReminderRequest | null {
   const message = input.replace(/\s+/g, ' ').trim();
   const head = message.match(REMIND);
   if (!head) return null;
   let rest = ` ${message.slice(head[0].length)} `;
-  if (/\b(every|each|daily|weekly|weekdays?)\b|כל (?:יום|בוקר|ערב|שבוע|שעה)|בכל /i.test(rest)) return null;
+  // Repeating ones go to the model, which sets them with remind_at + repeat
+  if (/\b(every|each|daily|weekly|weekdays?|weekends?|hourly|monthly|yearly|annually|on (?:mon|tues|wednes|thurs|fri|satur|sun)days)\b|(?:^|\s)כל\s|בכל |בימי |פעם ב|ימי חול|ימי עבודה/i.test(rest)) return null;
   const he = HE.test(message);
 
   // which day

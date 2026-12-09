@@ -67,16 +67,8 @@ export function waitedFor(ms: number): string {
   return d === 1 ? 'יום' : d === 2 ? 'יומיים' : `${d} ימים`;
 }
 
-export function inQuietHours(from: string, to: string, now = new Date()): boolean {
-  const mins = (t: string) => {
-    const [h, m] = t.split(':').map((n) => parseInt(n, 10));
-    return (h || 0) * 60 + (m || 0);
-  };
-  const cur = now.getHours() * 60 + now.getMinutes();
-  const a = mins(from);
-  const b = mins(to);
-  return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
-}
+import { inQuietHours } from '../engine/quietHours';
+export { inQuietHours };
 
 function formatForModel(msgs: WaMessage[], numbered = false): string {
   return msgs

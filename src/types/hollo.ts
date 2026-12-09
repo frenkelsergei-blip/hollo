@@ -237,7 +237,7 @@ export interface ChatMessage {
   /** Actions that need the user's OK before they run (sending messages, external writes) */
   pendingActions?: PendingAction[];
   /** A reminder this message set or delivers (shown as a small card) */
-  reminder?: { id: string; text: string; at: number; eventAt?: number; status: 'set' | 'due' };
+  reminder?: { id: string; text: string; at: number; eventAt?: number; repeat?: ReminderRepeat; status: 'set' | 'due' };
   /** A helper's report that Hollo passes on (shown as a card with the helper's character) */
   helperReport?: HelperReport & { helperId: string; name: string; role: string; look?: string; lookParts?: CompanionLook; status?: 'reported' | 'checked' };
   /** Web pages the answer was based on, numbered like the [n] citations in the text */
@@ -1008,6 +1008,18 @@ export interface Reminder {
   status: 'scheduled' | 'done' | 'cancelled';
   firedAt?: number;
   cancelledAt?: number;
+  /** Comes back on a schedule ("every Sunday at 08:00"); `at` is then the next time */
+  repeat?: ReminderRepeat;
+}
+
+/** How a reminder repeats (same as electron/types.ts) */
+export interface ReminderRepeat {
+  every: 'day' | 'week' | 'month' | 'year' | 'minutes';
+  days?: number[];
+  dayOfMonth?: number;
+  month?: number;
+  minutes?: number;
+  until?: number;
 }
 
 export interface Watch {

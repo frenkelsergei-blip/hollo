@@ -60,6 +60,35 @@ test('a reminder for a time that passed is refused, with a reason', () => {
   assert.equal(state.reminders.length, 0);
 });
 
+test('a repeating reminder is delivered once (even after missing several) and comes back next time', () => {
+  state = fresh();
+  state.privacy = {};
+  const due = [];
+  runner.startReminders({ onChange: () => undefined, onDue: (r, text) => due.push({ r, text }) });
+  const r = runner.createReminder({ text: 'Vitamins', at: '07:30', repeat: 'daily' }, 'conv-a');
+  assert.equal(r.repeat.every, 'day');
+  runner.stopReminders();
+  // Three days missed while the app was closed
+  const first = state.reminders[0].at;
+  state.reminders[0].at = first - 3 * 86400_000;
+  runner.startReminders({ onChange: () => undefined, onDue: (rem, text) => due.push({ r: rem, text }) });
+  runner.stopReminders();
+  assert.equal(due.length, 1, 'one reminder, not three');
+  const rem = state.reminders[0];
+  assert.equal(rem.status, 'scheduled', 'still on');
+  assert.ok(rem.at > Date.now() && rem.at - Date.now() <= 86400_000, 'next is within a day');
+  assert.equal(new Date(rem.at).getHours(), 7);
+  assert.equal(new Date(rem.at).getMinutes(), 30);
+  const msg = state.conversations.find((c) => c.id === 'conv-a').messages.at(-1);
+  assert.equal(msg.reminder.status, 'due');
+  assert.equal(msg.reminder.repeat.every, 'day');
+  // Cancel stops all of it
+  runner.startReminders({ onChange: () => undefined, onDue: () => undefined });
+  runner.cancelReminder(rem.id);
+  runner.stopReminders();
+  assert.equal(state.reminders[0].status, 'cancelled');
+});
+
 test('what the chat passes for "half an hour before X at 22:00" (event time in ms + minutesBefore)', () => {
   state = fresh();
   const event = Date.now() + 3 * 3600_000;

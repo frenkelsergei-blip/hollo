@@ -5,7 +5,7 @@ import { pluginBlockingAction } from './plugins';
 import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
-import { readReminderParams, whenText } from './reminders';
+import { readReminderParams, repeatText, whenText } from './reminders';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -316,6 +316,7 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       const req = readReminderParams(p, new Date());
       if ('error' in req) return { label: 'Set a reminder', preview: req.error };
       const he = /[\u0590-\u05FF]/.test(req.text);
+      if (req.repeat) return { label: he ? `תזכורת ${repeatText(req.repeat, req.at, true)}` : `Remind you ${repeatText(req.repeat, req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
     }
     case 'helpers.create_helper':

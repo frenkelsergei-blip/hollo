@@ -68,6 +68,72 @@ test('due, late delivery after the app was closed, upcoming, cancel lookup and p
   assert.deepEqual(pruneReminders(list, at(20, 0, 0)).map((r) => r.id), ['b', 'a'], 'cancelled ones go after a week');
 });
 
+// ---------- Repeating reminders ----------
+const { readRepeat, nextAt, firstAt, repeatText, readDays } = require('../dist-electron/engine/reminders');
+
+test('days in English and Hebrew', () => {
+  assert.deepEqual(readDays(['sun', 'Tuesday']), [0, 2]);
+  assert.deepEqual(readDays('ראשון ושלישי'), [0, 2]);
+  assert.deepEqual(readDays('mon,wed,fri'), [1, 3, 5]);
+  assert.equal(readDays('someday'), null);
+});
+
+test('"every Sunday at 20:00, put the bins out", set on a Tuesday: first is Sunday, then every week', () => {
+  const req = readReminderParams({ text: 'לשים את הפח', at: '20:00', repeat: 'weekly', days: ['sun'] }, NOW);
+  assert.equal(req.at, at(13, 20, 0), 'Sunday 13 Dec');
+  assert.deepEqual(req.repeat, { every: 'week', days: [0] });
+  const r = newReminder(req, { now: NOW.getTime() });
+  assert.equal(setText(r, NOW), 'אזכיר לך כל יום ראשון ב־20:00, בפעם הראשונה ביום ראשון 13.12 ב־20:00: לשים את הפח');
+  assert.equal(nextAt(r.repeat, r.at, r.at), at(20, 20, 0));
+});
+
+test('daily, weekdays by language, monthly on the 31st, yearly', () => {
+  const daily = readReminderParams({ text: 'Vitamins', at: '07:30', repeat: 'daily' }, NOW);
+  assert.equal(daily.at, at(9, 7, 30));
+  assert.equal(nextAt(daily.repeat, daily.at, daily.at), at(10, 7, 30));
+  assert.equal(repeatText(daily.repeat, daily.at, false), 'every day at 07:30');
+
+  const he = readReminderParams({ text: 'לקחת ויטמין', at: '07:00', repeat: 'weekdays' }, NOW);
+  assert.deepEqual(he.repeat.days, [0, 1, 2, 3, 4], 'Sunday to Thursday in Hebrew');
+  assert.equal(repeatText(he.repeat, he.at, true), 'בימים ראשון עד חמישי ב־07:00');
+  // Thursday 10 Dec → next is Sunday 13 Dec (skips Fri, Sat)
+  assert.equal(nextAt(he.repeat, at(10, 7, 0), at(10, 7, 0)), at(13, 7, 0));
+  const en = readReminderParams({ text: 'Standup', at: '09:00', repeat: 'weekdays' }, NOW);
+  assert.deepEqual(en.repeat.days, [1, 2, 3, 4, 5]);
+
+  const rent = readReminderParams({ text: 'Pay rent', at: '2026-12-31 09:00', repeat: 'monthly' }, NOW);
+  assert.equal(rent.repeat.dayOfMonth, 31);
+  const jan = nextAt(rent.repeat, rent.at, rent.at);
+  assert.equal(jan, new Date(2027, 0, 31, 9, 0).getTime());
+  assert.equal(nextAt(rent.repeat, rent.at, jan), new Date(2027, 1, 28, 9, 0).getTime(), 'the last day in February');
+
+  const bday = readReminderParams({ text: 'Mom birthday', at: '2027-03-02 09:00', repeat: 'yearly' }, NOW);
+  assert.equal(nextAt(bday.repeat, bday.at, bday.at), new Date(2028, 2, 2, 9, 0).getTime());
+});
+
+test('intervals: every 3 hours, skipping quiet hours; not more often than 15 minutes', () => {
+  const water = readReminderParams({ text: 'Drink water', repeat: 'every 3 hours' }, NOW);
+  assert.equal(water.repeat.minutes, 180);
+  assert.equal(water.at, NOW.getTime() + 180 * 60000);
+  // 22:31 + 3h = 01:31 is in quiet hours 23:00–07:00 → 04:31 also → 07:31
+  const n = nextAt(water.repeat, NOW.getTime(), NOW.getTime(), { from: '23:00', to: '07:00' });
+  assert.equal(n, at(9, 7, 31));
+  assert.equal(repeatText(water.repeat, water.at, true), 'כל 3 שעות');
+  assert.match(readReminderParams({ text: 'x', repeat: 'every 5 minutes' }, NOW).error, /15 minutes/);
+  assert.equal(readReminderParams({ text: 'x', everyHours: 2 }, NOW).repeat.minutes, 120);
+});
+
+test('a past clock time on a repeat moves on instead of failing; until stops it; bad repeats explain', () => {
+  const r = readReminderParams({ text: 'Bins', at: '2026-12-08 08:00', repeat: 'daily' }, NOW);
+  assert.equal(r.at, at(9, 8, 0));
+  const until = readReminderParams({ text: 'Antibiotics', at: '08:00', repeat: 'daily', until: '2026-12-10' }, NOW);
+  assert.equal(nextAt(until.repeat, until.at, until.at), at(10, 8, 0));
+  assert.equal(nextAt(until.repeat, until.at, at(10, 8, 0)), null);
+  assert.match(readReminderParams({ text: 'x', at: '08:00', repeat: 'sometimes' }, NOW).error, /how often/);
+  assert.equal(readReminderParams({ text: 'x', at: '08:00', repeat: 'once' }, NOW).repeat, undefined);
+  assert.equal(firstAt({ every: 'week', days: [3] }, at(9, 8, 0), NOW.getTime()), at(9, 8, 0), 'Wednesday fits as is');
+});
+
 test('reminder requests are read in code: the live-test cases', () => {
   const { parseReminderIntent } = require('../dist-electron/engine/reminders');
   const p = (s) => parseReminderIntent(s, NOW);
@@ -114,4 +180,12 @@ test('a model that subtracted "minutes before" itself is corrected; a right one 
   assert.equal(claimsReminderSet("Done. I'll remind you at 21:30."), true);
   assert.equal(claimsReminderSet('בסדר, אזכיר לך מחר.'), true);
   assert.equal(claimsReminderSet('The game starts at 22:00.'), false);
+});
+
+test('repeating requests are left to the model (it sets remind_at with repeat)', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  for (const s of ['תזכיר לי כל יום ראשון ב-20:00 לשים את הפח', 'תזכיר לי כל חודש ב-1 ב-9:00 לשלם שכירות', 'תזכיר לי בימי חול ב-7 לקחת ויטמין', 'remind me every Monday at 9 to send the report', 'remind me monthly at 9:00 to pay rent', 'תזכיר לי פעם בשבוע ב-10 להתקשר לסבתא']) {
+    assert.equal(parseReminderIntent(s, NOW), null, s);
+  }
+  assert.ok(parseReminderIntent('תזכיר לי מחר ב-9 להתקשר לרופא', NOW), 'one-time still read in code');
 });

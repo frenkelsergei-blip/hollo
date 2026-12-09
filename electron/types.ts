@@ -177,7 +177,7 @@ export interface ChatMessage {
   /** Actions that need the user's OK before they run (sending messages, external writes) */
   pendingActions?: PendingAction[];
   /** A reminder this message set or delivers (shown as a small card) */
-  reminder?: { id: string; text: string; at: number; eventAt?: number; status: 'set' | 'due' };
+  reminder?: { id: string; text: string; at: number; eventAt?: number; repeat?: ReminderRepeat; status: 'set' | 'due' };
   /** A helper's report that Hollo passes on (shown as a card with the helper's character) */
   helperReport?: HelperReport & { helperId: string; name: string; role: string; look?: string; lookParts?: CompanionLook; status?: 'reported' | 'checked' };
   /** Web pages the answer was based on, numbered like the [n] citations in the text */
@@ -931,6 +931,23 @@ export interface Reminder {
   status: 'scheduled' | 'done' | 'cancelled';
   firedAt?: number;
   cancelledAt?: number;
+  /** Comes back on a schedule ("every Sunday at 08:00"); `at` is then the next time */
+  repeat?: ReminderRepeat;
+}
+
+/** How a reminder repeats. The clock time comes from its `at`. */
+export interface ReminderRepeat {
+  every: 'day' | 'week' | 'month' | 'year' | 'minutes';
+  /** Weekly: the weekdays, 0 = Sunday … 6 = Saturday */
+  days?: number[];
+  /** Monthly / yearly: the day of the month it was set for (31 → the last day in shorter months) */
+  dayOfMonth?: number;
+  /** Yearly: the month, 0 = January */
+  month?: number;
+  /** every: 'minutes' — how many (at least 15) */
+  minutes?: number;
+  /** Stops after this time (ms) */
+  until?: number;
 }
 
 export interface Watch {
