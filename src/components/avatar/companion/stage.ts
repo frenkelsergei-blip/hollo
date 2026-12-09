@@ -309,6 +309,7 @@ interface CompanionRig {
   root: THREE.Group;
   arms: Array<{ pv: THREE.Group; side: number }>;
   shape: { H: number };
+  faceY: number;
   p: Record<string, number>;
   opts: CompanionLook;
   configure(look: Partial<CompanionLook>): void;
@@ -515,6 +516,79 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   };
   let lastFit = '';
   let frames = 0;
+  // ---------- turn and zoom (Settings → Character: <div data-orbit>) ----------
+  // drag to turn the figure round, wheel or pinch to come closer; zooming in moves towards the face
+  const orbitHost = host.closest<HTMLElement>('[data-orbit]');
+  const view = { spin: 0, spinTo: 0, zoom: 1, zoomTo: 1 };
+  const ZOOM_MAX = 2.6;
+  const lookAt = new THREE.Vector3();
+  const baseCam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  const tmpLook = new THREE.Vector3();
+  const applyView = () => {
+    const k = (view.zoom - 1) / (ZOOM_MAX - 1);
+    tmpLook.copy(baseCam.look);
+    tmpLook.y = THREE.MathUtils.lerp(baseCam.look.y, buddy.faceY + 0.05, 0.8 * Math.sqrt(Math.max(0, k)));
+    camera.position.copy(baseCam.pos).sub(baseCam.look).divideScalar(view.zoom).add(tmpLook);
+    camera.lookAt(tmpLook);
+  };
+  const setView = (spin: number, zoom: number) => {
+    view.spinTo = spin;
+    view.zoomTo = THREE.MathUtils.clamp(zoom, 1, ZOOM_MAX);
+    if (!running) {
+      view.spin = view.spinTo;
+      view.zoom = view.zoomTo;
+      applyView();
+      render(0);
+    }
+  };
+  const drag = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  const onDown = (e: PointerEvent) => {
+    drag.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    renderer.domElement.setPointerCapture?.(e.pointerId);
+    if (drag.size === 2) {
+      const [a, b] = [...drag.values()];
+      pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  };
+  const onMove = (e: PointerEvent) => {
+    const prev = drag.get(e.pointerId);
+    if (!prev) return;
+    const now = { x: e.clientX, y: e.clientY };
+    drag.set(e.pointerId, now);
+    if (drag.size === 1) setView(view.spinTo + (now.x - prev.x) * 0.012, view.zoomTo);
+    else if (drag.size === 2) {
+      const [a, b] = [...drag.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0) setView(view.spinTo, view.zoomTo * (d / pinch));
+      pinch = d;
+    }
+  };
+  const onUp = (e: PointerEvent) => {
+    drag.delete(e.pointerId);
+    pinch = 0;
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    setView(view.spinTo, view.zoomTo * Math.exp(-e.deltaY * 0.0016));
+  };
+  const onViewEvent = (e: Event) => {
+    const d = (e as CustomEvent<{ turn?: number; zoom?: number; reset?: boolean }>).detail || {};
+    if (d.reset) setView(0, 1);
+    else setView(view.spinTo + (d.turn || 0), view.zoomTo * (d.zoom || 1));
+  };
+  if (orbitHost) {
+    const el = renderer.domElement;
+    el.style.touchAction = 'pan-y'; // a sideways drag turns the figure; the page still scrolls up and down
+    el.style.cursor = 'grab';
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('dblclick', () => setView(0, 1));
+    orbitHost.addEventListener('hollo-view', onViewEvent);
+  }
   const resize = () => {
     const w = host.clientWidth || 300;
     const h = host.clientHeight || 270;
@@ -538,13 +612,16 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       // a little above, looking slightly down, as in the concept: hats and the top of the head read,
       // and the floor under the feet is seen in perspective
       camera.position.set(midX, cy + (top - bottom) * 0.42, dist * 1.04);
-      camera.lookAt(midX, cy, 0);
+      lookAt.set(midX, cy, 0);
     } else {
       const tall = buddy.shape.H + 0.6;
       const dist = Math.max(6.4, 6.4 * (0.95 / camera.aspect)) * (tall / 2.3);
       camera.position.set(cx, tall * 0.55, dist);
-      camera.lookAt(cx, tall * 0.43, 0);
+      lookAt.set(cx, tall * 0.43, 0);
     }
+    baseCam.pos.copy(camera.position);
+    baseCam.look.copy(lookAt);
+    applyView();
     camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(() => {
@@ -725,6 +802,14 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     }
 
     buddy.pose(t);
+    if (orbitHost) {
+      if (dt > 0) {
+        view.spin = damp(view.spin, view.spinTo, 12, dt);
+        view.zoom = damp(view.zoom, view.zoomTo, 12, dt);
+        applyView();
+      }
+      buddy.root.rotation.y += view.spin;
+    }
     if (style !== 'soft') styler.sync();
     blob.scale.setScalar(blobBase * (1 - p.hop * 0.9));
     (blob.material as THREE.MeshBasicMaterial).opacity = 1 - p.hop * 1.4;
@@ -809,6 +894,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', onPointer);
+      orbitHost?.removeEventListener('hollo-view', onViewEvent);
       io?.disconnect();
       ro.disconnect();
       nightObserver?.disconnect();

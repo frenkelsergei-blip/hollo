@@ -19,6 +19,7 @@ export const CompanionAvatar: React.FC<Props> = ({ look, status, audioLevel, red
   liveRef.current.status = status;
   liveRef.current.audioLevel = audioLevel;
   liveRef.current.reduced = reduced;
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const lookRef = useRef(look);
   lookRef.current = look;
 
@@ -44,7 +45,13 @@ export const CompanionAvatar: React.FC<Props> = ({ look, status, audioLevel, red
       className="absolute inset-0"
       role="img"
       aria-label={name}
-      onPointerDown={() => handleRef.current?.poke()}
+      onPointerDown={(e) => (downAt.current = { x: e.clientX, y: e.clientY })}
+      onPointerUp={(e) => {
+        // a tap makes it hop; a drag (turning it round in Settings) doesn't
+        const d = downAt.current;
+        downAt.current = null;
+        if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) handleRef.current?.poke();
+      }}
     />
   );
 };

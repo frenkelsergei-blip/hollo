@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { CompanionLook, UserCharacter } from '../../types/hollo';
-import { CLOTH_COLORS, COMPANION_OPTIONS, COMPANION_PRESETS, IRIS_SWATCH, matchingPreset, wornItems } from '../avatar/companion/looks';
+import { CLOTH_COLORS, COMPANION_OPTIONS, COMPANION_PRESETS, FRAME_COLORS, FRAME_STYLES, IRIS_SWATCH, matchingPreset, wornItems } from '../avatar/companion/looks';
 import { getLookPortrait, getPresetPortraits } from '../avatar/companion/portraits';
 import { useCharacterLibrary } from '../avatar/companion/library';
 import { BUILTIN_WEAR } from '../avatar/companion/wardrobe';
@@ -68,7 +68,7 @@ const Pills: React.FC<{ options: ReadonlyArray<readonly [string, string]>; value
   </div>
 );
 
-const ColorRow: React.FC<{ label: string; hint: string; value: string; onPick: (hex: string) => void }> = ({ label, hint, value, onPick }) => (
+const ColorRow: React.FC<{ label: string; hint: string; value: string; onPick: (hex: string) => void; colors?: ReadonlyArray<readonly [string, string]> }> = ({ label, hint, value, onPick, colors = CLOTH_COLORS }) => (
   <div className="st-row st-row--wide">
     <div className="st-row__copy">
       <strong>{label}</strong>
@@ -76,7 +76,7 @@ const ColorRow: React.FC<{ label: string; hint: string; value: string; onPick: (
     </div>
     <div className="st-row__end">
       <div className="st-pills">
-        {CLOTH_COLORS.map(([hex, name]) => (
+        {colors.map(([hex, name]) => (
           <button key={hex} type="button" title={name} aria-label={name} aria-pressed={value.toLowerCase() === hex} onClick={() => onPick(hex)} className="st-dot" style={{ background: hex }} />
         ))}
         <label className="st-dot st-dot--any" title="Any colour">
@@ -86,6 +86,35 @@ const ColorRow: React.FC<{ label: string; hint: string; value: string; onPick: (
     </div>
   </div>
 );
+
+/** Your own words on the shirt: typed here, saved a moment after you stop typing */
+const WordsRow: React.FC<{ look: CompanionLook; onChange: (patch: Partial<CompanionLook>) => void }> = ({ look, onChange }) => {
+  const [words, setWords] = useState(look.shirtText || '');
+  useEffect(() => setWords(look.shirtText || ''), [look.shirtText]);
+  useEffect(() => {
+    if (words.trim() === (look.shirtText || '')) return;
+    const id = window.setTimeout(() => onChange({ shirtText: words.trim() || undefined }), 450);
+    return () => window.clearTimeout(id);
+  }, [words]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="st-row st-row--wide">
+      <div className="st-row__copy">
+        <strong>Your words</strong>
+        <span>Up to 16 letters. On the front they take the place of the shirt's own word.</span>
+      </div>
+      <div className="st-row__end st-words">
+        <input className="st-words__input" value={words} maxLength={16} placeholder="Your name" onChange={(e) => setWords(e.target.value)} aria-label="Words on the shirt" />
+        <div className="st-pills">
+          {(['front', 'back'] as const).map((at) => (
+            <button key={at} type="button" className="st-pill" aria-pressed={(look.shirtTextAt || 'front') === at} onClick={() => onChange({ shirtTextAt: at })}>
+              {at === 'front' ? 'Front' : 'Back'}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 interface Props {
   look: CompanionLook;
@@ -147,7 +176,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 aria-checked={preset === name}
                 aria-pressed={preset === name}
                 // a new character keeps the clothes you picked
-                onClick={() => onChange({ preset: name, ...p, shirt: look.shirt, shirtColor: look.shirtColor })}
+                onClick={() => onChange({ preset: name, ...p, shirt: look.shirt, shirtColor: look.shirtColor, shirtText: look.shirtText, shirtTextAt: look.shirtTextAt })}
                 className="st-preset"
               >
                 <span className="st-preset__art">{portraits[name] ? <img src={portraits[name]} alt="" loading="lazy" /> : <Likeness color={p.color} ears={p.ears} />}</span>
@@ -193,6 +222,26 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                   />
                 </div>
               </div>
+              {g.key === 'face' && (look.face === 'glasses' || look.face === 'shades') && (
+                <div className="st-row st-row--wide">
+                  <div className="st-row__copy">
+                    <strong>Frame shape</strong>
+                    <span>For glasses and sunglasses.</span>
+                  </div>
+                  <div className="st-row__end">
+                    <Pills options={FRAME_STYLES} value={look.faceStyle || 'round'} onPick={(v) => set({ faceStyle: v })} />
+                  </div>
+                </div>
+              )}
+              {g.key === 'face' && (look.face === 'glasses' || look.face === 'shades' || look.face === 'monocle') && (
+                <ColorRow
+                  label="Frame colour"
+                  hint="Any colour you like."
+                  colors={FRAME_COLORS}
+                  value={look.faceColor || (look.face === 'monocle' || look.faceStyle === 'aviator' ? '#d7a948' : look.face === 'shades' ? '#1e1a24' : '#6e4329')}
+                  onPick={(hex) => set({ faceColor: hex })}
+                />
+              )}
               {g.key === 'head' && worn.cap && (
                 <>
                   <div className="st-row st-row--wide">
@@ -239,6 +288,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
             </div>
           </div>
           {worn.shirt && <ColorRow label="Shirt colour" hint="The print changes to stay readable." value={look.shirtColor || worn.shirt.color} onPick={(hex) => set({ shirtColor: hex })} />}
+          {worn.shirt && <WordsRow look={look} onChange={set} />}
           {onMake && (
             <button type="button" className="st-dress__make" onClick={() => onMake('wear')}>
               <Plus strokeWidth={1.8} /> Make something to wear

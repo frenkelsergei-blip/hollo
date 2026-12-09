@@ -7,7 +7,7 @@ import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/chara
 
 export type { PrintLayer, WardrobeItem };
 
-/** Comes with Hollo: three shirts and a cap, with original logos only. */
+/** Comes with Hollo: six shirts and a cap, with original logos only. */
 export const BUILTIN_WEAR: WardrobeItem[] = [
   {
     id: 'hollo-tee',
@@ -45,6 +45,50 @@ export const BUILTIN_WEAR: WardrobeItem[] = [
       { type: 'logo', value: 'mark:moon', y: 0.06, size: 0.24, color: '#ffb070' },
       { type: 'logo', value: 'mark:star', x: 0.13, y: 0.15, size: 0.07, color: '#ffe0b0' },
       { type: 'text', value: 'LANTERN CLUB', y: -0.15, size: 0.065, font: 'rounded', color: '#ffe0b0' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'hollo-jersey',
+    name: 'Hollo jersey',
+    slot: 'shirt',
+    style: 'jersey',
+    color: '#f7f1e8',
+    trim: '#ec5a32',
+    print: [
+      { type: 'text', value: 'HOLLO', y: 0.15, size: 0.085, font: 'block', arc: 0.3, color: '#ec5a32', outline: '#2a2530' },
+      { type: 'number', value: '01', y: -0.07, size: 0.2, font: 'block', color: '#2a2530', outline: '#ec5a32' },
+    ],
+    back: [
+      { type: 'logo', value: 'mark:hollo', y: 0.17, size: 0.1, color: '#ec5a32' },
+      { type: 'number', value: '01', y: -0.04, size: 0.3, font: 'block', color: '#2a2530', outline: '#ec5a32' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'hey-hollo-tee',
+    name: 'Hey Hollo tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#9ccbe8',
+    print: [
+      { type: 'text', value: 'hey', y: 0.13, x: -0.06, size: 0.1, font: 'script', color: '#25306b' },
+      { type: 'text', value: 'Hollo', y: 0.0, size: 0.13, font: 'serif', color: '#25306b' },
+      { type: 'logo', value: 'mark:star', x: 0.17, y: 0.13, size: 0.07, color: '#fff8ee' },
+      { type: 'logo', value: 'mark:hollo', y: -0.15, size: 0.1, color: '#ec5a32' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'hollo-stripes',
+    name: 'Hollo stripes',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#f7f1e8',
+    print: [
+      // a sailor's striped top, with a small Hollo badge on the chest
+      { type: 'stripe', value: Array.from({ length: 16 }, (_, i) => (i % 2 ? '#25306b' : '#f7f1e8')).join(','), size: 0.045, rotate: 0 },
+      { type: 'logo', value: 'mark:hollo', x: 0.12, y: 0.1, size: 0.15, color: '#ec5a32' },
     ],
     source: 'builtin',
   },
@@ -138,6 +182,27 @@ const lum = (hex: string) => {
 };
 /** Dark ink on a light cloth, light ink on a dark one. */
 export const inkFor = (cloth: string) => (lum(cloth) > 0.36 ? '#2a1a14' : '#fff8ee');
+const HEX = /^#[0-9a-f]{6}$/i;
+/** How far apart two colours are in lightness (WCAG contrast ratio, 1 = the same) */
+export const contrast = (a: string, b: string) => {
+  if (!HEX.test(a) || !HEX.test(b)) return 21;
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+/**
+ * The colours a layer is drawn in on this cloth. A print stays readable whatever colour you pick:
+ * a gap/outline drawn in the item's own colour follows the new cloth, and an ink that would vanish
+ * into the cloth (a white logo on a white cap) turns dark, or light on a dark cloth.
+ */
+export function layerInks(l: PrintLayer, cloth: string, from?: string): { fill: string; outline?: string } {
+  const ink = inkFor(cloth);
+  let outline = l.outline;
+  if (outline && from && outline.toLowerCase() === from.toLowerCase()) outline = cloth;
+  let fill = l.color || ink;
+  const seen = (c?: string) => !!c && c.toLowerCase() !== cloth.toLowerCase() && contrast(c, cloth) >= 2;
+  if (!seen(fill) && !(outline && seen(outline))) fill = ink;
+  return { fill, outline };
+}
 
 const images = new Map<string, HTMLImageElement>();
 
@@ -175,24 +240,25 @@ export function printBox(layers: PrintLayer[] | undefined): { top: number; botto
 export function paintPrint(
   ctx: CanvasRenderingContext2D,
   layers: PrintLayer[] | undefined,
-  at: { cx: number; cy: number; sx: number; sy: number; cloth: string },
+  at: { cx: number; cy: number; sx: number; sy: number; cloth: string; from?: string },
   onLater?: () => void,
 ): void {
   if (!layers?.length) return;
-  const ink = inkFor(at.cloth);
   const K = 100; // draw at 100× and scale down, so small sizes stay crisp
-  for (const l of layers) {
-    const size = l.size ?? (l.type === 'number' ? 0.3 : l.type === 'logo' ? 0.22 : 0.1);
-    const color = l.color || ink;
+  for (const layer of layers) {
+    const size = layer.size ?? (layer.type === 'number' ? 0.3 : layer.type === 'logo' ? 0.22 : 0.1);
+    const inks = layer.type === 'stripe' ? { fill: '' } : layerInks(layer, at.cloth, at.from);
+    const l = { ...layer, outline: inks.outline };
+    const color = inks.fill;
     ctx.save();
     ctx.translate(at.cx + (l.x || 0) * at.sx, at.cy - (l.y || 0) * at.sy);
     ctx.scale(at.sx / K, at.sy / K);
-    if (l.rotate) ctx.rotate((l.rotate * Math.PI) / 180);
+    if (l.rotate && l.type !== 'stripe') ctx.rotate((l.rotate * Math.PI) / 180);
     const h = size * K;
     if (l.type === 'stripe') {
       // bands across the front, slanted, long enough to run off both sides
       const cols = l.value.split(',').filter(Boolean);
-      if (!l.rotate) ctx.rotate((-35 * Math.PI) / 180);
+      ctx.rotate(((l.rotate ?? -35) * Math.PI) / 180); // 0 = straight across
       const len = 3 * K;
       cols.forEach((c, i) => {
         ctx.fillStyle = c;
