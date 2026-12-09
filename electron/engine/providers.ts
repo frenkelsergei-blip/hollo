@@ -75,6 +75,48 @@ function pickLmStudioModel(requested: string, available: string[]): string {
   throw new Error('LM Studio has no chat model available');
 }
 
+/** Models LM Studio just refused to load (not enough memory next to the loaded one): skipped for a while */
+const lmsLoadFailedUntil = new Map<string, number>();
+const LMS_LOAD_COOLDOWN_MS = 30 * 60_000;
+const LMS_LOAD_REFUSED = /failed to load model|insufficient system resources|not enough memory/i;
+
+/** For tests and after the user frees memory */
+export function clearLmStudioLoadFailures(): void {
+  lmsLoadFailedUntil.clear();
+}
+
+/** Which models LM Studio has in memory now (its REST API), or null when it cannot say */
+async function loadedLmStudioModels(baseUrl: string): Promise<Set<string> | null> {
+  try {
+    const res = await fetchJsonWithTimeout(`${baseUrl}/api/v0/models`, { redirect: 'error' }, 1500);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { data?: Array<{ id: string; state?: string }> };
+    return new Set((data.data || []).filter((m) => m.state === 'loaded').map((m) => m.id));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "The best local model" in LM Studio: the best chat model, unless it could not be loaded lately.
+ * After such a refusal the best model already in memory answers, so nothing else gets loaded
+ * next to it.
+ */
+export async function pickBestLmStudioModel(baseUrl: string, available: string[], loaded?: Set<string> | null): Promise<string> {
+  const now = Date.now();
+  const ranked = rankLocalChatModels(available);
+  const refused = ranked.filter((m) => (lmsLoadFailedUntil.get(m) || 0) > now);
+  const usable = ranked.filter((m) => !refused.includes(m));
+  if (refused.length) {
+    const inMemory = loaded === undefined ? await loadedLmStudioModels(baseUrl) : loaded;
+    const hit = usable.find((m) => inMemory?.has(m));
+    if (hit) return hit;
+  }
+  if (usable[0]) return usable[0];
+  if (ranked[0]) return ranked[0];
+  throw new Error('LM Studio has no chat model available');
+}
+
 /** Remove <think>…</think> blocks some local reasoning models leak into content. */
 export function stripThinking(text: string): string {
   return harmonyToActions(text)
@@ -790,16 +832,16 @@ async function invokeModelInner(
     if (!live) {
       throw new Error('LM Studio server is not reachable');
     }
-    const chosenModel = pickLmStudioModel(model.modelName, live.models);
-
-    const res = await fetchJsonWithTimeout(
+    const best = model.modelName === BEST_LOCAL;
+    let chosenModel = best ? await pickBestLmStudioModel(live.baseUrl, live.models) : pickLmStudioModel(model.modelName, live.models);
+    const ask = (name: string) => fetchJsonWithTimeout(
       `${live.baseUrl}/v1/chat/completions`,
       {
         method: 'POST',
         redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: chosenModel,
+          model: name,
           messages,
           temperature: 0.7,
           stream: streaming,
@@ -811,9 +853,22 @@ async function invokeModelInner(
       },
       90000
     );
+    let res = await ask(chosenModel);
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`LM Studio HTTP ${res.status}: ${body.slice(0, 140)}`);
+      let body = await res.text().catch(() => '');
+      // LM Studio would not load it (another model takes the memory): skip it for a while and
+      // answer with a model that is already loaded, instead of failing every message
+      if (best && LMS_LOAD_REFUSED.test(body)) {
+        lmsLoadFailedUntil.set(chosenModel, Date.now() + LMS_LOAD_COOLDOWN_MS);
+        const next = await pickBestLmStudioModel(live.baseUrl, live.models);
+        if (next !== chosenModel) {
+          console.warn(`[lmstudio] ${chosenModel} could not be loaded; using ${next} for ${LMS_LOAD_COOLDOWN_MS / 60_000} min`);
+          chosenModel = next;
+          res = await ask(chosenModel);
+          if (!res.ok) body = await res.text().catch(() => '');
+        }
+      }
+      if (!res.ok) throw new Error(`LM Studio HTTP ${res.status}: ${body.slice(0, 140)}`);
     }
     if (onDelta) {
       const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta, meter);
