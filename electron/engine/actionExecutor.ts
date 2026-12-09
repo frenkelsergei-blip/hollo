@@ -10,6 +10,7 @@ import { classifyRecipient, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
 import { describeEventAction } from './calendarWrite';
 import { describeTaskAction } from './tasksWrite';
+import { findMemory } from './memoryTools';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -76,7 +77,6 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     '- connector="mac_system", action="play_music", params={"query":"song title and artist, or YouTube watch link","service":"youtube_music|spotify|apple_music"} — Play on the computer (including when the user asks from a paired phone). Default to YouTube Music. If the user asks to play on the phone itself, offer a link instead. If the song is unspecified, ask what to play. When calling play_music, emit the tag without promising playback. The app reports the player result.',
     '- connector="mac_system", action="media", params={"command":"play|pause|next|previous"} — Control YouTube Music / Spotify / Apple Music playback.',
     ...(isMac ? ['- connector="mac_system", action="set_volume", params={"level":40} — Set the Mac volume.'] : []),
-    '- connector="memory", action="save", params={"title":"...","content":"...","tags":["personal"]} — Save to memory.',
     ...skillInstructions(state),
   ];
 
@@ -215,33 +215,6 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
 
   for (const act of actions.slice(0, 4)) {
     try {
-      if (act.connector === 'memory' && act.action === 'save') {
-        const title = String(act.params.title || 'Saved Note').trim();
-        const content = String(act.params.content || '').trim();
-        if (content) {
-          const tags = Array.isArray(act.params.tags)
-            ? act.params.tags.map((t) => String(t))
-            : ['assistant'];
-          store.updateState((d) => {
-            d.memories.unshift({
-              id: `mem-${Date.now()}`,
-              title,
-              content,
-              tags,
-              pinned: true,
-              createdAt: Date.now(),
-            });
-          });
-          results.push({
-            connectorId: 'memory',
-            action: 'save',
-            status: 'ok',
-            summary: `Saved "${title}" to Hollo persistent memory`,
-          });
-        }
-        continue;
-      }
-
       if (SKILL_CONNECTORS.includes(act.connector)) {
         const res = await runSkill(act.connector, act.action, act.params);
         results.push({ connectorId: act.connector, action: act.action, status: res.ok ? 'ok' : 'error', summary: res.summary, data: res.data });
@@ -361,6 +334,14 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'mac_system.create_reminder':
     case 'mac_system.complete_reminder':
       return describeTaskAction(act.action, p, new Date());
+    case 'memory.forget':
+    case 'memory.update': {
+      const found = findMemory(getStore().getState().memories, str(p.memory ?? p.id));
+      const what = 'memory' in found ? found.memory.title : str(p.memory);
+      const he = /[\u0590-\u05FF]/.test(what);
+      if (act.action === 'forget') return { label: he ? `לשכוח: ${what}` : `Forget: ${what}`, preview: 'memory' in found ? found.memory.content.slice(0, 400) : found.error };
+      return { label: he ? `לעדכן בזיכרון: ${what}` : `Update memory: ${what}`, preview: str(p.content ?? p.append ?? p.title) };
+    }
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };
     case 'helpers.give_code_task':
