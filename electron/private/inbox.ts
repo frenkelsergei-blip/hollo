@@ -20,6 +20,7 @@ import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
 import { fitBatch } from '../engine/inboxBatch';
 import { isRelevant } from '../engine/relevance';
 import { eventDay } from '../engine/eventDates';
+import { holdItem, isDndOn } from '../engine/dndRunner';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -378,6 +379,11 @@ function notifyNew(state: HolloAppState, items: InboxItem[]): void {
   const shown = items.filter((i) => i.status === 'new');
   if (!p.notify || shown.length === 0 || !Notification.isSupported() || inQuietHours(p.quietFrom, p.quietTo)) return;
   const first = shown[0];
+  // Do not disturb: held for the summary at its end
+  if (isDndOn()) {
+    holdItem({ kind: 'messages', title: first.kind === 'reply_nudge' ? first.chatName : first.title, body: shown.slice(0, 3).map((i) => i.title).join('\n') });
+    return;
+  }
   holloNotification({
     title: shown.length === 1 ? (first.kind === 'reply_nudge' ? SOURCE_NAME[first.source] : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
     body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),

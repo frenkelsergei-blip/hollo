@@ -106,6 +106,8 @@ import { briefDue, getTodayBrief, markBriefSpoken, startMorningBrief, stopMornin
 import { getEveningSummary, markEveningSpoken, startEveningSummary, stopEveningSummary } from './engine/eveningRunner';
 import { isEveningSummaryRequest } from './engine/evening';
 import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
+import { dndOffText, dndOnText, heldSummary, parseDndIntent, untilText } from './engine/dnd';
+import { endDnd, holdItem, isDndOn, startDnd, startDndWatch, stopDndWatch } from './engine/dndRunner';
 import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
@@ -226,6 +228,14 @@ function visibleStreamText(raw: string): string {
   const openThink = t.toLowerCase().indexOf('<think>');
   if (openThink >= 0) t = t.slice(0, openThink);
   return t.replace(/\n{3,}/g, '\n\n').trimStart();
+}
+
+/** The one notice when do not disturb ends: what was held, grouped (nothing held: nothing to say) */
+function announceHeld(held: import('./engine/dnd').HeldItem[]): void {
+  if (!held.length) return;
+  const he = userWritesHebrew();
+  const sum = heldSummary(held, he);
+  deliver({ kind: 'brief', title: sum.title, from: assistantNameOf(getStore().getState()), body: sum.body, telegram: null, open: 'home', notice: { ruleId: 'dnd', name: sum.title, output: `${sum.title}. ${sum.body.replace(/\n/g, '. ')}`, isBrief: false } });
 }
 
 function broadcastState(): void {
@@ -928,6 +938,17 @@ function registerIpcHandlers(): void {
     if (out.mailInbox && ('mailInbox' in (patch || {}) || 'mailVips' in (patch || {}))) void scanMailInbox().then(() => broadcastState());
     return out;
   });
+  // Do not disturb: on for N minutes (or until a time), or off (the held things come as one summary)
+  handleIpc('orion:setDnd', (_e, opts: unknown) => {
+    const o = (opts || {}) as { minutes?: number; until?: number; off?: boolean };
+    if (o.off) announceHeld(endDnd());
+    else {
+      const until = Number(o.until) > Date.now() ? Number(o.until) : Date.now() + Math.min(24 * 60, Math.max(5, Number(o.minutes) || 60)) * 60_000;
+      startDnd(until);
+    }
+    broadcastState();
+    return getStore().getState().dnd || null;
+  });
   // Smart inbox (mail): read now, or mark one done / not important
   handleIpc('orion:mailScan', async () => {
     await scanMailInbox();
@@ -1592,6 +1613,33 @@ function registerIpcHandlers(): void {
           files: followUp ? loadChatFiles(fileIds) : readFilesResult,
           fileIds,
         }, history);
+      }
+
+      // "Don't disturb me for two hours" / "אל תפריע לי עד 5" / "אפשר להפריע": do not disturb, read here
+      const dndIntent = payload.forceDelegate || images.length ? null : parseDndIntent(userMsg.content, new Date(), store.getState().profile?.wakeTime);
+      if (dndIntent) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        let content: string;
+        if (dndIntent.action === 'on') {
+          content = dndOnText(startDnd(dndIntent.until).until, he);
+        } else if (dndIntent.action === 'off') {
+          const held = endDnd();
+          announceHeld(held);
+          const sum = held.length ? heldSummary(held, he) : null;
+          content = `${dndOffText(held.length, he)}${sum ? `\n\n${sum.body}` : ''}`;
+        } else {
+          const dnd = store.getState().dnd;
+          content = isDndOn() && dnd ? (he ? `כן, מצב אל תפריע פעיל ${untilText(dnd.until, true)}.` : `Yes, do not disturb is on ${untilText(dnd.until, false)}.`) : he ? 'לא, מצב אל תפריע כבוי.' : 'No, do not disturb is off.';
+        }
+        const reply: ChatMessage = { id: `msg-dnd-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
       }
 
       // "Summarize my day" / "סכם לי את היום": tonight's evening summary, the same one the evening card plays
@@ -2997,6 +3045,13 @@ app.whenReady().then(async () => {
       else broadcast('orion:notice', { title: d.title, body: d.body, ...d.notice, kind: (d.notice?.kind as string | undefined) || d.kind });
     },
     telegram: (text) => notifyOwner(text),
+    dnd: () => isDndOn(),
+    hold: (d) => holdItem({ kind: d.kind, title: d.title, body: d.body, from: d.from }),
+  });
+  // Do not disturb ended on its own: one notice with what was held
+  startDndWatch((held) => {
+    announceHeld(held);
+    broadcastState();
   });
   // Scheduled automations (morning brief…): notify, keep in "Briefings", and let the window read it aloud
   startScheduler((rule, output) => {
@@ -3029,6 +3084,8 @@ app.whenReady().then(async () => {
       telegram: null,
       open: 'needs',
       notice: { kind: 'inbox' },
+      // A security alert, or mail from someone whose mail always matters, comes through do not disturb
+      urgent: items.some((i) => i.category === 'security' || (getStore().getState().privacy?.mailVips || []).some((v) => v.trim() && (i.fromAddress === v.trim().toLowerCase() || i.from.toLowerCase().includes(v.trim().toLowerCase())))),
     });
   }, broadcastState);
   // The evening summary, at your evening time: a notification, the "ready" card, and out loud if you're here.
@@ -3150,6 +3207,7 @@ app.on('before-quit', () => {
   stopMorningBrief();
   stopEveningSummary();
   stopMailInbox();
+  stopDndWatch();
   for (const ext of extensions()) ext.stop?.();
   stopPrivateInbox();
   stopPackageTracker();

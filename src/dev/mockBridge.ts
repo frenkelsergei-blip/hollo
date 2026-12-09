@@ -536,6 +536,11 @@ export function installMockBridge(): void {
       }
       return { summary: state.eveningSummary };
     },
+    setDnd: async (opts: { minutes?: number; until?: number; off?: boolean }) => {
+      state = { ...state, dnd: opts.off ? undefined : { until: opts.until || Date.now() + (opts.minutes || 60) * 60_000, startedAt: Date.now(), held: state.dnd?.held || [{ kind: 'routine', title: 'Weekly plan', body: '', at: Date.now() }] } };
+      emit();
+      return state.dnd || null;
+    },
     mailScan: async () => {
       const now = Date.now();
       const base = { account: 'apple' as const, status: 'new' as const, createdAt: now };
