@@ -48,14 +48,13 @@
 .cmp-app--phone .cmp-sgnote { margin-left: 0; font-size: 13px; }
 
 /* ---------- the level button inside the text field ---------- */
-.cmp-sglevel { position: relative; flex: none; }
-.cmp-app .cmp-sglevel__btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 17px; border: 0; cursor: pointer;
-  background: rgba(120, 40, 10, 0.07); color: var(--glass-ink); font: 500 13px var(--cmp-sans); white-space: nowrap; }
-.cmp-app[data-night] .cmp-sglevel__btn { background: rgba(255, 236, 214, 0.07); color: #f6eadc; }
-.cmp-sglevel__btn i { width: 7px; height: 7px; border-radius: 50%; background: var(--cmp-accent); }
-.cmp-sglevel__btn[data-level='off'] i { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; opacity: 0.6; }
-.cmp-app--phone .cmp-sglevel__btn span { display: none; }
-.cmp-app--phone .cmp-sglevel__btn { padding: 0 11px; }
+.cmp-sglevel { position: relative; flex: none; display: inline-flex; }
+.cmp-sgdoor { flex: none; }
+.cmp-app .cmp-ghost svg.cmp-sgdoor { width: 28px; height: 28px; }
+.cmp-app--phone .cmp-ghost svg.cmp-sgdoor { width: 24px; height: 24px; }
+.cmp-sgdoor__light { fill: var(--cmp-accent); opacity: 0.9; }
+.cmp-sgdoor__star--lit { fill: #fff8ef; }
+.cmp-sgdoor[data-level='off'] { opacity: 0.7; }
 .cmp-sgbars { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; margin-top: 2px; flex: none; }
 .cmp-sgbars i { width: 4px; border-radius: 2px; background: currentColor; opacity: 0.18; }
 .cmp-sgbars i:nth-child(1) { height: 6px; } .cmp-sgbars i:nth-child(2) { height: 11px; } .cmp-sgbars i:nth-child(3) { height: 16px; }

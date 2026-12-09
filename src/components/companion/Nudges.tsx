@@ -203,6 +203,25 @@ export const SuggestNoteLine: React.FC<{ note: SuggestNote; onUndo: (n: SuggestN
 const LEVEL_SHORT: Record<SuggestLevel, string> = { off: 'Off', important: 'Important only', balanced: 'Balanced', lots: 'Lots' };
 
 /** The small "Suggestions: Balanced" button by the text field: change the level in one tap. */
+/** Hollo's doorway that fills with light as Hollo suggests more: empty (with a strike-through when off),
+ *  a third, two thirds, full. Used for the top-bar button and the rows of its menu. */
+const ARCH = 'M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8';
+const STAR = 'M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z';
+export const LevelDoor: React.FC<{ level: SuggestLevel; size?: number }> = ({ level, size = 24 }) => {
+  const clip = `sgdoor-${React.useId().replace(/:/g, '')}`;
+  const n = Math.max(0, LEVELS.findIndex((l) => l.id === level));
+  const h = [0, 9, 17, 27][n];
+  return (
+    <svg className="cmp-sgdoor" data-level={level} width={size} height={size} viewBox="5 4 38 40" fill="none" aria-hidden>
+      <defs><clipPath id={clip}><path d={`${ARCH}Z`} /></clipPath></defs>
+      {h > 0 && <rect x="10" y={40.3 - h} width="28" height={h} className="cmp-sgdoor__light" clipPath={`url(#${clip})`} />}
+      <path d={ARCH} stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={STAR} className={n >= 2 ? 'cmp-sgdoor__star--lit' : undefined} fill="currentColor" transform="translate(24 26.2) scale(0.85) translate(-24 -26.2)" />
+      {n === 0 && <path d="M6 42L42 6" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />}
+    </svg>
+  );
+};
+
 export const SuggestLevelButton: React.FC<{ level: SuggestLevel; onLevel: (l: SuggestLevel) => void; onSettings?: () => void }> = ({ level, onLevel, onSettings }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setAnchor(null);
@@ -215,17 +234,21 @@ export const SuggestLevelButton: React.FC<{ level: SuggestLevel; onLevel: (l: Su
   const menu = () => {
     if (!anchor) return null;
     const r = anchor.getBoundingClientRect();
-    const width = 340;
+    const width = Math.min(340, window.innerWidth - 24);
     const left = Math.max(12, Math.min(window.innerWidth - width - 12, r.right - width));
     return createPortal(
       <>
         <div className="cmp-sgmenu__scrim" onClick={close} aria-hidden />
-        <div className="cmp-sgmenu cmp-sgmenu--float" role="menu" dir="ltr" style={{ position: 'fixed', left, bottom: window.innerHeight - r.top + 8, top: 'auto', width }}>
+        <div className="cmp-sgmenu cmp-sgmenu--float" role="menu" dir="ltr"
+          // from the top bar it drops down; anywhere lower it opens upwards
+          style={r.top < window.innerHeight / 2
+            ? { position: 'fixed', left, top: r.bottom + 8, bottom: 'auto', width }
+            : { position: 'fixed', left, bottom: window.innerHeight - r.top + 8, top: 'auto', width }}>
           <p className="cmp-sgmenu__title">How much Hollo suggests</p>
-          {LEVELS.map((l, i) => (
+          {LEVELS.map((l) => (
             <button key={l.id} type="button" role="menuitemradio" aria-checked={l.id === level} className="cmp-sgmenu__row"
               onClick={() => { onLevel(l.id); close(); }}>
-              <span className="cmp-sgbars" data-n={i} aria-hidden><i /><i /><i /></span>
+              <LevelDoor level={l.id} size={24} />
               <span><b>{l.label}</b><small>{l.detail}</small></span>
               {l.id === level && <Check size={16} strokeWidth={2} />}
             </button>
@@ -245,9 +268,11 @@ export const SuggestLevelButton: React.FC<{ level: SuggestLevel; onLevel: (l: Su
   };
   return (
     <span className="cmp-sglevel">
-      <button type="button" className="cmp-sglevel__btn" data-level={level} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
-        title="How much Hollo suggests on its own" onClick={(e) => { const el = e.currentTarget; setAnchor((a) => (a ? null : el)); }}>
-        <i aria-hidden /><span>{LEVEL_SHORT[level]}</span>
+      {/* a quiet icon in the top bar, like New conversation: Hollo's doorway, lit as far as the level goes */}
+      <button type="button" className="cmp-ghost cmp-ghost--icon cmp-sglevel__btn" data-level={level} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+        aria-label={`Suggestions: ${LEVEL_SHORT[level]}`} title={`Suggestions: ${LEVEL_SHORT[level]}`}
+        onClick={(e) => { const el = e.currentTarget; setAnchor((a) => (a ? null : el)); }}>
+        <LevelDoor level={level} size={28} />
       </button>
       {menu()}
     </span>

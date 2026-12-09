@@ -304,6 +304,8 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           <span className="cmp-word">Hollo<i>.</i></span>
         </div>
         <div className="cmp-top__actions">
+          {/* how much Hollo suggests on its own: a setting for the whole chat, so it lives up here */}
+          <SuggestLevelButton level={nudges.level} onLevel={nudges.setLevel} onSettings={onSuggestionSettings} />
           <button type="button" className="cmp-ghost cmp-ghost--icon" onClick={onNewChat} title="New conversation" aria-label="New conversation">
             <Plus size={19} strokeWidth={1.7} />
           </button>
@@ -455,7 +457,6 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
               dir="auto"
             />
             {/* Attach a picture: on the phone this offers the camera and the photo library */}
-            {!draft.trim() && <SuggestLevelButton level={nudges.level} onLevel={nudges.setLevel} onSettings={onSuggestionSettings} />}
             <input ref={fileRef} type="file" accept={`image/*,${FILE_ACCEPT}`} multiple hidden
               onChange={(e) => { void addPictures(Array.from(e.target.files || [])); e.target.value = ''; }} />
             <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
