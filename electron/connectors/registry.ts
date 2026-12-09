@@ -30,6 +30,7 @@ import { helpersConnector } from './builtin/helpers';
 import { remindersConnector } from './builtin/reminders';
 import { activityConnector } from './builtin/activity';
 import { memoryConnector } from './builtin/memory';
+import { filesConnector } from './builtin/files';
 import { microsoft365Connector } from './builtin/microsoft365';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
@@ -43,6 +44,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   remindersConnector,
   activityConnector,
   memoryConnector,
+  filesConnector,
   spacesConnector,
   helpersConnector,
   // Official universal plugins (opt-in)

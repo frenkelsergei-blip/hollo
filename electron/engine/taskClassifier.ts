@@ -132,7 +132,17 @@ export function classifyTask(prompt: string): TaskClassification {
     connectorSet.add('weather');
   }
 
+  // The user's own files ("find the PDF from the bank", "איפה שמרתי את החוזה"): the Files tool, never the web
+  if (
+    (/\b(find|where|open|locate|look for|search for|my)\b/i.test(trimmed) && /\b(files?|documents?|docs?|pdfs?|screenshots?|spreadsheets?|presentations?|contract|invoice|receipt|scan(ned)?)\b/i.test(trimmed)) ||
+    /\bon (my|this) (computer|mac|pc|laptop|desktop)\b/i.test(trimmed) ||
+    /(קובץ|קבצים|מסמך|מסמכים|פי ?די ?אף|pdf|צילום מסך|צילומי מסך|קבלה|חשבונית|חוזה|מצגת|טבלת אקסל)/i.test(trimmed) && /(תמצא|מצא|חפש|תחפש|איפה|תפתח|פתח|שמרתי|במחשב|שלי)/.test(trimmed)
+  ) {
+    connectorSet.add('files');
+  }
+
   const isPersonalOnly =
+    connectorSet.has('files') ||
     connectorSet.has('calendar') ||
     connectorSet.has('weather') ||
     connectorSet.has('mac_system') ||
