@@ -59,13 +59,11 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
           '- connector="mac_system", action="create_note", params={"title":"...","body":"..."} — Save a note in Apple Notes.',
           '- connector="mac_system", action="run_shortcut", params={"name":"..."} — Run a macOS Shortcut by name.',
-          '- connector="mac_system", action="find_files", params={"query":"invoice"} — Search files on this computer with Spotlight.',
         ]
       : [
           '- connector="mac_system", action="open_app", params={"appName":"notepad"} — Open an app on this computer by name.',
           '- connector="mac_system", action="open_url", params={"url":"https://www.google.com/travel/flights"} — Open a web page in the browser.',
           '- connector="mac_system", action="set_timer", params={"minutes":10,"label":"Pasta"} — A short countdown ("set a timer for 10 minutes"), up to 12 hours. For a reminder at a clock time or date use reminders.remind_at instead.',
-          '- connector="mac_system", action="find_files", params={"query":"invoice"} — Find files by name in the home folder.',
         ]),
     ...(isMac || process.platform === 'win32'
       ? [

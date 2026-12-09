@@ -29,6 +29,7 @@ const ALIASES: Record<string, string[]> = {
   appName: ['app', 'name'],
   id: ['text', 'name'],
   url: ['link', 'href'],
+  path: ['file', 'filePath', 'filepath'],
 };
 
 const empty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);

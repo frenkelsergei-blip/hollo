@@ -13,6 +13,7 @@ import { dueText, FoundTask, macCompleteTaskScript, macCreateTaskScript, macFind
 import { EventDraft, eventWhen, FoundEvent, macAddEventScript, macCancelEventScript, macFindEventsScript, macMoveEventScript, outlookAddEventScript, outlookCancelEventScript, outlookFindEventsScript, outlookMoveEventScript, pickEvent, readEventParams, readMove, searchWindow } from '../../engine/calendarWrite';
 import { setText } from '../../engine/reminders';
 import { controlYouTubeMusic, playYouTubeMusic } from './youtubeMusic';
+import { filesConnector } from './files';
 import fs from 'fs';
 import path from 'path';
 import { computerName, isMac, isWindows, tailscaleBin } from '../../platform';
@@ -187,7 +188,7 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'create_reminder', permission: 'write', description: 'Add a to-do to Apple Reminders (synced to the iPhone): due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also alerts), list, notes, priority high|medium|low', paramsSchema: { title: 'string', due: 'string?', list: 'string?', notes: 'string?', priority: 'string?' } },
     { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
-    { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name', paramsSchema: { query: 'string' } },
+    { name: 'find_files', permission: 'read', description: 'Find files in your home folder by name or words inside (same as Files → search)', paramsSchema: { query: 'string' } },
     { name: 'clipboard_read', permission: 'read', description: 'Read current text from the clipboard' },
     { name: 'clipboard_write', permission: 'write', description: 'Copy text to the clipboard', paramsSchema: { text: 'string' } },
     { name: 'play_music', permission: 'write', description: 'Find and play a song/artist (YouTube Music, Spotify or Apple Music)', paramsSchema: { query: 'string', service: 'string?' } },
@@ -305,30 +306,8 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     }
   }
   if (action === 'find_files') {
-    const q = String(params.query || '').trim();
-    if (!q || q.length < 2) return { ok: false, summary: 'Provide a filename or search term' };
-    try {
-      const home = os.homedir();
-      let files: string[];
-      if (isMac) {
-        const { stdout } = await execFileAsync('mdfind', ['-onlyin', home, '-name', q], { timeout: 5000 });
-        files = stdout
-          .trim()
-          .split('\n')
-          .map((l) => l.trim())
-          .filter((l) => l && !l.includes('/Library/') && !l.includes('/node_modules/'))
-          .slice(0, 12);
-      } else {
-        files = await walkForName(home, q, 12);
-      }
-      return {
-        ok: true,
-        summary: files.length ? `Found ${files.length} file(s) matching “${q}”` : `No files found matching “${q}”`,
-        data: files,
-      };
-    } catch (err) {
-      return { ok: false, summary: 'File search failed', error: err instanceof Error ? err.message : String(err) };
-    }
+    // Kept for automations made before the Files tool: same search (name or words inside)
+    return filesConnector.execute('search', params, {});
   }
   if (action === 'clipboard_read') {
     const text = clipboard.readText().slice(0, 2000);
@@ -344,31 +323,6 @@ async function execute(action: string, params: Record<string, unknown>, config: 
 }
 
 /** File search where there is no Spotlight: a bounded walk of the home folder (skips app data and code deps) */
-async function walkForName(root: string, query: string, limit: number): Promise<string[]> {
-  const needle = query.toLowerCase();
-  const skip = new Set(['node_modules', 'AppData', 'Library', '.git', '.cache', '.npm', '.Trash', '$Recycle.Bin']);
-  const found: string[] = [];
-  const deadline = Date.now() + 4000;
-  const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
-  while (queue.length && found.length < limit && Date.now() < deadline) {
-    const { dir, depth } = queue.shift()!;
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      if (e.name.startsWith('.') || skip.has(e.name)) continue;
-      const full = path.join(dir, e.name);
-      if (e.name.toLowerCase().includes(needle)) found.push(full);
-      if (found.length >= limit) break;
-      if (e.isDirectory() && depth < 5) queue.push({ dir: full, depth: depth + 1 });
-    }
-  }
-  return found;
-}
-
 // ---------- Music & media ----------
 
 /** Quote a value for use inside an AppleScript string literal. */
