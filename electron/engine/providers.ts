@@ -66,7 +66,7 @@ export async function resolveLiveLmStudio(
 
 /** Non-chat models LM Studio may list (embeddings, tiny audio models, etc.) */
 const LMSTUDIO_NON_CHAT = /embed|whisper|tts|phonon|\b\d{1,3}m\b/i;
-const LMSTUDIO_CHAT_PREFERENCE = [/gemma-4/i, /gemma-3/i, /qwen3\.5/i, /qwen3(?!-vl)/i, /llama/i, /mistral/i];
+const LMSTUDIO_CHAT_PREFERENCE = [/gpt-oss/i, /gemma-4/i, /gemma-3/i, /qwen3\.5/i, /qwen3(?!-vl)/i, /llama/i, /mistral/i];
 
 function pickLmStudioModel(requested: string, available: string[]): string {
   if (requested && available.includes(requested)) return requested;
@@ -84,10 +84,79 @@ function pickLmStudioModel(requested: string, available: string[]): string {
 
 /** Remove <think>…</think> blocks some local reasoning models leak into content. */
 export function stripThinking(text: string): string {
-  return text
+  return harmonyToActions(text)
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/^[\s\S]*?<\/think>/i, '')
     .trim();
+}
+
+/** The first JSON object at `start`, or null (strings and nested braces are respected) */
+function jsonObjectAt(text: string, start: number): { json: string; end: number } | null {
+  if (text[start] !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return { json: text.slice(start, i + 1), end: i + 1 };
+  }
+  return null;
+}
+
+/**
+ * gpt-oss writes its tool calls in its own "harmony" form, and LM Studio passes them through as
+ * text when no tools were declared:
+ *   <|channel|>commentary to=memory.search <|constrain|>json<|message|>{"query":"my work"}
+ *   <|channel|>commentary to=ORION_ACTION <|constrain|>json<|message|>{"connector":…,"action":…,"params":…}
+ * In a Dec 2026 test it picked the right tool for most everyday requests this way, and Hollo
+ * saw none of them. Turn each into the [[ORION_ACTION:…]] tag Hollo reads, and drop the other
+ * harmony markers (an analysis channel, <|end|>…) so they never reach the chat.
+ */
+export function harmonyToActions(text: string): string {
+  if (!text.includes('<|')) return text;
+  const head = /<\|start\|>[^<]*|<\|channel\|>\s*(\w+)([^<]*?)(?:<\|constrain\|>\s*\w*\s*)?<\|message\|>\s*/g;
+  let out = '';
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  while ((m = head.exec(text))) {
+    out += text.slice(cursor, m.index);
+    cursor = m.index + m[0].length;
+    if (!m[1]) continue; // <|start|>assistant
+    const channel = m[1].toLowerCase();
+    const recipient = /\bto=([^\s<]+)/.exec(m[2] || '')?.[1] || '';
+    const named = /\baction=([\w.:-]+)/.exec(m[2] || '')?.[1] || '';
+    const body = jsonObjectAt(text, cursor);
+    if (recipient && body) {
+      let call: { connector?: unknown; action?: unknown; params?: unknown } | null = null;
+      try {
+        const parsed = JSON.parse(body.json) as Record<string, unknown>;
+        const target = (named.includes('.') ? named : recipient).replace(/^functions\./, '');
+        if (parsed.connector && parsed.action) call = parsed;
+        else if (target.includes('.') && !/^orion_action$/i.test(target)) {
+          const dot = target.indexOf('.');
+          call = { connector: target.slice(0, dot), action: target.slice(dot + 1), params: parsed };
+        }
+      } catch {
+        // not JSON after all: leave the text as it is
+      }
+      if (call) {
+        out += `[[ORION_ACTION:${JSON.stringify({ connector: call.connector, action: call.action, params: call.params || {} })}]]`;
+        cursor = body.end;
+        continue;
+      }
+    }
+    if (channel === 'analysis') {
+      // Its private reasoning: skip up to the next marker
+      const next = text.indexOf('<|', cursor);
+      cursor = next < 0 ? text.length : next;
+    }
+  }
+  out += text.slice(cursor);
+  return out.replace(/<\|(?:end|return|call|start|channel|message|constrain)\|>/g, '');
 }
 
 async function probeLmStudio(

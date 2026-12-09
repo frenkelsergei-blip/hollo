@@ -74,7 +74,7 @@ app.whenReady().then(async () => {
       const g = text.startsWith('ERROR') ? { ok: false, why: text.slice(0, 120) } : grade(c, actions);
       if (g.ok) pass += 1;
       const got = actions.map((a) => `${a.connector}.${a.action} ${JSON.stringify(a.params || {})}`).join(' | ') || '(no tool)';
-      rows.push({ model: model.id, n: c.n, say: c.say, ok: g.ok, why: g.why, got, secs: Math.round((Date.now() - t) / 100) / 10 });
+      rows.push({ text: text.slice(0, 600), model: model.id, n: c.n, say: c.say, ok: g.ok, why: g.why, got, secs: Math.round((Date.now() - t) / 100) / 10 });
       console.log(`${g.ok ? 'PASS' : 'FAIL'} ${String(c.n).padStart(2)} ${c.say}\n        ${got.slice(0, 220)}${g.ok ? '' : `\n        → ${g.why}; expected ${c.expect.join(' or ') || 'no tool'}`}`);
     }
     console.log(`RESULT ${model.id}: ${pass}/${picked.length}`);

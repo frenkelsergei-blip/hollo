@@ -17,7 +17,7 @@
     "start": "npm run build && electron .",
     "test:tab-bar": "node --test scripts/test-tab-bar.cjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs",
+    "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs scripts/test-harmony.cjs",
     "test:meetings": "npm run build:electron && node --test scripts/test-meetings.cjs",
     "test:voice": "npm run build:electron && node --test scripts/test-local-voice.cjs scripts/test-speech-stream.cjs scripts/test-speak-times.cjs",
     "test:help": "npm run build:electron && node --test scripts/test-help-center.cjs scripts/test-plugin-sites.cjs scripts/test-spaces.cjs",
