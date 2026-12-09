@@ -149,7 +149,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const eyebrow = jewishOn ? hebrewMonths(range.from, range.to) : 'Your calendar';
 
   const openEntry = (e: CalendarEntry) => {
-    const own = cal?.events.find((x) => x.id === e.id);
+    const own = e.editable ? cal?.events.find((x) => x.id === e.id) : undefined;
     setDialog(own ? { kind: 'event', event: own } : { kind: 'entry', entry: e });
   };
 
@@ -241,14 +241,14 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     </div>
   );
 
-  const groups: Array<{ label: string; kinds: CalendarDef['kind'][] }> = [
-    { label: 'Mine', kinds: ['hollo'] },
+  const groups: Array<{ label: string; kinds: CalendarDef['kind'][]; owned?: boolean }> = [
+    { label: 'Mine', kinds: ['hollo'], owned: false },
     { label: 'Connected', kinds: ['account'] },
-    { label: 'From apps', kinds: ['app'] },
+    { label: 'From apps', kinds: ['app', 'hollo'], owned: true },
   ];
   const sideRow = (c: CalendarDef) => {
     const copy = c.copyTo ? calById.get(c.copyTo)?.name || c.copyTo : null;
-    const sub = c.kind === 'hollo' ? (copy ? `Copies to ${copy}` : 'Only in Hollo') : c.kind === 'account' ? (data?.problems[c.id] ? 'Couldn’t read it just now' : 'Read from the account') : 'Kept up to date by the app';
+    const sub = c.owner ? (copy ? `Kept by the app · copies to ${copy}` : 'Kept up to date by the app') : c.kind === 'hollo' ? (copy ? `Copies to ${copy}` : 'Only in Hollo') : c.kind === 'account' ? (data?.problems[c.id] ? 'Couldn’t read it just now' : 'Read from the account') : 'Kept up to date by the app';
     return (
       <div key={c.id} className="hcal-cal" data-off={c.shown ? undefined : ''}>
         <button type="button" className="hcal-check" style={{ ['--c' as string]: c.color }} aria-pressed={c.shown} onClick={() => toggleCalendar(c.id)} aria-label={`${c.shown ? 'Hide' : 'Show'} ${c.name}`} />
@@ -267,7 +267,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     <aside className="hcal-side">
       {nowCard('side')}
       {groups.map((g) => {
-        const list = cal.calendars.filter((c) => g.kinds.includes(c.kind));
+        const list = cal.calendars.filter((c) => g.kinds.includes(c.kind) && (g.owned === undefined || (g.owned ? c.kind === 'app' || Boolean(c.owner) : !c.owner)));
         if (!list.length) return null;
         return <div key={g.label} className="hcal-group"><h5>{g.label}</h5>{list.map(sideRow)}</div>;
       })}
@@ -366,7 +366,7 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
 );
 
 const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: string; onClose: () => void; onNotice: (s: string) => void }> = ({ cal, event, date, onClose, onNotice }) => {
-  const own = cal.calendars.filter((c) => c.kind === 'hollo');
+  const own = cal.calendars.filter((c) => c.kind === 'hollo' && !c.owner);
   const s = event ? new Date(event.start) : null;
   const e = event ? new Date(event.allDay ? event.end - 1 : event.end) : null;
   const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -552,8 +552,9 @@ const CalendarDialog: React.FC<{ cal: CalendarState; def?: CalendarDef; writable
   return (
     <Sheet title={def ? def.name : 'Add a calendar'} onClose={onClose}>
       <div className="hcal-form">
+        {def?.owner && <p className="hcal-muted">An app keeps this calendar up to date. You choose its colour, whether it shows, and where it is copied.</p>}
         {!def && <p className="hcal-muted">A calendar of your own in Hollo, like Work or Family. To read an account (Google, Microsoft 365, this computer’s calendar), connect it in Connections; it shows here on its own.</p>}
-        <input className="hcal-input" autoFocus placeholder="Name" value={name} dir={rtl(name)} onChange={(x) => setName(x.target.value)} />
+        <input className="hcal-input" autoFocus placeholder="Name" value={name} dir={rtl(name)} disabled={Boolean(def?.owner)} onChange={(x) => setName(x.target.value)} />
         <div className="hcal-colors">{COLORS.map((c) => <button key={c} type="button" aria-pressed={c === color} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />)}</div>
         <label>Also copy to
           <select className="hcal-input" value={copyTo} onChange={(x) => setCopyTo(x.target.value)}>

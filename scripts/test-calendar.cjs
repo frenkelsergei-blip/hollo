@@ -97,3 +97,50 @@ test('holidays are guessed from the computer before you choose', () => {
   assert.equal(il.holidays.traditions.jewish?.on, true);
   assert.equal(il.holidays.traditions.jewish?.variant, 'israel');
 });
+
+test('an app keeps its own calendar: added, moved and dropped games', () => {
+  const read = C.readAppEvents([
+    { id: 'g1', title: 'Blazers vs Lakers', start: '2026-12-12T03:00:00Z', durationMinutes: 150 },
+    { id: 'g2', title: 'Blazers @ Suns', start: '2026-12-14 19:30' },
+    { id: 'g2', title: 'duplicate id', start: '2026-12-15' },
+    { id: 'g3', title: 'Holiday tournament', start: '2026-12-26', end: '2026-12-27' },
+  ]);
+  assert.equal(read.events.length, 3);
+  assert.equal(read.events[0].end - read.events[0].start, 150 * 60_000);
+  assert.equal(read.events[2].allDay, true);
+  assert.equal(read.events[2].end - read.events[2].start >= 2 * 86_400_000 - 3_600_000, true);
+  assert.match(C.readAppEvents([{ title: 'no id', start: '2026-12-12' }]).error, /id/);
+  assert.match(C.readAppEvents('nope').error, /list/);
+
+  let cal = C.defaultCalendarState('en');
+  const first = C.applyAppEvents(cal, 'my-teams', 'Blazers games', read.events, 1000);
+  assert.equal(first.added.length, 3);
+  assert.equal(first.calendarId, 'own:my-teams:blazers-games');
+  const def = first.cal.calendars.find((c) => c.id === first.calendarId);
+  assert.equal(def.owner, 'my-teams');
+  cal = C.cleanCalendarState(first.cal);
+  assert.equal(cal.calendars.find((c) => c.id === first.calendarId).owner, 'my-teams');
+
+  // g1 moved, g2 dropped, g4 new, g3 the same
+  const next = C.readAppEvents([
+    { id: 'g1', title: 'Blazers vs Lakers', start: '2026-12-12T04:00:00Z', durationMinutes: 150 },
+    { id: 'g3', title: 'Holiday tournament', start: '2026-12-26', end: '2026-12-27' },
+    { id: 'g4', title: 'Blazers vs Jazz', start: '2026-12-20T03:00:00Z' },
+  ]).events;
+  const second = C.applyAppEvents(cal, 'my-teams', 'Blazers games', next, 2000);
+  assert.deepEqual([second.added.length, second.changed.length, second.removed.length], [1, 1, 1]);
+  assert.equal(second.removed[0].ext, 'g2');
+  assert.equal(second.changed[0][1].id, second.changed[0][0].id);
+  assert.equal(second.cal.events.filter((e) => e.calendarId === first.calendarId).length, 3);
+
+  // Its events are shown read-only, and it can't become where new events go
+  const day = new Date('2026-12-20T00:00:00').getTime();
+  const entries = C.holloEntries(second.cal, day - 86_400_000, day + 2 * 86_400_000);
+  assert.equal(entries.find((e) => e.title === 'Blazers vs Jazz').editable, false);
+  assert.equal(C.cleanCalendarState({ ...second.cal, defaultCalendar: first.calendarId }).defaultCalendar, C.MINE);
+
+  // At most five calendars per app
+  let many = C.defaultCalendarState('en');
+  for (let i = 0; i < 5; i++) many = C.applyAppEvents(many, 'x', `Cal ${i}`, [], 1).cal;
+  assert.match(C.applyAppEvents(many, 'x', 'Cal 6', [], 1).error, /at most 5/);
+});

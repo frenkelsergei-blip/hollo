@@ -27,6 +27,8 @@ export interface CalendarDef {
   shown: boolean;
   /** Hollo calendars: the account calendar each event is also put in ("acct:google"…) */
   copyTo?: string;
+  /** A Hollo calendar an app keeps up to date (its plugin id): you show, hide or copy it; the app changes its events */
+  owner?: string;
 }
 
 export interface EventCopy { to: string; id: string }
@@ -43,6 +45,8 @@ export interface HolloEvent {
   notes?: string;
   /** Where Hollo copied it (copyTo), with the id the account knows it by */
   copies?: EventCopy[];
+  /** In an app's calendar: the app's own id for it (a game id), so a later update finds it */
+  ext?: string;
   created: number;
   updated: number;
 }
@@ -114,7 +118,7 @@ export function cleanCalendarState(raw: unknown, language = 'en', country?: stri
     const id = str(c?.id, 80);
     if (!id || calendars.some((x) => x.id === id)) continue;
     const kind: CalendarKind = id === HOLIDAYS ? 'holidays' : id.startsWith('acct:') ? 'account' : id.startsWith('app:') ? 'app' : 'hollo';
-    calendars.push({ id, name: str(c.name, 60) || 'Calendar', color: COLOR.test(String(c.color)) ? String(c.color) : PALETTE[calendars.length % PALETTE.length], kind, shown: c.shown !== false, ...(kind === 'hollo' && str(c.copyTo, 40) ? { copyTo: str(c.copyTo, 40) } : {}) });
+    calendars.push({ id, name: str(c.name, 60) || 'Calendar', color: COLOR.test(String(c.color)) ? String(c.color) : PALETTE[calendars.length % PALETTE.length], kind, shown: c.shown !== false, ...(kind === 'hollo' && str(c.copyTo, 40) ? { copyTo: str(c.copyTo, 40) } : {}), ...(kind === 'hollo' && str(c.owner, 60) ? { owner: str(c.owner, 60) } : {}) });
   }
   if (!calendars.some((c) => c.id === MINE)) calendars.unshift(base.calendars[0]);
   if (!calendars.some((c) => c.id === HOLIDAYS)) calendars.push({ ...HOLIDAYS_CAL });
@@ -129,6 +133,7 @@ export function cleanCalendarState(raw: unknown, language = 'en', country?: stri
       ...(str(e.location, 200) ? { location: str(e.location, 200) } : {}),
       ...(typeof e.notes === 'string' && e.notes.trim() ? { notes: e.notes.trim().slice(0, 2000) } : {}),
       ...(Array.isArray(e.copies) ? { copies: e.copies.filter((c) => c && str(c.to, 40) && str(c.id, 400)).map((c) => ({ to: str(c.to, 40), id: str(c.id, 400) })) } : {}),
+      ...(str(e.ext, 120) ? { ext: str(e.ext, 120) } : {}),
       created: Number(e.created) || start, updated: Number(e.updated) || Number(e.created) || start,
     });
   }
@@ -138,7 +143,7 @@ export function cleanCalendarState(raw: unknown, language = 'en', country?: stri
   return {
     calendars, events, holidays,
     holidayNotes: { dayBefore: r.holidayNotes?.dayBefore !== false, onDay: r.holidayNotes?.onDay !== false },
-    defaultCalendar: calendars.some((c) => c.id === r.defaultCalendar && c.kind === 'hollo') ? r.defaultCalendar : MINE,
+    defaultCalendar: calendars.some((c) => c.id === r.defaultCalendar && c.kind === 'hollo' && !c.owner) ? r.defaultCalendar : MINE,
     ...(r.holidaysChosen ? { holidaysChosen: true } : {}),
     ...(r.copyChosen ? { copyChosen: true } : {}),
   };
@@ -189,6 +194,7 @@ export function newEventId(now = Date.now()): string {
 /** Hollo events that touch from..to (ms), as entries */
 export function holloEntries(cal: CalendarState, from: number, to: number, accountName: (id: string) => string = (id) => ACCOUNT_SOURCES[id]?.name || id): CalendarEntry[] {
   const shown = new Set(cal.calendars.filter((c) => c.shown && c.kind === 'hollo').map((c) => c.id));
+  const owned = new Set(cal.calendars.filter((c) => c.owner).map((c) => c.id));
   return cal.events
     .filter((e) => shown.has(e.calendarId) && e.end > from && e.start < to)
     .sort((a, b) => a.start - b.start)
@@ -200,7 +206,7 @@ export function holloEntries(cal: CalendarState, from: number, to: number, accou
         ...(e.allDay ? {} : { time: localTime(e.start), endTime: localTime(e.end) }),
         ...(endDate !== localDate(e.start) ? { endDate } : {}),
         ...(e.location ? { location: e.location } : {}),
-        editable: true,
+        editable: !owned.has(e.calendarId),
         ...(e.copies?.length ? { copiedTo: e.copies.map((c) => accountName(c.to)) } : {}),
       };
     });
@@ -241,4 +247,86 @@ export function eventLine(e: { title: string; start: number; end: number; allDay
   const day = d.toLocaleDateString(he ? 'he-IL' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const when = e.allDay ? day : `${day}, ${localTime(e.start)}–${localTime(e.end)}`;
   return [e.title, when, calendarName].filter(Boolean).join(' · ');
+}
+
+// ---------- Calendars apps keep (plugin capability "calendar") ----------
+
+export const MAX_APP_EVENTS = 400;
+export const MAX_APP_CALENDARS = 5;
+
+export interface AppEventInput { ext: string; title: string; start: number; end: number; allDay: boolean; location?: string; notes?: string }
+
+/**
+ * The events an app sends for its calendar, checked: each needs its own id (to find it again), a
+ * title and a start ("2026-12-12T03:00:00Z", a local "2026-12-12 19:30", a day "2026-12-12", or ms).
+ * No end: an hour (two for a game-length "durationMinutes" the app gives). At most 400.
+ */
+export function readAppEvents(raw: unknown): { events: AppEventInput[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: 'events must be a list.' };
+  if (raw.length > MAX_APP_EVENTS) return { error: `At most ${MAX_APP_EVENTS} events in one calendar.` };
+  const out: AppEventInput[] = [];
+  const seen = new Set<string>();
+  const when = (v: unknown): { t: number; day: boolean } | null => {
+    if (typeof v === 'number' && Number.isFinite(v)) return { t: v, day: false };
+    const x = String(v ?? '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return { t: new Date(`${x}T00:00:00`).getTime(), day: true };
+    const local = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})$/.exec(x);
+    const t = local ? new Date(`${local[1]}T${local[2].padStart(2, '0')}:${local[3]}:00`).getTime() : Date.parse(x);
+    return Number.isNaN(t) ? null : { t, day: false };
+  };
+  for (const [i, e] of raw.entries()) {
+    if (!e || typeof e !== 'object') return { error: `Event ${i + 1} is not an object.` };
+    const r = e as Record<string, unknown>;
+    const ext = str(r.id ?? r.ext, 120);
+    const title = str(r.title, 200);
+    const s = when(r.start);
+    if (!ext || !title || !s) return { error: `Event ${i + 1} needs an id, a title and a start.` };
+    if (seen.has(ext)) continue;
+    seen.add(ext);
+    const allDay = r.allDay === true || s.day;
+    const endGiven = r.end !== undefined ? when(r.end) : null;
+    const mins = Number(r.durationMinutes) > 0 ? Math.min(Number(r.durationMinutes), 7 * 24 * 60) : 60;
+    let end = allDay ? (endGiven ? endGiven.t + (endGiven.day ? 86_400_000 : 0) : s.t + 86_400_000) : endGiven ? endGiven.t : s.t + mins * 60_000;
+    if (!(end > s.t)) end = s.t + (allDay ? 86_400_000 : 3_600_000);
+    out.push({ ext, title, start: s.t, end, allDay, ...(str(r.location, 200) ? { location: str(r.location, 200) } : {}), ...(typeof r.notes === 'string' && r.notes.trim() ? { notes: r.notes.trim().slice(0, 2000) } : {}) });
+  }
+  return { events: out };
+}
+
+/** An app's calendar id from its plugin id and the calendar's name ("my-teams" + "Blazers games") */
+export function appCalendarId(pluginId: string, name: string): string {
+  const slug = name.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'events';
+  return `own:${pluginId}:${slug}`;
+}
+
+/**
+ * Puts an app's events in its calendar (made if new): new ones are added, changed ones updated,
+ * ones it no longer sends removed. Returns the calendar and what changed, for the copies.
+ */
+export function applyAppEvents(cal: CalendarState, owner: string, name: string, events: AppEventInput[], now = Date.now(), color?: string):
+  { cal: CalendarState; calendarId: string; added: HolloEvent[]; changed: Array<[HolloEvent, HolloEvent]>; removed: HolloEvent[] } | { error: string } {
+  const id = appCalendarId(owner, name);
+  let calendars = cal.calendars;
+  if (!calendars.some((c) => c.id === id)) {
+    if (calendars.filter((c) => c.owner === owner).length >= MAX_APP_CALENDARS) return { error: `An app can keep at most ${MAX_APP_CALENDARS} calendars.` };
+    calendars = [...calendars, { id, name: str(name, 60) || 'Events', color: color && COLOR.test(color) ? color : PALETTE[calendars.length % PALETTE.length], kind: 'hollo', shown: true, owner }];
+  }
+  const before = new Map(cal.events.filter((e) => e.calendarId === id && e.ext).map((e) => [e.ext!, e]));
+  const added: HolloEvent[] = [], changed: Array<[HolloEvent, HolloEvent]> = [], kept: HolloEvent[] = [];
+  for (const [i, e] of events.entries()) {
+    const had = before.get(e.ext);
+    if (!had) {
+      const ev: HolloEvent = { id: `ev-${now.toString(36)}${i.toString(36)}${Math.random().toString(36).slice(2, 5)}`, calendarId: id, ext: e.ext, title: e.title, start: e.start, end: e.end, allDay: e.allDay, ...(e.location ? { location: e.location } : {}), ...(e.notes ? { notes: e.notes } : {}), created: now, updated: now };
+      added.push(ev);
+      continue;
+    }
+    before.delete(e.ext);
+    const same = had.title === e.title && had.start === e.start && had.end === e.end && had.allDay === e.allDay && (had.location || '') === (e.location || '') && (had.notes || '') === (e.notes || '');
+    if (same) { kept.push(had); continue; }
+    const next: HolloEvent = { ...had, title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, notes: e.notes, updated: now };
+    changed.push([had, next]);
+  }
+  const removed = [...before.values()];
+  const others = cal.events.filter((e) => e.calendarId !== id || !e.ext);
+  return { cal: { ...cal, calendars, events: [...others, ...kept, ...changed.map(([, n]) => n), ...added] }, calendarId: id, added, changed, removed };
 }

@@ -7,7 +7,8 @@
  * for a Space, `hollo.data.list/add/update/remove` on its own records (engine/pluginRecords.ts)
  * with `hollo.onChange(fn)`, called when they change from chat or another device. If its plugin.json
  * names them ("capabilities"), `hollo.notify(title, body)` and `hollo.remind({text, at, repeat…})`,
- * `hollo.reminders.list()` / `.cancel(id)` for its own reminders (engine/pluginCapabilities.ts),
+ * `hollo.reminders.list()` / `.cancel(id)` for its own reminders, `hollo.calendar.set(name, events)` /
+ * `.list()` / `.remove(name)` for calendars of its own in the Hollo calendar (engine/pluginCapabilities.ts),
  * `hollo.image(url)`: a picture from one of the sites in its http.images, as a data: URL.
  * Hollo's design kit comes in first (pluginScreenKit.ts: fonts, --hollo-* colours for day and
  * night, ready classes), so the page looks like Hollo; the page's own styles come after it.

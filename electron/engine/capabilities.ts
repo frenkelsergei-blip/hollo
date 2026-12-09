@@ -148,6 +148,7 @@ const ACTION_PERMISSIONS: Record<string, string> = {
   'google_workspace.delete_event': 'calendar.write',
   'calendar.list_events': 'calendar.read',
   'calendar.add_event': 'calendar.write',
+  'calendar.add_events': 'calendar.write',
   'calendar.move_event': 'calendar.write',
   'calendar.cancel_event': 'calendar.write',
   'mac_system.create_note': 'tasks.write',
