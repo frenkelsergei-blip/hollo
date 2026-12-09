@@ -414,9 +414,10 @@ export function unusedApps(apps: AppInfo[], days: number, now = Date.now()): App
 
 /** An app Hollo may move to the Trash: a .app in /Applications or ~/Applications, never Apple's own */
 export function macAppPathOk(p: string, home = os.homedir()): boolean {
-  const real = path.resolve(p);
+  // Mac paths: posix rules whatever system runs the check (tests run on Windows too)
+  const real = path.posix.resolve(p);
   if (!real.endsWith('.app')) return false;
-  const inApps = real.startsWith('/Applications/') || real.startsWith(path.join(home, 'Applications') + path.sep);
+  const inApps = real.startsWith('/Applications/') || real.startsWith(path.posix.join(home, 'Applications') + '/');
   if (!inApps) return false;
   return !/^\/Applications\/(Safari|Mail|Calendar|Contacts|FaceTime|Messages|Maps|Notes|Photos|Reminders|Music|TV|Podcasts|News|Stocks|Home|Books|App Store|System Settings|System Preferences|Utilities\/[^/]+)\.app$/i.test(real);
 }
