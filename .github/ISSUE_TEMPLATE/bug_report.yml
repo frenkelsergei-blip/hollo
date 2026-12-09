@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in Hollo doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please leave out personal data (names, messages, keys).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Ask …
+        3. See …
+  - type: input
+    id: version
+    attributes:
+      label: Hollo version
+      description: Settings → About & updates
+      placeholder: "1.2.10"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [macOS, Windows, Linux, Phone (through the computer)]
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Which model answered, if it matters (for example LM Studio with Qwen, or Claude).

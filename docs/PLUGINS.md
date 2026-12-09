@@ -301,7 +301,7 @@ An extension can bring, among others:
 | Field | What it does |
 |---|---|
 | `connectors` | Connectors with their own actions, health check and settings (see `electron/connectors/types.ts`) |
-| `plugins` | Plugin manifests, so its features appear in Settings → Plugins and hide when off |
+| `plugins` | Plugin manifests, so its features appear in More → Apps and hide when off |
 | `connectorDefaults`, `stateDefaults` | First-run settings and extra saved state |
 | `classifierRules` | Words that route a request to one of its connectors |
 | `myDay` | Your day (events and open tasks), used by the morning brief, routines and the Today card |
@@ -376,7 +376,7 @@ app's `src/` files to `window.__holloHost.modules[name]`.
 
 Each plugin has two states, and both must be true for it to appear:
 
-- **Enabled**: your choice in Settings → Plugins (the default comes from the manifest).
+- **Enabled**: your choice in More → Apps, from the ··· menu on its tile (the default comes from the manifest).
 - **Available**: what it needs is connected (`requires`: any one connector or message source),
   and it supports this operating system (`platforms`, for example `["darwin"]`).
 

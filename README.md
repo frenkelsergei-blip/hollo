@@ -9,7 +9,9 @@ Talk to it, let it learn what matters to you, and extend it with plugins.
 
 macOS · Windows · your phone, privately over your own network
 
-[User guide](docs/USER_GUIDE.md) · [Writing plugins](docs/PLUGINS.md) · [Website](https://frenkelsergei-blip.github.io/hollo/)
+**[Download for Mac](https://github.com/frenkelsergei-blip/hollo/releases/latest) · [Download for Windows](https://github.com/frenkelsergei-blip/hollo/releases/latest)**
+
+[User guide](docs/USER_GUIDE.md) · [Writing plugins](docs/PLUGINS.md) · [Contributing](CONTRIBUTING.md) · [Website](https://frenkelsergei-blip.github.io/hollo/)
 
 <br>
 
@@ -41,7 +43,9 @@ connected stays out of sight.
 | **A companion, not a window full of tabs** | The chat is always there. Today, Discover, Routines and everything else open beside it as a panel (or a sheet on the phone), and the companion comments on what is shown. Make the panel wide or full screen when you need room; the chat folds into a rail. |
 | **One calendar, with holidays** | Your own events in Hollo, copied to Google, Microsoft 365 or your computer's calendar if you like, next to every connected calendar and app. Holidays of the traditions you pick (Jewish, Christian, Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and more), worked out offline in English and Hebrew, each with its own icon, and a word in chat the day before. |
 | **Pictures and files in chat** | Attach, paste or drop a picture, PDF, Excel, Word or CSV file and ask about it. Read by a model on your computer first, the cloud only when none can. |
-| **Helpers, Routines and Watches** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. Routines run on a schedule; Watches stay quiet until something happens, then tell you once. |
+| **Helpers, reminders and routines** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. A watch ("tell me when…") stays quiet until something happens, then tells you once. Reminders and routines run on a schedule. |
+| **Inbox** | Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved to a folder chat by chat. Read on your computer by local models only. |
+| **One calendar** | Hollo's own calendar plus your accounts (Google, Microsoft 365, this computer's calendar) and your apps, in one place. Add events by asking, and copy them to an account if you like. Holidays for the traditions you pick, worked out on your computer, in English and Hebrew. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
 | **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
@@ -51,7 +55,8 @@ connected stays out of sight.
 | **On your phone** | Hollo serves its own interface to your phone over Wi-Fi or [Tailscale](https://tailscale.com), paired with a PIN. Nothing is opened to the internet. |
 | **Apps** | Inbox (your WhatsApp and Telegram in one place: who is waiting for your reply, and the files people sent you), Projects and coding jobs (hand a task to Claude Code or Codex on a new branch), Meetings (record a meeting or call, transcribe it locally with Whisper, get notes and action items), Computer apps, a Gallery of free apps to add (Hacker News, Wikipedia, more from the community), plus your own, all in **More → Apps**. **Make an app** asks three questions; the AI on your computer writes simple plugins and a coding agent builds ones with a screen of their own, with a review before anything is installed. |
 | **MCP** | Connect any Model Context Protocol server (stdio or HTTP) and its tools become actions Hollo can use, each with your OK. |
-| **Day and night** | Two palettes, Ember by day and Lantern by night, with adjustable colours. |
+| **Characters you make** | Pick a companion or describe a new one ("a sleepy teal fox with a warm scarf"), then dress it: shirts with your own words or logo, caps, glasses, scarves. Helpers get faces of their own. |
+| **Day, night and weather** | Two palettes, Ember by day and Lantern by night, with adjustable colours. When it rains, snows, blows or bakes outside, a little of it shows around your companion. |
 
 <div align="center">
 <img src="docs/images/themes/ember/phone-home-light.jpg" width="260" alt="Hollo on the phone by day">
@@ -61,7 +66,10 @@ connected stays out of sight.
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org) 20 or newer and git.
+**Install it**: download the latest [Mac DMG or Windows installer](https://github.com/frenkelsergei-blip/hollo/releases/latest)
+(macOS 13 or later on Apple silicon; 64-bit Windows 10 or 11). Hollo updates itself after that.
+
+**Or run it from source**: you need [Node.js](https://nodejs.org) 20 or newer and git.
 
 ```bash
 git clone https://github.com/frenkelsergei-blip/hollo.git
@@ -70,9 +78,10 @@ npm install
 npm start
 ```
 
-On first launch a short setup asks for your name and city, the companion's name and look, the
-apps it may read, plugins, which AI to use and a voice, and lets you try "Hey <name>" on the spot. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model loaded: free,
-private and offline. Cloud keys can be added later in **Settings → AI models**.
+On first launch a six-step setup (about two minutes) asks your name and city and what to call the
+companion, finds a model and asks it a real question to show it works, lets you pick the chats it may
+read, the holidays you keep, and a voice. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model
+loaded: free, private and offline. A cloud key works too, in setup or later in **Settings → AI models**.
 
 | Command | What it does |
 |---|---|
@@ -83,6 +92,10 @@ private and offline. Cloud keys can be added later in **Settings → AI models**
 | `npm run test:coding` | Coding jobs, Telegram line, deep research, watches, helpers, pictures and usage tests |
 | `npm run test:help` | Help center, app sites and records tests |
 | `npm run test:voice` / `npm run test:meetings` / `npm run test:update` | Local voice and wake word, Meetings, and app update tests |
+| `npm run test:characters` / `npm run test:tab-bar` / `npm run test:weather` | Characters, the tab bar, and weather scenes |
+| `npm run typecheck` | TypeScript for the app and the interface |
+
+CI runs the type check, every test and a build on both Windows and macOS for every pull request.
 
 ### Platforms
 
@@ -98,7 +111,7 @@ the operating system and are hidden where they can't work:
 | Updates | Downloads the new DMG for you to drag in (unless the build is signed) | Installs in the background, on quit |
 | Local Whisper speech recognition (MLX) | Apple Silicon | Use a speech server or cloud recognition |
 | Calendar, Reminders, Notes, Contacts, Mail ("Mac apps") | ✓ | – |
-| WhatsApp messages for Needs you (read from WhatsApp Desktop) | ✓ | – (Telegram works) |
+| WhatsApp chats and files for Inbox (read from WhatsApp Desktop) | ✓ | – (Telegram works) |
 | Open apps, timers, file search, system status | ✓ | ✓ |
 
 ## Privacy
@@ -157,8 +170,10 @@ The website is a single static page: on GitHub, turn on Pages for the `main` bra
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run both test commands and `npx tsc --noEmit` before
-opening a pull request, and keep personal data out of fixtures and screenshots.
+Anyone can open an issue or a pull request: fork the repository, make the change on a branch, and
+open a pull request to `main`. Only maintainers merge, and only after the checks pass on Windows and
+macOS and a review. Plugins you made can be shared without changing the app.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains both, and what makes a pull request easy to accept. Security problems go to [SECURITY.md](SECURITY.md), not to an issue.
 
 ## License
 

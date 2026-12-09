@@ -33,11 +33,12 @@ npm install
 npm start
 ```
 
-**From an installer**: download the DMG (macOS) or the Setup .exe (Windows) from
-[Releases](https://github.com/frenkelsergei-blip/hollo/releases). To make one yourself, run
+**From an installer**: download the DMG (macOS 13 or later, Apple silicon) or the Setup .exe
+(64-bit Windows 10 or 11) from [Releases](https://github.com/frenkelsergei-blip/hollo/releases), or
+use the buttons on the [website](https://frenkelsergei-blip.github.io/hollo/#start). To make one yourself, run
 `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
 
-**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → Updates,
+**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → About & updates,
 on the computer only). You can turn automatic updates off, choose **Stable** or **Beta**, press
 **Check now**, and read **What's new** before you update.
 On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
@@ -48,24 +49,24 @@ version fails to start twice in a row, Hollo offers to go back by itself. A copy
 updates with `git pull`, `npm install` and `npm start`.
 
 While Hollo starts, a short loading screen in your palette's colours shows what it is getting
-ready. The first launch then opens a short setup. Your companion stands on the left and reacts to
-your choices; each step is one decision, and **Back** is always there:
+ready. The first launch then opens a short setup of six steps (about two minutes). Your companion
+stands on the left and reacts to your choices, and **Back** is always there:
 
-1. **Welcome**.
-2. **About you**: what to call you and your city (for greetings, weather and anything "near me").
-3. **Name your companion**: the app is always called Hollo, but the character can have any name
-   (the default is Hollo). It understands its name in English and in Hebrew, and the name is also
-   the wake phrase ("Hey" plus the name). Settings → Personality changes it later.
-4. **Pick a character** and dress it. Settings → Character changes it later.
-5. **Connect your apps**: WhatsApp (macOS) or Telegram chats you pick, read on this computer, and
-   notifications. You can change this any time in Settings → Messages privacy.
-6. **Plugins**: turn on the plugins that come with Hollo. Anything you skip can be turned on later.
-7. **Choose how I think**: Balanced, Local first, Local only, Cloud only or Best quality, and your
-   models (next section).
-8. **Find your voice**: the language and a voice, with a preview. On the computer you can also
-   download the natural English voice (Kokoro, see [Voice](#5-voice)) here.
-9. **Hands-free** (computer only): turn on "Hey <name>" and try it right away; the step shows when
-   it heard you.
+1. **Welcome**: what Hollo does and that it runs on this computer.
+2. **About you**: what to call you, what you call the companion (the app is always Hollo, but the
+   character can have any name; it is also the wake phrase, "Hey" plus the name), your city (for
+   greetings, weather and anything "near me"), and how Hollo addresses you in Hebrew.
+3. **Your model**: Hollo checks the models it finds (LM Studio, Ollama) or takes a cloud key, then asks
+   the model a real question and tells you whether it works. Then pick how it chooses between them:
+   Balanced, Local first, Local only, Cloud only or Best quality (next section).
+4. **Your chats**: WhatsApp (macOS) or Telegram chats you pick, read on this computer, and
+   notifications. You can change this any time in Settings → Privacy → Messages privacy.
+5. **Holidays**: the traditions whose holidays show in your calendar (see [Calendar](#7-today-calendar-discover-and-routines)).
+6. **Your voice**: the language and a voice, with a preview.
+
+Everything else (the character and its clothes, "Hey <name>", the natural English voice, plugins)
+waits in Settings and the app until you want it. If a message fails, the chat says why, with a
+**Connect a model** button when no model could answer.
 
 Hollo then stays in the menu bar (macOS) or the system tray (Windows). Closing the window hides it;
 quit from the tray icon. **Cmd+Shift+Space** (macOS) or **Ctrl+Shift+Space** (Windows) opens the
@@ -113,12 +114,14 @@ The chat is always on screen, with your companion beside the input. Everything e
 
 - **Today**: your dashboard.
 - **Discover**: news, videos, posts and podcasts on your topics.
-- **Routines**: Helpers, Routines and Watches, the things that run on their own.
+- **Routines**: what runs on its own, in two places: **Helpers** (with your watches) and
+  **Reminders & routines**.
 - **More**: always the same short list: Apps (every app you have, such as Inbox, Projects,
-  Meetings or the ones you built, and the Gallery), Chats, Memory, Connections, Usage, Help and Settings.
+  Meetings or the ones you built, and the Gallery), Calendar, Chats, Memory, Connections, Usage,
+  This Mac / This PC, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, apps you pin (Apps → ··· → Pin to the tabs) get a tab of their
-own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Features →
+own. The computer shows up to 7 tabs and the phone up to 5, More included; Settings → Privacy → Features →
 **Tabs on top** lowers either number. On the phone a long name is shortened rather than pushed into
 More.
 
@@ -139,7 +142,7 @@ file or a small MCP server. Either way you review it before anything is installe
 
 Press **Everything** (or swipe up on the phone) to open the panel; on the phone, drag the sheet's
 bar to make it taller or close it. The companion notices what you
-open and sometimes has something to say about it. Settings → Features chooses which screens show
+open and sometimes has something to say about it. Settings → Privacy → Features chooses which screens show
 (see [Features and permissions](#features-and-permissions)).
 
 ## 4. Talking to Hollo
@@ -297,7 +300,7 @@ duplicates, links pages and archives what no longer applies.
 
 ## 7. Today, Calendar, Discover and Routines
 
-**Today** is a dashboard of cards: your day (weather, calendar and holidays), For you, Needs you, stocks,
+**Today** is a dashboard of cards: your day (weather, calendar and holidays), For you, Inbox, stocks,
 sports teams, memory, routines and more. Press **Customize** to add, remove, resize and reorder
 cards. The phone keeps its own order.
 
@@ -323,7 +326,16 @@ your profile or by asking ("follow Formula 1"). YouTube channels, X accounts and
 added in Connections → Feeds. Topics are part of Discover itself: follow or drop one there
 (Discover → Follow a topic) or in your profile.
 
-**Routines** run a prompt on a schedule: a morning brief, an evening wrap-up, a check on an X
+**Weather around your companion.** When it rains, snows, blows hard, is very hot or freezing in
+your city right now, a little of it shows around the character by the chat: drops and puddles,
+flakes, a gust of leaves, a warm glow. It plays for a minute, then settles to a few quiet traces.
+Rain and snow come only when it is really falling (Open-Meteo's current weather), not from the
+forecast. Settings → You → Appearance → **Weather** chooses **Moments** (the default), **Always**,
+**Still** or **Off**, and has **Try it** for each scene; the weather line on Today switches it too.
+Reduced motion makes it Still.
+
+**Reminders & routines** (under Routines) holds your reminders and routines. **Routines** run a
+prompt on a schedule: a morning brief, an evening wrap-up, a check on an X
 account. Each routine has a schedule (presets such as "every day at 08:00", or a cron line), the
 sources it may read (calendar, weather, web search, followed media and more) and a preferred model.
 Results arrive as a notice in the app and are kept with the routine's last runs. The morning brief
@@ -334,12 +346,13 @@ flights to Rome drop under $300", "let me know when the new iPhone comes out" or
 …": Hollo turns it into a check (what to search, how often, when it counts as met), runs it on its
 own schedule and alerts you once, in the app and on Telegram if it's connected. A routine reports
 every time it runs; a watch only speaks up when the condition is met. The watch's title and
-condition stay in the language you asked in. See and manage them under Routines → **Watches**, or
-ask "what are you watching?".
+condition stay in the language you asked in. Watches live with your helpers: a watch a helper owns
+is on its card, and the rest are under **Quick watches** on the Helpers page (Routines → Helpers).
+Pause, change or delete them there, or ask "what are you watching?".
 
 **Helpers** are little assistants with a name, a job and a character of their own, that work in the
 background and report to Hollo. Say "make me a helper that hunts cheap flights to Rome" (or open
-Routines → **Helpers**, the first tab, and press New helper): it gets a name ("Zip, the flight hunter"), keeps
+Routines → **Helpers** and press New helper): it gets a name ("Zip, the flight hunter"), keeps
 checking with its own model and web search, and Hollo passes on what it found in the chat. A
 helper can read WhatsApp or Telegram chats you pick instead of the web (read on this computer, by
 local models only), take on a coding job ("Pixel, fix the failing tests in my-app": its own branch,
@@ -367,7 +380,7 @@ has two tabs:
 
 The rest of Hollo is not an app: **Connections** are the accounts and sources Hollo reads from or acts in
 (Google, WhatsApp, email, MCP servers under Advanced), and **Routines** are what runs on its own
-(Routines, Watches and Helpers). An app can use a connection: Meetings uses your calendar.
+(Helpers, with their watches, and Reminders & routines). An app can use a connection: Meetings uses your calendar.
 
 ### My apps
 
@@ -438,7 +451,7 @@ An app whose source isn't connected stays hidden and Settings says what it is wa
 Turning an app off hides it and keeps its data.
 
 **Inbox** reads your chats on this computer with a local model. It only nudges you about
-the people you choose (Settings → Messages privacy), never everyone by default.
+the people you choose (Settings → Privacy → Messages privacy), never everyone by default.
 
 **Coding jobs**: Projects lists the folders in your projects folder and your GitHub repositories
 (through the `gh` tool, if installed). A job runs Claude Code or Codex in a separate copy of the
@@ -587,24 +600,30 @@ your computer is opened to the internet.
 
 ## 12. Settings, section by section
 
-| Section | What is there |
-|---|---|
-| **Profile** | Your name, city, language, teams, stocks and interests; the people and accounts you follow; a portrait of what Hollo knows about you |
-| **Brain & learning** | Learn from conversations, the interview, the Brain and projects folders, the daily tending hour, imports |
-| **Voice** | Speaking voice and provider (with keys and tests), speed, listening engine, speech server, end of speech in calls, interrupting |
-| **Personality** | The assistant's name, style (Companion, Butler, Friendly, Minimal), humour, reply length, what it calls you |
-| **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
-| **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
-| **Character** | Your companion: ready-made and your own characters, then Body, Face, Clothes (shirts in any colour) and Accessories (hats, a baseball cap in any colour, glasses, scarves). The figure stays in view while you change parts. **New** opens the character maker (below) |
-| **Appearance** | Light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
-| **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
-| **Suggestions** | How much Hollo brings up on its own (Off, Only important, Balanced, Lots); every kind by where it comes from (Hollo, each plugin, each helper) with Always / Normal / Less / Never; hours; hold during do not disturb; what Hollo learned, with Undo |
-| **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
-| **Apps** | The apps you have: each on or off, with its icon, Suggest in chat, edit, remove |
-| **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |
-| **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
-| **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
-| **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
+Settings has seven groups. A group with more than one section shows them as a strip on top.
+
+| Group | Section | What is there |
+|---|---|---|
+| **You** | **Profile** | Your name, city, language, teams, stocks and interests; the people and accounts you follow; a portrait of what Hollo knows about you |
+| | **Personality** | The companion's name, style (Companion, Butler, Friendly, Minimal), humour, reply length, what it calls you |
+| | **Character** | Your companion: ready-made and your own characters, then Body, Face, Clothes (shirts in any colour) and Accessories (hats, a baseball cap in any colour, glasses, scarves). The figure stays in view while you change parts. **New** opens the character maker (below) |
+| | **Appearance** | Light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion, weather around the companion |
+| **Brain** | **Brain & learning** | Learn from conversations, the interview, the Brain and projects folders, the daily tending hour, imports |
+| | **Suggestions** | How much Hollo brings up on its own (Off, Only important, Balanced, Lots); every kind by where it comes from (Hollo, each plugin, each helper) with Always / Normal / Less / Never; hours; hold during do not disturb; what Hollo learned, with Undo |
+| **Voice** | **Voice** | Speaking voice and provider (with keys and tests), speed, listening engine, speech server, end of speech in calls, interrupting, "Hey <name>" |
+| **AI models** | **AI models** | Local models (LM Studio, Ollama), cloud keys, command-line tools and their paths |
+| | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
+| **Privacy** | **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
+| | **Messages privacy** | Turning on WhatsApp (macOS) and Telegram, notifications and quiet hours. Which chats Inbox follows, and what it does with their files, is set chat by chat in Inbox → Following. Read by local models only |
+| | **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Devices** | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
+| | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
+| **About & updates** | **About & updates** | This version (also shown under the menu), Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
+
+The apps you have are turned on and off, and their settings opened, from the ··· menu on their tile in
+More → Apps, not from Settings.
+On the phone, AI models, Routing, Messages privacy, This computer and About & updates are changed on the
+computer.
 
 ### Make your own character or something to wear
 
@@ -626,7 +645,7 @@ Windows: nothing you make changes the app, it is saved as a small file in `~/.ho
 
 ### Features and permissions
 
-**Settings → Features** lists everything Hollo has, the core included. Each one is:
+**Settings → Privacy → Features** lists everything Hollo has, the core included. Each one is:
 
 - **On**: it runs and has its screen.
 - **Hidden**: its screen is gone from the tabs and More, but it still works when you ask in chat.
@@ -690,5 +709,5 @@ addresses can't use the microphone in mobile browsers.
 Settings → AI models if Hollo still can't find it. On Windows, tools installed with npm are found
 in `%APPDATA%\npm`.
 
-**A plugin doesn't appear**: Settings → Plugins shows whether it is off, waiting for a source, or
+**A plugin doesn't appear**: More → Apps (the ··· menu on its tile) shows whether it is off, waiting for a source, or
 couldn't be loaded, and why.
