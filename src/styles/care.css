@@ -1,0 +1,38 @@
+/* Computer care (More → This Mac / This PC). Builds on usage.css (.usg-*); companion tokens, day/night.
+   No borders on chosen items, no focus rings. */
+
+.care-disk { border-radius: 22px; padding: 18px 20px; background: var(--usg-tile); display: flex; flex-direction: column; gap: 10px; }
+.care-disk__nums { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.care-disk__free { display: inline-flex; align-items: center; gap: 8px; font-family: var(--cmp-serif); font-size: 32px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.care-meter { height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--cmp-paper-2) 85%, transparent); overflow: hidden; }
+.care-meter i { display: block; height: 100%; border-radius: 999px; background: var(--usg-local); }
+.care-meter i[data-tone='warn'] { background: #c98a2b; }
+.care-meter i[data-tone='full'] { background: var(--cmp-accent); }
+.care-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary, var(--cmp-muted)); }
+
+.care-list { display: flex; flex-direction: column; gap: 2px; }
+.care-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 9px 4px; }
+.care-row + .care-row { border-top: 1px solid var(--border-subtle, var(--cmp-rule)); }
+.care-row__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.care-row__text strong { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.care-row__text .usg-muted { font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.care-row__size { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.care-bar { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 4px; }
+.cmp-app .care-bar__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary, var(--cmp-ink)); text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cmp-app .care-bar__name:hover { color: var(--cmp-accent); }
+.care-bar__track { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--cmp-paper-2) 85%, transparent); overflow: hidden; }
+.care-bar__track i { display: block; height: 100%; border-radius: 999px; background: var(--cmp-accent); opacity: 0.75; }
+
+.cmp-app .care-btn { height: 32px; padding: 0 12px; font-size: 13px; }
+.cmp-app .care-btn[data-asking] { background: var(--cmp-accent); color: #fff; }
+.cmp-app[data-night] .care-btn[data-asking] { color: #1b1210; }
+.care-seg-sm { padding: 3px; }
+.cmp-app .care-seg-sm button { height: 28px; padding: 0 12px; font-size: 12.5px; }
+
+@media (max-width: 560px) {
+  .care-disk__free { font-size: 26px; }
+  .care-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .care-row .care-btn { grid-column: 1 / -1; justify-self: start; }
+  .care-bar { grid-template-columns: minmax(80px, 120px) minmax(0, 1fr) auto; }
+}
