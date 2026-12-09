@@ -63,7 +63,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
 /**
  * Six groups instead of sixteen tabs: the menu lists the groups, and a group with more than one
  * section shows them as a strip on top. Every section keeps its id, so links like settings:models
- * still open the right place. (Plugins stays on its own until the Apps screen replaces it.)
+ * still open the right place. Plugins are managed in More → Apps.
  */
 const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsTab[] }> = [
   { id: 'you', label: 'You', icon: Users, tabs: ['general', 'personality', 'character', 'appearance'] },
@@ -72,7 +72,6 @@ const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsT
   { id: 'models', label: 'AI models', icon: Brain, tabs: ['models', 'routing'] },
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck, tabs: ['permissions', 'private', 'navigation'] },
   { id: 'devices', label: 'Devices', icon: Monitor, tabs: ['phone', 'device', 'updates'] },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, tabs: ['plugins'] },
 ];
 
 /** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
