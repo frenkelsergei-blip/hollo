@@ -5,10 +5,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { AppearanceSettings as Appearance, OrbStatus, HolloAppState } from '../../types/hollo';
-import { Character } from '../Character';
-import { CompanionPicker } from './CompanionPicker';
-import type { CompanionLook } from '../../types/hollo';
+import type { AppearanceSettings as Appearance, HolloAppState } from '../../types/hollo';
 import { matchingPreset } from '../avatar/companion/looks';
 import { Switch } from '../ui';
 import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
@@ -34,12 +31,6 @@ const modeLabel = (m: (typeof MODES)[number]) => (m.id === 'system' && ON_PHONE 
 const DAY_SAMPLE = { bg: '#f7f2e7', block: '#f3c4a8', accent: '#d9603f' };
 const NIGHT_SAMPLE = { bg: '#24201c', block: '#504135', accent: '#f0a28a' };
 
-const PREVIEW_STATUSES: Array<{ id: OrbStatus; label: string }> = [
-  { id: 'idle', label: 'Idle' },
-  { id: 'listening', label: 'Listening' },
-  { id: 'thinking', label: 'Thinking' },
-  { id: 'speaking', label: 'Speaking' },
-];
 
 const DENSITIES: Array<{ id: Appearance['density']; label: string }> = [
   { id: 'compact', label: 'Compact' },
@@ -132,44 +123,12 @@ const RangeRow: React.FC<{
 );
 
 /** Live preview of the companion, with a state switcher and a simulated voice level. */
-const CompanionStage: React.FC<{ companion?: CompanionLook }> = ({ companion }) => {
-  const [status, setStatus] = useState<OrbStatus>('idle');
-  const [level, setLevel] = useState(0);
-
-  useEffect(() => {
-    if (status !== 'listening' && status !== 'speaking') {
-      setLevel(0);
-      return;
-    }
-    let t = 0;
-    const id = window.setInterval(() => {
-      t += 0.08;
-      // syllable-like envelope: a few overlapping sines, clipped at 0
-      const v = Math.max(0, Math.sin(t * 5.3) * 0.5 + Math.sin(t * 2.1 + 1) * 0.35 + Math.sin(t * 11.7) * 0.15);
-      setLevel(Math.min(1, v * (status === 'speaking' ? 1 : 0.75)));
-    }, 80);
-    return () => window.clearInterval(id);
-  }, [status]);
-
-  return (
-    <div className="st-stage">
-      <Character status={status} audioLevel={level} companion={companion} className="st-stage__avatar" />
-      <div className="st-seg st-stage__states" role="radiogroup" aria-label="Preview a state">
-        {PREVIEW_STATUSES.map((p) => (
-          <button key={p.id} type="button" role="radio" aria-checked={status === p.id} onClick={() => setStatus(p.id)}>
-            {p.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
 
 // ---------------------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------------------
 
-export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }) => {
+export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacter?: () => void }> = ({ state, onOpenCharacter }) => {
   const [draft, setDraft] = useState<Appearance>(() => normalizeAppearance(state.appearance));
   const lastLocalEdit = useRef(0);
   const pending = useRef<Partial<Appearance>>({});
@@ -278,15 +237,19 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
         </div>
       </section>
 
-      {/* ---------- Your companion ---------- */}
-      <section className="st-panel">
-        <div className="st-head">
-          <h2>Your companion</h2>
-          {companionName && <span className="st-chip st-chip--rose">{companionName}</span>}
-        </div>
-        <CompanionStage companion={draft.companion} />
-        {draft.companion && <CompanionPicker look={draft.companion} onChange={(look) => update({ companion: look })} />}
-      </section>
+      {/* ---------- Your companion: its own section now (Settings → Character) ---------- */}
+      {onOpenCharacter && (
+        <section className="st-panel">
+          <div className="st-head">
+            <h2>Your companion</h2>
+            {companionName && <span className="st-chip st-chip--rose">{companionName}</span>}
+          </div>
+          <p className="st-desc">Characters, clothes and your own creations have their own page.</p>
+          <button type="button" className="st-btn" onClick={onOpenCharacter}>
+            Open Character
+          </button>
+        </section>
+      )}
 
       {/* ---------- Text & layout ---------- */}
       <section className="st-panel">

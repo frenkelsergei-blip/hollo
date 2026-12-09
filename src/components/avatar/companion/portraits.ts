@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Companion } from './companion';
 import { COMPANION_PRESETS } from './looks';
+import { wearVersion } from './wardrobe';
 
 let cachedPortraits: Record<string, string> | null = null;
 
@@ -61,7 +62,7 @@ const lookCache = new Map<string, string>();
 /** A portrait of any look (a helper's own character), cached by its parts. Empty when WebGL is off. */
 export function getLookPortrait(look: Record<string, string | undefined>, cut?: PortraitCut, night = false): string {
   const clean = Object.fromEntries(Object.entries(look).filter(([k, v]) => k !== 'preset' && typeof v === 'string')) as Record<string, string>;
-  const key = `${cut || 'raw'}:${night ? 'n' : 'd'}:${JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]))}`;
+  const key = `${cut || 'raw'}:${night ? 'n' : 'd'}:${wearVersion()}:${JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]))}`;
   const hit = lookCache.get(key);
   if (hit) return hit;
   const url = renderPortraits({ look: clean }, cut ? { cut, night } : undefined).look || '';

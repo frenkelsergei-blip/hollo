@@ -16,6 +16,7 @@
     "build:site": "vite build --config site/vite.config.ts && node site/build-docs.mjs docs",
     "start": "npm run build && electron .",
     "test:tab-bar": "node --test scripts/test-tab-bar.cjs",
+    "test:characters": "npm run build:electron && node --test scripts/test-characters.cjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs scripts/test-harmony.cjs scripts/test-local-pick.cjs",
     "test:meetings": "npm run build:electron && node --test scripts/test-meetings.cjs",

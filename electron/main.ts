@@ -19,6 +19,8 @@ import { spaceScreenHtml } from './engine/spaceScreen';
 import { PLUGIN_CATALOG, RETIRED_TOPIC_PACKS } from './engine/pluginCatalog';
 import { isPluginIcon } from './engine/pluginIcons';
 import { pluginStorageFile, pluginStorageOp } from './engine/pluginStorage';
+import { deleteLibraryFile, listCharacterLibrary, saveUserCharacter, saveWardrobeItem } from './engine/characters';
+import { cleanCharacter, cleanWardrobeItem, designSystem, parseModelJson, type PartsCatalog } from './engine/characterData';
 import { isPast } from './engine/relevance';
 import { writeTtsSamples } from './voice/ttsSamples';
 import { chatOpenUrl } from './engine/replyRules';
@@ -834,6 +836,33 @@ function registerIpcHandlers(): void {
   const guideSections = (): GuideSection[] =>
     (guideCache ??= [...splitGuide(readGuide('USER_GUIDE.md'), 'user guide'), ...splitGuide(readGuide('PLUGINS.md'), 'plugin guide')]);
   // ---------- Help: the guides, the helper, and plugins built by a coding agent ----------
+  // ---------- Characters and clothes you make (Settings → Character, the character maker) ----------
+  const CHARACTERS_DIR = path.join(APP_HOME, 'characters');
+  handleIpc('orion:characterLibrary', () => listCharacterLibrary(CHARACTERS_DIR, os.homedir()));
+  handleIpc('orion:saveCharacter', (_e, character: unknown) => saveUserCharacter(CHARACTERS_DIR, character));
+  handleIpc('orion:saveWear', (_e, item: unknown) => saveWardrobeItem(CHARACTERS_DIR, item));
+  handleIpc('orion:deleteCharacterItem', (_e, kind: 'character' | 'wear', id: string) => deleteLibraryFile(CHARACTERS_DIR, kind === 'wear' ? 'wear' : 'character', String(id)));
+  handleIpc('orion:openCharactersFolder', async () => {
+    fs.mkdirSync(path.join(CHARACTERS_DIR, 'wardrobe'), { recursive: true });
+    await shell.openPath(CHARACTERS_DIR);
+    return CHARACTERS_DIR;
+  });
+  // Describe it in words: a model picks the parts (a character) or draws the print (something to wear)
+  handleIpc('orion:designCharacter', async (_e, kind: 'character' | 'wear', description: string, parts: PartsCatalog) => {
+    const text = String(description || '').trim().slice(0, 600);
+    if (text.length < 3) return { ok: false, error: 'Describe it in a few words first.' };
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && /^[#a-z0-9:-]{1,40}$/i.test(x)).slice(0, 40) : []);
+    const p = parts && typeof parts === 'object' ? parts : ({} as PartsCatalog);
+    const catalog: PartsCatalog = { shape: list(p.shape), ears: list(p.ears), material: list(p.material), markings: list(p.markings), iris: list(p.iris), head: list(p.head), face: list(p.face), neck: list(p.neck), shirt: list(p.shirt), colors: list(p.colors) };
+    const wear = kind === 'wear';
+    const answer = await quickComplete(getStore().getState(), designSystem(wear ? 'wear' : 'character', catalog), text, 90_000, 'cloud',
+      (t) => Boolean(wear ? cleanWardrobeItem(parseModelJson(t)) : cleanCharacter(parseModelJson(t))), { localTries: 1, internalContext: true });
+    if (!answer) return { ok: false, error: 'No AI model answered. This works best with a cloud model (Claude, ChatGPT or Gemini) in Settings → AI models.' };
+    const json = parseModelJson(answer);
+    const result = wear ? cleanWardrobeItem(json) : cleanCharacter(json);
+    if (!result) return { ok: false, error: 'The model’s answer couldn’t be used. Try again, or describe it a little differently.' };
+    return { ok: true, kind: wear ? 'wear' : 'character', result };
+  });
   handleIpc('orion:helpInfo', () => ({
     platform: process.platform,
     codingAgents: Object.entries(availableTools()).filter(([t, ok]) => ok && t !== 'local').map(([t]) => t),

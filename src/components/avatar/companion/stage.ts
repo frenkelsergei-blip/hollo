@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { CompanionLook, OrbStatus } from '../../../types/hollo';
+import { onWearChange } from './wardrobe';
 import { Companion, RIM, withRim } from './companion';
 import { getSpeechAnalyser } from '../speechTap';
 
@@ -772,6 +773,13 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   io?.observe(host);
   render(0);
   start();
+  // your own shirts and caps arrive from the bridge after the first frame: redraw when they change
+  const offWear = onWearChange(() => {
+    buddy.configure({});
+    lastFit = '';
+    resize();
+    if (!running) render(0);
+  });
 
   return {
     configure(next) {
@@ -797,6 +805,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     },
     dispose() {
       disposed = true;
+      offWear();
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', onPointer);

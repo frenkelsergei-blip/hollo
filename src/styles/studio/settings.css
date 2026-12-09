@@ -824,3 +824,84 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-toggles button[aria-pressed='true'] { color: var(--accent-primary); background: var(--accent-soft, var(--accent-glow)); box-shadow: none; }
 /* Chosen mode: a soft fill, no frame */
 .st-theme[aria-pressed='true'] { box-shadow: none; border-color: transparent; background: var(--accent-soft, var(--accent-glow)); }
+
+/* ---------- Settings → Character: sticky stage, grouped parts, the maker ---------- */
+.st-character { display: grid; gap: 14px; min-width: 0; }
+/* the figure stays in view while you scroll the parts, so every change shows at once */
+.st-character__stick { position: sticky; top: 0; z-index: 4; padding-bottom: 2px; background: var(--bg-app, var(--paper, var(--bg-panel))); }
+.st-charstage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  height: 250px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--stage, var(--pill-bg));
+}
+.st-charstage__avatar { width: min(320px, 100%); height: calc(100% - 46px); margin-top: 4px; }
+.st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; width: max-content; flex-wrap: nowrap; z-index: 1; background: var(--surface, var(--bg-panel)); }
+.st-charstage__states > button { min-height: 28px; padding: 4px 9px; font-size: 0.76rem; }
+.st-charstage__caption { position: absolute; left: 10px; top: 10px; z-index: 1; }
+.st-character__back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px 4px 8px; border: 0; border-radius: 99px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); font-size: 0.8rem; font-weight: 650; cursor: pointer; }
+.st-character__back svg { width: 15px; height: 15px; }
+.st-character__folder { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border: 0; background: none; color: var(--muted, var(--text-muted)); font-size: 0.76rem; cursor: pointer; }
+.st-character__folder svg { width: 14px; height: 14px; }
+
+.st-dress { display: grid; gap: 12px; min-width: 0; }
+.st-dress__tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 3px; border-radius: 12px; background: var(--pill-bg, var(--paper)); width: fit-content; max-width: 100%; }
+.st-dress__tabs::-webkit-scrollbar { display: none; }
+.st-dress__tabs > button { flex: none; min-height: 34px; padding: 5px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted, var(--text-secondary)); font-size: 0.84rem; font-weight: 650; cursor: pointer; }
+.st-dress__tabs > button[aria-selected='true'] { background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); box-shadow: 0 1px 4px #0000000f; }
+.st-dress__label { margin: 4px 0 -4px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted, var(--text-muted)); }
+.st-dress__body { display: grid; gap: 10px; min-width: 0; }
+.st-dress .st-presets { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.st-preset--make .st-preset__art { color: var(--accent-primary); }
+.st-preset--make .st-preset__art svg { width: 28px; height: 28px; }
+.st-dress__make { display: inline-flex; align-items: center; gap: 6px; width: fit-content; margin-top: 4px; min-height: 34px; padding: 4px 12px; border: 0; border-radius: 99px; background: var(--accent-soft, var(--accent-glow)); color: var(--accent-primary); font-size: 0.82rem; font-weight: 650; cursor: pointer; }
+.st-dress__make svg { width: 15px; height: 15px; }
+.st-dot--any { position: relative; display: inline-block; overflow: hidden; background: conic-gradient(#f86c6c, #f8d36c, #6cf89a, #6cc4f8, #a06cf8, #f86c6c); }
+.st-dot--any input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+
+.st-maker { display: grid; gap: 14px; min-width: 0; }
+.st-maker__kind { width: fit-content; }
+.st-maker__ask { width: 100%; min-height: 64px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--accent-soft, var(--accent-glow)); color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.95rem; line-height: 1.45; resize: vertical; outline: none; }
+.st-maker__ideas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.st-maker__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.st-maker__actions--save { margin-top: 16px; }
+.st-maker__hint { display: flex; gap: 7px; align-items: flex-start; margin-top: 10px; font-size: 0.76rem; line-height: 1.45; color: var(--muted, var(--text-muted)); }
+.st-maker__hint svg { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--accent-primary); }
+.st-maker__error { margin-top: 8px; font-size: 0.8rem; color: var(--danger, #c4472d); }
+.st-maker__saved { margin-top: 8px; font-size: 0.8rem; color: var(--on-sage, var(--accent-primary)); }
+.st-maker__fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin: 4px 0 12px; }
+.st-maker__fields label { display: grid; gap: 4px; font-size: 0.74rem; font-weight: 650; color: var(--muted, var(--text-muted)); }
+.st-maker__fields input, .st-print__text { min-height: 36px; padding: 6px 10px; border: 0; border-radius: 9px; background: var(--pill-bg, var(--paper)); color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.88rem; outline: none; }
+
+.st-print { display: grid; gap: 8px; min-width: 0; }
+.st-print__layer { display: grid; gap: 6px; padding: 10px; border-radius: 12px; background: var(--pill-bg, var(--paper)); min-width: 0; }
+.st-print__kind { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted, var(--text-muted)); }
+.st-print__marks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.st-print__marks > button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); cursor: pointer; }
+.st-print__marks > button[aria-pressed='true'] { background: var(--accent-primary); color: var(--accent-on, #fff); }
+.st-print__marks svg { width: 20px; height: 20px; }
+.st-print__emoji { width: 52px; min-height: 32px; border: 0; border-radius: 8px; background: var(--surface, var(--bg-panel)); text-align: center; font-size: 1rem; outline: none; }
+.st-print__pic { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: var(--surface, var(--bg-panel)); }
+.st-print__text { background: var(--surface, var(--bg-panel)); }
+.st-print__tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.st-print__tools > button { min-width: 30px; height: 30px; border: 0; border-radius: 8px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); font-weight: 700; cursor: pointer; display: grid; place-items: center; }
+.st-print__tools > button svg { width: 15px; height: 15px; }
+.st-print__tools input[type='color'] { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.st-print__stripes { display: flex; gap: 6px; flex: 1; }
+.st-print__stripes input[type='color'] { width: 34px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.st-print__add { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 760px) {
+  .st-charstage { height: 200px; }
+  .st-maker__fields { grid-template-columns: 1fr; }
+  .st-dress .st-presets { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+}
+html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own, so Settings → Character's stage can stay in view */
+@media (max-width: 520px) {
+  .st-dress__tabs { width: 100%; justify-content: space-between; }
+  .st-dress__tabs > button { padding: 5px 8px; font-size: 0.78rem; }
+}

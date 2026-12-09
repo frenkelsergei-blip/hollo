@@ -37,6 +37,9 @@ export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delega
 
 export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
+import type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem } from '../../electron/engine/characterData';
+import type { CharacterLibrary } from '../../electron/engine/characters';
+export type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem, CharacterLibrary };
 import type { DndState } from '../../electron/engine/dnd';
 import type { MailInboxState } from '../../electron/engine/mailTriage';
 import type { WorkshopResults } from '../../electron/engine/pluginWorkshop';
@@ -549,6 +552,14 @@ export interface CompanionLook {
   head: string;
   face: string;
   neck: string;
+  /** A shirt: one that comes with Hollo ("hollo-tee") or one of yours ("w:<id>"); "none" or absent for none */
+  shirt?: string;
+  /** The shirt's colour, when you changed it */
+  shirtColor?: string;
+  /** A cap's colour, when you changed it */
+  headColor?: string;
+  /** A cap's size: small and perched on top, or big over the whole top of the head */
+  capFit?: 'small' | 'big';
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */
@@ -1367,6 +1378,14 @@ export interface HolloBridge {
   installExtensionFolder?: () => Promise<{ ok: boolean; text?: string; name?: string; version?: string; error?: string; canceled?: boolean }>;
   relaunchApp?: () => Promise<void>;
   uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string; restart?: boolean }>;
+  /** Characters and clothes you made, kept in <app home>/characters */
+  characterLibrary?: () => Promise<CharacterLibrary>;
+  saveCharacter?: (character: UserCharacter) => Promise<{ ok: boolean; character?: UserCharacter; error?: string }>;
+  saveWear?: (item: WardrobeItem) => Promise<{ ok: boolean; item?: WardrobeItem; error?: string }>;
+  deleteCharacterItem?: (kind: 'character' | 'wear', id: string) => Promise<{ ok: boolean; error?: string }>;
+  openCharactersFolder?: () => Promise<string>;
+  /** Describe a character or something to wear; a model picks the parts or draws the print */
+  designCharacter?: (kind: 'character' | 'wear', description: string, parts: PartsCatalog) => Promise<{ ok: boolean; kind?: 'character' | 'wear'; result?: UserCharacter | WardrobeItem; error?: string }>;
   /** Help: this computer's platform and the coding agents installed */
   helpInfo: () => Promise<{ platform: string; codingAgents: string[]; workshop: string }>;
   /** Help: the helper answers from the guides and what is set up */

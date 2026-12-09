@@ -11,7 +11,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
   'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
   // Look and names
-  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updateSuggestions', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
+  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updateSuggestions', 'characterLibrary', 'saveCharacter', 'saveWear', 'deleteCharacterItem', 'designCharacter', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
   'updateVoice', 'ttsSynthesize', 'ttsSignature', 'ttsTest', 'sttTranscribe', 'sttRestart', 'clearTtsCache',
   // Provider keys: add or replace only, never read (filtered by the server)
@@ -57,7 +57,7 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'installExtensionFile', 'installExtensionFolder', 'relaunchApp', 'uninstallPlugin', 'installBuiltServer',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'openCharactersFolder', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'installExtensionFile', 'installExtensionFolder', 'relaunchApp', 'uninstallPlugin', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
   'meetingsSettings', 'meetingsSummarize', 'meetingsRename', 'meetingsDelete', 'meetingsAddTasks', 'meetingsPickFiles', 'meetingsPickFolder', 'meetingsPendingFiles',
   'meetingsReadFile', 'meetingsSkipFile', 'meetingsShowNote', 'meetingsCaptureStatus', 'meetingsOpenCaptureSettings', 'onMeetingsCommand', 'onMeetingsFiles',

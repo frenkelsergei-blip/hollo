@@ -1125,3 +1125,21 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 /* Fields in the Space maker: a soft fill, no frame and no ring when you type */
 .cmp-app .cmp-plugins .pw :is(textarea, input.orion-input, select.orion-input) { border: 0 !important; outline: none !important; box-shadow: none !important; border-radius: 16px; background: var(--soft) !important; }
 .cmp-app .cmp-plugins .pw :is(textarea, input.orion-input):focus { background: color-mix(in srgb, var(--cmp-ink) 9%, transparent) !important; }
+
+/* Settings → Character (CharacterSettings.tsx): buttons keep their own look inside the companion layout,
+   whose plain `.cmp-app button` reset would otherwise strip them */
+.cmp-app .st-character .st-btn { border: 1px solid var(--rule, var(--border-subtle)); background: var(--surface, var(--bg-panel)); padding: 6px 14px; border-radius: 999px; }
+.cmp-app .st-character .st-btn--primary { border-color: transparent; background: var(--accent-primary); color: var(--accent-on, #fff); }
+.cmp-app .st-character .st-btn--quiet { border-color: transparent; background: transparent; }
+.cmp-app .st-character .st-pill { padding: 6px 13px; border-radius: 999px; }
+.cmp-app .st-character .st-pill:not([aria-pressed='true']) { background: var(--pill-bg, rgba(120, 80, 60, 0.08)); }
+.cmp-app .st-character .st-dot { border: 1px solid #0000001a; }
+.cmp-app .st-character .st-dress__tabs > button[aria-selected='true'] { background: var(--surface, var(--bg-panel)); }
+.cmp-app .st-character .st-dress__make { background: var(--accent-soft, var(--accent-glow)); padding: 4px 14px; border-radius: 999px; }
+.cmp-app .st-character .st-character__back { background: var(--surface, var(--bg-panel)); padding: 4px 12px 4px 8px; border-radius: 999px; }
+.cmp-app .st-character .st-print__marks > button,
+.cmp-app .st-character .st-print__tools > button { background: var(--surface, var(--bg-panel)); border-radius: 8px; }
+.cmp-app .st-character .st-print__marks > button[aria-pressed='true'] { background: var(--accent-primary); color: var(--accent-on, #fff); }
+.cmp-app .st-character .st-preset { background: transparent; }
+.cmp-app[data-night] .st-character .st-pill:not([aria-pressed='true']) { background: rgba(255, 255, 255, 0.07); }
+.cmp-app[data-night] .st-character__stick { background: transparent; }

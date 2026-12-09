@@ -5,6 +5,7 @@
  * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
  */
 import * as THREE from 'three';
+import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
 export const SHAPES = {
@@ -240,6 +241,13 @@ function makePatch(n, material) {
 }
 
 /** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
+/** Length of a lathe profile (rim to top), so a print on it keeps its proportions */
+function profileLength(pts) {
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]);
+  return L;
+}
+
 function sweep(fn, nu, nv, closedU = false, color = null) {
   const pos = [];
   const uv = [];
@@ -289,7 +297,7 @@ const hash = (i) => {
   return s - Math.floor(s);
 };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', shirt: 'none', shirtColor: '', headColor: '' };
 
 export class Companion {
   constructor() {
@@ -450,7 +458,11 @@ export class Companion {
     const armR = Math.max(this.radiusAt(armY), this.radiusAt(Math.max(0.1 * H, armY - 0.18)) * 0.94);
     const armZ = this.shape.armZ || 0.06;
     const jointShade = base.clone().offsetHSL(-0.01, 0.12, -0.2);
-    const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : 0;
+    const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : this.capItem() && this.capIsBig(this.capItem()) ? this.capY0() : 0;
+    const smallCap = this.capItem() && !this.capIsBig(this.capItem());
+    const capPlace = smallCap ? this.smallCapPlace() : null;
+    const billY = capPlace ? capPlace.yF : 0;
+    const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const phi = Math.atan2(x, z);
@@ -496,6 +508,18 @@ export class Companion {
         const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
         c.lerp(jointShade, 0.6 * under * (z > 0 ? 1 : 0.5));
       }
+      if (capRing) {
+        // where the cap sits, the head is in its shade: a soft ring round its edge, deeper in front
+        const d = Math.hypot(x, z - capRing.z);
+        const near = 1 - THREE.MathUtils.smoothstep(d, capRing.r * 0.92, capRing.r * 1.32);
+        const low = THREE.MathUtils.smoothstep(y, capRing.y - 0.16, capRing.y - 0.02);
+        c.lerp(jointShade, 0.55 * near * low);
+      }
+      if (billY) {
+        // a small cap's bill shades the brow just under it
+        const under = THREE.MathUtils.smoothstep(y, billY - 0.15, billY - 0.025) * (1 - THREE.MathUtils.smoothstep(y, billY + 0.03, billY + 0.09));
+        c.lerp(jointShade, 0.85 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.45, 0.95)) * (z > 0 ? 1 : 0));
+      }
       for (const side of [-1, 1]) {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
         c.lerp(jointShade, 0.62 * (1 - THREE.MathUtils.smoothstep(d, 0.03, 0.26)));
@@ -530,7 +554,7 @@ export class Companion {
     for (const grp of [this.acc, this.earGroup, this.limbs, this.feetGroup]) {
       grp.traverse((n) => {
         if (!n.isMesh) return;
-        n.castShadow = true;
+        n.castShadow = !n.userData.noShadow;
         n.receiveShadow = true;
         const mats = Array.isArray(n.material) ? n.material : [n.material];
         for (const m of mats) {
@@ -767,6 +791,499 @@ export class Companion {
     g.add(knot);
     return g;
   }
+  // ---------- clothes (wardrobe.ts): a shirt wraps the body, a cap sits on the head ----------
+  capItem() {
+    const h = this.opts.head;
+    const item = h === 'baseball' || h === 'baseball-big' ? resolveWear('hollo-cap') : h && h.startsWith('w:') ? resolveWear(h) : undefined;
+    return item && item.slot === 'head' ? item : undefined;
+  }
+  /** A cap is small and perched on top unless it's the big one that covers the head. */
+  capIsBig(item) {
+    if (this.opts.capFit) return this.opts.capFit === 'big';
+    return this.opts.head === 'baseball-big' || (this.opts.head !== 'baseball' && item?.fit === 'full');
+  }
+  capY0() {
+    return Math.max(this.faceY + 0.29, 0.7 * this.shape.H);
+  }
+  clothMaterial(map, color, extra = {}) {
+    const c = new THREE.Color(color);
+    const fabric = this.tex.fuzz.clone();
+    fabric.repeat.set(6, 3);
+    fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
+    fabric.needsUpdate = true;
+    return new THREE.MeshPhysicalMaterial({
+      color: map ? '#ffffff' : c, map, roughness: 0.82, sheen: 0.55, sheenRoughness: 0.5,
+      sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.45), bumpMap: fabric, bumpScale: 0.25, side: THREE.DoubleSide, ...extra,
+    });
+  }
+  buildShirt() {
+    const item = resolveWear(this.opts.shirt);
+    if (!item || item.slot !== 'shirt') return;
+    const { H } = this.shape;
+    const jersey = item.style === 'jersey';
+    const color = /^#[0-9a-f]{6}$/i.test(this.opts.shirtColor || '') ? this.opts.shirtColor : item.color;
+    const trim = item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
+    const yTop = this.faceY - 0.34;
+    const yBot = Math.max(0.12 * H, 0.17);
+    const span = yTop - yBot;
+    if (span < 0.2) return;
+    const off = (v) => 0.016 + 0.014 * (1 - v) * (1 - v); // a little looser at the hem
+    // u: round the body (front at u = 0.25, back at 0.75, seam under the right arm); v: hem → collar
+    // a tee's round neck dips a little in front, so it reads as a collar, not a straight rim
+    const vee = Math.min(0.1, span * 0.16);
+    const scoop = (phi) => (jersey ? vee * Math.max(0, 1 - Math.abs(phi) / 0.5) : 0.07 * Math.pow(Math.max(0, Math.cos(phi)), 2));
+    const geo = sweep((u, v, out) => {
+      const phi = u * Math.PI * 2 - Math.PI / 2;
+      this.surface(yBot + (span - scoop(phi)) * v, phi, off(v), out);
+    }, 160, 48);
+
+    // the cloth: colour, hem, piping and the print, on a canvas
+    const W = 2048, Hc = 1024;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = Hc;
+    const x = cv.getContext('2d');
+    const yc = yBot + span * 0.6; // middle of the chest
+    const rc = this.radiusAt(yc) + off(0.6);
+    const sx = W / (Math.PI * 2 * rc), sy = Hc / span;
+    const py = (y) => (1 - (y - yBot) / span) * Hc; // body height → canvas row
+    const armY = (this.shape.arm || 0.45) * H;
+    // fit a print into the room between the collar and the hem, so on a short or round body it
+    // shrinks and keeps its spacing instead of running into the neckline
+    const fitOnce = (layers, cx, collar) => {
+      const box = printBox(layers);
+      const top = yTop - collar - 0.025, bottom = yBot + 0.05 + 0.015;
+      if (!box) return { k: 1, at: { cx, cy: py(yc), sx, sy, cloth: color } };
+      const room = Math.max(0.08, top - bottom);
+      const wide = rc * 1.25; // what you see of the chest from the front
+      const k = Math.min(1.1, room / Math.max(0.01, box.top - box.bottom), wide / Math.max(0.01, box.right - box.left));
+      const mid = Math.min(top - k * box.top, Math.max(bottom - k * box.bottom, (top + bottom) / 2 + 0.01 - (k * (box.top + box.bottom)) / 2));
+      return { k, at: { cx, cy: py(mid), sx: sx * k, sy: sy * k, cloth: color } };
+    };
+    // when a body is too short for the whole print, keep what matters most (the number, else the
+    // logo) big enough to read, rather than shrinking everything to a smudge
+    const fit = (layers, cx, collar) => {
+      const all = fitOnce(layers, cx, collar);
+      if (!layers || layers.length < 2 || all.k >= 0.62) return { layers, at: all.at };
+      const nums = layers.filter((l) => l.type === 'number');
+      const keep = nums.length ? nums : layers.filter((l) => l.type === 'logo');
+      if (!keep.length || keep.length === layers.length) return { layers, at: all.at };
+      const few = fitOnce(keep, cx, collar);
+      return few.k > all.k * 1.3 ? { layers: keep, at: few.at } : { layers, at: all.at };
+    };
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const paint = () => {
+      x.globalCompositeOperation = 'source-over';
+      x.clearRect(0, 0, W, Hc);
+      x.fillStyle = color;
+      x.fillRect(0, 0, W, Hc);
+      // a soft rib at the hem
+      x.fillStyle = new THREE.Color(color).offsetHSL(0, 0, -0.05).getStyle();
+      x.fillRect(0, Hc - 0.05 * sy, W, 0.05 * sy);
+      if (jersey) {
+        // piping down the sides
+        for (const cx of [W * 0.5, 0, W]) x.fillRect(cx - 0.018 * sx, py(armY - 0.1), 0.036 * sx, Hc);
+      }
+      // stripes are the cloth's own pattern: drawn at full size, under the print
+      const stripes = (item.print || []).filter((l) => l.type === 'stripe');
+      if (stripes.length) paintPrint(x, stripes, { cx: W * 0.25, cy: py(yc), sx, sy, cloth: color });
+      const front = fit((item.print || []).filter((l) => l.type !== 'stripe'), W * 0.25, jersey ? vee + 0.025 : 0.07 + 0.02);
+      paintPrint(x, front.layers, front.at, () => {
+        paint();
+        tex.needsUpdate = true;
+      });
+      const back = fit(item.back, W * 0.75, 0.05);
+      paintPrint(x, back.layers, back.at);
+    };
+    paint();
+    tex.needsUpdate = true;
+    const mat = this.clothMaterial(tex, color);
+    const shirt = new THREE.Mesh(geo, mat);
+    shirt.receiveShadow = true;
+    this.acc.add(shirt);
+
+    // a ribbed collar on every shirt: round on a tee, a V in the trim colour on a jersey, so the
+    // shirt has a clean edge against the fur
+    const ribMat = this.clothMaterial(null, jersey ? trim : new THREE.Color(color).offsetHSL(0, 0, -0.04).getStyle());
+    const ring = [];
+    for (let i = 0; i < 160; i++) {
+      const phi = (i / 160) * Math.PI * 2 - Math.PI;
+      ring.push(this.surface(yTop - scoop(phi), phi, off(1) + 0.004));
+    }
+    const collar = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true, 'catmullrom', 0.2), 200, jersey ? 0.024 : 0.02, 10, true), ribMat);
+    collar.castShadow = true;
+    this.acc.add(collar);
+    if (!jersey) {
+      // short sleeves from the shoulder that move with the arms
+      const sleeveMat = this.clothMaterial(null, color);
+      for (const arm of this.arms || []) {
+        const limb = arm.pv.children[0];
+        if (!limb) continue;
+        // from inside the body down to just above the elbow, wider at the opening
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.094, 0.2, 28, 1, true), sleeveMat);
+        sleeve.position.y = 0.1;
+        sleeve.scale.z = 0.82;
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.093, 0.012, 8, 28), ribMat);
+        cuff.rotation.x = Math.PI / 2;
+        cuff.position.y = 0.002;
+        cuff.scale.y = 0.84;
+        sleeve.castShadow = cuff.castShadow = true;
+        limb.add(sleeve, cuff);
+      }
+    }
+  }
+  /** The cap's colour: what the wearer picked, else the item's own */
+  capColor(item) {
+    return /^#[0-9a-f]{6}$/i.test(this.opts.headColor || '') ? this.opts.headColor : item.color;
+  }
+  /** Where a small cap sits, worked out the same way for the cap and for its shadow on the head. */
+  smallCapPlace() {
+    // one cap, the same on every head: a low crown and a good long bill, worn a little forward
+    const { H } = this.shape;
+    const rc = 0.27, hc = rc * 0.76;
+    let yb = H * 0.995;
+    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.78) yb -= 0.003;
+    const tilt = 0.16;
+    const A = 1.25, reach = rc * 1.3, pitch = 0.06, droop = 0.07, thick = 0.016;
+    // the bill, in the cap's own frame (base at y = 0, front = +z)
+    const billPoint = (u, v, out, below = 0) => {
+      const a = (u - 0.5) * 2 * A;
+      const sa = Math.sin(a), ca = Math.cos(a);
+      const ix = rc * 0.995 * sa, iz = rc * 0.995 * ca;
+      const ox = rc * 1.03 * sa, oz = (rc + reach) * ca;
+      const x = ix + (ox - ix) * v, z = iz + (oz - iz) * v;
+      return out.set(x, 0.004 - pitch * (z - iz) - droop * sa * sa * v - below, z);
+    };
+    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
+    const pos = new THREE.Vector3(0, yb, 0.03);
+    // raise the cap just enough that every part of the bill clears the head
+    let raise = 0;
+    const pv = new THREE.Vector3();
+    for (let i = 0; i <= 24; i++)
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+        billPoint(i / 24, v, pv, thick).applyQuaternion(rot).add(pos);
+        raise = Math.max(raise, this.headTopAt(Math.hypot(pv.x, pv.z)) + 0.006 - pv.y);
+      }
+    pos.y += raise;
+    // where the bill's tip is, for its shadow on the brow
+    billPoint(0.5, 1, pv).applyQuaternion(rot).add(pos);
+    return { rc, hc, pos, tilt, rot, A, reach, thick, billPoint, yF: pv.y, tipZ: pv.z };
+  }
+  /** How high the head's surface is at a distance h from its middle (its top half). */
+  headTopAt(h) {
+    const { H } = this.shape;
+    let y = H;
+    while (y > H * 0.4 && this.radiusAt(y) < h) y -= 0.003;
+    return y;
+  }
+  /** Painted crown cloth: twill, panel seams with stitching, and an embroidered print on the front panel. */
+  capCloth(item, color, W, Hc, frontV, fitBox, onLater) {
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = Hc;
+    const x = cv.getContext('2d');
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const dark = new THREE.Color(color).offsetHSL(0, 0, -0.1).getStyle();
+    const light = new THREE.Color(color).offsetHSL(0, 0, 0.12).getStyle();
+    const paint = () => {
+      x.shadowColor = 'transparent';
+      x.fillStyle = color;
+      x.fillRect(0, 0, W, Hc);
+      // twill: fine diagonal ribs
+      x.globalAlpha = 0.07;
+      x.strokeStyle = dark;
+      x.lineWidth = 2;
+      for (let i = -Hc; i < W; i += 7) {
+        x.beginPath();
+        x.moveTo(i, Hc);
+        x.lineTo(i + Hc, 0);
+        x.stroke();
+      }
+      x.globalAlpha = 1;
+      // six panels; the front panel is whole, so the logo never sits on a seam
+      for (let i = 0; i < 6; i++) {
+        const sx0 = ((i + 0.5) / 6) * W;
+        x.strokeStyle = dark;
+        x.lineWidth = 5;
+        x.beginPath();
+        x.moveTo(sx0, 0);
+        x.lineTo(sx0, Hc);
+        x.stroke();
+        x.strokeStyle = light;
+        x.lineWidth = 1.5;
+        x.setLineDash([7, 6]);
+        for (const d of [-8, 8]) {
+          x.beginPath();
+          x.moveTo(sx0 + d, 0);
+          x.lineTo(sx0 + d, Hc);
+          x.stroke();
+        }
+        x.setLineDash([]);
+      }
+      // embroidery: the print raised a little off the cloth, with a soft shadow under it
+      x.shadowColor = 'rgba(0,0,0,0.38)';
+      x.shadowBlur = 3;
+      x.shadowOffsetY = 2;
+      paintPrint(x, item.print, { cx: W / 2, cy: frontV, sx: fitBox.sx, sy: fitBox.sy, cloth: color }, () => {
+        paint();
+        tex.needsUpdate = true;
+        onLater?.();
+      });
+      x.shadowColor = 'transparent';
+    };
+    paint();
+    tex.needsUpdate = true;
+    return tex;
+  }
+  /** Cap cloth: a matte cotton twill. A soft sheen in its own colour, never a white one, and no rim
+   *  light, so a dark cap stays rich at its edges instead of turning grey. */
+  capMaterial(tex, color) {
+    const m = this.clothMaterial(tex, color, { sheen: 0.3, sheenRoughness: 0.6, roughness: 0.78 });
+    m.sheenColor = new THREE.Color(color).offsetHSL(0, 0.05, 0.18);
+    m.vertexColors = true;
+    m.userData.rim = true;
+    return m;
+  }
+  /** Shade a crown: deeper toward its lower edge and the back, lighter on the top front. */
+  shadeCrown(geo, y0, y1) {
+    const p = geo.attributes.position;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const k = THREE.MathUtils.clamp((p.getY(i) - y0) / Math.max(0.01, y1 - y0), 0, 1);
+      const r = Math.hypot(p.getX(i), p.getZ(i)) || 1;
+      const front = p.getZ(i) / r;
+      const across = Math.abs(p.getX(i)) / r;
+      // round: lighter where it faces you and the light, deeper at the lower edge, the sides and back
+      let f = 0.6 + 0.4 * THREE.MathUtils.smoothstep(k, 0, 0.6);
+      f *= 1 - 0.3 * across * across;
+      f -= 0.12 * (1 - front) * 0.5;
+      f += 0.26 * Math.exp(-((front - 0.75) ** 2 + (k - 0.55) ** 2) / 0.09); // soft sheen on the front panel
+      col.set([f, f, f], i * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  /**
+   * A curved bill that grows out of the head's surface at height yF: rounded at the front, its
+   * sides bending down like a worn cap, a darker underside, a piped edge and rows of stitching.
+   */
+  buildBill(rootAt, phiMax, reach, color, trim, pitch = 0.22) {
+    const W = 512, Hc = 256;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = Hc;
+    const x = cv.getContext('2d');
+    x.fillStyle = color;
+    x.fillRect(0, 0, W, Hc);
+    x.strokeStyle = new THREE.Color(color).offsetHSL(0, 0, 0.12).getStyle();
+    x.lineWidth = 2;
+    x.setLineDash([8, 6]);
+    for (const v of [0.45, 0.62, 0.79, 0.93]) {
+      x.beginPath();
+      x.moveTo(0, (1 - v) * Hc);
+      x.lineTo(W, (1 - v) * Hc);
+      x.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const root = new THREE.Vector3();
+    const shape = (drop) => (u, v, out) => {
+      const phi = (u - 0.5) * 2 * phiMax;
+      rootAt(phi, root);
+      const t = (u - 0.5) * 2;
+      const across = Math.sqrt(Math.max(0, 1 - t * t));
+      const L = reach * Math.pow(across, 0.55) * v; // tapers into the crown at the sides, no corners
+      // the bill's curve: flat across the middle, its sides bending down
+      out.set(root.x + Math.sin(phi) * L * 0.3, root.y - pitch * L - 0.09 * Math.pow(Math.abs(t), 1.6) * Math.min(1, v * 1.6) - drop, root.z + Math.cos(phi) * L);
+    };
+    const topGeo = sweep(shape(0), 48, 12);
+    // little sheen: seen edge-on, a velvet sheen would wash the bill out to grey
+    const top = new THREE.Mesh(topGeo, this.clothMaterial(tex, color, { side: THREE.FrontSide, sheen: 0.12 }));
+    const under = new THREE.Mesh(sweep(shape(0.014), 48, 12), this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, -0.05, -0.16).getStyle()));
+    top.castShadow = under.castShadow = true;
+    // no lit edge: from the front the bill is all edge, and the rim light would turn it grey
+    top.material.userData.rim = under.material.userData.rim = true;
+    top.material.sheenColor = new THREE.Color(color).offsetHSL(0, 0.05, 0.15);
+    // the bill's edge: a rounded, piped rim joining top and underside
+    const rim = [];
+    for (let i = 0; i <= 48; i++) rim.push(new THREE.Vector3().fromBufferAttribute(topGeo.attributes.position, i * 13 + 12).add(new THREE.Vector3(0, -0.007, 0)));
+    const edge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 80, 0.0105, 10), this.clothMaterial(null, trim));
+    const g = new THREE.Group();
+    g.add(top, under, edge);
+    return g;
+  }
+  buildCap(item) {
+    // the big cap: covers the top of the head down to the brow
+    const { H } = this.shape;
+    const color = this.capColor(item);
+    const y0 = this.capY0();
+    const off = 0.034;
+    const pts = [];
+    const N = 30;
+    for (let i = 0; i <= N; i++) {
+      const y = y0 + ((H - y0) * i) / N;
+      const n = this.normalAt(Math.min(y, H * 0.9995), 0);
+      const k = i / N;
+      const puff = 1 + 0.06 * Math.sin(k * Math.PI * 0.85);
+      // never narrower than a round dome, so a pointed head still gets a round cap
+      const dome = (this.radiusAt(y0) + off) * Math.pow(Math.cos((k * Math.PI) / 2), 0.7);
+      pts.push(new THREE.Vector2(Math.max(0.0001, Math.max((this.radiusAt(y) + n.z * off) * puff, dome)), y + n.y * off + 0.05 * Math.pow(k, 1.5)));
+    }
+    pts.push(new THREE.Vector2(0.0001, H + off + 0.05));
+    const crownGeo = new THREE.LatheGeometry(pts, 120, Math.PI, Math.PI * 2); // front at u = 0.5
+    this.shadeCrown(crownGeo, y0, H + 0.08);
+    const r0 = this.radiusAt(y0) + off;
+    const len = profileLength(pts); // the crown's real profile, so prints keep their shape
+    const W = 1024, Hc = 512;
+    const sx = W / (Math.PI * 2 * r0), sy = Hc / len;
+    const box = printBox(item.print);
+    const panelW = ((Math.PI * 2 * r0) / 6) * 0.85;
+    const k = box ? Math.min(1.2, (len * 0.4) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
+    const cy = Hc * 0.62 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
+    const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
+    const crownMat = this.capMaterial(tex, color);
+    const crown = new THREE.Mesh(crownGeo, crownMat);
+    const button = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), this.clothMaterial(null, item.trim || color));
+    button.position.y = H + off + 0.055;
+    button.scale.y = 0.6;
+    const brimCol = new THREE.Color(color).offsetHSL(0, 0, -0.02).getStyle();
+    const band = new THREE.Mesh(new THREE.TorusGeometry(r0 - 0.002, 0.016, 10, 96), this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -0.07).getStyle()));
+    band.rotation.x = Math.PI / 2;
+    band.position.y = y0 + 0.004;
+    const bill = this.buildBill((phi, out) => this.surface(y0 + 0.012, phi, off - 0.004, out), 1.0, 0.3, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle(), 0.36);
+    this.acc.add(crown, button, band, bill);
+  }
+  buildSmallCap(item) {
+    // One rigid cap, built like a real one in its own frame (base at y = 0, front = +z): a domed
+    // crown and a bill sewn to the crown's front edge, curving down at its sides. The whole cap is
+    // then set on the head, and only the crown's rim is eased down so it hugs the head all round.
+    const color = this.capColor(item);
+    const { rc, hc, pos, rot, thick, billPoint } = this.smallCapPlace();
+    const pts = [];
+    const N = 28;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const a = (t * Math.PI) / 2;
+      const r = rc * Math.pow(Math.cos(a), 0.75);
+      pts.push(new THREE.Vector2(Math.max(0.0001, r), hc * Math.pow(Math.sin(a), 0.9)));
+    }
+    const crownGeo = new THREE.LatheGeometry(pts, 112, Math.PI, Math.PI * 2); // front at u = 0.5
+    const cp = crownGeo.attributes.position;
+    for (let i = 0; i < cp.count; i++) {
+      const xx = cp.getX(i), yy = cp.getY(i), zz = cp.getZ(i);
+      const r = Math.hypot(xx, zz) || 1;
+      const front = zz / r;
+      // a structured front: the front panels stand a little taller, the back sits lower
+      const lift = (0.1 * Math.max(0, front) - 0.07 * Math.max(0, -front)) * Math.min(1, r / rc);
+      cp.setXYZ(i, xx, yy * (1 + lift), zz);
+    }
+    crownGeo.computeVertexNormals();
+    this.shadeCrown(crownGeo, 0, hc * 1.1);
+    // the crown's front, just above the bill, sits in the bill's shade
+    const cc = crownGeo.attributes.color;
+    for (let i = 0; i < cp.count; i++) {
+      const r = Math.hypot(cp.getX(i), cp.getZ(i)) || 1;
+      const front = Math.max(0, cp.getZ(i) / r);
+      const low = 1 - THREE.MathUtils.smoothstep(cp.getY(i), 0, hc * 0.18);
+      const f = 1 - 0.35 * low * front;
+      cc.setXYZ(i, cc.getX(i) * f, cc.getY(i) * f, cc.getZ(i) * f);
+    }
+
+    const W = 1024, Hc = 512;
+    const len = profileLength(pts) * 1.06; // the front panels stand a little taller
+    const sx = W / (Math.PI * 2 * rc), sy = Hc / len;
+    const box = printBox(item.print);
+    const panelW = ((Math.PI * 2 * rc) / 6) * 0.95;
+    const k = box ? Math.min(1.4, (hc * 0.82) / Math.max(0.01, box.top - box.bottom), (panelW * 1.3) / Math.max(0.01, box.right - box.left)) : 1;
+    const cy = Hc * 0.6 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
+    const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
+    const crown = new THREE.Mesh(crownGeo, this.capMaterial(tex, color));
+    const button = new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), this.capMaterial(null, color));
+    button.material.vertexColors = false;
+    button.geometry.scale(1, 0.5, 1);
+    button.geometry.translate(0, hc - 0.002, 0);
+
+    const capColorObj = new THREE.Color(color);
+    const billTex = (() => {
+      const cv = document.createElement('canvas');
+      cv.width = 512;
+      cv.height = 256;
+      const x = cv.getContext('2d');
+      x.fillStyle = color;
+      x.fillRect(0, 0, 512, 256);
+      // soft light on the top, deeper toward the crown
+      const g = x.createLinearGradient(0, 256, 0, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.22)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(255,255,255,0.06)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, 512, 256);
+      x.strokeStyle = capColorObj.clone().offsetHSL(0, 0, 0.14).getStyle();
+      x.lineWidth = 2;
+      x.setLineDash([9, 6]);
+      for (const v of [0.6, 0.72, 0.84, 0.94]) {
+        x.beginPath();
+        x.moveTo(0, (1 - v) * 256);
+        x.lineTo(512, (1 - v) * 256);
+        x.stroke();
+      }
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const billTop = new THREE.Mesh(sweep((u, v, o) => billPoint(u, v, o), 56, 14), this.capMaterial(billTex, color));
+    billTop.material.vertexColors = false;
+    const billUnder = new THREE.Mesh(sweep((u, v, o) => billPoint(1 - u, v, o, thick), 56, 14), this.capMaterial(null, capColorObj.clone().offsetHSL(0, -0.04, -0.12).getStyle()));
+    billUnder.material.vertexColors = false;
+    const rim = [];
+    const pv = new THREE.Vector3();
+    for (let i = 0; i <= 56; i++) rim.push(billPoint(i / 56, 1, pv, thick / 2).clone());
+    const edge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 90, thick * 0.62, 10), this.capMaterial(null, item.trim || capColorObj.clone().offsetHSL(0, 0, -0.05).getStyle()));
+    edge.material.vertexColors = false;
+
+    // set the whole cap on the head
+    const place = new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(1, 1, 1));
+    for (const m of [crown, button, billTop, billUnder, edge]) m.geometry.applyMatrix4(place);
+    // ease the crown's rim down onto the head, so it never floats or shows a gap
+    const wp = crownGeo.attributes.position;
+    const lp = pts;
+    for (let i = 0; i < wp.count; i++) {
+      const j = i % (N + 1); // the profile point: 0 = rim
+      const t = j / N;
+      if (t > 0.3) continue;
+      const x = wp.getX(i), y = wp.getY(i), z = wp.getZ(i);
+      const ground = this.headTopAt(Math.hypot(x, z) * 0.97) + 0.004;
+      if (y > ground) wp.setY(i, y + (ground - y) * (1 - THREE.MathUtils.smoothstep(t, 0, 0.3)));
+    }
+    void lp;
+    crownGeo.computeVertexNormals();
+    for (const m of [crown, button, billTop, billUnder, edge]) m.castShadow = true;
+    this.acc.add(crown, button, billTop, billUnder, edge);
+    // the bill's soft shadow on the brow: a painted shade lying on the head just under it
+    const { yF } = this.smallCapPlace();
+    const y1 = Math.min(yF + 0.01, this.shape.H * 0.995), y0 = yF - 0.14;
+    const sc = document.createElement('canvas');
+    sc.width = 128;
+    sc.height = 64;
+    const sx2 = sc.getContext('2d');
+    const grd = sx2.createRadialGradient(64, 64, 4, 64, 64, 64); // canvas bottom = just under the bill
+    grd.addColorStop(0, 'rgba(40,20,30,0.36)');
+    grd.addColorStop(0.55, 'rgba(40,20,30,0.18)');
+    grd.addColorStop(1, 'rgba(40,20,30,0)');
+    sx2.fillStyle = grd;
+    sx2.fillRect(0, 0, 128, 64);
+    const shadeTex = new THREE.CanvasTexture(sc);
+    const shade = new THREE.Mesh(
+      sweep((u, v, o) => this.surface(y1 - (y1 - y0) * v, (u - 0.5) * 1.4, 0.004, o), 32, 10),
+      new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    );
+    shade.userData.noShadow = true;
+    shade.renderOrder = 1;
+    this.acc.add(shade);
+  }
   buildAccessories() {
     this.acc.clear();
     this.faceAcc.clear();
@@ -774,8 +1291,16 @@ export class Companion {
     const { H } = this.shape;
     const { head, face, neck } = this.opts;
     const browTop = this.faceY + 0.27;
+    this.buildShirt();
+    const capItem = this.capItem();
+    if (capItem) {
+      if (this.capIsBig(capItem)) this.buildCap(capItem);
+      else this.buildSmallCap(capItem);
+    }
 
-    if (head === 'beanie') {
+    if (capItem) {
+      // drawn above
+    } else if (head === 'beanie') {
       const y0 = Math.max(browTop, 0.74 * H);
       const color = companionAccent(this.base);
       const knit = this.tex.knit.clone();

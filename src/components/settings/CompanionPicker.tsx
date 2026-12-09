@@ -1,40 +1,48 @@
 /**
- * Pick and dress Hollo's companion: a grid of ready-made characters (portraits of the 3D renders),
- * then — folded away — any part: shape, colour, markings, ears, eyes, feel and accessories.
- * Changes apply live to every avatar in the app.
+ * Pick and dress the companion, in clear groups: Characters (ready-made and yours), Body, Face,
+ * Clothes and Accessories. Every change applies live; where the page shows a stage it stays in view
+ * while you scroll (Settings → Character), so you always see what changed.
  */
-import React, { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
-import type { CompanionLook } from '../../types/hollo';
-import { COMPANION_OPTIONS, COMPANION_PRESETS, IRIS_SWATCH, matchingPreset } from '../avatar/companion/looks';
-import { getPresetPortraits } from '../avatar/companion/portraits';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
+import type { CompanionLook, UserCharacter } from '../../types/hollo';
+import { CLOTH_COLORS, COMPANION_OPTIONS, COMPANION_PRESETS, IRIS_SWATCH, matchingPreset, wornItems } from '../avatar/companion/looks';
+import { getLookPortrait, getPresetPortraits } from '../avatar/companion/portraits';
+import { useCharacterLibrary } from '../avatar/companion/library';
+import { BUILTIN_WEAR } from '../avatar/companion/wardrobe';
 
 type Part = keyof typeof COMPANION_OPTIONS;
+export type PickerGroup = 'characters' | 'body' | 'face' | 'clothes' | 'accessories';
 
-const GROUPS: Array<{ key: Part; label: string; swatch?: boolean }> = [
-  { key: 'shape', label: 'Shape' },
-  { key: 'color', label: 'Colour', swatch: true },
-  { key: 'markings', label: 'Markings' },
-  { key: 'ears', label: 'Ears' },
-  { key: 'iris', label: 'Eyes', swatch: true },
-  { key: 'material', label: 'Feel' },
-  { key: 'head', label: 'On the head' },
-  { key: 'face', label: 'Face' },
-  { key: 'neck', label: 'Neck' },
+const GROUPS: Array<{ id: PickerGroup; label: string }> = [
+  { id: 'characters', label: 'Characters' },
+  { id: 'body', label: 'Body' },
+  { id: 'face', label: 'Face' },
+  { id: 'clothes', label: 'Clothes' },
+  { id: 'accessories', label: 'Accessories' },
 ];
 
-/**
- * Still portraits of each preset (renders of the existing 3D character). Bundled when the design
- * folder is present; otherwise each card falls back to a small drawn likeness in the preset's colour.
- */
-const PORTRAIT_FILES = import.meta.glob('../../assets/companions/*.png', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-const PORTRAITS: Record<string, string> = Object.fromEntries(
-  Object.entries(PORTRAIT_FILES).map(([path, url]) => [path.split('/').pop()!.replace(/\.png$/, ''), url])
-);
+const PARTS: Record<Exclude<PickerGroup, 'characters' | 'clothes'>, Array<{ key: Part; label: string; hint: string; swatch?: boolean }>> = {
+  body: [
+    { key: 'shape', label: 'Shape', hint: 'The outline of the body.' },
+    { key: 'color', label: 'Colour', hint: 'Fur colour. Markings and shading follow it.', swatch: true },
+    { key: 'markings', label: 'Markings', hint: 'A pattern on the fur.' },
+    { key: 'ears', label: 'Ears', hint: 'On top of the head.' },
+    { key: 'material', label: 'Feel', hint: 'Soft plush, matte clay or a shiny toy.' },
+  ],
+  face: [
+    { key: 'iris', label: 'Eyes', hint: 'Eye colour.', swatch: true },
+    { key: 'face', label: 'On the face', hint: 'Glasses and the like.' },
+  ],
+  accessories: [
+    { key: 'head', label: 'On the head', hint: 'Hats and headphones. A cap can take any colour.' },
+    { key: 'neck', label: 'Round the neck', hint: 'Scarves, ties and capes.' },
+  ],
+};
+
+/** Still portraits of the presets bundled with the app, when the design folder is present. */
+const PORTRAIT_FILES = import.meta.glob('../../assets/companions/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const PORTRAITS: Record<string, string> = Object.fromEntries(Object.entries(PORTRAIT_FILES).map(([path, url]) => [path.split('/').pop()!.replace(/\.png$/, ''), url]));
 
 const Likeness: React.FC<{ color: string; ears: string }> = ({ color, ears }) => (
   <span className="st-critter" style={{ '--c': color } as React.CSSProperties} aria-hidden>
@@ -46,83 +54,198 @@ const Likeness: React.FC<{ color: string; ears: string }> = ({ color, ears }) =>
   </span>
 );
 
-export const CompanionPicker: React.FC<{ look: CompanionLook; onChange: (look: CompanionLook) => void }> = ({ look, onChange }) => {
+const Pills: React.FC<{ options: ReadonlyArray<readonly [string, string]>; value?: string; onPick: (id: string) => void; swatch?: (id: string) => string }> = ({ options, value, onPick, swatch }) => (
+  <div className="st-pills">
+    {options.map(([id, label]) =>
+      swatch ? (
+        <button key={id} type="button" title={label} aria-label={label} aria-pressed={value === id} onClick={() => onPick(id)} className="st-dot" style={{ background: swatch(id) }} />
+      ) : (
+        <button key={id} type="button" aria-pressed={value === id} onClick={() => onPick(id)} className="st-pill">
+          {label}
+        </button>
+      )
+    )}
+  </div>
+);
+
+const ColorRow: React.FC<{ label: string; hint: string; value: string; onPick: (hex: string) => void }> = ({ label, hint, value, onPick }) => (
+  <div className="st-row st-row--wide">
+    <div className="st-row__copy">
+      <strong>{label}</strong>
+      <span>{hint}</span>
+    </div>
+    <div className="st-row__end">
+      <div className="st-pills">
+        {CLOTH_COLORS.map(([hex, name]) => (
+          <button key={hex} type="button" title={name} aria-label={name} aria-pressed={value.toLowerCase() === hex} onClick={() => onPick(hex)} className="st-dot" style={{ background: hex }} />
+        ))}
+        <label className="st-dot st-dot--any" title="Any colour">
+          <input type="color" value={value} onChange={(e) => onPick(e.target.value)} aria-label="Any colour" />
+        </label>
+      </div>
+    </div>
+  </div>
+);
+
+interface Props {
+  look: CompanionLook;
+  onChange: (look: CompanionLook) => void;
+  /** Open the character maker ("Make your own") */
+  onMake?: (kind: 'character' | 'wear') => void;
+  /** Leave out the Characters group (the maker edits one character) */
+  partsOnly?: boolean;
+  group?: PickerGroup;
+  onGroup?: (g: PickerGroup) => void;
+}
+
+export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, partsOnly, group: controlled, onGroup }) => {
+  const [own, setOwn] = useState<PickerGroup>(partsOnly ? 'body' : 'characters');
+  const group = controlled || own;
+  const pickGroup = (g: PickerGroup) => (onGroup ? onGroup(g) : setOwn(g));
+  const { characters, wardrobe } = useCharacterLibrary();
   const [livePortraits, setLivePortraits] = useState<Record<string, string>>({});
   useEffect(() => {
     const rendered = getPresetPortraits();
     if (Object.keys(rendered).length) setLivePortraits(rendered);
   }, []);
-
   const portraits = { ...PORTRAITS, ...livePortraits };
   const preset = matchingPreset(look);
-  const set = (key: Part, value: string) => {
-    const next = { ...look, [key]: value };
+  const worn = wornItems(look);
+  const yourShirts = wardrobe.filter((w) => w.style !== 'baseball');
+  const yourCaps = wardrobe.filter((w) => w.style === 'baseball');
+
+  const set = (patch: Partial<CompanionLook>) => {
+    const next = { ...look, ...patch };
     onChange({ ...next, preset: matchingPreset(next) });
   };
+  const yoursPortraits = useMemo(
+    () => Object.fromEntries(characters.map((c) => [c.id, getLookPortrait(c.look, 'stand')])),
+    [characters.map((c) => JSON.stringify(c.look)).join('|')] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const wearing = (c: UserCharacter) => (Object.keys(c.look) as Array<keyof CompanionLook>).every((k) => (look[k] || '') === (c.look[k] || ''));
+  const groups = partsOnly ? GROUPS.filter((g) => g.id !== 'characters') : GROUPS;
 
   return (
-    <div>
-      <div className="st-presets" role="radiogroup" aria-label="Companion characters">
-        {Object.entries(COMPANION_PRESETS).map(([name, p]) => (
-          <button
-            key={name}
-            type="button"
-            role="radio"
-            aria-checked={preset === name}
-            aria-pressed={preset === name}
-            onClick={() => onChange({ preset: name, ...p })}
-            className="st-preset"
-          >
-            <span className="st-preset__art">
-              {portraits[name] ? <img src={portraits[name]} alt="" loading="lazy" /> : <Likeness color={p.color} ears={p.ears} />}
-            </span>
-            <strong>{name}</strong>
+    <div className="st-dress">
+      <div className="st-dress__tabs" role="tablist" aria-label="What to change">
+        {groups.map((g) => (
+          <button key={g.id} type="button" role="tab" aria-selected={group === g.id} onClick={() => pickGroup(g.id)}>
+            {g.label}
           </button>
         ))}
       </div>
 
-      <details className="st-parts">
-        <summary>
-          <ChevronRight strokeWidth={1.8} />
-          Change any part
-        </summary>
-        <div className="st-list">
-          {GROUPS.map((g) => (
-            <div key={g.key} className="st-row st-row--wide">
-              <div className="st-row__copy">
-                <strong>{g.label}</strong>
-              </div>
-              <div className="st-row__end">
-                <div className="st-pills">
-                  {COMPANION_OPTIONS[g.key].map(([id, label]) => {
-                    const on = look[g.key] === id;
-                    if (g.swatch) {
-                      const color = g.key === 'iris' ? IRIS_SWATCH[id] : id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          title={label}
-                          aria-label={label}
-                          aria-pressed={on}
-                          onClick={() => set(g.key, id)}
-                          className="st-dot"
-                          style={{ background: color }}
-                        />
-                      );
-                    }
-                    return (
-                      <button key={id} type="button" aria-pressed={on} onClick={() => set(g.key, id)} className="st-pill">
-                        {label}
-                      </button>
-                    );
-                  })}
+      {group === 'characters' && (
+        <div className="st-dress__body">
+          <p className="st-dress__label">Comes with Hollo</p>
+          <div className="st-presets" role="radiogroup" aria-label="Ready-made characters">
+            {Object.entries(COMPANION_PRESETS).map(([name, p]) => (
+              <button
+                key={name}
+                type="button"
+                role="radio"
+                aria-checked={preset === name}
+                aria-pressed={preset === name}
+                // a new character keeps the clothes you picked
+                onClick={() => onChange({ preset: name, ...p, shirt: look.shirt, shirtColor: look.shirtColor })}
+                className="st-preset"
+              >
+                <span className="st-preset__art">{portraits[name] ? <img src={portraits[name]} alt="" loading="lazy" /> : <Likeness color={p.color} ears={p.ears} />}</span>
+                <strong>{name}</strong>
+              </button>
+            ))}
+          </div>
+          <p className="st-dress__label">Yours</p>
+          <div className="st-presets">
+            {characters.map((c) => (
+              <button key={c.id} type="button" aria-pressed={wearing(c)} onClick={() => onChange({ ...(c.look as unknown as CompanionLook), preset: undefined })} className="st-preset" title={c.personality}>
+                <span className="st-preset__art">{yoursPortraits[c.id] ? <img src={yoursPortraits[c.id]} alt="" /> : <Likeness color={c.look.color} ears={c.look.ears || 'none'} />}</span>
+                <strong>{c.name}</strong>
+              </button>
+            ))}
+            {onMake && (
+              <button type="button" className="st-preset st-preset--make" onClick={() => onMake('character')}>
+                <span className="st-preset__art">
+                  <Plus strokeWidth={1.8} />
+                </span>
+                <strong>New</strong>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(group === 'body' || group === 'face' || group === 'accessories') && (
+        <div className="st-list st-dress__body">
+          {PARTS[group].map((g) => (
+            <React.Fragment key={g.key}>
+              <div className="st-row st-row--wide">
+                <div className="st-row__copy">
+                  <strong>{g.label}</strong>
+                  <span>{g.hint}</span>
+                </div>
+                <div className="st-row__end">
+                  <Pills
+                    options={g.key === 'head' ? [...COMPANION_OPTIONS.head, ...yourCaps.map((w) => [`w:${w.id}`, w.name] as const)] : COMPANION_OPTIONS[g.key]}
+                    value={look[g.key]}
+                    onPick={(v) => set({ [g.key]: v } as Partial<CompanionLook>)}
+                    swatch={g.swatch ? (id) => (g.key === 'iris' ? IRIS_SWATCH[id] : id) : undefined}
+                  />
                 </div>
               </div>
-            </div>
+              {g.key === 'head' && worn.cap && (
+                <>
+                  <div className="st-row st-row--wide">
+                    <div className="st-row__copy">
+                      <strong>Cap size</strong>
+                      <span>Small sits on top, between the ears. Big covers the whole top of the head.</span>
+                    </div>
+                    <div className="st-row__end">
+                      <div className="st-pills">
+                        {(['small', 'big'] as const).map((f) => (
+                          <button key={f} type="button" className="st-pill" aria-pressed={(look.capFit || (worn.cap?.fit === 'full' ? 'big' : 'small')) === f} onClick={() => set({ capFit: f })}>
+                            {f === 'small' ? 'Small' : 'Big'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <ColorRow label="Cap colour" hint={`${worn.cap.name}: any colour you like.`} value={look.headColor || worn.cap.color} onPick={(hex) => set({ headColor: hex })} />
+                </>
+              )}
+            </React.Fragment>
           ))}
+          {group === 'accessories' && onMake && (
+            <button type="button" className="st-dress__make" onClick={() => onMake('wear')}>
+              <Plus strokeWidth={1.8} /> Make a cap of your own
+            </button>
+          )}
         </div>
-      </details>
+      )}
+
+      {group === 'clothes' && (
+        <div className="st-list st-dress__body">
+          <div className="st-row st-row--wide">
+            <div className="st-row__copy">
+              <strong>Shirt</strong>
+              <span>Comes with Hollo, or one you made.</span>
+            </div>
+            <div className="st-row__end">
+              <Pills
+                options={[['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const), ...yourShirts.map((w) => [`w:${w.id}`, w.name] as const)]}
+                value={look.shirt || 'none'}
+                onPick={(v) => set({ shirt: v, shirtColor: undefined })}
+              />
+            </div>
+          </div>
+          {worn.shirt && <ColorRow label="Shirt colour" hint="The print changes to stay readable." value={look.shirtColor || worn.shirt.color} onPick={(hex) => set({ shirtColor: hex })} />}
+          {onMake && (
+            <button type="button" className="st-dress__make" onClick={() => onMake('wear')}>
+              <Plus strokeWidth={1.8} /> Make something to wear
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
