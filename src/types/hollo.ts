@@ -818,6 +818,9 @@ export interface UserProfile {
   birthday?: string;
   wakeTime?: string;
   sleepTime?: string;
+  /** The evening summary: on unless switched off; at this time (default 1.5 h before sleepTime, else 21:00) */
+  eveningSummaryOn?: boolean;
+  eveningTime?: string;
   /** Anything else, in your own words */
   about?: string;
   /** Hollo's own written picture of you, refreshed by the daily tending */
@@ -1199,6 +1202,8 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** Tonight's evening summary (engine/evening.ts) */
+  eveningSummary?: DailyBrief;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */
@@ -1536,12 +1541,14 @@ export interface HolloBridge {
   onMissionUpdate: (cb: (mission: Mission) => void) => () => void;
   onNavigate: (cb: (view: string) => void) => () => void;
   onStream: (cb: (ev: StreamEvent) => void) => () => void;
-  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; idleSeconds?: number }) => void) => () => void;
+  onAutomationResult: (cb: (ev: { ruleId: string; name: string; output: string; isBrief?: boolean; isEvening?: boolean; idleSeconds?: number }) => void) => () => void;
   onNotice?: (cb: (ev: { title: string; body: string; kind: string }) => void) => () => void;
   /** Fresh "For you" suggestions built in the background */
   onRecommendations?: (cb: (set: unknown) => void) => () => void;
   morningBrief?: (opts?: { onlyIfDue?: boolean; force?: boolean }) => Promise<{ due: boolean; brief?: DailyBrief }>;
   markBriefSpoken?: () => Promise<boolean>;
+  eveningSummary?: (opts?: { force?: boolean }) => Promise<{ summary?: DailyBrief }>;
+  markEveningSpoken?: () => Promise<boolean>;
 }
 
 declare global {

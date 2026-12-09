@@ -1,4 +1,5 @@
-import { DailyBrief } from '../types/hollo';
+import { DailyBrief, HolloAppState } from '../types/hollo';
+import { isEvening } from '../../electron/engine/evening';
 
 /**
  * One brief a day. Every "brief" button (Home, the dashboard banner, quick actions) plays the same
@@ -15,6 +16,12 @@ export function todaysBrief(brief?: DailyBrief | null): DailyBrief | undefined {
   return brief && brief.date === localDay() && brief.text ? brief : undefined;
 }
 
+/** Evening (summary on, from its time until midnight): the brief buttons play the evening summary instead. */
+export function isEveningNow(state?: HolloAppState | null, now = new Date()): boolean {
+  if (!state || state.profile?.eveningSummaryOn === false) return false;
+  return isEvening(state.profile, now);
+}
+
 /** A quick-action prompt that means "my brief" plays the daily brief instead of asking a model. */
 export function isBriefRequest(text: string): boolean {
   return /^@brief$|\bmorning brief(ing)?\b|\bmy brief(ing)?\b|תדריך/i.test(text.trim());
@@ -28,7 +35,7 @@ export function setBriefPlayer(p: Player | null): void {
   player = p;
 }
 
-/** Plays today's brief, writing it first if needed. Resolves false if there was nothing to play. */
+/** Plays today's brief (in the evening: the evening summary), writing it first if needed. Resolves false if there was nothing to play. */
 export function playTodayBrief(): Promise<boolean> {
   return player ? player() : Promise.resolve(false);
 }

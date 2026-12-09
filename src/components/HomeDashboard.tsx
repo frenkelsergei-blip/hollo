@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PLUGINS, pluginHiddenWidgets } from '../../electron/engine/plugins';
-import { isBriefRequest, localDay, playTodayBrief, todaysBrief } from '../utils/brief';
+import { isBriefRequest, isEveningNow, localDay, playTodayBrief, todaysBrief } from '../utils/brief';
 import { DEFAULT_QUICK, parseQuickActions } from '../utils/quickActions';
 import {
   Sparkles,
@@ -1065,7 +1065,10 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [briefBusy, setBriefBusy] = useState(false);
   const d = new Date();
-  const todayBrief = todaysBrief(state.dailyBrief);
+  // In the evening the brief button plays (and shows) the evening summary
+  const evening = isEveningNow(state);
+  const todayBrief = evening ? todaysBrief(state.eveningSummary) : todaysBrief(state.dailyBrief);
+  const briefLabel = evening ? 'Evening summary' : 'Brief me';
   const facts: string[] = [];
   if (weather) facts.push(`${Math.round(weather.current.temperature)}° and ${weather.current.condition.toLowerCase()}`);
   if (day) facts.push(todayEvents.length ? `${todayEvents.length} event${todayEvents.length === 1 ? '' : 's'}` : 'a clear calendar');
@@ -1099,7 +1102,7 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
         <div className="dash-banner__side">
           {open && briefText && (
             <button type="button" className="dash-inline-btn" onClick={() => setOpen(false)} aria-expanded>
-              Hide brief
+              Hide
             </button>
           )}
           <Button
@@ -1109,7 +1112,7 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
             disabled={briefBusy}
             onClick={() => void brief()}
           >
-            {briefBusy ? 'Writing brief…' : 'Brief me'}
+            {briefBusy ? 'Writing…' : briefLabel}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => void onSendPrompt('What should I focus on next?', { voiceMode: true })}>
             What’s next?
@@ -1146,7 +1149,10 @@ const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
   const weather = useWidgetData<WeatherData>('weather', weatherParams(weatherCity), 10 * 60_000).data;
   const [open, setOpen] = useState(false);
   const [briefBusy, setBriefBusy] = useState(false);
-  const todayBrief = todaysBrief(state.dailyBrief);
+  // In the evening the brief button plays (and shows) the evening summary
+  const evening = isEveningNow(state);
+  const todayBrief = evening ? todaysBrief(state.eveningSummary) : todaysBrief(state.dailyBrief);
+  const briefLabel = evening ? 'Evening summary' : 'Brief me';
   const city = (weather?.location || weatherCity || state.profile?.city || '').split(',')[0];
   const WeatherIcon = weatherIconOf(weather?.current.condition);
   const brief = async () => {
@@ -1182,7 +1188,7 @@ const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
             disabled={briefBusy}
             onClick={() => (open && todayBrief?.text ? setOpen(false) : void brief())}
           >
-            {briefBusy ? 'Writing brief…' : open && todayBrief?.text ? 'Hide brief' : 'Brief me'}
+            {briefBusy ? 'Writing…' : open && todayBrief?.text ? 'Hide' : briefLabel}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => void onSendPrompt('What should I focus on next?', { voiceMode: true })}>
             What’s next?

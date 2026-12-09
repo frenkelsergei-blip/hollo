@@ -741,6 +741,9 @@ export interface UserProfile {
   birthday?: string;
   wakeTime?: string;
   sleepTime?: string;
+  /** The evening summary: on unless switched off; at this time (default 1.5 h before sleepTime, else 21:00) */
+  eveningSummaryOn?: boolean;
+  eveningTime?: string;
   /** Anything else, in your own words */
   about?: string;
   /** Hollo's own written picture of you, refreshed by the daily tending */
@@ -1127,6 +1130,8 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** Tonight's evening summary (engine/evening.ts) */
+  eveningSummary?: DailyBrief;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */
