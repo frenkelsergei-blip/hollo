@@ -1361,7 +1361,10 @@ export interface HolloBridge {
   pluginFile: (id: string) => Promise<string | null>;
   /** Save a Space as a plugin file to share (asks where) */
   sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
-  uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /** Install a plugin that brings its own code (one-file bundle); needs a restart */
+  installExtensionFile?: (text: string) => Promise<{ ok: boolean; id?: string; name?: string; version?: string; replaced?: string; error?: string }>;
+  relaunchApp?: () => Promise<void>;
+  uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string; restart?: boolean }>;
   /** Help: this computer's platform and the coding agents installed */
   helpInfo: () => Promise<{ platform: string; codingAgents: string[]; workshop: string }>;
   /** Help: the helper answers from the guides and what is set up */

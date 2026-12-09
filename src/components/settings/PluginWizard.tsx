@@ -13,7 +13,7 @@ import type { CodingJob, HolloAppState, NavView } from '../../types/hollo';
 import type { WorkshopResults } from '../../../electron/engine/pluginWorkshop';
 import { Button, TextArea } from '../ui';
 import { IC, ICs, Note, Panel, Row, Rows } from './SettingsKit';
-import { PluginEditor, type Editor } from './PluginSettings';
+import { PluginEditor, RESTART_NOTE, type Editor } from './PluginSettings';
 import { CodingJobCard, TOOL_NAME } from '../CodingJobCard';
 
 type Connects = 'nothing' | 'records' | 'web' | 'computer';
@@ -252,15 +252,52 @@ export function sharedFile(text: string): Editor {
   return { from: 'file', json: text };
 }
 
-/** "From a file": a plugin someone shared, with the same review. */
+/** "From a file": a plugin someone shared, with the same review; or a plugin that brings its own code. */
 export function PluginFromFile({ onInstalled }: { onInstalled: (msg: string) => void }) {
   const [editor, setEditor] = useState<Editor>(null);
+  const [withCode, setWithCode] = useState<{ text: string; name: string; version: string } | null>(null);
+  const [error, setError] = useState('');
   const ref = React.useRef<HTMLInputElement>(null);
+  const open = (text: string) => {
+    setError('');
+    const code = extensionBundleInfo(text);
+    if (code) setWithCode({ text, ...code });
+    else setEditor(sharedFile(text));
+  };
+  const install = async () => {
+    if (!withCode) return;
+    const res = await window.hollo?.installExtensionFile?.(withCode.text);
+    if (!res?.ok) { setError(res?.error || 'Could not install it.'); return; }
+    setWithCode(null);
+    onInstalled(`${res.name} ${res.version} is installed${res.replaced !== undefined ? ` (it replaced ${res.replaced ? `version ${res.replaced}` : 'the earlier copy'})` : ''}. ${RESTART_NOTE}`);
+  };
   return (
     <>
       <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add a plugin file someone shared</button>
-      <input ref={ref} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then((json) => setEditor(sharedFile(json))); }} />
+      <input ref={ref} type="file" accept=".json,.hollo-plugin,.hollo-extension,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then(open); }} />
       {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
+      {withCode && (
+        <Note tone="sand">
+          <b>{withCode.name} {withCode.version}</b> brings its own code, which runs inside Hollo with the same access Hollo has to this computer.
+          Install it only if you wrote it or trust the person who gave it to you.
+          <div className="pm-actions">
+            <Button size="sm" variant="primary" onClick={() => void install()}>Install</Button>
+            <Button size="sm" variant="ghost" onClick={() => setWithCode(null)}>Cancel</Button>
+          </div>
+        </Note>
+      )}
+      {error && <Note tone="rose">{error}</Note>}
     </>
   );
+}
+
+/** Name and version when the file is a plugin with its own code ({ holloExtension: 1, … }) */
+export function extensionBundleInfo(text: string): { name: string; version: string } | null {
+  try {
+    const v = JSON.parse(text) as { holloExtension?: number; extension?: { id?: unknown; name?: unknown; version?: unknown } };
+    if (v?.holloExtension !== 1 || !v.extension) return null;
+    return { name: String(v.extension.name || v.extension.id || 'This plugin'), version: String(v.extension.version || '') };
+  } catch {
+    return null;
+  }
 }

@@ -291,8 +291,23 @@ tracks, leaves out both private folders, and checks the copy for keys and privat
 ### Extensions in a folder (with the released app)
 
 The released app has no `personal` folders, but it loads the same extensions from a folder on your
-computer: `~/.hollo/extensions/<id>/` (or `~/.orion/extensions/<id>/` on a computer that ran the app
-before it was renamed). App updates never touch that folder.
+computer: `~/.hollo/extensions/<id>/`. App updates never touch that folder. (A computer that ran the
+app before it was renamed had `~/.orion`; Hollo moves it to `~/.hollo` once and leaves a link.)
+
+You don't copy anything there by hand. Pack the folder into one file and install it like any shared
+plugin, with **Plugins → Store → Add a plugin file someone shared**:
+
+```
+npm run build:personal -- path/to/my-hub     # → path/to/my-hub.hollo-plugin
+```
+
+Hollo warns that the plugin brings its own code, installs it, keeps the copy it replaces in
+`~/.hollo/extensions-previous/`, and asks for a restart. It is listed under Installed as
+"Only on this computer"; **Uninstall** there moves its folder to the Trash.
+
+Keep the source of your own extensions in a `personal/` folder at the top of your clone (git
+ignores it). `npm run build:personal` runs `personal/build.mjs` if there is one, then packs every
+folder it left in `personal/dist/`.
 
 ```
 extension.json   { "apiVersion": 1, "id": "my-hub", "name": "My hub", "version": "1.0.0",
@@ -309,7 +324,7 @@ renderer.css     optional styles for its screens
   `HOST_MODULES`, `src/extensionHost.ts`) instead of bundling its own React.
 - `startOff: true` switches its plugins and connectors off the first time Hollo finds it; turn it on in
   Plugins when you want it. A folder whose id the build already has is skipped.
-- Restart Hollo after adding or updating a folder. Problems are written to the log as `[extensions]`.
+- Restart Hollo after installing or updating one. Problems are written to the log as `[extensions]`.
 
 A fork can turn its `personal` folders into such folders with esbuild: keep imports of the app's
 `electron/` files external as `hollo/electron/<path>`, and map `react`, `react/jsx-runtime` and the

@@ -12,16 +12,52 @@ export const isMac = process.platform === 'darwin';
 export const isWindows = process.platform === 'win32';
 
 /**
- * Hollo's own folder in the home directory (plugins, coding-job worktrees, local Whisper, voice models):
- * ~/.hollo, or ~/.orion on a computer that ran the app before it was renamed. The old folder wins
- * whenever it exists, even next to a new ~/.hollo: everything installed there (Whisper above all)
- * must stay found.
+ * Hollo's own folder in the home directory (plugins, extensions, coding-job worktrees, local Whisper,
+ * voice models): ~/.hollo.
+ *
+ * A computer that ran the app before it was renamed has ~/.orion. On start that folder is moved to
+ * ~/.hollo once (a rename: instant, nothing copied or lost), and ~/.orion is left as a link to the
+ * new folder so paths saved elsewhere (git worktrees, settings) keep working. A ~/.hollo that
+ * already exists is set aside (~/.hollo.before-orion-<date>), never deleted. If the move fails,
+ * the old folder stays in use, as before.
  */
-export const APP_HOME = (() => {
-  const legacy = path.join(os.homedir(), '.orion');
-  const current = path.join(os.homedir(), '.hollo');
-  return fs.existsSync(legacy) ? legacy : current;
-})();
+export function resolveAppHome(home: string, opts: { move: boolean; log?: (msg: string) => void }): string {
+  const log = opts.log || (() => {});
+  const legacy = path.join(home, '.orion');
+  const current = path.join(home, '.hollo');
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(legacy);
+  } catch {
+    return current; // no old folder
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) return current; // already moved
+  if (!opts.move) return legacy; // scripts and tests only look; the app itself moves it
+  let parked = '';
+  try {
+    if (fs.existsSync(current)) {
+      // A ~/.hollo made later (usually near empty) is kept aside, never merged into or deleted
+      parked = `${current}.before-orion-${new Date().toISOString().slice(0, 10)}`;
+      fs.renameSync(current, parked);
+    }
+    fs.renameSync(legacy, current);
+  } catch (err) {
+    if (parked && !fs.existsSync(current)) try { fs.renameSync(parked, current); } catch { /* leave it */ }
+    log(`[hollo] could not move ~/.orion to ~/.hollo, still using ~/.orion: ${(err as Error).message}`);
+    return legacy;
+  }
+  try {
+    fs.symlinkSync(current, legacy, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (err) {
+    log(`[hollo] could not leave a link at ~/.orion: ${(err as Error).message}`);
+  }
+  log(`[hollo] moved ~/.orion to ~/.hollo${parked ? ` (the earlier ~/.hollo is in ${path.basename(parked)})` : ''}`);
+  return current;
+}
+
+/** Only the app itself moves the folder; scripts and tests run with Node just look. */
+const isApp = Boolean(process.versions.electron) && !process.env.ELECTRON_RUN_AS_NODE;
+export const APP_HOME = process.env.HOLLO_HOME || resolveAppHome(os.homedir(), { move: isApp, log: (m) => console.log(m) });
 
 /** "Mac", "PC" or "computer", for sentences shown to the user */
 export const computerName = isMac ? 'Mac' : isWindows ? 'PC' : 'computer';
