@@ -156,7 +156,7 @@ import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/tel
 import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
 import crypto from 'crypto';
-import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts } from './voice/tts';
+import { connectAzureSpeechViaCli, synthesizeSpeech, synthMacVoice, testTtsProvider, warmUpTts } from './voice/tts';
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
@@ -1362,11 +1362,14 @@ function registerIpcHandlers(): void {
     return getStore().getState().persona;
   });
 
-  handleIpc('orion:tts:synthesize', (_e, text: string, opts?: { lang?: SpeechLang }) => {
-    // Cloud voices would receive the text of private WhatsApp/Telegram answers: the renderer falls
-    // back to the computer's built-in voice when synthesis is refused
+  handleIpc('orion:tts:synthesize', async (_e, text: string, opts?: { lang?: SpeechLang }) => {
+    // Cloud voices would receive the text of private WhatsApp/Telegram answers: those are spoken by
+    // this Mac's own voice, as audio the window and the phone both play. Elsewhere the device's own
+    // voice says it (the renderer falls back when synthesis is refused).
     if (Date.now() < privateSpeechUntil) {
-      return { ok: false, lang: opts?.lang || 'en', provider: 'system', error: 'Private reply: spoken with the Mac voice' };
+      const mac = await synthMacVoice(String(text || ''), opts?.lang);
+      if (mac) return mac;
+      return { ok: false, lang: opts?.lang || 'en', provider: 'system', error: 'private' };
     }
     return synthesizeSpeech(getStore().getState(), String(text || ''), { lang: opts?.lang });
   });

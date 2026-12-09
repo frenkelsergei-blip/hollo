@@ -480,3 +480,34 @@ export async function connectAzureSpeechViaCli(state: HolloAppState): Promise<{
     return { ok: false, detail: msg.slice(0, 200) };
   }
 }
+
+/**
+ * A private reply (about your WhatsApp/Telegram messages) spoken by this Mac's own voice, as a WAV the
+ * window or the phone can play. Nothing leaves the computer. Hebrew uses Carmit when it's installed;
+ * other languages the Mac's default voice. Null off the Mac or when `say` fails.
+ */
+export async function synthMacVoice(rawText: string, lang?: SpeechLang): Promise<TtsResult | null> {
+  if (process.platform !== 'darwin') return null;
+  const l = lang || detectSpeechLang(rawText);
+  const text = speakableTimes(rawText.trim().slice(0, 1500), l);
+  if (!text) return null;
+  const out = path.join(os.tmpdir(), `hollo-say-${crypto.randomBytes(6).toString('hex')}.wav`);
+  const run = (args: string[]) => new Promise<void>((resolve, reject) => {
+    const p = execFile('/usr/bin/say', [...args, '-o', out, '--file-format=WAVE', '--data-format=LEI16@22050', '-f', '-'], { timeout: 30_000 }, (err) => (err ? reject(err) : resolve()));
+    p.stdin?.end(text);
+  });
+  try {
+    try {
+      await run(l === 'he' ? ['-v', 'Carmit'] : []);
+    } catch {
+      if (l !== 'he') throw new Error('say failed');
+      await run([]);
+    }
+    const audio = await fs.promises.readFile(out);
+    return audio.length > 44 ? { ok: true, audio: new Uint8Array(audio), mime: 'audio/wav', lang: l, provider: 'system', voice: l === 'he' ? 'Carmit' : 'Mac default' } : null;
+  } catch {
+    return null;
+  } finally {
+    fs.promises.unlink(out).catch(() => undefined);
+  }
+}

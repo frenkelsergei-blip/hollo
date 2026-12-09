@@ -23,6 +23,7 @@ import { isRelevant } from '../engine/relevance';
 import { eventDay } from '../engine/eventDates';
 import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
+import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -137,7 +138,7 @@ async function lastMessages(chat: PrivateChatInfo): Promise<WaMessage[] | null> 
 /** One line of their last message, for the Needs you row (read on this computer, kept short) */
 export function previewOf(msgs: WaMessage[] | null): string | undefined {
   const last = [...(msgs || [])].reverse().find((m) => !m.fromMe && m.text.trim());
-  return last ? last.text.replace(/\s+/g, ' ').trim().slice(0, 120) : undefined;
+  return last ? readablePreview(last.text.replace(/\s+/g, ' ').trim(), true).slice(0, 120) : undefined;
 }
 
 /** Ask the local model whether the last messages expect an answer ("thanks 👍" doesn't). */
@@ -177,7 +178,8 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
     if (!important.has(chat.id) && checks >= 6) continue;
     if (!important.has(chat.id)) checks += 1;
     const msgs = await lastMessages(chat);
-    const verdict = important.has(chat.id) ? true : await needsReply(state, msgs);
+    // A photo, a sticker or "thanks 👍" on their own wait for nobody, also from people you chose
+    const verdict = obviouslyNoReply(msgs) ? false : important.has(chat.id) ? true : await needsReply(state, msgs);
     // Model unavailable: don't guess for people you didn't mark — ask again next scan
     if (verdict === null && !important.has(chat.id)) continue;
     fresh.push({
@@ -186,9 +188,10 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
       kind: 'reply_nudge',
       chatId: chat.id,
       chatName: chat.name,
-      title: `${chat.name} מחכה לתשובה שלך כבר ${waitedFor(waited)}`,
+      title: `${chat.name} מחכה לתשובה שלך כבר ${waitedFor(now - waitingSince(msgs, chat.lastAt))}`,
       detail: previewOf(msgs),
-      at: chat.lastAt,
+      // When their first unanswered message came, so the card can say "since 18:25"
+      at: waitingSince(msgs, chat.lastAt),
       // The local model said no reply is needed: keep the verdict (so we don't ask again), but don't show it
       status: verdict === false ? 'dismissed' : 'new',
       createdAt: now,
