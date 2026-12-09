@@ -329,6 +329,7 @@ export function installMockBridge(): void {
         emit();
         return { ok: true, summary: `Cancelled the reminder: ${r.text}` };
       }
+      if (connectorId === 'projects') return (api.projectsPreview as (c: string, a: string) => Promise<unknown>)(connectorId, action);
       return { ok: false, summary: 'Not in the preview' };
     },
     toggleAutomation: async (id: string) => {
@@ -466,8 +467,9 @@ export function installMockBridge(): void {
       changed();
       return state;
     },
-    // Projects (sample repositories with long descriptions and commit lines, to check wrapping on the phone)
-    executeConnector: async (connector: string, action: string) => {
+    // Projects (sample repositories with long descriptions and commit lines, to check wrapping on the phone);
+    // called from executeConnector above
+    projectsPreview: async (connector: string, action: string) => {
       if (connector !== 'projects' || action !== 'list_projects') return { ok: false, summary: 'Not in the preview.' };
       const h = 3600_000;
       const mk = (id: string, name: string, summary: string, extra: Record<string, unknown>) => ({ id, name, folder: id, path: `~/git/${id}`, summary, isGit: true, changedFiles: 0, ahead: 0, behind: 0, jobs: [], ...extra });
