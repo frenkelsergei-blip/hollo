@@ -46,7 +46,7 @@ export interface PrintLayer {
   color?: string;
   /** For text and numbers: an outline in another colour */
   outline?: string;
-  font?: 'block' | 'condensed' | 'serif' | 'rounded' | 'script';
+  font?: 'block' | 'condensed' | 'serif' | 'classic' | 'rounded' | 'script';
   /** Bend text into an arch (0 = straight, 1 = strong) */
   arc?: number;
   /** Turn in degrees */
@@ -140,7 +140,7 @@ function cleanLayers(input: unknown): PrintLayer[] {
     const color = hex(l.color), outline = hex(l.outline);
     if (color) layer.color = color;
     if (outline) layer.outline = outline;
-    if (l.font === 'block' || l.font === 'condensed' || l.font === 'serif' || l.font === 'rounded' || l.font === 'script') layer.font = l.font;
+    if (l.font === 'block' || l.font === 'condensed' || l.font === 'serif' || l.font === 'classic' || l.font === 'rounded' || l.font === 'script') layer.font = l.font;
     out.push(layer);
   }
   return out;

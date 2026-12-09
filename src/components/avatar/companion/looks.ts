@@ -5,7 +5,7 @@
 import type { CompanionLook } from '../../../types/hollo';
 import { BUILTIN_WEAR, resolveWear } from './wardrobe';
 
-type BaseLook = Required<Omit<CompanionLook, 'preset' | 'shirt' | 'shirtColor' | 'headColor'>>;
+type BaseLook = Required<Omit<CompanionLook, 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit'>>;
 export const COMPANION_PRESETS: Record<string, BaseLook> = {
   Hollo: { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' },
   Pixel: { shape: 'bean', color: '#5b8ec9', ears: 'cat', material: 'plush', markings: 'stripes', iris: 'amber', head: 'headphones', face: 'none', neck: 'none' },
@@ -75,7 +75,6 @@ export const COMPANION_OPTIONS = {
     ['headphones', 'Headphones'],
     ['crown', 'Crown'],
     ['baseball', 'Baseball cap'],
-    ['baseball-big', 'Big cap'],
   ],
   face: [
     ['none', 'Nothing'],
@@ -92,7 +91,7 @@ export const COMPANION_OPTIONS = {
     ['cape', 'Cape'],
   ],
   shirt: [['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const)],
-} as const satisfies Record<keyof Omit<CompanionLook, 'preset' | 'shirtColor' | 'headColor'>, ReadonlyArray<readonly [string, string]>>;
+} as const satisfies Record<keyof Omit<CompanionLook, 'preset' | 'shirtColor' | 'headColor' | 'capFit'>, ReadonlyArray<readonly [string, string]>>;
 
 /** Colours for shirts and caps */
 export const CLOTH_COLORS: ReadonlyArray<readonly [string, string]> = [
@@ -124,6 +123,12 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
     const yours = (key === 'shirt' || key === 'head') && /^w:[a-z0-9][a-z0-9-]{1,40}$/.test(v);
     if (yours || (key === 'color' ? /^#[0-9a-f]{6}$/i.test(v) : (COMPANION_OPTIONS[key] as ReadonlyArray<readonly [string, string]>).some(([id]) => id === v))) out[key] = v;
   }
+  // the old "Big cap" choice is the baseball cap, worn big
+  if (input?.head === 'baseball-big') {
+    out.head = 'baseball';
+    out.capFit = 'big';
+  }
+  if (input?.capFit === 'small' || input?.capFit === 'big') out.capFit = input.capFit;
   for (const key of ['shirtColor', 'headColor'] as const) {
     const v = input?.[key];
     if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[key] = v;

@@ -783,6 +783,7 @@ export class Companion {
   }
   /** A cap is small and perched on top unless it's the big one that covers the head. */
   capIsBig(item) {
+    if (this.opts.capFit) return this.opts.capFit === 'big';
     return this.opts.head === 'baseball-big' || (this.opts.head !== 'baseball' && item?.fit === 'full');
   }
   capY0() {
@@ -983,8 +984,8 @@ export class Companion {
       }
       // embroidery: the print raised a little off the cloth, with a soft shadow under it
       x.shadowColor = 'rgba(0,0,0,0.38)';
-      x.shadowBlur = 5;
-      x.shadowOffsetY = 3;
+      x.shadowBlur = 3;
+      x.shadowOffsetY = 2;
       paintPrint(x, item.print, { cx: W / 2, cy: frontV, sx: fitBox.sx, sy: fitBox.sy, cloth: color }, () => {
         paint();
         tex.needsUpdate = true;
@@ -1004,7 +1005,12 @@ export class Companion {
       const k = THREE.MathUtils.clamp((p.getY(i) - y0) / Math.max(0.01, y1 - y0), 0, 1);
       const r = Math.hypot(p.getX(i), p.getZ(i)) || 1;
       const front = p.getZ(i) / r;
-      const f = 0.78 + 0.22 * THREE.MathUtils.smoothstep(k, 0, 0.55) + 0.05 * front * k - 0.06 * (1 - front) * 0.5;
+      const across = Math.abs(p.getX(i)) / r;
+      // round: lighter where it faces you and the light, deeper at the lower edge, the sides and back
+      let f = 0.6 + 0.4 * THREE.MathUtils.smoothstep(k, 0, 0.6);
+      f *= 1 - 0.3 * across * across;
+      f -= 0.12 * (1 - front) * 0.5;
+      f += 0.26 * Math.exp(-((front - 0.75) ** 2 + (k - 0.55) ** 2) / 0.09); // soft sheen on the front panel
       col.set([f, f, f], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -1013,7 +1019,7 @@ export class Companion {
    * A curved bill that grows out of the head's surface at height yF: rounded at the front, its
    * sides bending down like a worn cap, a darker underside, a piped edge and rows of stitching.
    */
-  buildBill(yF, phiMax, reach, color, trim, off = 0.012) {
+  buildBill(yF, phiMax, reach, color, trim, off = 0.012, pitch = 0.22) {
     const W = 512, Hc = 256;
     const cv = document.createElement('canvas');
     cv.width = W;
@@ -1040,7 +1046,7 @@ export class Companion {
       const across = Math.sqrt(Math.max(0, 1 - t * t));
       const L = reach * (0.3 + 0.7 * across) * v;
       // the bill's curve: flat across the middle, its sides bending down
-      out.set(root.x + Math.sin(phi) * L * 0.55, root.y - 0.22 * L - 0.09 * Math.pow(Math.abs(t), 1.6) * Math.min(1, v * 1.6) - drop, root.z + Math.cos(phi) * L);
+      out.set(root.x + Math.sin(phi) * L * 0.55, root.y - pitch * L - 0.09 * Math.pow(Math.abs(t), 1.6) * Math.min(1, v * 1.6) - drop, root.z + Math.cos(phi) * L);
     };
     const topGeo = sweep(shape(0), 48, 12);
     // little sheen: seen edge-on, a velvet sheen would wash the bill out to grey
@@ -1094,7 +1100,7 @@ export class Companion {
     const band = new THREE.Mesh(new THREE.TorusGeometry(r0 - 0.002, 0.016, 10, 96), this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -0.07).getStyle()));
     band.rotation.x = Math.PI / 2;
     band.position.y = y0 + 0.004;
-    const bill = this.buildBill(y0 + 0.012, 1.05, 0.26, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle(), off - 0.004);
+    const bill = this.buildBill(y0 + 0.012, 1.0, 0.3, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle(), off - 0.004, 0.36);
     this.acc.add(crown, button, band, bill);
   }
   buildSmallCap(item) {

@@ -489,6 +489,8 @@ export interface CompanionLook {
   shirtColor?: string;
   /** A cap's colour, when you changed it */
   headColor?: string;
+  /** A cap's size: small and perched on top, or big over the whole top of the head */
+  capFit?: 'small' | 'big';
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */

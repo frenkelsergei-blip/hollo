@@ -194,7 +194,24 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 </div>
               </div>
               {g.key === 'head' && worn.cap && (
-                <ColorRow label="Cap colour" hint={`${worn.cap.name}: any colour you like.`} value={look.headColor || worn.cap.color} onPick={(hex) => set({ headColor: hex })} />
+                <>
+                  <div className="st-row st-row--wide">
+                    <div className="st-row__copy">
+                      <strong>Cap size</strong>
+                      <span>Small sits on top, between the ears. Big covers the whole top of the head.</span>
+                    </div>
+                    <div className="st-row__end">
+                      <div className="st-pills">
+                        {(['small', 'big'] as const).map((f) => (
+                          <button key={f} type="button" className="st-pill" aria-pressed={(look.capFit || (worn.cap?.fit === 'full' ? 'big' : 'small')) === f} onClick={() => set({ capFit: f })}>
+                            {f === 'small' ? 'Small' : 'Big'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <ColorRow label="Cap colour" hint={`${worn.cap.name}: any colour you like.`} value={look.headColor || worn.cap.color} onPick={(hex) => set({ headColor: hex })} />
+                </>
               )}
             </React.Fragment>
           ))}

@@ -122,6 +122,8 @@ const FONTS: Record<string, string> = {
   // the block face drawn narrower (see CONDENSE): tall, tight team lettering
   condensed: "900 {px}px 'Arial Black', Impact, 'Segoe UI Black', sans-serif",
   serif: "700 {px}px 'Fraunces Variable', 'Fraunces', Georgia, serif",
+  // a lighter, sharper serif for monograms and old-style team letters
+  classic: "560 {px}px 'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif",
   rounded: "700 {px}px 'Rubik Variable', 'Rubik', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif",
   script: "italic 400 {px}px 'Instrument Serif', 'Snell Roundhand', 'Segoe Script', cursive",
 };
