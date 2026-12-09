@@ -510,8 +510,8 @@ export class Companion {
       }
       if (billY) {
         // a small cap's bill shades the brow just under it
-        const under = THREE.MathUtils.smoothstep(y, billY - 0.26, billY - 0.1) * (1 - THREE.MathUtils.smoothstep(y, billY - 0.01, billY + 0.03));
-        c.lerp(jointShade, 0.8 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.4, 0.9)) * (z > 0 ? 1 : 0));
+        const under = THREE.MathUtils.smoothstep(y, billY - 0.15, billY - 0.025) * (1 - THREE.MathUtils.smoothstep(y, billY + 0.03, billY + 0.09));
+        c.lerp(jointShade, 0.85 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.45, 0.95)) * (z > 0 ? 1 : 0));
       }
       for (const side of [-1, 1]) {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
@@ -933,14 +933,36 @@ export class Companion {
   }
   /** Where a small cap sits, worked out the same way for the cap and for its shadow on the head. */
   smallCapPlace() {
-    // one cap, the same on every head: perched on top, its rim hugging the head
+    // one cap, the same on every head: a low crown and a good long bill, worn a little forward
     const { H } = this.shape;
-    const rc = 0.27;
+    const rc = 0.27, hc = rc * 0.76;
     let yb = H * 0.995;
-    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.7) yb -= 0.003;
-    const tilt = 0.04; // a hair forward
-    const pos = new THREE.Vector3(0, yb, 0.02);
-    return { rc, hc: rc * 0.98, pos, tilt, yF: yb + 0.01 };
+    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.78) yb -= 0.003;
+    const tilt = 0.16;
+    const A = 1.25, reach = rc * 1.3, pitch = 0.06, droop = 0.07, thick = 0.016;
+    // the bill, in the cap's own frame (base at y = 0, front = +z)
+    const billPoint = (u, v, out, below = 0) => {
+      const a = (u - 0.5) * 2 * A;
+      const sa = Math.sin(a), ca = Math.cos(a);
+      const ix = rc * 0.995 * sa, iz = rc * 0.995 * ca;
+      const ox = rc * 1.03 * sa, oz = (rc + reach) * ca;
+      const x = ix + (ox - ix) * v, z = iz + (oz - iz) * v;
+      return out.set(x, 0.004 - pitch * (z - iz) - droop * sa * sa * v - below, z);
+    };
+    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
+    const pos = new THREE.Vector3(0, yb, 0.03);
+    // raise the cap just enough that every part of the bill clears the head
+    let raise = 0;
+    const pv = new THREE.Vector3();
+    for (let i = 0; i <= 24; i++)
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+        billPoint(i / 24, v, pv, thick).applyQuaternion(rot).add(pos);
+        raise = Math.max(raise, this.headTopAt(Math.hypot(pv.x, pv.z)) + 0.006 - pv.y);
+      }
+    pos.y += raise;
+    // where the bill's tip is, for its shadow on the brow
+    billPoint(0.5, 1, pv).applyQuaternion(rot).add(pos);
+    return { rc, hc, pos, tilt, rot, A, reach, thick, billPoint, yF: pv.y, tipZ: pv.z };
   }
   /** How high the head's surface is at a distance h from its middle (its top half). */
   headTopAt(h) {
@@ -1132,7 +1154,7 @@ export class Companion {
     // crown and a bill sewn to the crown's front edge, curving down at its sides. The whole cap is
     // then set on the head, and only the crown's rim is eased down so it hugs the head all round.
     const color = this.capColor(item);
-    const { rc, hc, pos, tilt } = this.smallCapPlace();
+    const { rc, hc, pos, rot, thick, billPoint } = this.smallCapPlace();
     const pts = [];
     const N = 28;
     for (let i = 0; i <= N; i++) {
@@ -1177,18 +1199,6 @@ export class Companion {
     button.geometry.scale(1, 0.5, 1);
     button.geometry.translate(0, hc - 0.002, 0);
 
-    // the bill, in the same frame: from the crown's front edge out to a rounded tip
-    const A = 1.25, reach = rc * 1.05, pitch = 0.2, droop = 0.075, thick = 0.014;
-    const billPoint = (u, v, out, below = 0) => {
-      const a = (u - 0.5) * 2 * A;
-      const sa = Math.sin(a), ca = Math.cos(a);
-      const ix = rc * 0.995 * sa, iz = rc * 0.995 * ca;
-      const ox = rc * 1.02 * sa, oz = (rc + reach) * ca;
-      const x = ix + (ox - ix) * v, z = iz + (oz - iz) * v;
-      const out_ = z - iz;
-      out.set(x, 0.004 - pitch * out_ - droop * sa * sa * v - below, z);
-      return out;
-    };
     const capColorObj = new THREE.Color(color);
     const billTex = (() => {
       const cv = document.createElement('canvas');
@@ -1228,16 +1238,7 @@ export class Companion {
     edge.material.vertexColors = false;
 
     // set the whole cap on the head
-    // on a broad head the bill's curved sides would dip into the brow: raise the whole cap just
-    // enough that every part of the bill clears the head (the crown's rim still meets the head)
-    const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
-    let raise = 0;
-    for (let i = 0; i <= 24; i++)
-      for (const v of [0, 0.25, 0.5, 0.75, 1]) {
-        billPoint(i / 24, v, pv, thick).applyQuaternion(rot).add(pos);
-        raise = Math.max(raise, this.headTopAt(Math.hypot(pv.x, pv.z)) + 0.006 - pv.y);
-      }
-    const place = new THREE.Matrix4().compose(pos.clone().add(new THREE.Vector3(0, raise, 0)), rot, new THREE.Vector3(1, 1, 1));
+    const place = new THREE.Matrix4().compose(pos, rot, new THREE.Vector3(1, 1, 1));
     for (const m of [crown, button, billTop, billUnder, edge]) m.geometry.applyMatrix4(place);
     // ease the crown's rim down onto the head, so it never floats or shows a gap
     const wp = crownGeo.attributes.position;
@@ -1254,6 +1255,27 @@ export class Companion {
     crownGeo.computeVertexNormals();
     for (const m of [crown, button, billTop, billUnder, edge]) m.castShadow = true;
     this.acc.add(crown, button, billTop, billUnder, edge);
+    // the bill's soft shadow on the brow: a painted shade lying on the head just under it
+    const { yF } = this.smallCapPlace();
+    const y1 = Math.min(yF + 0.01, this.shape.H * 0.995), y0 = yF - 0.14;
+    const sc = document.createElement('canvas');
+    sc.width = 128;
+    sc.height = 64;
+    const sx2 = sc.getContext('2d');
+    const grd = sx2.createRadialGradient(64, 64, 4, 64, 64, 64); // canvas bottom = just under the bill
+    grd.addColorStop(0, 'rgba(40,20,30,0.36)');
+    grd.addColorStop(0.55, 'rgba(40,20,30,0.18)');
+    grd.addColorStop(1, 'rgba(40,20,30,0)');
+    sx2.fillStyle = grd;
+    sx2.fillRect(0, 0, 128, 64);
+    const shadeTex = new THREE.CanvasTexture(sc);
+    const shade = new THREE.Mesh(
+      sweep((u, v, o) => this.surface(y1 - (y1 - y0) * v, (u - 0.5) * 1.4, 0.004, o), 32, 10),
+      new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+    );
+    shade.userData.noShadow = true;
+    shade.renderOrder = 1;
+    this.acc.add(shade);
   }
   buildAccessories() {
     this.acc.clear();
