@@ -13,7 +13,7 @@ import { englishPracticeIntent, useConversationCall } from './hooks/useConversat
 import { mainButtonAction, turnStateOf } from '../electron/engine/turnTaking';
 import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings, ChatImagePayload, ChatFilePayload } from './types/hollo';
 import { OnboardingView } from './components/views/OnboardingView';
-import { NeedsView } from './components/views/NeedsView';
+import { InboxView } from './components/views/InboxView';
 import { ProjectsView } from './components/views/ProjectsView';
 import { MeetingRecordingBar, MeetingsView } from './components/views/MeetingsView';
 import { startRecording, stopRecording } from './hooks/meetingRecorder';
@@ -54,7 +54,6 @@ import { WatchesView } from './components/views/WatchesView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
 import { ComputerView } from './components/views/ComputerView';
-import { ChatFilesView } from './components/views/ChatFilesView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
@@ -67,6 +66,8 @@ import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type
 import { PluginsView, RunsOnItsOwnTabs, SpacesView } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
+import { useWeatherScene, WeatherSky } from './components/companion/weather/WeatherFx';
+import { skyVars } from './components/companion/weather/scene';
 
 const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -175,7 +176,8 @@ export const App: React.FC = () => {
   const pluginHidden = state ? pluginHiddenViews(state, allPlugins()) : [];
   const pluginHiddenKey = pluginHidden.join(',');
   useEffect(() => {
-    if (pluginHidden.includes(activeView)) setActiveView('home');
+    // 'chatfiles' was the old Chat files screen: it is Inbox → Files now, so it hides with Inbox
+    if (pluginHidden.includes(activeView) || (activeView === 'chatfiles' && pluginHidden.includes('needs'))) setActiveView('home');
   }, [activeView, pluginHiddenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Meetings: "record this meeting" in chat starts the recorder here (the main window), with its red dot
   useEffect(() => {
@@ -212,6 +214,8 @@ export const App: React.FC = () => {
     setPanelSizeState(size);
     try { localStorage.setItem('hollo.panelSize', size === 'full' ? 'half' : size); } catch { /* private mode */ }
   }, []);
+  // The weather around the companion (Settings → Appearance → Weather): rain, snow and storms bring their own sky
+  const weatherScene = useWeatherScene(state);
   const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 760px)');
@@ -435,6 +439,10 @@ export const App: React.FC = () => {
           files: opts?.files?.length ? opts.files : undefined,
         })]);
         clearAck();
+        // No model could answer at all (none set up, a key missing, the local server off): offer the fix
+        if (request.conversationId && reply?.routing && reply.routing.selectedModel === null && !/in time|בזמן/.test(reply.content || '')) {
+          setHomeSendError({ id: request.conversationId, message: 'No AI model could answer this.' });
+        }
         // Reopen the mic afterwards only when Hollo asked you something — never "just in case",
         // which kept recording whatever was being said in the room
         voiceTurnRef.current = Boolean(opts?.voiceMode && !opts.oneShot && !opts.callAudio && reply?.content && /[?？]\s*["')\]]*\s*$/.test(reply.content.trim()));
@@ -449,8 +457,10 @@ export const App: React.FC = () => {
           }
         }
       } catch (err) {
-        if (opts?.fromHome && request.conversationId) {
-          setHomeSendError({ id: request.conversationId, message: err instanceof Error ? err.message : 'Could not finish the request.' });
+        // Say what went wrong in the chat, not only with a sound
+        if (request.conversationId) {
+          const raw = err instanceof Error ? err.message : 'Could not finish the request.';
+          setHomeSendError({ id: request.conversationId, message: raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') });
         }
         clearAck();
         if (request.speaking) voice.stopSpeaking();
@@ -947,7 +957,7 @@ export const App: React.FC = () => {
           )}
           {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
           {userScreenId && <PluginScreenFrame key={`${userScreenId}-${screenNonce}`} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
-          {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
+          {(activeView === 'needs' || activeView === 'chatfiles') && <InboxView state={state} onNavigate={navigate} initialTab={activeView === 'chatfiles' ? 'files' : undefined} onOpenChat={() => navigate('conversations')} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
           {activeView === 'meetings' && <MeetingsView state={state} />}
           {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
@@ -964,7 +974,6 @@ export const App: React.FC = () => {
           )}
           {activeView === 'usage' && <UsageView />}
           {activeView === 'computer' && <ComputerView />}
-          {activeView === 'chatfiles' && <ChatFilesView state={state} />}
           {activeView === 'help' && (
             <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
               onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
@@ -1000,8 +1009,11 @@ export const App: React.FC = () => {
       <AssistantNameContext.Provider value={assistantName}>
         <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined}
           data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined} data-night={nightMode ? 'true' : undefined}
-          style={paletteStyle(state.appearance.canvas, nightMode)}>
+          data-wx={weatherScene.sky || undefined}
+          style={{ ...paletteStyle(state.appearance.canvas, nightMode), ...(weatherScene.sky ? skyVars(weatherScene.sky, nightMode) : {}) } as React.CSSProperties}>
+          <WeatherSky sky={weatherScene.sky} night={nightMode} />
           <CompanionChat
+            weather={weatherScene}
             state={state}
             sheetNames={panelTabs(hiddenNavigation, pinned).slice(0, 3).map((t) => t.label).join(' · ')}
             name={assistantName}
@@ -1028,6 +1040,7 @@ export const App: React.FC = () => {
             onToggleNight={() => void window.hollo?.updateAppearance({ mode: nightMode ? 'light' : 'dark' })}
             onEverything={() => navigate('dashboard')}
             onSuggestionSettings={() => navigate('settings:suggestions')}
+            onOpenModels={() => navigate('settings:models')}
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}

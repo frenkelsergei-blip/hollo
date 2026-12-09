@@ -96,12 +96,32 @@ export function localDate(now = Date.now()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * "1,200" and "1.200,50" and "8,5": a comma is a decimal point only when it is the last separator
+ * and fewer or more than 3 digits follow it; otherwise commas (and dots before a final comma) group
+ * thousands.
+ */
+export function numberText(raw: string): string {
+  let t = raw.trim().replace(/[\s\u00a0\u202f']/g, '');
+  const lastComma = t.lastIndexOf(',');
+  const lastDot = t.lastIndexOf('.');
+  if (lastComma > lastDot) {
+    const after = t.slice(lastComma + 1).replace(/\D.*$/, '');
+    // "1.200,50" or "8,5": the comma is the decimal point
+    if (lastDot >= 0 || after.length !== 3) t = t.replace(/\./g, '').replace(/,(?=[^,]*$)/, '.').replace(/,/g, '');
+    else t = t.replace(/,/g, ''); // "1,200" / "12,345,678"
+  } else {
+    t = t.replace(/,/g, ''); // "1,200.50"
+  }
+  return t.replace(/[^\d.eE+\-]/g, '');
+}
+
 /** One value, read as its field's type ("8,5" → 8.5, "today" → the date). An error in words. */
 export function coerceValue(field: DataField, v: unknown, now = Date.now()): { value: unknown } | { error: string } {
   if (v === null || v === '') return { value: null };
   switch (field.type) {
     case 'number': {
-      const digits = String(v).trim().replace(/,/g, '.').replace(/[^\d.eE+\-]/g, '');
+      const digits = numberText(String(v));
       const n = typeof v === 'number' ? v : /\d/.test(digits) ? Number(digits) : NaN;
       return Number.isFinite(n) ? { value: n } : { error: `${field.label} must be a number` };
     }

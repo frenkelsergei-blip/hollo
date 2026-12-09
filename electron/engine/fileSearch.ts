@@ -19,6 +19,7 @@ import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { psEscape } from './powershell';
 
 const execFileAsync = promisify(execFile);
 
@@ -111,7 +112,7 @@ export function spotlightQuery(q: FileQuery): string {
 
 // ---------- Windows: Windows Search ----------
 
-const sqlq = (s: string) => s.replace(/'/g, "''").replace(/["%_[\]]/g, ' ');
+const sqlq = (s: string) => s.replace(/['\u2018\u2019\u201A\u201B]/g, "''").replace(/["%_[\]]/g, ' ');
 
 /** A Windows Search SQL query scoped to the home folder (pure, tested). */
 export function windowsSearchSql(q: FileQuery, home: string, now = new Date()): string {
@@ -131,7 +132,7 @@ export function windowsSearchSql(q: FileQuery, home: string, now = new Date()): 
 }
 
 function windowsSearchScript(sql: string): string {
-  const lit = sql.replace(/'/g, "''");
+  const lit = psEscape(sql);
   return [
     '$ErrorActionPreference = "Stop"',
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',

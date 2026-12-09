@@ -21,6 +21,7 @@ import {
 } from '../PrivateInboxCard';
 import { assistantNameOf } from '../../utils/assistantName';
 import { MailNeeds, mailNeedsCount } from '../MailNeeds';
+import { requestInboxTab } from '../../utils/inboxTab';
 import { needsTabsFor } from '../../../electron/engine/replyRules';
 
 const FILTER_ICON: Record<InboxFilter, React.ElementType> = { All: LayoutGrid, Replies: MessageCircle, 'From groups': Users, 'Picked for you': Sparkles };
@@ -36,9 +37,10 @@ const openMessenger = (source?: 'whatsapp' | 'telegram') => {
   void window.hollo?.executeConnector('mac_system', 'open_app', { appName });
 };
 
-/** Settings → Messages, scrolled to Reply reminders */
+/** Inbox → Following, scrolled to Reply reminders */
 export function openReplyReminderSettings(onNavigate: (v: NavView) => void): void {
-  onNavigate('messages_settings');
+  requestInboxTab('following');
+  onNavigate('needs');
   window.setTimeout(() => document.getElementById('reply-reminders')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
 }
 
@@ -129,8 +131,15 @@ const NeedsCard: React.FC<{
   );
 };
 
-/** "Needs you": one line per person waiting for you, then cards for groups and deals; anything older than 3 days is folded away. */
-export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView) => void }> = ({ state, onNavigate }) => {
+const Wrap: React.FC<{ embedded?: boolean; children: React.ReactNode }> = ({ embedded, children }) =>
+  embedded ? <div className="needs-page needs-page--embedded">{children}</div> : <Page className="needs-page">{children}</Page>;
+
+/**
+ * Inbox → For you: one line per person waiting for you, then cards for groups and deals, then files
+ * (filesSlot); anything older than 3 days is folded away. `embedded`: inside the Inbox screen, which
+ * has its own header.
+ */
+export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView) => void; embedded?: boolean; filesSlot?: React.ReactNode; hasFiles?: boolean; onOpenFollowing?: () => void }> = ({ state, onNavigate, embedded, filesSlot, hasFiles, onOpenFollowing }) => {
   const assistant = assistantNameOf(state);
   const [filter, setFilter] = useState<InboxFilter>('All');
   const [sourceFilter, setSourceFilter] = useState<InboxSourceFilter>('all');
@@ -233,10 +242,12 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
     }
   };
 
+  const chooseWho = () => (onOpenFollowing ? onOpenFollowing() : openReplyReminderSettings(onNavigate));
+
   return (
-    <Page className="needs-page">
-      <PageHeader
-        title="Needs you"
+    <Wrap embedded={embedded}>
+      {!embedded && <PageHeader
+        title="Inbox"
         subtitle={
           all.length > 0
             ? `${all.length} waiting · ${counts.byCat.Replies} replies · ${counts.byCat['From groups']} from groups · ${counts.byCat['Picked for you']} picks${mailNeedsCount(state) ? ` · ${mailNeedsCount(state)} emails` : ''}`
@@ -247,7 +258,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
             <Lock size={15} strokeWidth={1.7} /> Read on this computer
           </span>
         }
-      />
+      />}
 
       {/* Email that needs you (the smart inbox), above the chats */}
       <MailNeeds state={state} />
@@ -324,7 +335,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
           {/* What the chosen tab is for, in one line */}
           {filter !== 'All' && <p className="needs-tab-hint">{SECTION_META[filter].hint}</p>}
 
-          {sections.length === 0 && older.length === 0 ? (
+          {sections.length === 0 && older.length === 0 && hasFiles ? filesSlot : sections.length === 0 && older.length === 0 ? (
             <div className="needs-off">
               <InboxEmpty
                 title={all.length === 0 || filter !== 'All' ? 'You’re all caught up' : 'Nothing matches this filter'}
@@ -337,7 +348,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
                 }
               >
                 {(all.length === 0 || filter === 'Replies') && (
-                  <Button variant="ghost" onClick={() => openReplyReminderSettings(onNavigate)}>
+                  <Button variant="ghost" onClick={chooseWho}>
                     Choose who to be reminded about
                   </Button>
                 )}
@@ -377,6 +388,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
                   </section>
                 );
               })}
+              {filesSlot}
               {older.length > 0 && (
                 <details className="needs-older">
                   <summary>Older ({older.length})</summary>
@@ -387,6 +399,6 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
           )}
         </>
       )}
-    </Page>
+    </Wrap>
   );
 };

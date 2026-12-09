@@ -25,6 +25,19 @@ export function readablePath(raw: string, home: string, realpath: (p: string) =>
   return { path: full };
 }
 
+/**
+ * Files that run something when opened: programs, scripts, installers, shortcuts and documents with
+ * macros. Hollo shows these in Finder / File Explorer and never opens them itself, because the ask
+ * to open one may come from text someone else wrote (an email, a chat, a web page).
+ */
+const RUNNABLE = /\.(app|command|tool|sh|bash|zsh|csh|ksh|fish|pl|py|rb|php|js|mjs|cjs|jar|scpt|scptd|applescript|workflow|action|terminal|pkg|mpkg|dmg|iso|img|bin|run|out|exe|msi|msix|msixbundle|appx|appxbundle|com|bat|cmd|ps1|psm1|psd1|vbs|vbe|jse|wsf|wsh|hta|scr|cpl|pif|reg|lnk|url|webloc|inetloc|desktop|appimage|deb|rpm|docm|dotm|xlsm|xltm|xlam|pptm|potm|ppam|sldm|mobileconfig|kext|plugin|prefpane|osax|dylib|so|dll|sys|drv|inf|gadget|library-ms|settingcontent-ms|xll)$/i;
+
+/** Would opening this file run something? (see RUNNABLE) Folders that are really apps count too. */
+export function isRunnableFile(file: string): boolean {
+  const base = String(file || '').replace(/[\\/]+$/, '');
+  return RUNNABLE.test(base) || /\.app[\\/]/i.test(base) || !/\.[a-z0-9]{1,12}$/i.test(base.split(/[\\/]/).pop() || '');
+}
+
 /** A file name for a note: its title, without characters Windows refuses */
 export function noteFileName(title: string, now = new Date()): string {
   const clean = String(title || '').replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80);

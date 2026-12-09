@@ -1027,18 +1027,18 @@ test('plugins: a plugin shows only when it is on and its source is connected', (
   const needs = BUILTIN_PLUGINS.find((m) => m.id === 'needs-you');
   // Nothing connected: hidden, nothing turned off
   const bare = { connectorEnabled: {}, privacy: {} };
-  // Chat files waits in the store (not installed), so its screen is hidden too
-  assert.deepEqual(pluginHiddenViews(bare).sort(), ['chatfiles', 'needs']);
+  // Chat files is Inbox → Files now: one screen
+  assert.deepEqual(pluginHiddenViews(bare).sort(), ['needs']);
   assert.deepEqual(pluginHiddenWidgets(bare).sort(), ['inbox']);
   assert.ok(pluginStatuses(bare).filter((p) => p.id === 'needs-you').every((p) => p.enabled && !p.available && /Shows when/.test(p.note)));
   // Telegram alone is enough for Needs you
   assert.ok(pluginAvailable({ privacy: { telegramEnabled: true } }, needs));
   const connected = { connectorEnabled: {}, privacy: { whatsappEnabled: true } };
-  assert.deepEqual(pluginHiddenViews(connected), ['chatfiles']);
+  assert.deepEqual(pluginHiddenViews(connected), []);
   assert.deepEqual(pluginHiddenWidgets(connected), []);
   // Turned off: hidden even though connected
   const off = { ...connected, plugins: { 'needs-you': false } };
-  assert.deepEqual(pluginHiddenViews(off).sort(), ['chatfiles', 'needs']);
+  assert.deepEqual(pluginHiddenViews(off).sort(), ['needs']);
   assert.match(pluginStatuses(off).find((p) => p.id === 'needs-you').note, /Nothing is deleted/);
   // Manifests from a newer core, a too-old one, or with a bad id are refused with a reason
   assert.match(manifestProblem({ ...needs, apiVersion: PLUGIN_API_VERSION + 1 }), /Needs plugin API/);
@@ -1077,8 +1077,8 @@ test('plugins that come with Hollo can be removed (back to the store); your own 
   const { reviewPlugin } = require('../dist-electron/engine/pluginWizard');
   const st = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsRemoved: ['projects'] };
   assert.ok(!pluginStatuses(st).some((p) => p.id === 'projects'));
-  // Chat files comes with Hollo but starts in the store
-  assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects', 'chat-files']);
+  // Chat files is part of Inbox now: nothing else waits in the store
+  assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects']);
   assert.ok(pluginHiddenViews(st).includes('projects'));
   const shot = parseUserPlugin({ apiVersion: 1, id: 'league', name: 'League', screen: { label: 'League' }, http: { baseUrl: 'https://x.test', actions: [{ name: 'table', method: 'GET', path: '/t' }] } }, 'f').plugin;
   assert.deepEqual(shot.screen, { label: 'League', file: 'screen.html' });

@@ -1,3 +1,4 @@
+import { requestInboxTab } from '../../utils/inboxTab';
 import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, RefreshCw, Route, ShieldCheck, SlidersHorizontal, Smile, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
 import { NavView, HolloAppState, ProviderHealth, ProviderId, SystemTelemetry } from '../../types/hollo';
@@ -131,7 +132,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'personality' && <PersonalitySettings state={state} onTestVoice={onTestVoice} />}
           {tab === 'device' && <DeviceSettings state={state} />}
           {tab === 'phone' && <PhoneSettings state={state} />}
-          {tab === 'private' && <PrivateSettings state={state} onOpenChat={onNavigate ? () => onNavigate('conversations') : undefined} />}
+          {tab === 'private' && <PrivateSettings state={state} onOpenChat={onNavigate ? () => onNavigate('conversations') : undefined} onOpenFollowing={onNavigate ? () => { requestInboxTab('following'); onNavigate('needs'); } : undefined} />}
           {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
           {tab === 'navigation' && <NavigationSettings state={state} />}
           {tab === 'suggestions' && <SuggestionSettings state={state} onOpenPlugins={() => setTab('plugins')} />}

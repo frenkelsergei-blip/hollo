@@ -5,7 +5,8 @@
  *  read         looks something up                           never asks
  *  write        changes something on this computer or in your apps  asks only when the request may not be
  *                                                              yours: it came from the phone, or the
- *                                                              model read web / MCP content first
+ *                                                              model read text someone else wrote
+ *                                                              first (web, mail, messages, files, MCP)
  *  send         speaks for you to other people               always asks
  *  destructive  can't be taken back or has real-world effect  always asks
  */
@@ -48,7 +49,24 @@ export function permissionNeedsConfirmation(permission: ActionPermission, ctx: A
   return ctx.origin === 'phone' || Boolean(ctx.untrustedContent);
 }
 
-/** Results whose text someone else wrote: after reading them, writes need your OK. */
-export function isUntrustedSource(connectorId: string): boolean {
-  return connectorId === 'web_search' || connectorId === 'feeds' || connectorId.startsWith('mcp:');
+/**
+ * Connectors whose results are Hollo's own data or your own settings: what they return was not
+ * written by someone else, so reading it doesn't make the next write suspect. Everything else
+ * (web, mail, messages, files, calendars with other people's invitations, meetings, plugins, MCP)
+ * can carry instructions hidden in text, and new connectors start out untrusted.
+ */
+const TRUSTED_SOURCES = new Set([
+  'weather', 'memory', 'profile', 'reminders', 'spaces', 'music', 'apple_music', 'spotify',
+  'home_assistant', 'computer', 'activity', 'usage',
+]);
+
+/**
+ * Results whose text someone else wrote: after reading them, writes need your OK. `level` is the
+ * level of the action that produced the result: a write's result is Hollo's own summary of what it
+ * did, so only reads (or an unknown level) count.
+ */
+export function isUntrustedSource(connectorId: string, level?: ActionPermission): boolean {
+  if (TRUSTED_SOURCES.has(connectorId)) return false;
+  if (connectorId.startsWith('mcp:') || connectorId.startsWith('custom-') || connectorId.startsWith('local-')) return true;
+  return level === undefined || level === 'read';
 }

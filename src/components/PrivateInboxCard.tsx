@@ -296,7 +296,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
           )}
           {onOpenAll && enabled && (
             <button type="button" onClick={onOpenAll} className="inline-flex items-center gap-1 cursor-pointer hover:underline" style={{ color: 'var(--accent-primary)' }}>
-              Open Needs you <ChevronRight className="w-3.5 h-3.5" />
+              Open Inbox <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -398,7 +398,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
               type="button"
               disabled={busyId === item.id}
               onClick={() => void act(item, 'dismiss')}
-              title="Dismiss from Needs you"
+              title="Dismiss from Inbox"
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-40 transition-colors hover:opacity-100 ms-auto"
               style={{ color: 'var(--text-muted)', background: 'transparent', border: '1px solid transparent' }}
             >
@@ -431,7 +431,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
           </div>
           {onOpenAll && (
             <button type="button" onClick={onOpenAll} className="dash-link" style={{ fontSize: '0.76rem' }}>
-              Open Needs you <ChevronRight className="w-3.5 h-3.5" />
+              Open Inbox <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -464,7 +464,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
     <section className="glass-panel rounded-2xl p-5 text-left">
       <div className="studio-label">Private inbox</div>
       <div className="flex items-center gap-2 mt-1">
-        <h2 className="orion-display text-[2.2rem] leading-none" style={{ fontFamily: 'var(--font-display, inherit)' }}>Needs you</h2>
+        <h2 className="orion-display text-[2.2rem] leading-none" style={{ fontFamily: 'var(--font-display, inherit)' }}>Inbox</h2>
         <span className="min-w-[22px] h-[22px] px-1.5 rounded-full grid place-items-center text-[11px] font-bold tabular-nums" style={{ background: 'var(--accent-soft, var(--accent-glow))', color: 'var(--accent-primary)' }}>
           {all.length}
         </span>

@@ -49,6 +49,8 @@ export interface MeetingRecord {
   duration: number;
   /** Seconds of audio turned into text so far */
   transcribed: number;
+  /** Pieces of audio the speech engine failed on: the audio is kept so nothing is lost */
+  failedPieces?: number;
   /** Chunks still waiting for speech recognition */
   pending?: number;
   lang?: 'he' | 'en';

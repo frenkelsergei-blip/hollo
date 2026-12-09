@@ -37,9 +37,9 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'pluginRecords', 'onPluginDataChanged',
   // Connector actions: only those phoneMayRun() allows
   'executeConnector',
-  // Plugins: open their screens (GET actions and their own small store only), and make and install
-  // one from the phone; the build runs on the computer and you review it before installing
-  'pluginScreen', 'runPluginAction', 'pluginStorage', 'pluginCapability', 'pluginImage', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
+  // Plugins: open their screens (GET actions and their own small store only), and sketch one from the
+  // phone. Building runs a coding agent and installing adds code, so both happen at the computer.
+  'pluginScreen', 'runPluginAction', 'pluginStorage', 'pluginCapability', 'pluginImage', 'reloadPlugins', 'draftPlugin', 'pluginBuildResults',
   // Turning an automation on or off (making, changing or running one is Mac-only)
   'toggleAutomation',
   // Event subscriptions
@@ -53,6 +53,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
  * own screen.
  */
 export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
+  'buildPlugin', 'installPlugin',
   'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain', 'updateCapabilities',
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',

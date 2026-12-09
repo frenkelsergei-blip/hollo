@@ -214,6 +214,10 @@ html[data-host='win32'] .ob-top, html[data-host='linux'] .ob-top { padding-right
 .ob-row--choice[aria-checked='true'] .ob-radio { background: var(--cmp-accent); }
 .ob-note { margin: 14px 0 0; max-width: 62ch; color: var(--text-muted); font-size: 13.5px; line-height: 1.45; }
 .ob-note--tight { margin-top: 0; text-align: center; }
+.ob-note--ok { color: var(--text-primary, inherit); display: flex; gap: 6px; align-items: baseline; }
+.ob-note--warn { color: #b3261e; }
+.ob-modelcheck { margin-bottom: 4px; }
+.ob-modelcheck .ob-field a { color: inherit; text-decoration: underline; }
 
 /* plugin rows (FeaturePicker) in the same soft rows */
 .ob-setup .fp-list { gap: 6px; }

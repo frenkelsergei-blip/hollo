@@ -66,17 +66,19 @@ export interface PluginManifest {
 export const BUILTIN_PLUGINS: PluginManifest[] = [
   {
     apiVersion: 1,
+    // The id stays 'needs-you' (it was called that), so whether you turned it on or off carries over
     id: 'needs-you',
-    name: 'Needs you',
-    description: 'Who is waiting for your reply, what came up in the groups you follow, and picks from your channels. Read on this computer by local models only.',
+    name: 'Inbox',
+    description: 'Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in the groups you follow, picks from your channels, and the photos and documents people sent you (save them on their own, or ask you first, chat by chat). Read on this computer by local models only. Telegram files work on Mac and Windows; WhatsApp files on a Mac.',
     version: '1.0.0',
     icon: 'inbox',
     defaultEnabled: true,
     requires: [{ source: 'whatsapp' }, { source: 'telegram' }],
-    nav: [{ view: 'needs', label: 'Needs you', phoneTab: true }],
+    nav: [{ view: 'needs', label: 'Inbox', phoneTab: true }],
     widgets: ['inbox'],
-    phoneMethods: ['inboxScan', 'inboxAction', 'updateMessagePreferences'],
-    suggests: 'Who is waiting for your reply, events from the groups you follow, and deals or posts from your channels.',
+    connectors: ['chat_files'],
+    phoneMethods: ['inboxScan', 'inboxAction', 'updateMessagePreferences', 'chatFiles', 'setPrivateChatMode'],
+    suggests: 'Who is waiting for your reply, events from the groups you follow, deals or posts from your channels, and files from your chats.',
     suggestions: [
       { id: 'reply', label: 'Someone waiting', detail: 'A chat waiting for your reply', importance: 'high', words: ['reply', 'replies', 'answer', 'waiting', 'תשובה', 'תשובות', 'לענות', 'מחכה', 'מחכים'] },
       { id: 'event', label: 'Events from groups', detail: 'Something a group mentioned, to add to the calendar', importance: 'normal', words: ['group', 'groups', 'event', 'events', 'קבוצה', 'קבוצות', 'אירוע', 'אירועים'] },
@@ -122,23 +124,6 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     actions: ['mac_system.calendar_events', 'mac_system.list_reminders', 'mac_system.search_notes', 'mac_system.find_contact', 'mac_system.read_mail', 'mac_system.add_event', 'mac_system.move_event', 'mac_system.cancel_event'],
     waitingFor: 'Shows when Computer Control is on (Connections).',
     waitingShort: 'Computer Control',
-  },
-  {
-    apiVersion: 1,
-    id: 'chat-files',
-    name: 'Chat files',
-    description: 'Finds the photos and documents people sent you on WhatsApp and Telegram, asks you about each one, and keeps the ones you want in a folder on this computer, sorted by chat. Can look every few hours on its own. Read on this computer only. Telegram works on Mac and Windows; WhatsApp on a Mac (files the WhatsApp app already downloaded).',
-    version: '1.0.0',
-    icon: 'camera',
-    defaultEnabled: true,
-    inStore: true,
-    requires: [{ source: 'whatsapp' }, { source: 'telegram' }],
-    nav: [{ view: 'chatfiles', label: 'Chat files' }],
-    connectors: ['chat_files'],
-    phoneMethods: ['chatFiles'],
-    suggests: 'New photos and documents from your chats that are waiting for you to keep or skip.',
-    waitingFor: 'Works when WhatsApp or Telegram is turned on (Settings → Messages privacy).',
-    waitingShort: 'WhatsApp or Telegram',
   },
 ];
 
