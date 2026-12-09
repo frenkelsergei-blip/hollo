@@ -164,7 +164,7 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
   if (p.data) access.push('Its records stay in a file on this computer; deleting an entry from chat waits for your OK. Uninstalling with “Also delete its data” removes them.');
   if (p.screen) access.push('Its screen runs closed off: no internet of its own and no access to the rest of Hollo. It can keep its own settings (up to 64 KB), which are deleted when you uninstall it.');
   access.push(...capabilityLines(p.capabilities));
-  access.push('You can turn it off or remove it any time from its ··· menu in My apps.');
+  access.push('You can turn it on or off, or remove it, from its ··· menu in My apps (one you make starts turned off).');
   if (p.ignored?.length) access.push(`Left out: ${p.ignored.join('; ')}.`);
   return { title: `${p.name} ${p.version}`, adds, access };
 }
