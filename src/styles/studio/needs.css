@@ -371,3 +371,16 @@ html:root .needs-page .orion-page-header { padding-bottom: 0; }
 
 /* One line under the filters: what the chosen tab is for */
 .needs-tab-hint { margin: -0.25rem 0 0.75rem; font-size: 0.8rem; color: var(--text-secondary, inherit); opacity: 0.85; }
+
+/* Email in Needs you (the smart inbox): replies and important mail as rows, the noise as one line */
+.mail-needs { margin-bottom: 18px; }
+.mail-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.mail-row .reply-row__main { cursor: default; }
+.mail-row .reply-row__main:hover strong { color: inherit; }
+.mail-row__glyph { color: var(--accent-primary); }
+.mail-row[data-verdict='important'] .mail-row__glyph { color: #c2410c; }
+.mail-row[data-verdict='fyi'] .mail-row__glyph { color: var(--muted, var(--text-muted)); }
+.mail-row__dismiss { width: 30px; }
+.mail-needs__empty, .mail-needs__skipped { margin: 4px 2px 0; color: var(--muted, var(--text-muted)); font-size: .8rem; }
+.mail-needs__skipped { font-style: italic; }
+.mail-needs--off .inbox-empty { padding: 16px 12px; }

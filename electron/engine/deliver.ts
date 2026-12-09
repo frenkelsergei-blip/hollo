@@ -15,10 +15,11 @@
  *   A watch or a helper's finding still goes to Telegram then, as before, so a price drop at night is
  *   not lost.
  * - Text read from your private chats never goes to Telegram: callers pass telegram: null for it.
+ * - Mail that needs you (the smart inbox) is like a plugin's notice: quiet in quiet hours, never Telegram.
  */
 import { inQuietHours } from './quietHours';
 
-export type DeliveryKind = 'reminder' | 'timer' | 'brief' | 'routine' | 'watch' | 'helper' | 'plugin';
+export type DeliveryKind = 'reminder' | 'timer' | 'brief' | 'routine' | 'watch' | 'helper' | 'plugin' | 'inbox';
 
 export interface Delivery {
   kind: DeliveryKind;
@@ -59,6 +60,7 @@ export function planDelivery(kind: DeliveryKind, opts: { quiet: boolean; hasTele
     case 'routine':
       return { desktop: !opts.quiet, sound: false, phone: !opts.quiet, telegram: tg && !opts.quiet };
     case 'plugin':
+    case 'inbox':
     default:
       return { desktop: !opts.quiet, sound: false, phone: !opts.quiet, telegram: false };
   }

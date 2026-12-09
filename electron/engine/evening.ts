@@ -11,6 +11,7 @@
  * This file is pure (tested on its own); eveningRunner.ts writes and announces it.
  */
 import type { DailyBrief, InboxItem, Reminder } from '../types';
+import type { MailItem } from './mailTriage';
 
 export function localDay(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -73,6 +74,8 @@ export interface EveningInput {
   /** Lines from helpers (briefFacts) */
   helpers: string[];
   packages: Array<{ label?: string; number: string; status: string; delivered?: boolean; lastEventAt: number }>;
+  /** Mail that needs him (the smart inbox: mailNeedsYou) */
+  mail?: MailItem[];
 }
 
 const list = (xs: string[], n: number) => xs.slice(0, n).join(', ');
@@ -132,6 +135,13 @@ export function eveningFacts(input: EveningInput): { facts: string[]; plain: str
     facts.push(`Still waiting for his reply: ${list(waiting.map((i) => i.chatName), 5)}`);
     plain.push(he ? `עדיין מחכים לתשובה ממך: ${list(waiting.map((i) => i.chatName), 3)}.` : `Still waiting for your reply: ${list(waiting.map((i) => i.chatName), 3)}.`);
   }
+  const mailReply = (input.mail || []).filter((m) => m.verdict === 'reply');
+  const mailImportant = (input.mail || []).filter((m) => m.verdict === 'important');
+  if (mailReply.length) {
+    facts.push(`Emails waiting for his reply: ${mailReply.slice(0, 4).map((m) => `${m.from}${m.why ? ` (${m.why})` : ''}`).join('; ')}`);
+    plain.push(he ? `${mailReply.length === 1 ? 'מייל אחד מחכה' : `${mailReply.length} מיילים מחכים`} לתשובה, מ${list(mailReply.map((m) => m.from), 2)}.` : `${mailReply.length} email${mailReply.length === 1 ? '' : 's'} waiting for your reply, from ${list(mailReply.map((m) => m.from), 2)}.`);
+  }
+  if (mailImportant.length) facts.push(`Important emails: ${mailImportant.slice(0, 3).map((m) => `${m.from}: ${m.why || m.subject}`).join('; ')}`);
   if (groupTomorrow.length) facts.push(`From his groups, about tomorrow: ${groupTomorrow.slice(0, 3).map((i) => `${i.title} (${i.chatName})`).join('; ')}`);
 
   const arrived = input.packages.filter((p) => p.delivered && p.lastEventAt >= dayStart);

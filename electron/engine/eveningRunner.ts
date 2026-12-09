@@ -12,6 +12,7 @@ import { isRelevant } from './relevance';
 import { briefFacts } from './helpers';
 import { assistantNameOf, userLabel, userNameOf } from './persona';
 import { userWritesHebrew } from './recommendations';
+import { mailNeedsYou } from './mailTriage';
 import { closingQuestion, eveningDue, eveningFacts, eveningGreeting, localDay, plainSummary } from './evening';
 
 let inflight: Promise<DailyBrief> | null = null;
@@ -45,6 +46,7 @@ async function writeSummary(): Promise<DailyBrief> {
     inbox: (fresh.inbox?.items || []).filter((i) => isRelevant(i)),
     helpers: briefFacts(fresh.helpers || [], Date.now(), 14),
     packages: fresh.packages || [],
+    mail: fresh.privacy?.mailInbox ? mailNeedsYou(fresh.mailInbox?.items || []) : [],
   });
   const greeting = eveningGreeting(he, name);
   let text = '';

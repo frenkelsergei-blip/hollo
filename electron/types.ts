@@ -1,3 +1,4 @@
+import type { MailInboxState } from './engine/mailTriage';
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
 
@@ -836,6 +837,10 @@ export interface PrivacySettings {
   /** No notifications between these times (HH:MM) */
   quietFrom: string;
   quietTo: string;
+  /** Smart inbox: read the mail on this computer / Gmail and bring up only what needs you (opt-in) */
+  mailInbox?: boolean;
+  /** People whose mail always matters (names or addresses) */
+  mailVips?: string[];
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
@@ -1132,6 +1137,8 @@ export interface HolloAppState {
   dailyBrief?: DailyBrief;
   /** Tonight's evening summary (engine/evening.ts) */
   eveningSummary?: DailyBrief;
+  /** The smart inbox's mail (engine/mailTriage.ts) */
+  mailInbox?: MailInboxState;
   schemaVersion?: number;
   conversations: Conversation[];
   /** Stories in Chats (see ChatThread), kept up by the second brain */
