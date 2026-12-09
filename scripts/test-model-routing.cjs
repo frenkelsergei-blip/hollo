@@ -1238,3 +1238,26 @@ test('"best local model" routes are skipped when the runner has no chat model', 
   assert.equal(planRoute('hi there', s, health(['gemma3:12b'])).selectedModel?.id, best.id);
   assert.equal(planRoute('hi there', s, health(['nomic-embed-text:latest'])).selectedModel?.id, haiku.id);
 });
+
+test('a lead-in like "let me check…" is never the whole answer after a tool ran', () => {
+  const { looksLikePreamble, needsToolFollowup } = require('../dist-electron/engine/toolLoop');
+  // Seen on the Mac with claude:haiku: the reply stopped after this line though the calendar returned 3 events
+  assert.equal(looksLikePreamble('בוא אבדוק מה יש לך היום…'), true);
+  assert.equal(looksLikePreamble('רגע, אני בודק'), true);
+  assert.equal(looksLikePreamble('Let me check your calendar.'), true);
+  assert.equal(looksLikePreamble('Here is your day:'), true);
+  assert.equal(looksLikePreamble(''), true);
+  assert.equal(looksLikePreamble('היום יש לך שלושה אירועים: חנוכה בבית הספר ב-10:00, אסיפת הורים ב-18:00 ומשחק כדורסל ב-20:00.'), false);
+  assert.equal(looksLikePreamble('You have 3 events today: dentist at 10, school meeting at 6 pm and the game at 8.'), false);
+
+  const read = /^(get|list|read)/i;
+  const events = [{ connectorId: 'bayitos', action: 'get_events', status: 'ok', summary: '3 events', data: [1, 2, 3] }];
+  // The extension's data was already in the prompt: a real answer can stand, a lead-in cannot
+  const inPrompt = { readAction: read, dataAlreadyInPrompt: () => true };
+  assert.equal(needsToolFollowup(events, 'בוא אבדוק מה יש לך היום…', inPrompt), true);
+  assert.equal(needsToolFollowup(events, 'היום יש לך שלושה אירועים: חנוכה בבית הספר ב-10:00, אסיפת הורים ב-18:00 ומשחק ב-20:00.', inPrompt), false);
+  // Its data was not in the prompt this turn (the classifier did not suggest it): the model must see it
+  assert.equal(needsToolFollowup(events, 'היום יש לך שלושה אירועים, הנה הם בקצרה ובסדר לפי השעות שלהם במהלך היום.', { readAction: read, dataAlreadyInPrompt: () => false }), true);
+  assert.equal(needsToolFollowup([{ connectorId: 'web_search', action: 'search', status: 'ok', summary: 'x' }], 'Done, here is what I found about the topic you asked about earlier today.', { readAction: /^nothing$/, alwaysFollow: (r) => r.connectorId === 'web_search' }), true);
+  assert.equal(needsToolFollowup([{ connectorId: 'mac_system', action: 'set_timer', status: 'ok', summary: 'Timer set' }], 'קבעתי טיימר ל-10 דקות לפסטה, אודיע לך כשהוא נגמר.', { readAction: read }), false);
+});
