@@ -1,6 +1,7 @@
 import { extensionCalendarEvents, extensionPlugins } from '../extensions';
 import { BUILTIN_PLUGINS, pluginSuggests } from '../../electron/engine/plugins';
 import type { InboxItem, HolloAppState } from '../types/hollo';
+import { importanceScore } from '../../electron/engine/suggestions';
 import { pendingInbox } from '../components/PrivateInboxCard';
 
 /**
@@ -18,9 +19,13 @@ export type NudgeAction =
 
 export interface Nudge {
   key: string;
+  /** Its kind in Settings → Suggestions ("needs-you:deal", "hollo:games", "family-hub:pickup") */
+  kind: string;
+  /** Where it came from, for "Not from …" ("Hot deals", "Dana", "Maccabi") */
+  source?: string;
   /** what kind of thing, shown small on the card: REPLY, FROM A GROUP, PRICE DROP, GAME, TODAY, BRIEF */
   eyebrow: string;
-  icon: 'reply' | 'event' | 'deal' | 'post' | 'game' | 'calendar' | 'brief';
+  icon: 'reply' | 'event' | 'deal' | 'post' | 'game' | 'calendar' | 'brief' | 'plugin';
   /** Hollo's line */
   text: string;
   card?: { title: string; sub?: string };
@@ -29,8 +34,10 @@ export interface Nudge {
   /** the chip's second line: when, and where it came from, so a chip makes sense on its own */
   chipSub?: string;
   actions: NudgeAction[];
-  /** higher first */
+  /** 0–100: how much it matters (engine/suggestions.ts compares it with the level). Higher first. */
   weight: number;
+  /** A suggestion a plugin sent (state.pluginSuggestionInbox): its id, to clear it once done */
+  pluginSuggestionId?: string;
   rtl?: boolean;
 }
 
@@ -79,7 +86,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
   const src = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
   if (item.kind === 'reply_nudge') {
     return {
-      key: `inbox:${item.id}`, eyebrow: he ? 'מחכה לתשובה' : 'Waiting for you', icon: 'reply', weight: 90, rtl: he,
+      key: `inbox:${item.id}`, kind: 'needs-you:reply', source: item.chatName, eyebrow: he ? 'מחכה לתשובה' : 'Waiting for you', icon: 'reply', weight: 88, rtl: he,
       text: he ? `${item.chatName} מחכה לתשובה שלך. לנסח לך תשובה?` : `${item.chatName} is still waiting for your reply. Want me to draft one?`,
       card: { title: item.chatName, sub: clip(item.detail || item.title, 90) },
       chip: he ? `לענות ל${item.chatName}` : `Reply to ${item.chatName}`,
@@ -96,7 +103,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
   if (item.kind === 'group_event' && item.event) {
     const when = eventWhen(item.event.date, item.event.time, he, now);
     return {
-      key: `inbox:${item.id}`, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 80, rtl: he,
+      key: `inbox:${item.id}`, kind: 'needs-you:event', source: item.chatName, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 70, rtl: he,
       // the words the message itself used, so you can tell where the day comes from
       text: (he ? `ב${item.chatName} הזכירו את "${item.event.title}"${when ? ` (${when})` : ''}.` : `${item.chatName} mentioned "${item.event.title}"${when ? ` (${when})` : ''}.`)
         + (item.event.said ? (he ? ` בהודעה כתוב: "${clip(item.event.said, 60)}".` : ` The message says: "${clip(item.event.said, 60)}".`) : '')
@@ -115,7 +122,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
     const title = clip(item.title, 80);
     if (deal) {
       return {
-        key: `inbox:${item.id}`, eyebrow: he ? 'מבצע' : 'Price drop', icon: 'deal', weight: 70, rtl: he,
+        key: `inbox:${item.id}`, kind: 'needs-you:deal', source: item.chatName, eyebrow: he ? 'מבצע' : 'Price drop', icon: 'deal', weight: 50, rtl: he,
         text: he ? `ראיתי מבצע ב${item.chatName}: ${title}. לעקוב אחרי המחיר בשבילך?` : `A deal in ${item.chatName}: ${title}. Want me to watch the price?`,
         card: { title, sub: `${src} · ${item.chatName}` },
         chip: he ? `מבצע: ${clip(item.title, 34)}` : `Deal: ${clip(item.title, 34)}`,
@@ -130,7 +137,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       };
     }
     return {
-      key: `inbox:${item.id}`, eyebrow: item.chatName, icon: 'post', weight: 40, rtl: he,
+      key: `inbox:${item.id}`, kind: 'needs-you:post', source: item.chatName, eyebrow: item.chatName, icon: 'post', weight: 40, rtl: he,
       text: he ? `${item.chatName} פרסם משהו שאולי יעניין אותך.` : `${item.chatName} posted something you might like.`,
       card: { title, sub: clip(item.detail || '', 90) || undefined },
       chip: clip(item.title, 40),
@@ -147,6 +154,10 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
 
 /** Everything worth bringing up right now, best first. */
 /** May this plugin bring things up in the chat (Settings → Plugins → Suggest in chat)? Core things always may. */
+function pluginName(id: string): string | undefined {
+  return [...BUILTIN_PLUGINS, ...extensionPlugins()].find((p) => p.id === id)?.name;
+}
+
 function suggestsFrom(state: HolloAppState, pluginId?: string): boolean {
   if (!pluginId) return true;
   const m = [...BUILTIN_PLUGINS, ...extensionPlugins()].find((p) => p.id === pluginId);
@@ -162,7 +173,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
   const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   if (state.dailyBrief?.date === ymd && !state.dailyBrief.spokenAt && today.getHours() < 12) {
     out.push({
-      key: `brief:${ymd}`, eyebrow: he ? 'בוקר' : 'Morning brief', icon: 'brief', weight: 100,
+      key: `brief:${ymd}`, kind: 'hollo:brief', eyebrow: he ? 'בוקר' : 'Morning brief', icon: 'brief', weight: 95,
       text: he ? 'סיכום הבוקר שלך מוכן. לשמוע אותו?' : 'Your morning brief is ready. Want to hear it?',
       chip: he ? 'סיכום הבוקר' : 'Brief me',
       actions: [{ label: he ? 'תקריא לי' : 'Brief me', kind: 'brief', primary: true }, { label: he ? 'אחר כך' : 'Later', kind: 'dismiss' }],
@@ -174,7 +185,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
   if (ev?.date === ymd && ev.text && !ev.spokenAt) {
     const heE = ev.lang === 'he';
     out.push({
-      key: `evening:${ymd}`, eyebrow: heE ? 'ערב' : 'Evening summary', icon: 'brief', weight: 95, rtl: heE,
+      key: `evening:${ymd}`, kind: 'hollo:brief', eyebrow: heE ? 'ערב' : 'Evening summary', icon: 'brief', weight: 90, rtl: heE,
       text: heE ? 'סיכום הערב שלך מוכן: מה נשאר פתוח ומה מחכה מחר. לשמוע?' : 'Your evening summary is ready: what is still open and what tomorrow holds. Want to hear it?',
       chip: heE ? 'סיכום ערב' : 'Evening summary',
       actions: [{ label: heE ? 'תקריא לי' : 'Play it', kind: 'brief', primary: true }, { label: heE ? 'אחר כך' : 'Later', kind: 'dismiss' }],
@@ -191,7 +202,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
     if (mins < 20 || mins > 180) continue;
     const heE = HE.test(e.title);
     out.push({
-      key: `event:${e.id}:${ymd}`, eyebrow: heE ? 'בקרוב' : 'Coming up', icon: 'calendar', weight: 85 - mins / 10, rtl: heE,
+      key: `event:${e.id}:${ymd}`, kind: 'hollo:coming-up', source: e.plugin ? pluginName(e.plugin) : undefined, eyebrow: heE ? 'בקרוב' : 'Coming up', icon: 'calendar', weight: Math.round(92 - mins / 10), rtl: heE,
       text: heE ? `${e.title} ב-${e.time}. להזכיר לך חצי שעה לפני?` : `${e.title} at ${e.time}. Want a reminder half an hour before?`,
       card: { title: e.title, sub: [e.time, e.location].filter(Boolean).join(' · ') },
       chip: heE ? `תזכורת ל${clip(e.title, 30)}` : `Remind me about ${clip(e.title, 30)}`,
@@ -210,7 +221,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
     const hours = (at - now) / 3600_000;
     if (!(hours > 0.5 && hours < 30)) continue;
     out.push({
-      key: `game:${g.title}:${g.when}`, eyebrow: he ? 'משחק' : 'Game', icon: 'game', weight: 60,
+      key: `game:${g.title}:${g.when}`, kind: 'hollo:games', source: g.team, eyebrow: he ? 'משחק' : 'Game', icon: 'game', weight: 60,
       text: he ? `${g.team} משחקת ${dayWord(at, true)} ב-${clock(at)}. להזכיר לך לפני?` : `${g.team} play ${dayWord(at, false)} at ${clock(at)}. Want a reminder before kick-off?`,
       card: { title: g.title, sub: [g.league, `${dayWord(at, he)} · ${clock(at)}`].filter(Boolean).join(' · ') },
       chip: clip(g.title, 36),
@@ -234,6 +245,27 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
     if (!n) continue;
     if (n.icon === 'post' && posts++ >= 1) continue;
     out.push(n);
+  }
+
+  // What plugins sent with host.suggest (a pickup in 30 minutes, the milk ran out…)
+  for (const p of state.pluginSuggestionInbox || []) {
+    if ((p.expires ?? p.at + 86400_000) <= now || !suggestsFrom(state, p.plugin)) continue;
+    const manifest = [...BUILTIN_PLUGINS, ...extensionPlugins()].find((m) => m.id === p.plugin);
+    const spec = manifest?.suggestions?.find((k) => k.id === p.kind);
+    const rtl = HE.test(p.text);
+    out.push({
+      key: `plugin:${p.id}`, kind: `${p.plugin}:${p.kind}`, source: p.source, pluginSuggestionId: p.id,
+      eyebrow: spec?.label || manifest?.name || p.plugin, icon: 'plugin', rtl,
+      weight: importanceScore(p.importance, spec?.importance),
+      text: p.text,
+      card: p.title ? { title: p.title, sub: p.sub } : undefined,
+      chip: clip(p.title || p.text, 40),
+      chipSub: [spec?.label, manifest?.name].filter(Boolean).join(' · '),
+      actions: [
+        ...(p.actions || []).map((a, i) => ({ label: a.label, kind: 'ask' as const, prompt: a.prompt, primary: i === 0 })),
+        { label: rtl ? 'לא עכשיו' : 'Not now', kind: 'dismiss' as const },
+      ],
+    });
   }
   return out.sort((a, b) => b.weight - a.weight);
 }
@@ -275,8 +307,3 @@ export function writeLog(log: NudgeLog): void {
   const prune = (r: Record<string, number>) => Object.fromEntries(Object.entries(r).filter(([, t]) => t > week));
   try { localStorage.setItem(LOG_KEY, JSON.stringify({ shown: prune(log.shown), closed: prune(log.closed) })); } catch { /* storage is a nicety */ }
 }
-
-export const PACE = {
-  few: { perDay: 4, gapMin: 45, visible: 1 },
-  often: { perDay: 12, gapMin: 12, visible: 2 },
-} as const;

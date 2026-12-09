@@ -416,13 +416,6 @@ export const PersonalitySettings: React.FC<{ state: HolloAppState; onTestVoice: 
           <Row title="Say “one moment” while thinking" hint="A quick acknowledgement on longer voice requests.">
             <Switch checked={draft.thinkingAcks} onChange={(v) => save({ thinkingAcks: v })} />
           </Row>
-          <Row title="Suggestions during the day" hint={`${assistant} brings things up in the chat: someone waiting for a reply, a deal, a game tonight, an event to add. Each comes with a button to do it.`}>
-            <div className="st-seg" role="radiogroup" aria-label="Suggestions during the day">
-              {([['off', 'Off'], ['few', 'A few'], ['often', 'Often']] as const).map(([id, label]) => (
-                <button key={id} type="button" role="radio" aria-checked={(draft.proactive ?? 'often') === id} onClick={() => save({ proactive: id })}>{label}</button>
-              ))}
-            </div>
-          </Row>
         </div>
       </section>
 

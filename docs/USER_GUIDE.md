@@ -179,6 +179,16 @@ calendar, replies you owe. Each chip says what, when and where it came from; tap
 card before anything happens. While you are in the middle of a conversation Hollo only suggests
 things related to it, and nothing that has already passed or is already on your calendar.
 
+You decide how much: the small **level button** in the text field (and Settings → **Suggestions**)
+has **Off**, **Only important** (people waiting, today's plans), **Balanced** and **Lots** (ideas too:
+deals, posts). The **…** on a suggestion works like hiding a post: **More like this**, **Remind me
+later**, **Fewer like this**, **Nothing from** that chat or channel, **Stop these**, and **Why this?**.
+Hollo says back what it understood, with **Undo**. It also learns: when you skip one kind (or one
+channel) again and again it shows fewer of them, and says so once. You can say it in chat too: "stop
+suggesting deals", "תפסיק להציע לי מבצעים, ובערב רק דברים חשובים". Settings → Suggestions lists every
+kind by where it comes from (Hollo, each plugin, each helper) with **Always / Normal / Less / Never**,
+the hours suggestions may come, and everything Hollo learned, each with Undo.
+
 A conversation that holds **private messages** (for example a WhatsApp chat you asked about) is
 marked private, and every turn of it stays on local models.
 
@@ -542,6 +552,7 @@ your computer is opened to the internet.
 | **Routing** | The strategy (Balanced, Local first, Best quality, Cost saver), a model per kind of request, cloud permission, fallbacks, the route simulator |
 | **Appearance** | Companion and its outfit, light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
 | **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Suggestions** | How much Hollo brings up on its own (Off, Only important, Balanced, Lots); every kind by where it comes from (Hollo, each plugin, each helper) with Always / Normal / Less / Never; hours; hold during do not disturb; what Hollo learned, with Undo |
 | **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
 | **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |

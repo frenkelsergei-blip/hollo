@@ -1021,6 +1021,7 @@ export const App: React.FC = () => {
             onNewChat={() => void window.hollo?.createConversation()}
             onToggleNight={() => void window.hollo?.updateAppearance({ mode: nightMode ? 'light' : 'dark' })}
             onEverything={() => navigate('dashboard')}
+            onSuggestionSettings={() => navigate('settings:suggestions')}
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}

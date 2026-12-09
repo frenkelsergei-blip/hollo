@@ -1121,6 +1121,12 @@ export interface HolloAppState {
   appearance: AppearanceSettings;
   /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
   capabilities?: import('./engine/capabilities').CapabilitySettings;
+  /** Settings → Suggestions (engine/suggestions.ts): level, per kind, rules from the "…" menu, chat and learning */
+  suggestionPrefs?: import('./engine/suggestions').SuggestionPrefs;
+  /** How often each kind was shown, taken up or skipped: what Hollo learns from */
+  suggestionStats?: import('./engine/suggestions').SuggestionStats;
+  /** Suggestions plugins sent (host.suggest), waiting to be shown */
+  pluginSuggestionInbox?: import('./engine/suggestions').PluginSuggestion[];
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;

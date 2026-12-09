@@ -47,6 +47,13 @@ export interface ExtensionHost {
   /** Register an IPC handler that the renderer calls with `window.hollo.invokeExtension(name, ...)` */
   handle: (channel: string, handler: (...args: unknown[]) => unknown) => void;
   executeConnectorAction: (connectorId: string, action: string, params?: Record<string, unknown>) => Promise<ConnectorActionResult>;
+  /**
+   * Bring something up in the chat on its own: { kind, source?, text, title?, sub?, actions?: [{ label, prompt }],
+   * importance?, expires? }. `kind` is one of the plugin's manifest `suggestions` ids. It shows only if
+   * the person's Settings → Suggestions allow it (level, Always/Normal/Less/Never, what they hid), and
+   * at Hollo's pace. Returns false when the plugin is off or told to be quiet.
+   */
+  suggest?: (plugin: string, s: Record<string, unknown>) => boolean;
 }
 
 export interface HolloExtension {
