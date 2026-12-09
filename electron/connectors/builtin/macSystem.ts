@@ -1,5 +1,5 @@
 import { clipboard, Notification, shell } from 'electron';
-import { findContactsInDb, isDenied } from '../../engine/contactsDb';
+import { findContactsInDb, isDenied, nameVariants } from '../../engine/contactsDb';
 import { holloNotification } from '../../notify';
 import { deliver } from '../../engine/deliver';
 import os from 'os';
@@ -678,7 +678,12 @@ const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<C
       if (!isDenied(err)) console.warn('[contacts] address book read failed, asking the Contacts app:', (err as Error).message);
     }
     try {
-      const people = parseScriptJson<{ name: string }>(await jxa(contactsScript(name, 5)));
+      let people: Array<{ name: string }> = [];
+      // "Dad" → also the card saved as "אבא" (a few tries at most: each asks the Contacts app)
+      for (const variant of nameVariants(name).slice(0, 4)) {
+        people = parseScriptJson<{ name: string }>(await jxa(contactsScript(variant, 5)));
+        if (people.length) break;
+      }
       return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
     } catch (err) {
       return { ok: false, summary: appleErrorMessage('Contacts', err) };
