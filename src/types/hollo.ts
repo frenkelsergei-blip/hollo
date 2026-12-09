@@ -1012,6 +1012,9 @@ export interface Reminder {
   repeat?: ReminderRepeat;
   /** "Remind me if Dani hasn't replied by 18:00": skipped when this chat wrote after the reminder was set */
   unlessReply?: ReplyCondition;
+  /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
+  pluginId?: string;
+  pluginName?: string;
 }
 
 /** The chat whose reply makes a reminder unnecessary */
@@ -1294,6 +1297,8 @@ export interface HolloBridge {
   pluginStorage?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   /** A Space's records (hollo.data in its screen) */
   pluginRecords?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  /** What a screen may ask beyond reading, if its plugin.json named it: { op: 'notify' | 'remind' | 'reminders' | 'cancel', … } */
+  pluginCapability?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
   onPluginDataChanged?: (cb: (id: string) => void) => () => void;
   listPlugins: () => Promise<PluginList>;
   /** Screens and cards of the extensions in the extensions folder on the computer (code + styles) */

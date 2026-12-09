@@ -935,6 +935,9 @@ export interface Reminder {
   repeat?: ReminderRepeat;
   /** "Remind me if Dani hasn't replied by 18:00": skipped when this chat wrote after the reminder was set */
   unlessReply?: ReplyCondition;
+  /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
+  pluginId?: string;
+  pluginName?: string;
 }
 
 /** The chat whose reply makes a reminder unnecessary */

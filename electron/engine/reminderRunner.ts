@@ -17,10 +17,10 @@ export interface ReminderDeps {
 let deps: ReminderDeps | null = null;
 let timer: NodeJS.Timeout | null = null;
 
-export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply'] } = {}): Reminder | { error: string } {
+export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string } } = {}): Reminder | { error: string } {
   const req = readReminderParams(params, new Date());
   if ('error' in req) return req;
-  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply });
+  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin });
   getStore().updateState((d) => {
     d.reminders = [...pruneReminders(d.reminders, Date.now()), r];
   });
@@ -83,7 +83,7 @@ export function deliverDue(now = Date.now(), opts: { waitForReplyChecks?: boolea
         role: 'assistant',
         timestamp: now,
         // The card shows what and when; the message says it's time (and why it's late, if it is)
-        content: [r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰', ...text.split('\n').slice(1)].join('\n'),
+        content: [`${r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰'}${r.pluginName ? ` (${r.pluginName})` : ''}`, ...text.split('\n').slice(1)].join('\n'),
         reminder: { id: r.id, text: r.text, at: firedFor.at, eventAt: firedFor.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'due' },
       };
       conv.messages.push(msg);
