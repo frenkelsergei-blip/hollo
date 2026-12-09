@@ -4,9 +4,8 @@ import { Check, FileText, Film, FolderOpen, Image as ImageIcon, Loader2, MoreHor
 import type { ChatFileItem, ChatFilesConfig, ChatFilesMode, ChatFilesState, ChatFileKind } from '../../../electron/engine/chatFiles';
 import type { HolloAppState } from '../../types/hollo';
 import { bytesText } from '../views/ComputerView';
+import { Avatar, SectionLabel, SourceTag } from './InboxBits';
 import '../../styles/usage.css';
-import '../../styles/care.css';
-import '../../styles/chatfiles.css';
 
 /**
  * Inbox → Files: photos and documents people sent on WhatsApp and Telegram. Each chat's Files setting
@@ -60,11 +59,11 @@ const Thumb: React.FC<{ item: ChatFileItem; small?: boolean }> = ({ item, small 
     void call('thumb', item.key).then((r) => live && typeof r === 'string' && setSrc(r));
     return () => { live = false; };
   }, [item.key, item.kind, item.localFile, item.savedTo]);
-  return <span className={`cf-thumb${small ? ' cf-thumb--sm' : ''}`} data-kind={item.kind}>{src ? <img src={src} alt="" /> : <KindIcon kind={item.kind} size={small ? 16 : 20} />}</span>;
+  return <span className={`ib-thumb${small ? ' ib-thumb--sm' : ''}`} data-kind={item.kind}>{src ? <img src={src} alt="" /> : <KindIcon kind={item.kind} size={small ? 16 : 20} />}</span>;
 };
 
 const ModePill: React.FC<{ mode: ChatFilesMode | 'important' }> = ({ mode }) => (
-  <span className="cf-mode" data-mode={mode}>{mode === 'auto' ? 'Auto-save' : mode === 'ask' ? 'Ask me' : mode === 'off' ? 'Off' : 'Only important'}</span>
+  <span className="ib-mode" data-mode={mode}>{mode === 'auto' ? 'Auto-save' : mode === 'ask' ? 'Ask me' : mode === 'off' ? 'Off' : 'Only important'}</span>
 );
 
 /** The "…" menu on a file from a chat you don't follow: follow it for files, or never again */
@@ -75,7 +74,7 @@ const NoticedMenu: React.FC<{ item: ChatFileItem; files: ChatFilesApi }> = ({ it
   useEffect(() => {
     if (!open) return;
     const r = btn.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 6, left: Math.max(8, r.right - 260) });
+    if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - 268, r.right - 260)) });
     const close = () => setOpen(false);
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
@@ -84,11 +83,11 @@ const NoticedMenu: React.FC<{ item: ChatFileItem; files: ChatFilesApi }> = ({ it
   const pick = (mode: ChatFilesMode) => { setOpen(false); void files.run(`m-${item.key}`, 'setChatMode', { chatId: item.chatId, mode }); };
   return (
     <>
-      <button ref={btn} type="button" className="usg-btn usg-btn--ghost care-btn cf-more" aria-haspopup="menu" aria-expanded={open} aria-label="More" onClick={() => setOpen((v) => !v)}><MoreHorizontal size={15} /></button>
+      <button ref={btn} type="button" className="ib-icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" onClick={() => setOpen((v) => !v)}><MoreHorizontal size={16} /></button>
       {open && pos && createPortal(
         <>
-          <div className="cf-menu-scrim" onClick={() => setOpen(false)} />
-          <div className="cf-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
+          <div className="ib-menu-scrim" onClick={() => setOpen(false)} />
+          <div className="ib-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
             <button type="button" role="menuitem" onClick={() => pick('ask')}><Plus size={15} /> Ask me about every file from this chat</button>
             <button type="button" role="menuitem" onClick={() => pick('auto')}><Check size={15} /> Save every file from this chat</button>
             <button type="button" role="menuitem" onClick={() => pick('off')}><X size={15} /> Nothing from this chat again</button>
@@ -101,26 +100,26 @@ const NoticedMenu: React.FC<{ item: ChatFileItem; files: ChatFilesApi }> = ({ it
 };
 
 /** One waiting file, with Keep and Skip */
-const FileRow: React.FC<{ item: ChatFileItem; files: ChatFilesApi; showChat?: boolean }> = ({ item: i, files, showChat }) => {
+const FileRow: React.FC<{ item: ChatFileItem; files: ChatFilesApi; showChat?: boolean; flat?: boolean }> = ({ item: i, files, showChat, flat }) => {
   const onPhoneOnly = i.source === 'whatsapp' && !i.localFile;
   const { busy, run } = files;
   return (
-    <li className="cf-row">
+    <div className={`ib-row${flat ? ' ib-row--flat' : ''}${i.noticed ? ' ib-row--noticed' : ''}`}>
       <Thumb item={i} />
-      <div className="care-row__text">
-        <strong><bdi>{i.name || i.caption || (i.kind === 'photo' ? 'Photo' : i.kind === 'video' ? 'Video' : 'Document')}</bdi></strong>
-        <span className="usg-muted">{showChat && <><bdi>{i.chatName}</bdi> · {appLabel(i.source)} · </>}<bdi>{i.sender}</bdi> · {when(i.at)}{i.size ? ` · ${bytesText(i.size)}` : ''}</span>
-        {i.noticed && <span className="cf-why"><Sparkles size={12} /> {i.noticed}</span>}
-        {onPhoneOnly && <span className="cf-phone"><Smartphone size={12} /> Only on your phone so far: open this chat in WhatsApp on the Mac to download it.</span>}
+      <div className="ib-row__body">
+        <div className="ib-row__t1"><bdi>{i.name || i.caption || (i.kind === 'photo' ? 'Photo' : i.kind === 'video' ? 'Video' : 'Document')}</bdi></div>
+        <div className="ib-row__t2">{showChat && <><bdi>{i.chatName}</bdi> · {appLabel(i.source)} · </>}<bdi>{i.sender}</bdi> · {when(i.at)}{i.size ? ` · ${bytesText(i.size)}` : ''}</div>
+        {i.noticed && <div className="ib-why"><Sparkles size={13} /> {i.noticed}</div>}
+        {onPhoneOnly && <div className="ib-warn"><Smartphone size={13} /> Only on your phone so far: open this chat in WhatsApp on the Mac to download it.</div>}
       </div>
-      <div className="cf-btns">
-        <button type="button" className="usg-btn care-btn" disabled={Boolean(busy) || onPhoneOnly} onClick={() => void run(i.key, 'keep', [i.key])}>
+      <div className="ib-row__acts">
+        <button type="button" className="ib-btn" disabled={Boolean(busy) || onPhoneOnly} onClick={() => void run(i.key, 'keep', [i.key])}>
           {busy === i.key ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Keep
         </button>
-        <button type="button" className="usg-btn usg-btn--ghost care-btn" disabled={Boolean(busy)} onClick={() => void run(`s-${i.key}`, 'skip', [i.key])}>Skip</button>
+        <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run(`s-${i.key}`, 'skip', [i.key])}>Skip</button>
         {i.noticed && <NoticedMenu item={i} files={files} />}
       </div>
-    </li>
+    </div>
   );
 };
 
@@ -130,27 +129,33 @@ function byChat(items: ChatFileItem[]): ChatFileItem[][] {
   return [...m.values()];
 }
 
-/** Files from the chats you follow, one card per chat */
+const countText = (items: ChatFileItem[]) => {
+  const n = (k: ChatFileKind) => items.filter((i) => i.kind === k).length;
+  return [n('photo') && `${n('photo')} photo${n('photo') === 1 ? '' : 's'}`, n('video') && `${n('video')} video${n('video') === 1 ? '' : 's'}`, n('document') && `${n('document')} document${n('document') === 1 ? '' : 's'}`].filter(Boolean).join(', ');
+};
+
+/** Files from the chats you follow: one card per chat, its files inside */
 const ChatGroups: React.FC<{ groups: ChatFileItem[][]; files: ChatFilesApi; modeOf: (chatId: string) => ChatFilesMode | 'important' }> = ({ groups, files, modeOf }) => (
   <>
     {groups.map((items) => {
       const first = items[0];
       const keys = items.map((i) => i.key);
       return (
-        <section key={`${first.source}:${first.chatId}`} className="usg-card cf-chat">
-          <div className="usg-card__head">
-            <h3><bdi>{first.chatName}</bdi></h3>
-            <span className="cf-app" data-app={first.source}>{appLabel(first.source)}</span>
+        <div key={`${first.source}:${first.chatId}`} className="ib-group">
+          <div className="ib-group__head">
+            <Avatar name={first.chatName} size={30} />
+            <strong><bdi>{first.chatName}</bdi></strong>
+            <SourceTag source={first.source} />
             <ModePill mode={modeOf(first.chatId)} />
             {items.length > 1 && (
-              <span className="cf-chat-btns">
-                <button type="button" className="usg-btn care-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keys)}><Check size={14} /> Keep {items.length}</button>
-                <button type="button" className="usg-btn usg-btn--ghost care-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`skip-${first.chatId}`, 'skip', keys)}>Skip</button>
+              <span className="ib-row__acts">
+                <button type="button" className="ib-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keys)}><Check size={14} /> Keep {items.length}</button>
+                <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(files.busy)} onClick={() => void files.run(`skip-${first.chatId}`, 'skip', keys)}>Skip</button>
               </span>
             )}
           </div>
-          <ul className="care-list">{items.map((i) => <FileRow key={i.key} item={i} files={files} />)}</ul>
-        </section>
+          {items.map((i) => <FileRow key={i.key} item={i} files={files} flat />)}
+        </div>
       );
     })}
   </>
@@ -175,11 +180,11 @@ export function useFilesModeOf(state: HolloAppState, cfg: Cfg | undefined) {
 }
 
 /**
- * For you: the files part. Files from chats you follow (waiting, and what was saved on its own
- * today), then what came up from other chats, each with why.
+ * For you: the files part, as in the concept. One line per chat you follow (what was saved on its
+ * own today, with small pictures; what waits, with Keep all), then what came up from other chats.
  */
 export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; onOpenFiles: () => void }> = ({ state, files, onOpenFiles }) => {
-  const { view } = files;
+  const { view, busy, run } = files;
   const modeOf = useFilesModeOf(state, view?.config);
   const waiting = (view?.items || []).filter((i) => i.status === 'new');
   const followed = byChat(waiting.filter((i) => !i.noticed));
@@ -189,44 +194,57 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
   if (!view?.active || (!followed.length && !noticed.length && !saved.length)) return null;
   const phone = onPhone();
   return (
-    <div className="cf cf-foryou">
+    <>
       {(followed.length > 0 || saved.length > 0) && (
-        <section className="needs-block">
-          <div className="needs-block__head">
-            <div className="needs-block__title"><ImageIcon size={15} strokeWidth={1.9} /><h2>Files from chats you follow</h2><small>Saved to {view.folder}</small></div>
-            <button type="button" className="usg-btn usg-btn--ghost care-btn" onClick={onOpenFiles}>All files</button>
-          </div>
+        <section className="ib-section">
+          <SectionLabel icon={<ImageIcon size={15} />} label="Files from chats you follow" note={`Saved to ${view.folder}`}
+            action={<button type="button" className="ib-link" onClick={onOpenFiles}>All files</button>} />
           {saved.map((items) => (
-            <section key={`saved-${items[0].chatId}`} className="usg-card cf-chat cf-saved">
-              <div className="usg-card__head">
-                <h3><bdi>{items[0].chatName}</bdi></h3>
-                <ModePill mode="auto" />
-                <span className="usg-muted">{items.length} saved on {items.length === 1 ? 'its' : 'their'} own</span>
-                {!phone && <span className="cf-chat-btns"><button type="button" className="usg-btn usg-btn--ghost care-btn" onClick={() => void call('openFolder')}><FolderOpen size={14} /> Open folder</button></span>}
+            <div key={`saved-${items[0].chatId}`} className="ib-row ib-row--top">
+              <span className="ib-ico"><ImageIcon size={17} /></span>
+              <div className="ib-row__body">
+                <div className="ib-row__t1"><bdi>{items[0].chatName}</bdi> <ModePill mode="auto" /></div>
+                <div className="ib-row__t2">{countText(items)} saved today</div>
+                <div className="ib-strip">{items.slice(0, 5).map((i) => <Thumb key={i.key} item={i} small />)}{items.length > 5 && <span className="ib-thumb ib-thumb--sm ib-more-n">+{items.length - 5}</span>}</div>
               </div>
-              <div className="cf-strip">{items.slice(0, 6).map((i) => <Thumb key={i.key} item={i} small />)}{items.length > 6 && <span className="cf-thumb cf-thumb--sm cf-more-n">+{items.length - 6}</span>}</div>
-            </section>
+              {!phone && <div className="ib-row__acts"><button type="button" className="ib-btn ib-btn--ghost" onClick={() => void call('openFolder')}><FolderOpen size={14} /> Open folder</button></div>}
+            </div>
           ))}
-          <ChatGroups groups={followed} files={files} modeOf={modeOf} />
+          {followed.map((items) => {
+            const first = items[0];
+            const keys = items.map((i) => i.key);
+            const docs = items.every((i) => i.kind === 'document');
+            return (
+              <div key={`wait-${first.chatId}`} className="ib-row">
+                <span className="ib-ico">{docs ? <FileText size={17} /> : <ImageIcon size={17} />}</span>
+                <div className="ib-row__body">
+                  <div className="ib-row__t1"><bdi>{first.chatName}</bdi> <ModePill mode={modeOf(first.chatId)} /></div>
+                  <div className="ib-row__t2">{countText(items)}{docs && items.length <= 3 ? <>: <bdi>{items.map((i) => i.name || 'Document').join(', ')}</bdi></> : ' waiting'}</div>
+                </div>
+                <div className="ib-row__acts">
+                  <button type="button" className="ib-btn" disabled={Boolean(busy)} onClick={() => void run(`keep-${first.chatId}`, 'keep', keys)}><Check size={14} /> Keep {items.length > 1 ? items.length : ''}</button>
+                  <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run(`skip-${first.chatId}`, 'skip', keys)}>Skip</button>
+                </div>
+              </div>
+            );
+          })}
         </section>
       )}
       {noticed.length > 0 && (
-        <section className="needs-block">
-          <div className="needs-block__head">
-            <div className="needs-block__title"><Sparkles size={15} strokeWidth={1.9} /><h2>Noticed in other chats</h2><small>Only what looks important to you, never ads or greetings</small></div>
-          </div>
-          <section className="usg-card cf-noticed"><ul className="care-list">{noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}</ul></section>
+        <section className="ib-section">
+          <SectionLabel icon={<Sparkles size={15} />} label="Noticed in other chats" note="Only what looks important · never ads" />
+          {noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}
         </section>
       )}
-    </div>
+    </>
   );
 };
 
 const Switch: React.FC<{ on: boolean; label: string; detail?: string; disabled?: boolean; onChange: (on: boolean) => void }> = ({ on, label, detail, disabled, onChange }) => (
-  <label className="cf-set">
-    <span className="care-row__text"><strong>{label}</strong>{detail && <span className="usg-muted">{detail}</span>}</span>
-    <button type="button" role="switch" aria-checked={on} className="cf-switch" data-on={on ? '' : undefined} disabled={disabled} onClick={() => onChange(!on)}><i /></button>
-  </label>
+  <div className="ib-set">
+    <span><b>{label}</b>{detail && <small>{detail}</small>}</span>
+    <button type="button" role="switch" aria-checked={on} aria-label={label} className="ib-switch" data-on={on ? '' : undefined} disabled={disabled} onClick={() => onChange(!on)}><i /></button>
+  </div>
 );
 
 type Sub = 'waiting' | 'kept' | 'settings';
@@ -244,120 +262,130 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
   const cfg = view?.config;
   const setCfg = (patch: Partial<ChatFilesConfig>) => void run('cfg', 'setConfig', patch);
 
-  if (!view) return <p className="usg-muted"><Loader2 size={14} className="animate-spin inline" /> Loading…</p>;
+  if (!view) return <p className="ib-muted"><Loader2 size={14} className="animate-spin inline" /> Loading…</p>;
   if (!view.config.on) {
     return (
-      <div className="usg care cf">
-        <section className="usg-card cf-empty cf-turnon">
-          <h3>Keep the files people send you</h3>
-          <p className="usg-muted">
-            Photos and documents from WhatsApp and Telegram, saved to a folder on this computer, sorted by chat. You choose per chat: save them on their own, ask you first, or nothing.
-            From chats you don’t follow, only files that look important come up (a form, a ticket, a receipt), never ads or greetings.
-            {view.whatsappHere ? ' WhatsApp files come from WhatsApp for Mac.' : ' On this computer it uses Telegram; WhatsApp files can be read on a Mac only.'}
-          </p>
-          {phone
-            ? <p className="usg-muted">Turn it on in Inbox → Files on the computer.</p>
-            : <button type="button" className="usg-btn" disabled={Boolean(busy)} onClick={() => setCfg({ on: true })}><Check size={14} /> Turn on files</button>}
-        </section>
-      </div>
+      <section className="ib-card ib-empty">
+        <h3>Keep the files people send you</h3>
+        <p>
+          Photos and documents from WhatsApp and Telegram, saved to a folder on this computer, sorted by chat. You choose per chat: save them on their own, ask you first, or nothing.
+          From chats you don’t follow, only files that look important come up (a form, a ticket, a receipt), never ads or greetings.
+          {view.whatsappHere ? ' WhatsApp files come from WhatsApp for Mac.' : ' On this computer it uses Telegram; WhatsApp files can be read on a Mac only.'}
+        </p>
+        {phone
+          ? <p>Turn it on in Inbox → Files on the computer.</p>
+          : <button type="button" className="ib-btn ib-btn--pri" disabled={Boolean(busy)} onClick={() => setCfg({ on: true })}><Check size={14} /> Turn on files</button>}
+      </section>
     );
   }
 
   return (
-    <div className="usg care cf">
-      {view.readOff && <p className="usg-note">{view.readOff}</p>}
-      <div className="usg-seg care-seg-sm" role="tablist" aria-label="Files">
-        {([['waiting', `Waiting${waiting.length ? ` · ${waiting.length}` : ''}`], ['kept', 'Kept'], ['settings', 'Settings']] as Array<[Sub, string]>).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={sub === id} data-on={sub === id ? '' : undefined} onClick={() => setSub(id)}>{label}</button>
+    <div className="ib-feed">
+      {view.readOff && <p className="ib-note">{view.readOff}</p>}
+      <div className="ib-filters">
+        {([['waiting', 'Waiting', waiting.length], ['kept', 'Kept', kept.length], ['settings', 'Settings', 0]] as Array<[Sub, string, number]>).map(([id, label, n]) => (
+          <button key={id} type="button" className="ib-chip" aria-pressed={sub === id} onClick={() => setSub(id)}>{label}{n > 0 && <small>{n}</small>}</button>
         ))}
+        {sub === 'waiting' && followedGroups.length > 1 && (
+          <>
+            <span className="ib-filters__gap" />
+            <button type="button" className="ib-btn" disabled={Boolean(busy)} onClick={() => void run('all-keep', 'keep', waiting.filter((i) => !i.noticed).map((i) => i.key))}><Check size={14} /> Keep all {waiting.length - noticed.length}</button>
+            <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run('all-skip', 'skip', waiting.filter((i) => !i.noticed).map((i) => i.key))}>Skip all</button>
+          </>
+        )}
       </div>
 
       {sub === 'waiting' ? (
         waiting.length ? (
           <>
-            {followedGroups.length > 1 && (
-              <div className="cf-all">
-                <span className="usg-muted">{waiting.length - noticed.length} from {followedGroups.length} chats</span>
-                <button type="button" className="usg-btn" disabled={Boolean(busy)} onClick={() => void run('all-keep', 'keep', waiting.filter((i) => !i.noticed).map((i) => i.key))}><Check size={14} /> Keep all</button>
-                <button type="button" className="usg-btn usg-btn--ghost" disabled={Boolean(busy)} onClick={() => void run('all-skip', 'skip', waiting.filter((i) => !i.noticed).map((i) => i.key))}><X size={14} /> Skip all</button>
-              </div>
+            {followedGroups.length > 0 && (
+              <section className="ib-section">
+                <SectionLabel icon={<ImageIcon size={15} />} label="From chats you follow" note={`${followedGroups.length} chat${followedGroups.length === 1 ? '' : 's'}`} />
+                <ChatGroups groups={followedGroups} files={files} modeOf={modeOf} />
+              </section>
             )}
-            <ChatGroups groups={followedGroups} files={files} modeOf={modeOf} />
             {noticed.length > 0 && (
-              <section className="usg-card cf-noticed">
-                <div className="usg-card__head"><h3>Noticed in other chats</h3><span className="usg-muted">Only what looks important</span></div>
-                <ul className="care-list">{noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}</ul>
+              <section className="ib-section">
+                <SectionLabel icon={<Sparkles size={15} />} label="Noticed in other chats" note="Only what looks important · never ads" />
+                {noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}
               </section>
             )}
           </>
         ) : (
-          <section className="usg-card cf-empty">
+          <section className="ib-card ib-empty">
             <h3>Nothing waiting</h3>
-            <p className="usg-muted">{view.lastScan ? `Last looked ${when(view.lastScan)}.` : 'It hasn’t looked yet.'} {cfg?.autoScan ? `It looks every ${cfg.everyHours} hours on its own.` : 'Press Look now to check the chats.'} You can also ask in chat: “what files did I get on WhatsApp?”</p>
+            <p>{view.lastScan ? `Last looked ${when(view.lastScan)}.` : 'It hasn’t looked yet.'} {cfg?.autoScan ? `It looks every ${cfg.everyHours} hours on its own.` : 'Press Look now to check the chats.'} You can also ask in chat: “what files did I get on WhatsApp?”</p>
           </section>
         )
       ) : sub === 'kept' ? (
-        <section className="usg-card">
-          <div className="usg-card__head"><h3>Kept</h3><span className="usg-muted" dir="auto">In {view.folder}</span></div>
-          <ul className="care-list">
-            {kept.map((i) => (
-              <li key={i.key} className="cf-row">
-                <Thumb item={i} />
-                <div className="care-row__text">
-                  <strong><bdi>{i.savedTo ? i.savedTo.split(/[\\/]/).pop() : i.name || 'File'}</bdi></strong>
-                  <span className="usg-muted"><bdi>{i.chatName}</bdi> · {appLabel(i.source)} · {when(i.at)}{i.auto ? ' · saved on its own' : ''}</span>
-                </div>
-                {!phone && <button type="button" className="usg-btn usg-btn--ghost care-btn" onClick={() => void call('reveal', i.key)}><FolderOpen size={14} /> Show</button>}
-              </li>
-            ))}
-            {!kept.length && <li className="usg-muted">Nothing kept yet.</li>}
-          </ul>
+        <section className="ib-section">
+          <SectionLabel icon={<FolderOpen size={15} />} label="Kept" note={<bdi>{view.folder}</bdi>}
+            action={!phone ? <button type="button" className="ib-link" onClick={() => void call('openFolder')}>Open folder</button> : undefined} />
+          {kept.map((i) => (
+            <div key={i.key} className="ib-row">
+              <Thumb item={i} />
+              <div className="ib-row__body">
+                <div className="ib-row__t1"><bdi>{i.savedTo ? i.savedTo.split(/[\\/]/).pop() : i.name || 'File'}</bdi>{i.auto && <ModePill mode="auto" />}</div>
+                <div className="ib-row__t2"><bdi>{i.chatName}</bdi> · {appLabel(i.source)} · {when(i.at)}</div>
+              </div>
+              {!phone && <div className="ib-row__acts"><button type="button" className="ib-btn ib-btn--ghost" onClick={() => void call('reveal', i.key)}><FolderOpen size={14} /> Show</button></div>}
+            </div>
+          ))}
+          {!kept.length && <section className="ib-card ib-empty"><p>Nothing kept yet.</p></section>}
         </section>
       ) : (
-        <section className="usg-card">
-          <div className="usg-card__head"><h3>Settings for all chats</h3>{phone && <span className="usg-muted">Changed on the computer</span>}</div>
-          <div className="cf-set">
-            <span className="care-row__text"><strong>Each chat</strong><span className="usg-muted">Auto-save, Ask me or Off: set it in Following, next to what you follow the chat for.</span></span>
-            <button type="button" className="usg-btn care-btn" onClick={onOpenFollowing}>Open Following</button>
-          </div>
-          <div className="cf-set">
-            <span className="care-row__text"><strong>Chats you don’t follow</strong><span className="usg-muted">Only important: a document that says what it is (a form, a ticket, a receipt). How much comes up follows your suggestion level. Ads, greetings and memes never do.</span></span>
-            <div className="usg-seg care-seg-sm">
-              {(['important', 'off'] as const).map((m) => (
-                <button key={m} type="button" disabled={phone} data-on={cfg?.others === m ? '' : undefined} onClick={() => setCfg({ others: m })}>{m === 'important' ? 'Only important' : 'Off'}</button>
-              ))}
+        <>
+          <section className="ib-card ib-settings">
+            <h3>Which chats</h3>
+            <div className="ib-set">
+              <span><b>Each chat</b><small>Auto-save, Ask me or Off: set it in Following, next to what you follow the chat for.</small></span>
+              <button type="button" className="ib-btn" onClick={onOpenFollowing}>Open Following</button>
             </div>
-          </div>
-          <div className="cf-set">
-            <span className="care-row__text"><strong>Folder</strong><span className="usg-muted" dir="auto">{view.folder}, then by app and chat</span></span>
-            {!phone && <button type="button" className="usg-btn care-btn" onClick={() => void run('folder', 'pickFolder')}><FolderOpen size={14} /> Change</button>}
-          </div>
+            <div className="ib-set">
+              <span><b>Chats you don’t follow</b><small>Only files that look important (a form, a ticket, a receipt). How much comes up follows your suggestion level. Ads, greetings and memes never do.</small></span>
+              <span className="ib-seg" role="group" aria-label="Chats you don’t follow">
+                {(['important', 'off'] as const).map((m) => (
+                  <button key={m} type="button" disabled={phone} aria-pressed={cfg?.others === m} onClick={() => setCfg({ others: m })}>{m === 'important' ? 'Only important' : 'Off'}</button>
+                ))}
+              </span>
+            </div>
+          </section>
           {cfg && (
-            <>
-              <Switch on={cfg.autoScan} disabled={phone} label="Look on its own" detail={`Every ${cfg.everyHours} hours, and tell me once what came`} onChange={(on) => setCfg({ autoScan: on })} />
-              {cfg.autoScan && (
-                <div className="cf-set">
-                  <span className="care-row__text"><strong>How often</strong></span>
-                  <div className="usg-seg care-seg-sm">
-                    {[1, 3, 6, 12, 24].map((h) => (
-                      <button key={h} type="button" disabled={phone} data-on={cfg.everyHours === h ? '' : undefined} onClick={() => setCfg({ everyHours: h })}>{h < 24 ? `${h}h` : 'Daily'}</button>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <section className="ib-card ib-settings">
+              <h3>What to keep</h3>
               {(['photo', 'document', 'video'] as ChatFileKind[]).map((k) => (
                 <Switch key={k} on={cfg.kinds.includes(k)} disabled={phone} label={k === 'photo' ? 'Photos' : k === 'document' ? 'Documents' : 'Videos'} detail={k === 'video' ? 'Videos are big: off unless you want them. A chat can have its own.' : 'For every chat, unless the chat has its own'}
                   onChange={(on) => setCfg({ kinds: on ? [...cfg.kinds, k] : cfg.kinds.filter((x) => x !== k) })} />
               ))}
               <Switch on={cfg.autoKeepDocuments} disabled={phone} label="Save documents without asking" detail="In chats set to Ask me, PDFs and other documents are saved on their own; photos still ask" onChange={(on) => setCfg({ autoKeepDocuments: on })} />
-              {!phone && <Switch on={cfg.on} label="Files in Inbox" detail="Off: Inbox stops looking for files. What you kept stays in the folder." onChange={(on) => setCfg({ on })} />}
-            </>
+            </section>
           )}
-          <p className="usg-muted cf-foot">
-            Read on this computer by local models only, as Settings → Permissions → Read your messages allows. Telegram files are downloaded when you keep them.
+          {cfg && (
+            <section className="ib-card ib-settings">
+              <h3>When and where</h3>
+              <Switch on={cfg.autoScan} disabled={phone} label="Look on its own" detail={`Every ${cfg.everyHours} hours, and tell me once what came`} onChange={(on) => setCfg({ autoScan: on })} />
+              {cfg.autoScan && (
+                <div className="ib-set">
+                  <span><b>How often</b></span>
+                  <span className="ib-seg" role="group" aria-label="How often">
+                    {[1, 3, 6, 12, 24].map((h) => (
+                      <button key={h} type="button" disabled={phone} aria-pressed={cfg.everyHours === h} onClick={() => setCfg({ everyHours: h })}>{h < 24 ? `${h}h` : 'Daily'}</button>
+                    ))}
+                  </span>
+                </div>
+              )}
+              <div className="ib-set">
+                <span><b>Folder</b><small><bdi>{view.folder}</bdi>, then by app and chat</small></span>
+                {!phone && <button type="button" className="ib-btn" onClick={() => void run('folder', 'pickFolder')}><FolderOpen size={14} /> Change</button>}
+              </div>
+              {!phone && <Switch on={cfg.on} label="Files in Inbox" detail="Off: Inbox stops looking for files. What you kept stays in the folder." onChange={(on) => setCfg({ on })} />}
+            </section>
+          )}
+          <p className="ib-foot">
+            {phone ? 'These are changed on the computer. ' : ''}Read on this computer by local models only, as Settings → Permissions → Read your messages allows. Telegram files are downloaded when you keep them.
             {view.whatsappHere ? ' WhatsApp files come from WhatsApp for Mac: only what it already downloaded can be kept.' : ' WhatsApp files can be read on a Mac only; on this computer Inbox uses Telegram.'}
           </p>
-        </section>
+        </>
       )}
     </div>
   );
