@@ -5,7 +5,7 @@ const { normalizeSpeechPunctuation: speak, prepareSpokenText, repairMixedScript 
 const { stripThinking } = require('../dist-electron/engine/providers');
 
 test('a colon after a heading or a label is a pause, not a word', () => {
-  assert.equal(speak('אירועים ולו"ז:\n16:53: הדלקת נרות'), 'אירועים ולו״ז. 16:53, הדלקת נרות');
+  assert.equal(speak('אירועים ולו"ז:\n16:53: הדלקת נרות'), 'אירועים ולו"ז. 16:53, הדלקת נרות');
   assert.equal(speak('הנה מה שרשום אצלך היום:'), 'הנה מה שרשום אצלך היום.');
   assert.equal(speak('Today: sunny'), 'Today, sunny');
   assert.equal(speak('at 16:53 sharp'), 'at 16:53 sharp', 'times keep their colon for the time reader');
@@ -23,7 +23,7 @@ test('an aside in brackets is said between pauses', () => {
 });
 
 test('Hebrew acronyms keep their gershayim; quotes go', () => {
-  assert.equal(speak('הלו"ז של צה"ל'), 'הלו״ז של צה״ל');
+  assert.equal(speak('הלו"ז של צה״ל'), 'הלו"ז של צה"ל', 'a plain quote: the Hebrew ״ made מנכ״ל sound like מנחלה');
   assert.equal(speak('הוא אמר "שלום" לכולם'), 'הוא אמר שלום לכולם');
 });
 
@@ -44,10 +44,18 @@ test('Hebrew abbreviations are said in full', () => {
   assert.equal(speak('רוח 15 קמ"ש, 45 ק"מ, עיכוב של 20 דק\'.'), 'רוח 15 קילומטר לשעה, 45 קילומטר, עיכוב של 20 דקות.');
   assert.equal(speak('להביא ת.ז. ורישיון'), 'להביא תעודת זהות ורישיון');
   assert.equal(speak('הטמפ\' עכשיו 21'), 'הטמפרטורה עכשיו 21');
-  assert.equal(speak('מנכ"ל וצה"ל'), 'מנכ״ל וצה״ל', 'words read as a word stay');
+  assert.equal(speak('מנכ"ל וצה"ל'), 'מנכ"ל וצה"ל', 'words read as a word stay');
 });
 
 test('days of the week written as letters', () => {
   assert.equal(speak('עד יום ה׳ בערב'), 'עד יום חמישי בערב');
   assert.equal(speak('פתוח א׳-ה׳ 9:00-17:00, ו׳ 9:00-13:00'), 'פתוח ראשון עד חמישי 9:00-17:00, שישי 9:00-13:00');
+});
+
+test('links leave no stray words behind', () => {
+  assert.equal(speak(prepareSpokenText('More at https://ynet.co.il/news/123 today.').text), 'More today.');
+});
+
+test('a dash glued to one word only is still a pause', () => {
+  assert.equal(speak('חוג גילה ים- צל אורנים'), 'חוג גילה ים, צל אורנים');
 });

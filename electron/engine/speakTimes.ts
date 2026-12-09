@@ -231,8 +231,143 @@ function rewriteDegrees(text: string, lang: SpeechLang): string {
     .replace(/(-?\d+(?:\.\d+)?)\s?°\s?[CF]?(?![A-Za-z])(?!\s*(?:מעלות|degrees))/g, `$1 ${unit}`);
 }
 
-/** Rewrite clock times and full dates in text that is about to be spoken. */
+// ---------- Money, scores, durations, fractions, phone numbers, versions ----------
+
+const AMOUNT = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+const CURRENCY: Record<string, { he: string; en: string }> = {
+  '₪': { he: 'שקלים', en: 'shekels' },
+  '$': { he: 'דולר', en: 'dollars' },
+  '€': { he: 'יורו', en: 'euros' },
+  '£': { he: 'לירות שטרלינג', en: 'pounds' },
+};
+
+// Voices read "₪" as "שח" and lose the number in "ל-$142.50"; "142.50 דולר" is read right
+function rewriteMoney(text: string, lang: SpeechLang): string {
+  const word = (sym: string) => CURRENCY[sym][lang];
+  return text
+    .replace(new RegExp(String.raw`([₪$€£])\s?(${AMOUNT})`, 'g'), (_m, sym: string, n: string) => `${n} ${word(sym)}`)
+    .replace(new RegExp(String.raw`(${AMOUNT})\s?([₪€£])`, 'g'), (_m, n: string, sym: string) => `${n} ${word(sym)}`)
+    .replace(/\s?₪/g, ` ${word('₪')}`);
+}
+
+// "2:1" (a score: minutes always have two digits) is read "שתיים נקודתיים אחת"; "2-1" is read right.
+// "1:25 שעות" is a duration.
+function rewriteScoresAndDurations(text: string, lang: SpeechLang): string {
+  return text
+    .replace(/(?<![\d:.])(\d{1,2}):(\d{2})\s?(שעות|hours|hrs|h)(?![א-תA-Za-z])/gu, (_m, h: string, mm: string) => {
+      const hours = Number(h);
+      const minutes = Number(mm);
+      if (lang === 'he') return `${hours === 1 ? 'שעה' : hours === 2 ? 'שעתיים' : `${hours} שעות`}${minutes ? ` ו-${minutes} דקות` : ''}`;
+      return `${hours} hour${hours === 1 ? '' : 's'}${minutes ? ` ${minutes} minutes` : ''}`;
+    })
+    .replace(/(?<![\d:.])(\d{1,2}):(\d)(?![\d:])/g, '$1-$2');
+}
+
+const FRACTIONS: Record<string, { he: string; en: string }> = {
+  '1/2': { he: 'חצי', en: 'one half' }, '1/3': { he: 'שליש', en: 'a third' }, '2/3': { he: 'שני שלישים', en: 'two thirds' },
+  '1/4': { he: 'רבע', en: 'a quarter' }, '3/4': { he: 'שלושה רבעים', en: 'three quarters' },
+};
+
+function rewriteFractions(text: string, lang: SpeechLang): string {
+  // "ב-1/2" was read "בית, אחת חלקי שתיים"
+  return text.replace(/(?<![\d/.])(?:([בלמהוכש])[-־]?)?([123])\/([234])(?![\d/])/g, (whole, prefix: string | undefined, a: string, b: string) => {
+    const f = FRACTIONS[`${a}/${b}`];
+    if (!f) return whole;
+    return (prefix && lang === 'he' ? prefix : prefix ? `${prefix}-` : '') + f[lang];
+  });
+}
+
+// Israeli phone numbers are said in groups ("054, 123, 4567"), not as one long number
+function rewritePhones(text: string): string {
+  return text.replace(/(?<![\d.])(0\d{1,2})-?(\d{3})-?(\d{4})(?![\d])/g, (_m, area: string, a: string, b: string) =>
+    `${area.split('').join(' ')}, ${a.split('').join(' ')}, ${b.slice(0, 2).split('').join(' ')} ${b.slice(2).split('').join(' ')}`
+  );
+}
+
+// "1.2.9" was read "אחת, שתיים, תשע"
+function rewriteVersions(text: string, lang: SpeechLang): string {
+  const dot = lang === 'he' ? ' נקודה ' : ' point ';
+  return text.replace(/(?<![\d.])(\d+)\.(\d+)\.(\d+)(?![\d.])/g, (_m, a: string, b: string, c: string) => [a, b, c].join(dot));
+}
+
+// ---------- Hebrew number gender ----------
+
+// "2 פגישות" was read "שתיים פגישות" and "1 פגישה" "אחת פגישה": a digit before a noun is said in words
+const HE_FEM = ['', 'אחת', 'שתי', 'שלוש', 'ארבע', 'חמש', 'שש', 'שבע', 'שמונה', 'תשע', 'עשר'];
+const HE_MASC = ['', 'אחד', 'שני', 'שלושה', 'ארבעה', 'חמישה', 'שישה', 'שבעה', 'שמונה', 'תשעה', 'עשרה'];
+const FEM_IM = new Set(['שנים', 'ערים', 'מילים', 'ביצים', 'נשים', 'אבנים', 'פעמים', 'רגליים', 'ידיים', 'עיניים', 'אוזניים', 'כוסות', 'צפורים', 'ציפורים', 'שנים־עשר']);
+const MASC_OT = new Set(['לילות', 'קולות', 'חלומות', 'שולחנות', 'מקומות', 'רחובות', 'חובות', 'אבות', 'שמות', 'כיסאות', 'מזלות', 'חלונות', 'ארונות', 'דורות', 'לוחות', 'קירות', 'פתרונות', 'רעיונות', 'מוסדות', 'סיפורים']);
+const FEM_ONE = /(?:ה|ת)$/;
+const MASC_ONE = new Set(['יום', 'שבוע', 'חודש', 'דבר', 'אדם', 'פריט', 'קובץ', 'מייל', 'אירוע', 'שיעור', 'חוג', 'כרטיס', 'מקום', 'ילד', 'שקל', 'דולר', 'רגע']);
+// Words before a number that make it a label, not a count ("כביש 2", "דירה 3")
+const LABEL_BEFORE = /(?:כביש|קו|מספר|דירה|קומה|חדר|שער|פרק|עמוד|גרסה|גרסת|אוטובוס|רציף|טרמינל|ערוץ|שלב|סעיף|פלטפורמה|רחוב|בית|כיתה)\s*$/;
+
+function genderOf(noun: string): 'f' | 'm' {
+  if (FEM_IM.has(noun)) return 'f';
+  if (MASC_OT.has(noun)) return 'm';
+  return noun.endsWith('ות') ? 'f' : 'm';
+}
+
+function rewriteHebrewCounts(text: string): string {
+  return text.replace(/(?<![\d.,:/\-])(?:(ו|ש|כ)[-־]?)?(\d{1,2})(?![\d.,:/%])\s+([א-ת]+)/g, (whole, prefix: string | undefined, digits: string, noun: string, offset: number, all: string) => {
+    const n = Number(digits);
+    if (n < 1 || n > 10 || digits.length > 1 && digits.startsWith('0')) return whole;
+    if (LABEL_BEFORE.test(all.slice(Math.max(0, offset - 14), offset))) return whole;
+    const p = prefix || '';
+    if (n === 1) {
+      if (MASC_ONE.has(noun)) return `${p}${noun} אחד`;
+      if (FEM_ONE.test(noun) && !/(?:ות|ים)$/.test(noun) && !/^[בלמה]?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)/.test(noun)) return `${p}${noun} אחת`;
+      return whole;
+    }
+    // Only a plural noun is counted; anything else is left as it was written
+    if (!/(?:ות|ים|יים)$/.test(noun)) return whole;
+    const word = genderOf(noun) === 'f' ? HE_FEM[n] : HE_MASC[n];
+    return `${p}${word} ${noun}`;
+  });
+}
+
+// ---------- English abbreviations the English voices (Kokoro above all) spell out ----------
+
+const EN_WORDS: Array<[RegExp, string]> = [
+  [/\bkm\/h\b/g, 'kilometers per hour'], [/\bmph\b/g, 'miles per hour'],
+  [/\b1\s?h\s?(\d+)\s?m(?:in)?\b/g, '1 hour $1 minutes'], [/\b(\d+)\s?h\s?(\d+)\s?m(?:in)?\b/g, '$1 hours $2 minutes'], [/\b(\d+)\s?km\b/g, '$1 kilometers'], [/\b(\d+)\s?min\b/g, '$1 minutes'],
+  [/\bi\.e\.,?/gi, 'that is,'], [/\be\.g\.,?/gi, 'for example,'], [/\bvs\.?(?=\s)/gi, 'versus'], [/\betc\./gi, 'and so on'],
+  [/\bapprox\.?/gi, 'about'], [/\bMon\b/g, 'Monday'], [/\bTue\b/g, 'Tuesday'], [/\bWed\b/g, 'Wednesday'], [/\bThu\b/g, 'Thursday'],
+  [/\bFri\b/g, 'Friday'], [/\bSat\b/g, 'Saturday'], [/\bSun\b/g, 'Sunday'],
+];
+
+function rewriteEnglishWords(text: string): string {
+  let t = text;
+  for (const [re, said] of EN_WORDS) t = t.replace(re, said);
+  // "Monday–Friday" → "Monday to Friday"
+  return t.replace(/(day)\s?[–—-]\s?(?=[A-Z][a-z]+day)/g, '$1 to ');
+}
+
+// ---------- Emails and links ----------
+
+function rewriteEmails(text: string, lang: SpeechLang): string {
+  // "ל-yael@gmail.com" was read "למקף יעל כרוכית": say the address in words
+  return text.replace(/(?:([בלמ])[-־])?([\w.+-]+)@([\w-]+(?:\.[\w-]+)+)/g, (_m, prefix: string | undefined, user: string, domain: string) => {
+    const at = lang === 'he' ? ' שטרודל ' : ' at ';
+    const dot = lang === 'he' ? ' נקודה ' : ' dot ';
+    const lead = prefix ? (lang === 'he' ? { ב: 'בכתובת ', ל: 'אל ', מ: 'מ־' }[prefix] || '' : '') : '';
+    return lead + user.replace(/\./g, dot) + at + domain.replace(/\./g, dot);
+  });
+}
+
+/** Rewrite what voices read wrongly: times, dates, money, counts, phone numbers, abbreviations. */
 export function speakableTimes(text: string, lang: SpeechLang): string {
-  if (!/\d/.test(text)) return text;
-  return rewriteTimes(rewriteDegrees(rewriteDates(text, lang), lang), lang);
+  let t = rewriteEmails(text, lang);
+  if (lang === 'en') t = rewriteEnglishWords(t);
+  if (!/\d/.test(t)) return t;
+  t = rewriteDates(t, lang);
+  t = rewriteDegrees(t, lang);
+  t = rewriteMoney(t, lang);
+  t = rewriteScoresAndDurations(t, lang);
+  t = rewriteFractions(t, lang);
+  t = rewriteVersions(t, lang);
+  t = rewritePhones(t);
+  t = rewriteTimes(t, lang);
+  if (lang === 'he') t = rewriteHebrewCounts(t);
+  return t;
 }

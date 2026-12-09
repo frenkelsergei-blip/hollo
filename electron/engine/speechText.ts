@@ -71,7 +71,8 @@ export function normalizeSpeechPunctuation(text: string): string {
     t = expandHebrewAbbreviations(repairMixedScript(t))
       // An English aside in a Hebrew sentence ("(Overdue)") is a label for the eye, not for the ear
       .replace(new RegExp(`[ \\t]*\\((?=[^()]*[A-Za-z])[^()${HEB}]*\\)`, 'g'), '')
-      // Acronyms keep their gershayim (לו"ז, צה"ל) so the voice reads them as one word
+      // Acronyms keep their quote mark (לו"ז, צה"ל) so the voice reads them as one word. A plain " is
+      // read right; the Hebrew ״ made "מנכ״ל" sound like "מנחלה"
       .replace(new RegExp(`([${HEB}])["״”](?=[${HEB}])`, 'g'), `$1${GERSHAYIM}`);
   }
   t = t
@@ -79,13 +80,14 @@ export function normalizeSpeechPunctuation(text: string): string {
     .replace(/[ \t]*[([{【][ \t]*([^()[\]{}【】\n]*?)[ \t]*[)\]}】]/g, ', $1,')
     .replace(/[[\](){}【】]/g, ' ')
     .replace(/["“”„«»״‘׳]|(?<!\p{Script=Latin})['’]|['’](?!\p{Script=Latin})/gu, '')
-    .replace(new RegExp(GERSHAYIM, 'g'), '״')
+    .replace(new RegExp(GERSHAYIM, 'g'), '"')
     // A heading or a label ends with ":" — a pause, never the word "colon" (times like 16:53 have no space)
     .replace(/:[ \t]*(?=\n|$|[.,;!?])/g, '.')
     .replace(/:[ \t]+/g, ', ')
     // Lines (list items, headings) end with a stop
     .replace(/[ \t]*\n+[ \t]*/g, (_m, offset: number, all: string) => (/[.,;!?…:]/.test(all[offset - 1] || '.') ? ' ' : '. '))
     // A dash between phrases is a pause
+    .replace(/([\u05D0-\u05EA])-[ \t]+/g, '$1, ') // "ים- צל אורנים" was read as one word
     .replace(/[ \t]+[-–—][ \t]+/g, ', ')
     .replace(/[ \t]+([,.!?…:;])/g, '$1')
     .replace(/,+(?=[.!?…;])|(?<=[.!?…;]),+/g, '')
@@ -104,7 +106,7 @@ export function cleanForSpeech(raw: string): string {
   return raw
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/(?:\b(?:at|on|see|visit|via)\s+)?https?:\/\/\S+/gi, ' ')
     // Tables are for reading, not hearing (a row being written is dropped too, so offsets stay put)
     .replace(/^[ \t]*\|.*$/gm, '')
     .replace(/^#{1,6}\s*/gm, '')
@@ -120,7 +122,7 @@ export function prepareSpokenText(raw: string, maxChars = 900): { text: string; 
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(MARKDOWN_LINK_LABEL, '$1')
-    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/(?:\b(?:at|on|see|visit|via)\s+)?https?:\/\/\S+/gi, ' ')
     .replace(/^\s*\|.*\|\s*$/gm, ' ')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')

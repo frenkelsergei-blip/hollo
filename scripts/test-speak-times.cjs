@@ -31,7 +31,7 @@ test('a dot works as the separator on round times, not on decimals', () => {
   assert.equal(say('It costs 3.50 dollars', 'en'), 'It costs 3.50 dollars');
   assert.equal(say('הטמפרטורה 20.5 מעלות', 'he'), 'הטמפרטורה 20.5 מעלות');
   assert.equal(say('it grew 4.20 percent', 'en'), 'it grew 4.20 percent');
-  assert.equal(say('$20.00', 'en'), '$20.00');
+  assert.equal(say('$20.00', 'en'), '20.00 dollars', 'a price, not a time');
 });
 
 test('ambiguous 12-hour times are said without guessing the part of the day', () => {
@@ -56,11 +56,10 @@ test('ranges', () => {
 });
 
 test('durations, scores, ratios and plain numbers stay as they are', () => {
-  assert.equal(say('זה לוקח 1:30 שעות', 'he'), 'זה לוקח 1:30 שעות');
-  assert.equal(say('took 1:30 hours', 'en'), 'took 1:30 hours');
+  assert.equal(say('זה לוקח 1:30 שעות', 'he'), 'זה לוקח שעה ו-30 דקות', 'a duration, not a time');
+  assert.equal(say('took 1:30 hours', 'en'), 'took 1 hour 30 minutes');
   assert.equal(say('10:15:30', 'en'), '10:15:30');
   assert.equal(say('2-3 minutes', 'en'), '2-3 minutes');
-  assert.equal(say('054-1234567', 'he'), '054-1234567');
   assert.equal(say('Highs of 23 today', 'en'), 'Highs of 23 today');
   assert.equal(say('25:00', 'en'), '25:00');
 });
@@ -72,7 +71,7 @@ test('dates', () => {
   assert.equal(say('ב-2026-03-01', 'he'), 'ב-1 במרץ 2026');
   assert.equal(say('on 9.12.2026', 'en'), 'on December 9, 2026');
   assert.equal(say('on 12/9/2026', 'en'), 'on 12/9/2026', 'American or not: left alone');
-  assert.equal(say('version 1.2.1', 'en'), 'version 1.2.1');
+  assert.equal(say('version 1.2.1', 'en'), 'version 1 point 2 point 1', 'not a date');
 });
 
 test('text without numbers is untouched', () => {
@@ -84,13 +83,49 @@ test('dates without a year, only where a date is meant', () => {
   assert.equal(say('לתשלום עד 15/12', 'he'), 'לתשלום עד 15 בדצמבר');
   assert.equal(say('נקבע ל-10.12', 'he'), 'נקבע ל-10 בדצמבר');
   assert.equal(say('ירד ל-1.5 אחוז', 'he'), 'ירד ל-1.5 אחוז');
-  assert.equal(say('ב-1/2 מהמקרים', 'he'), 'ב-1/2 מהמקרים');
   assert.equal(say('due 15/12', 'en'), 'due December 15');
-  assert.equal(say('1/2 cup', 'en'), '1/2 cup');
+  assert.equal(say('1/2 cup', 'en'), 'one half cup', 'a fraction, not a date');
 });
 
 test('degrees and ranges of degrees', () => {
   assert.equal(say('בחיפה 18°-24°', 'he'), 'בחיפה 18 עד 24 מעלות');
   assert.equal(say('18°–24°C today', 'en'), '18 to 24 degrees today');
   assert.equal(say('עכשיו 21°', 'he'), 'עכשיו 21 מעלות');
+});
+
+test('money: the number is kept and the currency said as a word', () => {
+  assert.equal(say('עלתה ל-$142.50', 'he'), 'עלתה ל-142.50 דולר');
+  assert.equal(say('החשבון: ₪1,245.30', 'he'), 'החשבון: 1,245.30 שקלים');
+  assert.equal(say('שער הדולר 3.62 ₪', 'he'), 'שער הדולר 3.62 שקלים');
+  assert.equal(say('rose to $142.50', 'en'), 'rose to 142.50 dollars');
+});
+
+test('scores and durations are not read with "colon"', () => {
+  assert.equal(say('ניצחה 2:1', 'he'), 'ניצחה 2-1');
+  assert.equal(say('זמן נסיעה 1:25 שעות', 'he'), 'זמן נסיעה שעה ו-25 דקות');
+  assert.equal(say('drive 2:05 hours', 'en'), 'drive 2 hours 5 minutes');
+});
+
+test('Hebrew counts agree with the noun', () => {
+  assert.equal(say('יש לך 3 משימות ו-2 פגישות היום', 'he'), 'יש לך שלוש משימות ושתי פגישות היום');
+  assert.equal(say('נשארו 2 ימים', 'he'), 'נשארו שני ימים');
+  assert.equal(say('יש לך 1 פגישה', 'he'), 'יש לך פגישה אחת');
+  assert.equal(say('עוד 3 פעמים', 'he'), 'עוד שלוש פעמים');
+  assert.equal(say('עומס בכביש 2 ובכביש 6', 'he'), 'עומס בכביש 2 ובכביש 6', 'a road number is a label');
+  assert.equal(say('21 הודעות', 'he'), '21 הודעות', 'bigger numbers the voice reads right');
+});
+
+test('fractions, versions, phone numbers, emails', () => {
+  assert.equal(say('ב-1/2 מהמקרים', 'he'), 'בחצי מהמקרים');
+  assert.equal(say('הגרסה 1.2.9', 'he'), 'הגרסה 1 נקודה 2 נקודה 9');
+  assert.equal(say('054-1234567', 'he'), '0 5 4, 1 2 3, 4 5 6 7');
+  assert.equal(say('כתבתי ל-yael@gmail.com', 'he'), 'כתבתי אל yael שטרודל gmail נקודה com');
+  assert.equal(say('write to dan.c@mail.co', 'en'), 'write to dan dot c at mail dot co');
+});
+
+test('English abbreviations the voices spell out', () => {
+  assert.equal(say('wind 15 km/h', 'en'), 'wind 15 kilometers per hour');
+  assert.equal(say('Open Mon–Fri', 'en'), 'Open Monday to Friday');
+  assert.equal(say('soon, i.e. today', 'en'), 'soon, that is, today');
+  assert.equal(say('1h 25m', 'en'), '1 hour 25 minutes');
 });
