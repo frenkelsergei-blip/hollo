@@ -891,6 +891,8 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-print__tools > button { min-width: 30px; height: 30px; border: 0; border-radius: 8px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); font-weight: 700; cursor: pointer; display: grid; place-items: center; }
 .st-print__tools > button svg { width: 15px; height: 15px; }
 .st-print__tools input[type='color'] { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.st-print__stripes { display: flex; gap: 6px; flex: 1; }
+.st-print__stripes input[type='color'] { width: 34px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
 .st-print__add { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 760px) {

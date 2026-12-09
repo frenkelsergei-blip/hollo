@@ -34,9 +34,11 @@ export interface WardrobeItem {
  * (x right, y up); size is the height. value:
  * - logo: "mark:<name>" (a built-in symbol), "emoji:<one emoji>", "path:<SVG path d in a 48×48 box>" or "image:<data URL>"
  * - text / number: the words or digits
+ * - stripe: a band across the front, like a sash; value = its colours, comma separated
+ *   ("#e03a3e,#ffffff"), size = the width of each, rotate = its slant (default -35)
  */
 export interface PrintLayer {
-  type: 'logo' | 'text' | 'number';
+  type: 'logo' | 'text' | 'number' | 'stripe';
   value: string;
   x?: number;
   y?: number;
@@ -44,7 +46,7 @@ export interface PrintLayer {
   color?: string;
   /** For text and numbers: an outline in another colour */
   outline?: string;
-  font?: 'block' | 'serif' | 'rounded' | 'script';
+  font?: 'block' | 'condensed' | 'serif' | 'rounded' | 'script';
   /** Bend text into an arch (0 = straight, 1 = strong) */
   arc?: number;
   /** Turn in degrees */
@@ -102,15 +104,31 @@ export function cleanLogo(value: unknown): string {
   return '';
 }
 
+/** A stripe's colours: 1 to 4 hex colours, comma separated */
+function stripeColors(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  return v
+    .split(',')
+    .map((c) => hex(c.trim()))
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(',');
+}
+
 function cleanLayers(input: unknown): PrintLayer[] {
   if (!Array.isArray(input)) return [];
   const out: PrintLayer[] = [];
   for (const raw of input.slice(0, CHARACTER_LIMITS.layers)) {
     if (!raw || typeof raw !== 'object') continue;
     const l = raw as Record<string, unknown>;
-    const type = l.type === 'logo' || l.type === 'text' || l.type === 'number' ? l.type : null;
+    const type = l.type === 'logo' || l.type === 'text' || l.type === 'number' || l.type === 'stripe' ? l.type : null;
     if (!type) continue;
-    const value = type === 'logo' ? cleanLogo(l.value) : text(l.value, type === 'number' ? 3 : CHARACTER_LIMITS.textLength);
+    const value =
+      type === 'logo'
+        ? cleanLogo(l.value)
+        : type === 'stripe'
+          ? stripeColors(l.value)
+          : text(l.value, type === 'number' ? 3 : CHARACTER_LIMITS.textLength);
     if (!value) continue;
     const layer: PrintLayer = { type, value };
     const x = num(l.x, -0.6, 0.6), y = num(l.y, -0.6, 0.6), size = num(l.size, 0.03, 0.6), arc = num(l.arc, 0, 1), rotate = num(l.rotate, -180, 180);
@@ -122,7 +140,7 @@ function cleanLayers(input: unknown): PrintLayer[] {
     const color = hex(l.color), outline = hex(l.outline);
     if (color) layer.color = color;
     if (outline) layer.outline = outline;
-    if (l.font === 'block' || l.font === 'serif' || l.font === 'rounded' || l.font === 'script') layer.font = l.font;
+    if (l.font === 'block' || l.font === 'condensed' || l.font === 'serif' || l.font === 'rounded' || l.font === 'script') layer.font = l.font;
     out.push(layer);
   }
   return out;

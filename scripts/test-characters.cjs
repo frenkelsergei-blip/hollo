@@ -29,6 +29,11 @@ test('a wardrobe item keeps only what can be drawn', () => {
   assert.strictEqual(item.print[0].y, 0.6, 'kept on the chest');
   assert.strictEqual(data.cleanWardrobeItem({ style: 'hoodie' }), null);
   assert.strictEqual(data.cleanWardrobeItem({ style: 'baseball' }).slot, 'head');
+  const striped = data.cleanWardrobeItem({ style: 'jersey', fit: 'full', print: [{ type: 'stripe', value: '#e03a3e, red, #ffffff' }, { type: 'text', value: 'RIP', font: 'condensed' }] });
+  assert.strictEqual(striped.print[0].value, '#e03a3e,#ffffff', 'stripe keeps only hex colours');
+  assert.strictEqual(striped.print[1].font, 'condensed');
+  assert.strictEqual(striped.fit, undefined, 'only caps have a fit');
+  assert.strictEqual(data.cleanWardrobeItem({ style: 'baseball', fit: 'full' }).fit, 'full');
 });
 
 test('a character needs a name and a look; unknown keys are dropped', () => {

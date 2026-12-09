@@ -114,8 +114,13 @@ const HOLLO_DOOR = 'M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8';
 const HOLLO_STAR = 'M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z';
 
 // ---------- printing ----------
+/** How much narrower the condensed face is drawn */
+const CONDENSE = 0.7;
+
 const FONTS: Record<string, string> = {
   block: "900 {px}px 'Arial Black', 'Arial Rounded MT Bold', Impact, 'Segoe UI Black', sans-serif",
+  // the block face drawn narrower (see CONDENSE): tall, tight team lettering
+  condensed: "900 {px}px 'Arial Black', Impact, 'Segoe UI Black', sans-serif",
   serif: "700 {px}px 'Fraunces Variable', 'Fraunces', Georgia, serif",
   rounded: "700 {px}px 'Rubik Variable', 'Rubik', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif",
   script: "italic 400 {px}px 'Instrument Serif', 'Snell Roundhand', 'Segoe Script', cursive",
@@ -147,11 +152,12 @@ export function printBox(layers: PrintLayer[] | undefined): { top: number; botto
   if (!layers?.length) return null;
   let top = -Infinity, bottom = Infinity, left = Infinity, right = -Infinity;
   for (const l of layers) {
+    if (l.type === 'stripe') continue; // the cloth's pattern, not part of the print's box
     const size = l.size ?? (l.type === 'number' ? 0.3 : l.type === 'logo' ? 0.22 : 0.1);
     const x = l.x || 0, y = l.y || 0;
     let w = size, h = size;
     if (l.type !== 'logo') {
-      const per = l.font === 'block' ? 0.66 : l.font === 'script' ? 0.5 : 0.58;
+      const per = l.font === 'block' ? 0.66 : l.font === 'condensed' ? 0.66 * CONDENSE : l.font === 'script' ? 0.5 : 0.58;
       w = Math.max(size * 0.5, [...l.value].length * size * per);
       if (l.arc && l.type === 'text') h = size + w * l.arc * 0.22; // the arch drops at its ends
     }
@@ -160,6 +166,7 @@ export function printBox(layers: PrintLayer[] | undefined): { top: number; botto
     left = Math.min(left, x - w / 2);
     right = Math.max(right, x + w / 2);
   }
+  if (top === -Infinity) return null;
   return { top, bottom, left, right };
 }
 
@@ -180,6 +187,18 @@ export function paintPrint(
     ctx.scale(at.sx / K, at.sy / K);
     if (l.rotate) ctx.rotate((l.rotate * Math.PI) / 180);
     const h = size * K;
+    if (l.type === 'stripe') {
+      // bands across the front, slanted, long enough to run off both sides
+      const cols = l.value.split(',').filter(Boolean);
+      if (!l.rotate) ctx.rotate((-35 * Math.PI) / 180);
+      const len = 3 * K;
+      cols.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(-len / 2, (i - cols.length / 2) * h, len, h + 0.5);
+      });
+      ctx.restore();
+      continue;
+    }
     if (l.type === 'logo') {
       const v = l.value;
       if (v.startsWith('emoji:')) {
@@ -224,7 +243,8 @@ export function paintPrint(
       const font = l.font || (l.type === 'number' ? 'block' : 'rounded');
       // the cap height of these faces is ~0.72 of the font size
       const px = h / 0.72;
-      ctx.font = FONTS[font].replace('{px}', px.toFixed(1));
+      ctx.font = (FONTS[font] || FONTS.block).replace('{px}', px.toFixed(1));
+      if (font === 'condensed') ctx.scale(CONDENSE, 1);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';

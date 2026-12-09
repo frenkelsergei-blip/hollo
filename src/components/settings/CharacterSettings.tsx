@@ -110,7 +110,7 @@ function pictureToDataUrl(file: File): Promise<string> {
   });
 }
 
-const LAYER_LABEL: Record<PrintLayer['type'], string> = { logo: 'Symbol', text: 'Words', number: 'Number' };
+const LAYER_LABEL: Record<PrintLayer['type'], string> = { logo: 'Symbol', text: 'Words', number: 'Number', stripe: 'Stripe' };
 
 /** Edit what is printed: each symbol, word or number, its colour, size and place */
 const PrintEditor: React.FC<{ layers: PrintLayer[]; onChange: (l: PrintLayer[]) => void; cap?: boolean }> = ({ layers, onChange, cap }) => {
@@ -143,11 +143,17 @@ const PrintEditor: React.FC<{ layers: PrintLayer[]; onChange: (l: PrintLayer[]) 
               />
               {l.value.startsWith('image:') && <img className="st-print__pic" src={l.value.slice(6)} alt="" />}
             </div>
+          ) : l.type === 'stripe' ? (
+            <div className="st-print__stripes">
+              {l.value.split(',').map((c, k, all) => (
+                <input key={k} type="color" aria-label={`Band ${k + 1}`} value={c} onChange={(e) => setAt(i, { value: all.map((x, j) => (j === k ? e.target.value : x)).join(',') })} />
+              ))}
+            </div>
           ) : (
             <input className="st-print__text" value={l.value} maxLength={l.type === 'number' ? 3 : 24} onChange={(e) => setAt(i, { value: e.target.value })} aria-label={LAYER_LABEL[l.type]} />
           )}
           <div className="st-print__tools">
-            <input type="color" aria-label="Colour" value={l.color || '#fff8ee'} onChange={(e) => setAt(i, { color: e.target.value })} />
+            {l.type !== 'stripe' && <input type="color" aria-label="Colour" value={l.color || '#fff8ee'} onChange={(e) => setAt(i, { color: e.target.value })} />}
             <button type="button" aria-label="Smaller" onClick={() => setAt(i, { size: Math.max(0.04, (l.size ?? 0.15) * 0.85) })}>−</button>
             <button type="button" aria-label="Bigger" onClick={() => setAt(i, { size: Math.min(0.5, (l.size ?? 0.15) * 1.18) })}>+</button>
             <button type="button" aria-label="Up" onClick={() => setAt(i, { y: Math.min(0.5, (l.y ?? 0) + 0.03) })}>↑</button>
@@ -162,6 +168,7 @@ const PrintEditor: React.FC<{ layers: PrintLayer[]; onChange: (l: PrintLayer[]) 
         <button type="button" className="st-pill" onClick={() => add({ type: 'logo', value: 'mark:star', size: cap ? 0.16 : 0.2 })}>+ Symbol</button>
         <button type="button" className="st-pill" onClick={() => add({ type: 'text', value: 'HELLO', size: cap ? 0.07 : 0.08, font: 'rounded' })}>+ Words</button>
         {!cap && <button type="button" className="st-pill" onClick={() => add({ type: 'number', value: '8', size: 0.22, font: 'block', y: -0.12 })}>+ Number</button>}
+        {!cap && <button type="button" className="st-pill" onClick={() => onChange([{ type: 'stripe' as const, value: '#e03a3e,#ffffff', size: 0.05 }, ...layers].slice(0, 8))}>+ Stripe</button>}
         <button type="button" className="st-pill" onClick={() => fileRef.current?.click()}>
           <ImagePlus strokeWidth={1.7} /> Your picture
         </button>
