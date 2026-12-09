@@ -4,7 +4,7 @@ import { Check, FileText, Film, FolderOpen, Image as ImageIcon, Loader2, MoreHor
 import type { ChatFileItem, ChatFilesConfig, ChatFilesMode, ChatFilesState, ChatFileKind } from '../../../electron/engine/chatFiles';
 import type { HolloAppState } from '../../types/hollo';
 import { bytesText } from '../views/ComputerView';
-import { Avatar, SectionLabel, SourceTag } from './InboxBits';
+import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
 import '../../styles/usage.css';
 
 /**
@@ -33,6 +33,7 @@ export function useChatFiles(state: HolloAppState) {
   const [view, setView] = useState<FilesView | null>(null);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
+  const noteTimer = useRef<number | undefined>(undefined);
   const load = useCallback(async () => setView((await call('state')) as FilesView | null), []);
   useEffect(() => { void load(); }, [load, state.chatFiles, state.connectorConfigs?.chat_files]);
   const run = async (label: string, op: string, arg?: unknown) => {
@@ -43,6 +44,8 @@ export function useChatFiles(state: HolloAppState) {
         setView(r);
         setNote(r.error || r.result || '');
       }
+      window.clearTimeout(noteTimer.current);
+      noteTimer.current = window.setTimeout(() => setNote(''), 5000);
     } finally {
       setBusy('');
     }
@@ -104,6 +107,7 @@ const FileRow: React.FC<{ item: ChatFileItem; files: ChatFilesApi; showChat?: bo
   const onPhoneOnly = i.source === 'whatsapp' && !i.localFile;
   const { busy, run } = files;
   return (
+    <Swipe label="Skip" disabled={Boolean(busy)} onSwipe={() => void run(`s-${i.key}`, 'skip', [i.key])}>
     <div className={`ib-row${flat ? ' ib-row--flat' : ''}${i.noticed ? ' ib-row--noticed' : ''}`}>
       <Thumb item={i} />
       <div className="ib-row__body">
@@ -120,6 +124,7 @@ const FileRow: React.FC<{ item: ChatFileItem; files: ChatFilesApi; showChat?: bo
         {i.noticed && <NoticedMenu item={i} files={files} />}
       </div>
     </div>
+    </Swipe>
   );
 };
 
@@ -134,31 +139,39 @@ const countText = (items: ChatFileItem[]) => {
   return [n('photo') && `${n('photo')} photo${n('photo') === 1 ? '' : 's'}`, n('video') && `${n('video')} video${n('video') === 1 ? '' : 's'}`, n('document') && `${n('document')} document${n('document') === 1 ? '' : 's'}`].filter(Boolean).join(', ');
 };
 
-/** Files from the chats you follow: one card per chat, its files inside */
+/** Files from the chats you follow: one card per chat, the newest three inside, the rest behind "Show more" */
+const ChatGroup: React.FC<{ items: ChatFileItem[]; files: ChatFilesApi; mode: ChatFilesMode | 'important' }> = ({ items, files, mode }) => {
+  const [all, setAll] = useState(false);
+  const first = items[0];
+  const keys = items.map((i) => i.key);
+  const shown = all ? items : items.slice(0, 3);
+  return (
+    <div className="ib-group">
+      <div className="ib-group__head">
+        <Avatar name={first.chatName} size={30} />
+        <span className="ib-group__name">
+          <strong><bdi>{first.chatName}</bdi></strong>
+          <small>{countText(items)} · <SourceTag source={first.source} /> <ModePill mode={mode} /></small>
+        </span>
+        <span className="ib-row__acts">
+          <button type="button" className="ib-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keys)}>
+            {files.busy === `keep-${first.chatId}` ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Keep{items.length > 1 ? ` ${items.length}` : ''}
+          </button>
+          <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(files.busy)} onClick={() => void files.run(`skip-${first.chatId}`, 'skip', keys)}>
+            {files.busy === `skip-${first.chatId}` ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Skip{items.length > 1 ? ' all' : ''}
+          </button>
+        </span>
+      </div>
+      {shown.map((i) => <FileRow key={i.key} item={i} files={files} flat />)}
+      {items.length > 3 && (
+        <button type="button" className="ib-more" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show ${items.length - 3} more`}</button>
+      )}
+    </div>
+  );
+};
+
 const ChatGroups: React.FC<{ groups: ChatFileItem[][]; files: ChatFilesApi; modeOf: (chatId: string) => ChatFilesMode | 'important' }> = ({ groups, files, modeOf }) => (
-  <>
-    {groups.map((items) => {
-      const first = items[0];
-      const keys = items.map((i) => i.key);
-      return (
-        <div key={`${first.source}:${first.chatId}`} className="ib-group">
-          <div className="ib-group__head">
-            <Avatar name={first.chatName} size={30} />
-            <strong><bdi>{first.chatName}</bdi></strong>
-            <SourceTag source={first.source} />
-            <ModePill mode={modeOf(first.chatId)} />
-            {items.length > 1 && (
-              <span className="ib-row__acts">
-                <button type="button" className="ib-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keys)}><Check size={14} /> Keep {items.length}</button>
-                <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(files.busy)} onClick={() => void files.run(`skip-${first.chatId}`, 'skip', keys)}>Skip</button>
-              </span>
-            )}
-          </div>
-          {items.map((i) => <FileRow key={i.key} item={i} files={files} flat />)}
-        </div>
-      );
-    })}
-  </>
+  <>{groups.map((items) => <ChatGroup key={`${items[0].source}:${items[0].chatId}`} items={items} files={files} mode={modeOf(items[0].chatId)} />)}</>
 );
 
 /** The mode a chat has now (the same rule as engine/chatFiles.ts filesModeFor) */
@@ -215,7 +228,8 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
             const keys = items.map((i) => i.key);
             const docs = items.every((i) => i.kind === 'document');
             return (
-              <div key={`wait-${first.chatId}`} className="ib-row">
+              <Swipe key={`wait-${first.chatId}`} label="Skip" disabled={Boolean(busy)} onSwipe={() => void run(`skip-${first.chatId}`, 'skip', keys)}>
+              <div className="ib-row">
                 <span className="ib-ico">{docs ? <FileText size={17} /> : <ImageIcon size={17} />}</span>
                 <div className="ib-row__body">
                   <div className="ib-row__t1"><bdi>{first.chatName}</bdi> <ModePill mode={modeOf(first.chatId)} /></div>
@@ -226,6 +240,7 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
                   <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run(`skip-${first.chatId}`, 'skip', keys)}>Skip</button>
                 </div>
               </div>
+              </Swipe>
             );
           })}
         </section>
@@ -286,7 +301,7 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
         {([['waiting', 'Waiting', waiting.length], ['kept', 'Kept', kept.length], ['settings', 'Settings', 0]] as Array<[Sub, string, number]>).map(([id, label, n]) => (
           <button key={id} type="button" className="ib-chip" aria-pressed={sub === id} onClick={() => setSub(id)}>{label}{n > 0 && <small>{n}</small>}</button>
         ))}
-        {sub === 'waiting' && followedGroups.length > 1 && (
+        {sub === 'waiting' && waiting.length - noticed.length > 1 && (
           <>
             <span className="ib-filters__gap" />
             <button type="button" className="ib-btn" disabled={Boolean(busy)} onClick={() => void run('all-keep', 'keep', waiting.filter((i) => !i.noticed).map((i) => i.key))}><Check size={14} /> Keep all {waiting.length - noticed.length}</button>

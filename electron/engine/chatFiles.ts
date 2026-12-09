@@ -205,6 +205,23 @@ export function sortFound<T extends Pick<ChatFileItem, 'chatId' | 'kind' | 'name
   return { auto, ask };
 }
 
+/**
+ * What waits must still be wanted: a file from a chat that is now Off, or from a chat you don't
+ * follow that didn't look important (left from before per-chat settings), is set aside as skipped,
+ * so it neither shows nor comes back.
+ */
+export function dropUnwanted(state: ChatFilesState, modeOf: (chatId: string) => ChatFilesMode | 'important', now = Date.now()): { state: ChatFilesState; dropped: number } {
+  let dropped = 0;
+  const items = state.items.map((i) => {
+    if (i.status !== 'new') return i;
+    const mode = modeOf(i.chatId);
+    if (mode === 'ask' || mode === 'auto' || (mode === 'important' && i.noticed)) return i;
+    dropped += 1;
+    return { ...i, status: 'skipped' as const, decidedAt: now };
+  });
+  return { state: dropped ? { ...state, items } : state, dropped };
+}
+
 export const itemKey = (source: string, chatId: string, msgId: number) => `${source}:${chatId}:${msgId}`;
 
 /** Add what was found; what is already listed (kept, skipped or waiting) stays as it is */

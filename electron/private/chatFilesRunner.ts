@@ -11,7 +11,7 @@ import { getStore } from '../store';
 import { markDownloaded } from '../engine/quarantine';
 import { PrivateChatInfo } from '../types';
 import {
-  ChatFileItem, ChatFilesState, emptyChatFiles, filesModeFor, FIRST_LOOK_DAYS, freeName, keepable, kindsFor, mergeFound, pending, readConfig, savePathFor, sortFound,
+  ChatFileItem, ChatFilesMode, ChatFilesState, dropUnwanted, emptyChatFiles, filesModeFor, FIRST_LOOK_DAYS, freeName, keepable, kindsFor, mergeFound, pending, readConfig, savePathFor, sortFound,
 } from '../engine/chatFiles';
 import { inboxMayRead } from '../engine/inboxAccess';
 import { featureMode } from '../engine/capabilities';
@@ -86,12 +86,16 @@ export function scanChatFiles(opts: { byYou?: boolean } = {}): Promise<ChatFileI
 
     const sorted = sortFound(found, (id) => modeOf.get(id) || 'off', (id) => kindsFor(cfg, id), level, cfg.autoKeepDocuments);
     const autoKeys = new Set(sorted.auto.map((f) => `${f.source}:${f.chatId}:${f.msgId}`));
-    const merged = mergeFound(files, [...sorted.auto, ...sorted.ask], now);
-    const cursors = { ...files.cursors };
-    for (const c of chats) cursors[c.id] = now;
+    // Merged into the list as it is NOW: what you kept or skipped while this look ran stays decided
+    let merged: ReturnType<typeof mergeFound> = { state: files, added: [] };
     getStore().updateState((d) => {
+      const cur = d.chatFiles || emptyChatFiles();
+      merged = mergeFound(cur, [...sorted.auto, ...sorted.ask], now);
+      const cursors = { ...cur.cursors };
+      for (const c of chats) cursors[c.id] = now;
       d.chatFiles = { ...merged.state, cursors, lastScan: now };
     });
+    tidyChatFiles();
     // Chats set to Auto-save (and documents, if you said so): copied now. What can't be copied yet
     // (WhatsApp still only on the phone) waits like any other.
     const toKeep = merged.added.filter((i) => autoKeys.has(i.key) && keepable(i)).map((i) => i.key);
@@ -102,6 +106,32 @@ export function scanChatFiles(opts: { byYou?: boolean } = {}): Promise<ChatFileI
     running = null;
   });
   return running;
+}
+
+/** The mode each chat has now (Inbox → Following), as the scan uses it */
+export function chatFilesModes(): (chatId: string) => ChatFilesMode | 'important' {
+  const state = getStore().getState();
+  const cfg = chatFilesConfig();
+  const off = new Set(state.privacy.offChats || []);
+  const followed = new Set([...(state.privacy.importantChats || []), ...(state.privacy.watchedGroups || []), ...(state.privacy.pickChannels || [])]);
+  const chats = new Map(state.inbox.chats.map((c) => [c.id, c]));
+  return (id) => {
+    const c = chats.get(id);
+    return filesModeFor(cfg, c || { id }, followed.has(id), off.has(id));
+  };
+}
+
+/** Set aside what waits from chats that no longer want files (see dropUnwanted). Returns how many. */
+export function tidyChatFiles(): number {
+  const cur = getStore().getState().chatFiles;
+  if (!cur?.items.some((i) => i.status === 'new')) return 0;
+  const r = dropUnwanted(cur, chatFilesModes());
+  if (!r.dropped) return 0;
+  getStore().updateState((d) => {
+    const now = d.chatFiles || emptyChatFiles();
+    d.chatFiles = dropUnwanted(now, chatFilesModes()).state;
+  });
+  return r.dropped;
 }
 
 /** What was saved on its own since a time (for one line in chat) */

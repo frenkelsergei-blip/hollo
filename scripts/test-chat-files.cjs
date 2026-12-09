@@ -203,3 +203,17 @@ test('"what files did I get on WhatsApp?" is answered from the list, in code', (
   assert.match(block, /Do not keep or skip anything on your own/);
   assert.match(cf.chatFilesContextBlock([], { source: 'whatsapp' }, true), /nothing from WhatsApp is waiting/);
 });
+
+test('dropUnwanted: only chats that want files keep what waits', () => {
+  const mk = (chatId, extra = {}) => ({ ...base, chatId, msgId: Math.random(), key: `whatsapp:${chatId}:${Math.random()}`, status: 'new', ...extra });
+  const st = { ...cf.emptyChatFiles(), items: [mk('ask'), mk('auto'), mk('off'), mk('quiet'), mk('quiet', { noticed: 'A form' }), mk('off', { status: 'kept' })] };
+  const modes = { ask: 'ask', auto: 'auto', off: 'off', quiet: 'important' };
+  const r = cf.dropUnwanted(st, (id) => modes[id], 5);
+  assert.equal(r.dropped, 2);
+  const by = (id) => r.state.items.filter((i) => i.chatId === id).map((i) => i.status);
+  assert.deepEqual(by('ask'), ['new']);
+  assert.deepEqual(by('auto'), ['new']);
+  assert.deepEqual(by('off'), ['skipped', 'kept']);
+  assert.deepEqual(by('quiet').sort(), ['new', 'skipped']);
+  assert.equal(cf.dropUnwanted(r.state, (id) => modes[id]).dropped, 0);
+});
