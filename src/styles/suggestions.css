@@ -49,11 +49,12 @@
 
 /* ---------- the level button inside the text field ---------- */
 .cmp-sglevel { position: relative; flex: none; display: inline-flex; }
-.cmp-sglevel__icon { position: relative; display: inline-flex; }
-.cmp-sgbars--mini { position: absolute; right: -8px; bottom: -4px; height: 10px; gap: 1.5px; margin: 0; }
-.cmp-sgbars--mini i { width: 2.6px; }
-.cmp-sgbars--mini i:nth-child(1) { height: 4px; } .cmp-sgbars--mini i:nth-child(2) { height: 7px; } .cmp-sgbars--mini i:nth-child(3) { height: 10px; }
-.cmp-sglevel__btn[data-level='off'] .cmp-sglevel__icon > svg { opacity: 0.55; }
+.cmp-sgdoor { flex: none; }
+.cmp-app .cmp-ghost svg.cmp-sgdoor { width: 28px; height: 28px; }
+.cmp-app--phone .cmp-ghost svg.cmp-sgdoor { width: 24px; height: 24px; }
+.cmp-sgdoor__light { fill: var(--cmp-accent); opacity: 0.9; }
+.cmp-sgdoor__star--lit { fill: #fff8ef; }
+.cmp-sgdoor[data-level='off'] { opacity: 0.7; }
 .cmp-sgbars { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; margin-top: 2px; flex: none; }
 .cmp-sgbars i { width: 4px; border-radius: 2px; background: currentColor; opacity: 0.18; }
 .cmp-sgbars i:nth-child(1) { height: 6px; } .cmp-sgbars i:nth-child(2) { height: 11px; } .cmp-sgbars i:nth-child(3) { height: 16px; }
