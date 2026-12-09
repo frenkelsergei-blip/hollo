@@ -13,7 +13,7 @@ import { englishPracticeIntent, useConversationCall } from './hooks/useConversat
 import { mainButtonAction, turnStateOf } from '../electron/engine/turnTaking';
 import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings, ChatImagePayload, ChatFilePayload } from './types/hollo';
 import { OnboardingView } from './components/views/OnboardingView';
-import { NeedsView } from './components/views/NeedsView';
+import { InboxView } from './components/views/InboxView';
 import { ProjectsView } from './components/views/ProjectsView';
 import { MeetingRecordingBar, MeetingsView } from './components/views/MeetingsView';
 import { startRecording, stopRecording } from './hooks/meetingRecorder';
@@ -54,7 +54,6 @@ import { WatchesView } from './components/views/WatchesView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
 import { ComputerView } from './components/views/ComputerView';
-import { ChatFilesView } from './components/views/ChatFilesView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
@@ -175,7 +174,8 @@ export const App: React.FC = () => {
   const pluginHidden = state ? pluginHiddenViews(state, allPlugins()) : [];
   const pluginHiddenKey = pluginHidden.join(',');
   useEffect(() => {
-    if (pluginHidden.includes(activeView)) setActiveView('home');
+    // 'chatfiles' was the old Chat files screen: it is Inbox → Files now, so it hides with Inbox
+    if (pluginHidden.includes(activeView) || (activeView === 'chatfiles' && pluginHidden.includes('needs'))) setActiveView('home');
   }, [activeView, pluginHiddenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Meetings: "record this meeting" in chat starts the recorder here (the main window), with its red dot
   useEffect(() => {
@@ -947,7 +947,7 @@ export const App: React.FC = () => {
           )}
           {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
           {userScreenId && <PluginScreenFrame key={`${userScreenId}-${screenNonce}`} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
-          {activeView === 'needs' && <NeedsView state={state} onNavigate={navigate} />}
+          {(activeView === 'needs' || activeView === 'chatfiles') && <InboxView state={state} onNavigate={navigate} initialTab={activeView === 'chatfiles' ? 'files' : undefined} onOpenChat={() => navigate('conversations')} />}
           {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
           {activeView === 'meetings' && <MeetingsView state={state} />}
           {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
@@ -964,7 +964,6 @@ export const App: React.FC = () => {
           )}
           {activeView === 'usage' && <UsageView />}
           {activeView === 'computer' && <ComputerView />}
-          {activeView === 'chatfiles' && <ChatFilesView state={state} />}
           {activeView === 'help' && (
             <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
               onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />

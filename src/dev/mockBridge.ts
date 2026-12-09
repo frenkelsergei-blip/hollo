@@ -149,10 +149,7 @@ export function installMockBridge(): void {
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
   (state as { setupCompletedAt?: number }).setupCompletedAt = wantsSetup ? undefined : Date.now();
   const hr = 3600_000;
-  // ?chatfiles=1 (or ?view=chatfiles): the Chat files plugin is added from the store
-  { const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-    if (q.has('chatfiles') || q.get('view') === 'chatfiles') state.pluginsAdded = [...(state.pluginsAdded || []), 'chat-files']; }
-  state.privacy = state.privacy || { whatsappEnabled: true, telegramEnabled: true, pickChannels: [], pickInterests: '', replyNudgeHours: 3, importantChats: [], watchedGroups: ['g1@g.us'], notify: true, quietFrom: '22:30', quietTo: '07:30' };
+  state.privacy = state.privacy || { whatsappEnabled: true, telegramEnabled: true, pickChannels: [], pickInterests: '', replyNudgeHours: 3, importantChats: ['mom@s.whatsapp.net'], watchedGroups: ['g1@g.us', 'g4@g.us'], notify: true, quietFrom: '22:30', quietTo: '07:30' };
   state.inbox = state.inbox || {
     whatsapp: { status: 'ok', detail: 'Reading 4 chats on this Mac (read-only)', checkedAt: Date.now() },
     telegram: { status: 'off', detail: '', checkedAt: 0 },
@@ -161,6 +158,10 @@ export function installMockBridge(): void {
       { id: 'g1@g.us', name: 'Kindergarten parents', isGroup: true, unread: 14, lastAt: Date.now() - 0.5 * hr, lastFromMe: false },
       { id: 'dan@s.whatsapp.net', name: 'Dan', isGroup: false, unread: 0, lastAt: Date.now() - 5 * hr, lastFromMe: true },
       { id: 'g2@g.us', name: 'Family', isGroup: true, unread: 3, lastAt: Date.now() - 26 * hr, lastFromMe: false },
+      { id: 'g4@g.us', name: 'School parents', isGroup: true, unread: 6, lastAt: Date.now() - 2 * hr, lastFromMe: false },
+      { id: 'g3@g.us', name: 'ועד בית הרצל 12', isGroup: true, unread: 41, lastAt: Date.now() - 1 * hr, lastFromMe: false },
+      { id: 'tg:t1', name: 'Tom (landlord)', source: 'telegram', isGroup: false, unread: 1, lastAt: Date.now() - 5 * hr, lastFromMe: false },
+      { id: 'tg:-1001', name: 'Hot deals', source: 'telegram', isGroup: true, isChannel: true, unread: 120, lastAt: Date.now() - 2 * hr, lastFromMe: false },
     ],
     items: [
       { id: 'n1', source: 'whatsapp', kind: 'reply_nudge', chatId: 'mom@s.whatsapp.net', chatName: 'Mom', title: 'Mom has been waiting for your reply for 3 hours', detail: 'Are you coming for lunch on Saturday?', at: Date.now() - 3.2 * hr, status: 'new', createdAt: Date.now() },
@@ -535,10 +536,6 @@ export function installMockBridge(): void {
       const added = new Set(state.pluginsAdded || []);
       if (installed) added.add(id); else added.delete(id);
       state.pluginsAdded = [...added];
-      if (id === 'chat-files' && Array.isArray(state.appearance?.pinnedTabs)) {
-        const pins = state.appearance.pinnedTabs as string[];
-        state.appearance.pinnedTabs = installed ? [...pins, 'chatfiles'].filter((v, i, a) => a.indexOf(v) === i).slice(0, Math.max(pins.length, 5)) : pins.filter((v) => v !== 'chatfiles');
-      }
       if (installed) state.plugins = { ...(state.plugins || {}), [id]: true };
       changed();
       return state;
@@ -934,32 +931,35 @@ export function installMockBridge(): void {
     usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
       buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
     usageCsv: async () => usageCsv(sampleUsageEvents()),
-    // Chat files plugin: made-up items (?chatfiles=empty for nothing waiting)
+    // Inbox → Files: made-up items (?chatfiles=empty for nothing waiting, ?chatfiles=off for files not turned on)
     chatFiles: async (op: string, arg?: unknown) => {
       const now = Date.now();
       const h = 3600000;
+      const q = new URLSearchParams(location.search);
       if (!state.chatFiles) {
-        const empty = new URLSearchParams(location.search).get('chatfiles') === 'empty';
+        const empty = q.get('chatfiles') === 'empty';
         const it = (source: string, chatId: string, chatName: string, msgId: number, ago: number, sender: string, kind: string, extra: Record<string, unknown> = {}) =>
           ({ key: `${source}:${chatId}:${msgId}`, source, chatId, chatName, msgId, at: now - ago * h, sender, kind, size: 0, status: 'new', ...extra });
+        const saved = (n: number) => ({ ...it('whatsapp', 'g1@g.us', 'Kindergarten parents', 100 + n, 1 + n * 0.1, 'Teacher Rina', 'photo', { size: 1_800_000, localFile: '/k.jpg' }), status: 'kept', auto: true, savedTo: `/Users/you/Hollo Chat Files/WhatsApp/Kindergarten parents/Photo ${n}.jpg`, decidedAt: now - h });
         state.chatFiles = {
           cursors: {},
           lastScan: now - 2 * h,
           items: empty ? [] : [
-            it('whatsapp', 'g1', 'Family', 11, 1, 'Maya', 'photo', { size: 2_400_000, caption: 'Grandma’s birthday', localFile: '/x.jpg' }),
-            it('whatsapp', 'g1', 'Family', 12, 1.1, 'Maya', 'photo', { size: 2_100_000, localFile: '/y.jpg' }),
-            it('whatsapp', 'g1', 'Family', 13, 3, 'Dad', 'document', { size: 380_000, name: 'Insurance renewal 2027.pdf' }),
-            it('telegram', 't1', 'Tom (landlord)', 5, 5, 'Tom', 'document', { size: 640_000, name: 'Rental contract signed.pdf' }),
-            it('telegram', 't2', 'Running club', 7, 20, 'Noa', 'photo', { size: 1_300_000, caption: 'Sunday route' }),
-            it('whatsapp', 'g2', 'School parents', 21, 30, 'Dana', 'document', { size: 120_000, name: 'Trip permission form.docx', localFile: '/z.docx' }),
-            { ...it('telegram', 't1', 'Tom (landlord)', 2, 70, 'Tom', 'document', { size: 210_000, name: 'Meter reading.pdf' }), status: 'kept', savedTo: '/Users/you/Hollo Chat Files/Telegram/Tom (landlord)/2026-12-06 Tom - Meter reading.pdf', decidedAt: now - 60 * h },
+            ...[1, 2, 3, 4, 5, 6].map(saved),
+            it('whatsapp', 'g2@g.us', 'Family', 11, 1, 'Maya', 'photo', { size: 2_400_000, caption: 'Grandma’s birthday', localFile: '/x.jpg' }),
+            it('whatsapp', 'g2@g.us', 'Family', 12, 1.1, 'Maya', 'photo', { size: 2_100_000, localFile: '/y.jpg' }),
+            it('whatsapp', 'g2@g.us', 'Family', 13, 3, 'Dad', 'document', { size: 380_000, name: 'Insurance renewal 2027.pdf' }),
+            it('whatsapp', 'g4@g.us', 'School parents', 21, 2, 'Dana', 'document', { size: 120_000, name: 'Trip permission form.docx', localFile: '/z.docx' }),
+            it('whatsapp', 'g3@g.us', 'ועד בית הרצל 12', 31, 1, 'Avi', 'document', { size: 220_000, name: 'טופס חניה 2027.pdf', localFile: '/p.pdf', noticed: 'A document that says "טופס"' }),
+            it('telegram', 'tg:t1', 'Tom (landlord)', 5, 5, 'Tom', 'document', { size: 640_000, name: 'Rental contract signed.pdf', noticed: 'A document that says "contract"' }),
+            { ...it('telegram', 'tg:t1', 'Tom (landlord)', 2, 70, 'Tom', 'document', { size: 210_000, name: 'Meter reading.pdf' }), status: 'kept', savedTo: '/Users/you/Hollo Chat Files/Telegram/Tom (landlord)/2026-12-06 Tom - Meter reading.pdf', decidedAt: now - 60 * h },
           ],
         };
-        state.connectorConfigs = { ...(state.connectorConfigs || {}), chat_files: state.connectorConfigs?.chat_files || {} };
+        state.connectorConfigs = { ...(state.connectorConfigs || {}), chat_files: state.connectorConfigs?.chat_files || { on: q.get('chatfiles') !== 'off', perChat: { 'g1@g.us': 'auto', 'g2@g.us': 'ask', 'tg:-1001': 'off' } } };
       }
       const cfgRaw = (state.connectorConfigs?.chat_files || {}) as Record<string, any>;
-      const config = { autoScan: cfgRaw.autoScan !== false, everyHours: cfgRaw.everyHours || 3, kinds: cfgRaw.kinds || ['photo', 'document'], channels: Boolean(cfgRaw.channels), autoKeepDocuments: Boolean(cfgRaw.autoKeepDocuments) };
-      const view = (extra: Record<string, unknown> = {}) => ({ ...state.chatFiles, folder: '~/Hollo Chat Files', config, active: true, whatsappHere: new URLSearchParams(location.search).get('care') !== 'win', ...extra });
+      const config = { autoScan: cfgRaw.autoScan !== false, everyHours: cfgRaw.everyHours || 3, kinds: cfgRaw.kinds || ['photo', 'document'], channels: Boolean(cfgRaw.channels), autoKeepDocuments: Boolean(cfgRaw.autoKeepDocuments), on: cfgRaw.on === true, perChat: cfgRaw.perChat || {}, perChatKinds: cfgRaw.perChatKinds || {}, others: cfgRaw.others === 'off' ? 'off' : 'important' };
+      const view = (extra: Record<string, unknown> = {}) => ({ ...state.chatFiles, folder: '~/Hollo Chat Files', config, active: config.on, inboxOn: true, whatsappHere: q.get('care') !== 'win', ...extra });
       const pick = (k: string) => arg === 'all' || (Array.isArray(arg) && arg.includes(k));
       if (op === 'keep' || op === 'skip') {
         let n = 0;
@@ -974,9 +974,26 @@ export function installMockBridge(): void {
       }
       if (op === 'setConfig' && arg && typeof arg === 'object') {
         state.connectorConfigs.chat_files = { ...cfgRaw, ...(arg as object) };
+        changed();
         return (await (api as any).chatFiles('state'));
       }
-      if (op === 'thumb') return null;
+      if (op === 'setChatMode' && arg && typeof arg === 'object') {
+        const a = arg as { chatId: string; mode: string | null };
+        const perChat = { ...(cfgRaw.perChat || {}) };
+        if (a.mode) perChat[a.chatId] = a.mode; else delete perChat[a.chatId];
+        state.connectorConfigs.chat_files = { ...cfgRaw, perChat };
+        if (a.mode === 'off') state.chatFiles.items = state.chatFiles.items.map((i: any) => (i.chatId === a.chatId && i.status === 'new' ? { ...i, status: 'skipped' } : i));
+        changed();
+        return (await (api as any).chatFiles('state'));
+      }
+      if (op === 'thumb') {
+        // A made-up picture: a soft gradient per photo
+        const hues = [24, 150, 42, 265, 340, 200];
+        const n = [...String(arg)].reduce((a, c) => a + c.charCodeAt(0), 0);
+        const h1 = hues[n % hues.length];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1},70%,78%)"/><stop offset="1" stop-color="hsl(${h1 + 20},55%,52%)"/></linearGradient></defs><rect width="120" height="120" fill="url(#g)"/><circle cx="40" cy="44" r="12" fill="rgba(255,255,255,.55)"/><path d="M0 100 L40 66 L70 90 L92 72 L120 96 V120 H0Z" fill="rgba(255,255,255,.35)"/></svg>`;
+        return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+      }
       return view();
     },
     // Computer care: a made-up Mac (?care=win for a PC)

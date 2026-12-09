@@ -1,0 +1,51 @@
+/* Inbox plugin (Needs you + Chat files in one). Builds on usage.css (.usg-*), chatfiles.css (.cf-*)
+   and the Needs you styles (.needs-*). No borders on chosen items. */
+.inbox-head { align-items: flex-end; }
+.inbox-head__btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inbox-tabs { align-self: flex-start; }
+.cmp-app .inbox-tabs button { display: inline-flex; align-items: center; gap: 8px; }
+.inbox-tabs small { font-size: 11.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.needs-page--embedded { display: flex; flex-direction: column; gap: 1.25rem; }
+.cf-foryou { display: flex; flex-direction: column; gap: 1.25rem; }
+.cf-foryou .needs-block { display: flex; flex-direction: column; gap: 10px; }
+.cf-foryou .needs-block__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* A chat's Files mode, as a soft pill */
+.cf-mode { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--usg-tile); color: var(--text-secondary, var(--cmp-muted)); white-space: nowrap; }
+.cf-mode[data-mode='auto'] { background: color-mix(in srgb, #3f9a55 15%, transparent); color: #2f7d44; }
+.cf-mode[data-mode='ask'] { background: color-mix(in srgb, var(--cmp-accent) 15%, transparent); color: var(--cmp-accent); }
+.cmp-app[data-night] .cf-mode[data-mode='auto'] { color: #8fd69c; }
+
+/* Why a file from a chat you don't follow came up */
+.cf-why { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-secondary, var(--cmp-muted)); }
+.cf-why svg { color: var(--cmp-accent); flex: none; }
+.cf-noticed { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-subtle, var(--cmp-rule)); }
+
+/* What was saved on its own today: a strip of small pictures */
+.cf-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.cf-thumb--sm { width: 46px; height: 46px; border-radius: 11px; }
+.cf-more-n { font-size: 12.5px; color: var(--text-secondary, var(--cmp-muted)); }
+.cf-turnon { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+
+/* The "…" menu */
+.cf-more { padding-inline: 8px; }
+.cf-menu-scrim { position: fixed; inset: 0; z-index: 80; }
+.cf-menu { position: fixed; z-index: 81; width: 260px; padding: 6px; border-radius: 16px; background: var(--cmp-paper, #fffaf4); box-shadow: 0 16px 40px rgba(80, 30, 10, 0.22); display: flex; flex-direction: column; }
+.cmp-app[data-night] .cf-menu, [data-mode='dark'] .cf-menu { background: #2a1f1d; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
+.cf-menu button { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 10px; font-size: 13.5px; text-align: start; color: var(--text-primary, var(--cmp-ink)); }
+.cf-menu button:hover { background: var(--usg-tile, rgba(0, 0, 0, 0.05)); }
+.cf-menu svg { color: var(--text-secondary, var(--cmp-muted)); flex: none; }
+
+/* Following: each chat's Files choice beside what it is followed for */
+.s2-inbox-follow .s2-chats { max-height: none; overflow: visible; }
+.s2-chat-files { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--muted, var(--text-muted)); white-space: nowrap; }
+.s2-chat-files { flex: none; }
+.s2-chat-files .s2-select { width: 172px; flex: none; }
+.s2-chat-files[data-mode='auto'] .s2-select { color: #2f7d44; font-weight: 600; }
+.s2-chat-files[data-mode='ask'] .s2-select { color: var(--cmp-accent, var(--accent-primary)); font-weight: 600; }
+.cmp-app[data-night] .s2-chat-files[data-mode='auto'] .s2-select { color: #8fd69c; }
+@media (max-width: 560px) {
+  .inbox-head__btns .needs-privacy { display: none; }
+  .cmp-app .inbox-tabs button { padding: 0 12px; }
+}
+.cf .cf-chat .usg-card__head { justify-content: flex-start; }

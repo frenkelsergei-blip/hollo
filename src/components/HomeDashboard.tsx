@@ -1,3 +1,4 @@
+import { requestInboxTab } from '../utils/inboxTab';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PLUGINS, pluginHiddenWidgets } from '../../electron/engine/plugins';
 import { DndButton } from './DndButton';
@@ -88,7 +89,7 @@ const CATALOG: Record<CoreWidgetType, WidgetMeta> = {
   briefing: { title: 'Today', description: 'Date, weather, calendar, tasks and briefings', icon: CalendarDays, tone: 'rose', defaultSize: 'l' },
   discover: { title: 'Discover', description: 'Recent recommendations across video, posts, podcasts and news', icon: Rss, tone: 'rose', defaultSize: 'l' },
   foryou: { title: 'For you today', description: 'Suggestions from your interests, teams and today’s news', icon: Sparkles, tone: 'rose', defaultSize: 'm' },
-  inbox: { title: 'Needs you', description: 'Who’s waiting for your reply, group events and channel picks (WhatsApp & Telegram)', icon: Bell, tone: 'sage', defaultSize: 'm' },
+  inbox: { title: 'Inbox', description: 'Who’s waiting for your reply, group events and channel picks (WhatsApp & Telegram)', icon: Bell, tone: 'sage', defaultSize: 'm' },
   weather: { title: 'Weather', description: 'Now and the next days', icon: Sun, tone: 'sand', defaultSize: 's', config: [{ key: 'city', label: 'City for this card (empty = your profile city)', placeholder: 'e.g. Tel Aviv, London' }] },
   news: {
     title: 'News headlines',
@@ -1544,7 +1545,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
             bare
             state={state}
             limit={w.grid && w.grid.h >= 7 ? 12 : 8}
-            onOpenSettings={() => onNavigate('messages_settings')}
+            onOpenSettings={() => { requestInboxTab('following'); onNavigate('needs'); }}
             onOpenAll={() => onNavigate('needs')}
           />
         );
@@ -1611,7 +1612,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
           ) : (
             <button
               type="button"
-              onClick={w.type === 'inbox' ? () => onNavigate('messages_settings') : w.type === 'feeds' ? () => onNavigate('connections') : src.fromProfile ? onOpenProfile : () => setConfiguring(w.id)}
+              onClick={w.type === 'inbox' ? () => { requestInboxTab('following'); onNavigate('needs'); } : w.type === 'feeds' ? () => onNavigate('connections') : src.fromProfile ? onOpenProfile : () => setConfiguring(w.id)}
               className="dash-card__source"
               title={w.type === 'feeds' ? 'Manage YouTube & X in Connections' : src.fromProfile ? 'Change in your profile' : 'Change this card'}
             >

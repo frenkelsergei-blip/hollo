@@ -341,7 +341,7 @@ export function setPrivateChatMode(chatId: unknown, mode: unknown): SkillResult 
     ? `“${chat.name}” is off: it won’t be read.`
     : mode === 'off'
     ? `Stopped following “${chat.name}”.`
-    : `Following “${chat.name}” for ${MODE_LABEL[mode as ChatMode].toLowerCase()}. Results appear in Needs you.`;
+    : `Following “${chat.name}” for ${MODE_LABEL[mode as ChatMode].toLowerCase()}. Results appear in Inbox.`;
   return { ok: true, summary, privacy };
 }
 

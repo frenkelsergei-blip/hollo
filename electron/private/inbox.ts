@@ -8,6 +8,7 @@
  * Everything here runs on this computer. Message text is only ever given to LOCAL models
  * (quickLocalComplete / routeAndExecute with privateData). Nothing is sent anywhere.
  */
+import { inboxMayRead } from '../engine/inboxAccess';
 import { holloNotification } from '../notify';
 import { Notification } from 'electron';
 import { getStore } from '../store';
@@ -512,8 +513,10 @@ export async function chatRepliedSince(chatId: string, since: number): Promise<b
   }
 }
 
-export function scanPrivateInbox(opts: { notify?: boolean } = {}): Promise<void> {
+export function scanPrivateInbox(opts: { notify?: boolean; byYou?: boolean } = {}): Promise<void> {
   if (scanning) return scanning;
+  // Inbox may read your chats only as Settings → Permissions → Read your messages says
+  if (!inboxMayRead(getStore().getState().capabilities, Boolean(opts.byYou)).ok) return Promise.resolve();
   scanning = scanInner({ notify: opts.notify !== false })
     .catch((err) => console.warn('[inbox] scan failed:', err))
     .finally(() => {
@@ -617,6 +620,8 @@ export interface ChatRead {
  * doesn't dig through months of a group.
  */
 export async function readChatsForHelper(state: HolloAppState, chatIds: string[], cursors: Record<string, number> = {}, budget = 9000): Promise<ChatRead> {
+  // A helper reads on its own, so it needs "Read your messages" set to Allow
+  if (!inboxMayRead(state.capabilities, false).ok) return { material: '', count: 0, cursors: {}, skipped: [...chatIds] };
   const off = new Set(state.privacy.offChats || []);
   const enabled = { whatsapp: Boolean(state.privacy.whatsappEnabled), telegram: Boolean(state.privacy.telegramEnabled) };
   const names = new Map(state.inbox.chats.map((c) => [c.id, c.name]));

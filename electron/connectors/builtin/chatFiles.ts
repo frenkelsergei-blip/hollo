@@ -1,13 +1,14 @@
 import { HolloConnector } from '../types';
 import { itemsForModel, pending, summaryText } from '../../engine/chatFiles';
-import { chatFilesFolder, chatFilesState, keepChatFiles, scanChatFiles, skipChatFiles } from '../../private/chatFilesRunner';
+import { chatFilesConfig, chatFilesFolder, chatFilesState, keepChatFiles, scanChatFiles, skipChatFiles } from '../../private/chatFilesRunner';
 import fs from 'fs';
 import { shell } from 'electron';
 
 /**
- * Chat files (a plugin from the store): photos and documents people sent on WhatsApp and Telegram.
- * Hollo asks about each one; a kept one is copied to a folder on this computer. What the chats hold
- * is private: these results go to local models only (PRIVATE_TOOL_ACTIONS in main.ts).
+ * Inbox → Files: photos and documents people sent on WhatsApp and Telegram. Each chat's Files setting
+ * says whether they are saved on their own or wait for you; a kept one is copied to a folder on this
+ * computer. Every action is "Read your messages" (capabilities.ts), and what the chats hold is
+ * private: these results go to local models only (INBOX_PRIVATE_CONNECTORS).
  */
 const keysOf = (params: Record<string, unknown>): string[] | 'all' => {
   const raw = params.keys ?? params.key;
@@ -18,18 +19,18 @@ const keysOf = (params: Record<string, unknown>): string[] | 'all' => {
 
 export const chatFilesConnector: HolloConnector = {
   id: 'chat_files',
-  name: 'Chat files',
+  name: 'Inbox files',
   category: 'productivity',
   tier: 'official',
   description: 'Photos and documents people sent you on WhatsApp and Telegram: keep the ones you want in a folder on this computer.',
-  sidebarView: { id: 'chatfiles', label: 'Chat files' },
+  sidebarView: { id: 'needs', label: 'Inbox' },
   configSchema: [],
   actions: [
     { name: 'list', permission: 'read', description: 'Photos and documents from the chats that wait for the user to keep or skip, each with its key' },
     { name: 'scan', permission: 'read', description: 'Look through the chats now for new photos and documents' },
-    { name: 'keep', permission: 'write', description: 'Keep these (copy to the Chat files folder on this computer); keys from list, or "all"', paramsSchema: { keys: 'string[] | "all"' } },
+    { name: 'keep', permission: 'write', description: 'Keep these (copy to the Inbox files folder on this computer); keys from list, or "all"', paramsSchema: { keys: 'string[] | "all"' } },
     { name: 'skip', permission: 'write', description: 'Skip these (nothing is copied); keys from list, or "all"', paramsSchema: { keys: 'string[] | "all"' } },
-    { name: 'open_folder', permission: 'write', description: 'Open the Chat files folder' },
+    { name: 'open_folder', permission: 'write', description: 'Open the folder where kept files go' },
   ],
   promptInstructions: () => [
     'For photos or documents someone sent in WhatsApp or Telegram ("what files did I get?", "save the PDF Dana sent"), use chat_files.list (chat_files.scan to look again). Keep or skip only the ones the user names, by key; never keep everything unless they say so.',
@@ -46,7 +47,8 @@ export const chatFilesConnector: HolloConnector = {
         return { ok: true, summary: `${items.length} waiting: ${summaryText(items)}`, data: itemsForModel(items) };
       }
       case 'scan': {
-        const added = await scanChatFiles();
+        if (!chatFilesConfig().on) return { ok: false, summary: 'Files are off in Inbox. Turn them on in Inbox → Files.' };
+        const added = await scanChatFiles({ byYou: true });
         const items = pending(chatFilesState());
         return { ok: true, summary: added.length ? `New: ${summaryText(added)}` : 'Nothing new in the chats.', data: items.length ? itemsForModel(items) : 'Nothing waiting.' };
       }
@@ -70,7 +72,7 @@ export const chatFilesConnector: HolloConnector = {
       case 'open_folder': {
         await fs.promises.mkdir(chatFilesFolder(), { recursive: true });
         const err = await shell.openPath(chatFilesFolder());
-        return err ? { ok: false, summary: err } : { ok: true, summary: 'Opened the Chat files folder.' };
+        return err ? { ok: false, summary: err } : { ok: true, summary: 'Opened the folder.' };
       }
       default:
         return { ok: false, summary: `Unknown action ${action}` };
