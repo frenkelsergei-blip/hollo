@@ -12,6 +12,7 @@ import {
   SourceBadge,
   inboxEnabled,
   inboxEventWhen,
+  inboxSource,
   inboxStamp,
   isHebrewText,
   pendingInbox,
@@ -52,7 +53,7 @@ const NeedsCard: React.FC<{
 }> = ({ item, busy, error, act }) => {
   const k = INBOX_KIND[item.kind] || INBOX_KIND.pick;
   const Glyph = k.icon;
-  const src = SOURCE_STYLE[item.source || 'whatsapp'] || SOURCE_STYLE.whatsapp;
+  const src = SOURCE_STYLE[inboxSource(item)] || SOURCE_STYLE.whatsapp;
   const isGroup = item.kind === 'group_event' || item.kind === 'group_note';
   const titleText = item.title;
   const titleRtl = isHebrewText(titleText);
@@ -81,7 +82,7 @@ const NeedsCard: React.FC<{
         </span>
         <div className="needs-card__source">
           <div className="needs-card__source-row">
-            <SourceBadge source={item.source || 'whatsapp'} />
+            <SourceBadge source={inboxSource(item)} />
             <span className="needs-card__chat" dir="auto" title={item.chatName}>
               {item.chatName}
             </span>
@@ -172,7 +173,7 @@ export const NeedsView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
     () =>
       all.filter((i) => {
         if (filter !== 'All' && (INBOX_KIND[i.kind] || INBOX_KIND.pick).filter !== filter) return false;
-        if (sourceFilter !== 'all' && (i.source || 'whatsapp') !== sourceFilter) return false;
+        if (sourceFilter !== 'all' && inboxSource(i) !== sourceFilter) return false;
         return true;
       }),
     [all, filter, sourceFilter]

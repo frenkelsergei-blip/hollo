@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarPlus, Check, ExternalLink, Loader2, Megaphone, MessageCircle, Sparkles, Tag, Trash2, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
-import { inboxEventWhen, pendingInbox, shortAgo, splitByAge, useInboxActions } from '../PrivateInboxCard';
+import { inboxEventWhen, inboxSource, pendingInbox, shortAgo, splitByAge, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds } from '../MailNeeds';
 import { assistantNameOf } from '../../utils/assistantName';
 import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
@@ -26,7 +26,7 @@ const Row: React.FC<{ item: InboxItem; busy: boolean; error?: string; act: (i: I
       <div className="ib-row">
         <Avatar name={item.chatName} />
         <div className="ib-row__body">
-          <div className="ib-row__t1"><bdi>{item.chatName}</bdi> <SourceTag source={item.source} /></div>
+          <div className="ib-row__t1"><bdi>{item.chatName}</bdi> <SourceTag source={inboxSource(item)} /></div>
           <div className="ib-row__t2">{item.detail ? <><bdi>{item.detail}</bdi> · </> : ''}{shortAgo(item.at)}</div>
           {error && <div className="ib-error">{error}</div>}
         </div>
@@ -43,7 +43,7 @@ const Row: React.FC<{ item: InboxItem; busy: boolean; error?: string; act: (i: I
     <div className="ib-row">
       <span className="ib-ico"><Glyph size={17} /></span>
       <div className="ib-row__body">
-        <div className="ib-row__t1"><bdi>{item.chatName}</bdi> <SourceTag source={item.source} /></div>
+        <div className="ib-row__t1"><bdi>{item.chatName}</bdi> <SourceTag source={inboxSource(item)} /></div>
         <div className="ib-row__t3"><bdi>{item.title}</bdi></div>
         {(when || item.detail) && <div className="ib-row__t2">{when && <span className="ib-when">{when}</span>}{item.detail && <bdi>{item.detail}</bdi>}</div>}
         {error && <div className="ib-error">{error}</div>}
@@ -78,7 +78,7 @@ export const InboxForYou: React.FC<{
   const p = state.privacy;
   const on = Boolean(p?.whatsappEnabled || p?.telegramEnabled);
   const both = Boolean(p?.whatsappEnabled && p?.telegramEnabled);
-  const all = pendingInbox(state, hidden).filter((i) => source === 'all' || (i.source || 'whatsapp') === source);
+  const all = pendingInbox(state, hidden).filter((i) => source === 'all' || inboxSource(i) === source);
   const { recent, older } = useMemo(() => splitByAge(all), [all]);
   const replies = recent.filter((i) => i.kind === 'reply_nudge');
   const groups = recent.filter((i) => i.kind === 'group_event' || i.kind === 'group_note');
