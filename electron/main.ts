@@ -126,7 +126,8 @@ import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
-import { asksForAction, claimsActionDone, notDoneText } from './engine/claims';
+import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
+import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -2178,6 +2179,47 @@ function registerIpcHandlers(): void {
         toolTrace.push({ connectorId: p.whatsappEnabled || !p.telegramEnabled ? 'whatsapp' : 'telegram', action: 'read_local', status: 'ok', summary: `Read ${apps} on this computer — local models only` });
       }
 
+      // "Read ~/Documents/x.txt" / "what does x.pdf in my Downloads say": read here, before the model, on
+      // this computer; the answer then comes from a local model only and nothing goes to a web search
+      const localFileAsk = mentionsLocalFile(userMsg.content);
+      const fileAsk = parseFileReadIntent(userMsg.content);
+      let readFileContext = false;
+      if (fileAsk) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        const via = store.getState().connectorEnabled.files !== false ? 'files' : 'mac_system';
+        const read = (p: string) => executeConnectorAction(via, via === 'files' ? 'read' : 'read_file', { path: p.replace(/^~(?=$|[\\/])/, os.homedir()) });
+        let res: Awaited<ReturnType<typeof read>> | null = null;
+        let filePath = '';
+        if ('path' in fileAsk) {
+          filePath = fileAsk.path;
+          res = await read(filePath).catch((err) => ({ ok: false, summary: err instanceof Error ? err.message : String(err) }));
+        } else {
+          if (fileAsk.folder) {
+            filePath = path.join(os.homedir(), fileAsk.folder, fileAsk.name);
+            if (fs.existsSync(filePath)) res = await read(filePath).catch(() => null);
+          }
+          if (!res?.ok) {
+            const found = await executeConnectorAction(via, via === 'files' ? 'search' : 'find_files', { query: fileAsk.name }).catch(() => null);
+            const pick = found?.ok ? pickFoundPath(found.data, fileAsk.name, fileAsk.folder) : null;
+            if (pick) {
+              filePath = pick;
+              res = await read(pick).catch(() => null);
+            } else if (!res) {
+              res = { ok: false, summary: he ? `לא מצאתי קובץ בשם “${fileAsk.name}”.` : `I couldn't find a file named “${fileAsk.name}”.` };
+            }
+          }
+        }
+        if (res) {
+          toolTrace.push({ connectorId: via, action: via === 'files' ? 'read' : 'read_file', status: res.ok ? 'ok' : 'error', summary: res.summary });
+          if (res.ok) {
+            contextBlocks.push(fileContextBlock(filePath, typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? ''), he));
+            readFileContext = true;
+          } else {
+            contextBlocks.push(`Reading the file failed: ${res.summary}. Tell the user exactly that; do not guess what the file says and do not search the web for it.`);
+          }
+        }
+      }
+
       // Live ecosystem enrichment based on detected connectors
       // Extensions add their live data (e.g. a family calendar) when the request is about it
       for (const ext of extensions()) {
@@ -2217,6 +2259,8 @@ function registerIpcHandlers(): void {
       let readUntrusted = false;
       const runWebSearch = async (): Promise<string | null> => {
         if (webSearches >= 2 || store.getState().connectorEnabled.web_search === false) return null;
+        // never search the web for your own file
+        if (localFileAsk) return null;
         // the second search goes deeper: new wording, more pages, all rendered
         const deep = webSearches === 1;
         webSearches += 1;
@@ -2342,7 +2386,7 @@ function registerIpcHandlers(): void {
         onWeakLocal: isPrivate
           ? undefined
           : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
-        privateData: isPrivate,
+        privateData: isPrivate || readFileContext,
         onDelta,
         onStreamReset,
         // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
@@ -2527,6 +2571,11 @@ function registerIpcHandlers(): void {
         finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
           ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
           : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
+      }
+
+      // "I've read the file, the secret word is…" with no file read: say so plainly
+      if (localFileAsk && !toolTrace.some((t) => t.status === 'ok' && /^(files|mac_system)$/.test(t.connectorId) && /read|find|search/.test(t.action)) && claimsReadDone(finalReplyText)) {
+        finalReplyText = notReadText(/[\u0590-\u05FF]/.test(userMsg.content));
       }
 
       // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly

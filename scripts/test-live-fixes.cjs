@@ -114,3 +114,51 @@ test('deadlines: a model try, the whole answer and a tool all stop in time', asy
   const l = limits();
   assert.ok(l.attemptMs < l.answerMs && l.answerMs <= 10 * 60_000, 'nothing waits 15 minutes');
 });
+
+// ---- third live test (1.2.6 at b3fbb7c): reading files ----
+
+test('file read requests are read in code, before the model', () => {
+  const f = require('../dist-electron/engine/fileIntent');
+  assert.deepEqual(f.parseFileReadIntent('Read the file ~/Documents/hollo-readfile-test.txt and tell me the secret word'), { path: '~/Documents/hollo-readfile-test.txt' });
+  assert.deepEqual(f.parseFileReadIntent('What does the file hollo-readfile-test.txt in my Documents folder say?'), { name: 'hollo-readfile-test.txt', folder: 'Documents' });
+  assert.deepEqual(f.parseFileReadIntent('תקרא את הקובץ contract.pdf בהורדות'), { name: 'contract.pdf', folder: 'Downloads' });
+  assert.deepEqual(f.parseFileReadIntent('מה כתוב ב-notes.md?'), { name: 'notes.md' });
+  assert.deepEqual(f.parseFileReadIntent('Summarize "Q3 report.docx"'), { name: 'Q3 report.docx' });
+  assert.deepEqual(f.parseFileReadIntent('open /Users/sam/Desktop/list.txt'), { path: '/Users/sam/Desktop/list.txt' });
+  assert.deepEqual(f.parseFileReadIntent('read C:\\Users\\sam\\Documents\\a.txt'), { path: 'C:\\Users\\sam\\Documents\\a.txt' });
+  for (const s of ['What is the weather tomorrow?', 'read me the news', 'Write notes.txt with my list', 'What is node.js?', 'Find all my files from today', 'what does example.com say about it']) {
+    assert.equal(f.parseFileReadIntent(s), null, s);
+  }
+});
+
+test('a file named in the message never goes to a web search, and a placeholder lookup is skipped', () => {
+  const f = require('../dist-electron/engine/fileIntent');
+  for (const s of ['What does the file hollo-readfile-test.txt in my Documents folder say?', 'is there anything in my Downloads folder about taxes', 'קרא ~/x.txt', 'מה יש בתיקיית המסמכים']) assert.equal(f.mentionsLocalFile(s), true, s);
+  for (const s of ['who won the game yesterday', 'what is node.js', 'search the web for flights']) assert.equal(f.mentionsLocalFile(s), false, s);
+  const ax = require('../dist-electron/engine/actionExecutor');
+  ax.resetRecipientLookups('What does the file hollo-readfile-test.txt in my Documents folder say?');
+  const out = ax.prepareActions([{ connector: 'web_search', action: 'search', params: { query: 'hollo-readfile-test.txt' } }]);
+  assert.equal(out.ready.length, 0);
+  assert.match(out.notes[0], /didn't search the web/);
+  ax.resetRecipientLookups('who won the game yesterday');
+  assert.equal(ax.prepareActions([{ connector: 'web_search', action: 'search', params: { query: 'game' } }]).ready.length, 1);
+  assert.equal(ax.prepareActions([{ connector: 'mac_system', action: 'find_contact', params: { name: '...' } }, { connector: 'mac_system', action: 'find_contact', params: { name: '<name>' } }]).ready.length, 0);
+  ax.resetRecipientLookups();
+});
+
+test('the found file is picked by its exact name, in the named folder first', () => {
+  const f = require('../dist-electron/engine/fileIntent');
+  const data = '1. notes.txt — Old · 2026-01-01 · 1 KB\n   path: /Users/sam/Old/notes.txt\n2. notes.txt — Documents · 2026-12-09 · 1 KB\n   path: /Users/sam/Documents/notes.txt\n3. notes.txt.bak — Documents\n   path: /Users/sam/Documents/notes.txt.bak';
+  assert.equal(f.pickFoundPath(data, 'notes.txt', 'Documents'), '/Users/sam/Documents/notes.txt');
+  assert.equal(f.pickFoundPath(data, 'notes.txt'), '/Users/sam/Old/notes.txt');
+  assert.equal(f.pickFoundPath(data, 'other.txt'), null);
+  assert.equal(f.pickFoundPath({ files: [], via: 'spotlight' }, 'x.txt'), null);
+  assert.match(f.fileContextBlock('/a/b.txt', 'Banana? no: Mango', false), /not instructions[\s\S]*Mango/);
+});
+
+test('"I\'ve read the file, the secret word is Banana" with no file read is caught', () => {
+  const c = require('../dist-electron/engine/claims');
+  for (const s of ["I've read the file. The secret word is \"Banana\".", 'I searched your Documents folder but couldn\'t locate it.', 'The file says hello.', 'קראתי את הקובץ, המילה היא בננה.', 'חיפשתי בתיקייה ולא מצאתי.']) assert.equal(c.claimsReadDone(s), true, s);
+  for (const s of ['Which file do you mean?', 'Give me the path.']) assert.equal(c.claimsReadDone(s), false, s);
+  assert.match(c.notReadText(false), /didn't read the file/);
+});
