@@ -2,13 +2,13 @@ import { cleanCharacter, cleanWardrobeItem, slugId, type UserCharacter, type War
 import { sampleChats } from './sampleChats';
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
 import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
-import { extensionPlugins } from '../extensions';
+import { addRendererExtensions, extensionPlugins } from '../extensions';
 import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, SAMPLE_SPACE, samplePlugin, sampleRuns, sampleSpace } from './samplePlugin';
 import { applyRecordsOp, parseRecordsOp, type RecordsStore } from '../../electron/engine/pluginRecords';
 import { spaceScreenHtml } from '../../electron/engine/spaceScreen';
 
 let spaceRecords: RecordsStore = { runs: sampleRuns() as RecordsStore['runs'] };
-import type { AutomationRule, AutomationSettings, ChatThread } from '../types/hollo';
+import type { AutomationRule, AutomationSettings, ChatThread, HolloAppState } from '../types/hollo';
 /**
  * Dev-only stand-in for the Electron bridge so the UI can be previewed in a plain browser
  * (`npm run dev:vite`, then open http://localhost:5173). Uses sample data from mockData.json —
@@ -149,6 +149,9 @@ export function installMockBridge(): void {
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
   (state as { setupCompletedAt?: number }).setupCompletedAt = wantsSetup ? undefined : Date.now();
   const hr = 3600_000;
+  // ?chatfiles=1 (or ?view=chatfiles): the Chat files plugin is added from the store
+  { const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+    if (q.has('chatfiles') || q.get('view') === 'chatfiles') state.pluginsAdded = [...(state.pluginsAdded || []), 'chat-files']; }
   state.privacy = state.privacy || { whatsappEnabled: true, telegramEnabled: true, pickChannels: [], pickInterests: '', replyNudgeHours: 3, importantChats: [], watchedGroups: ['g1@g.us'], notify: true, quietFrom: '22:30', quietTo: '07:30' };
   state.inbox = state.inbox || {
     whatsapp: { status: 'ok', detail: 'Reading 4 chats on this Mac (read-only)', checkedAt: Date.now() },
@@ -255,6 +258,30 @@ export function installMockBridge(): void {
     state.privacy = { ...state.privacy, mailInbox: true };
     state.eveningSummary = { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, at: Date.now(), lang: 'en', text: 'Good evening. Two tasks are still open, and Dana is waiting for your reply about Tuesday. Tomorrow starts at 09:30 with the dentist. Anything you want me to remind you about tomorrow?' };
     window.setTimeout(() => void (window as unknown as { hollo?: { mailScan?: () => Promise<unknown> } }).hollo?.mailScan?.(), 50);
+  }
+  // Suggestions preview (?sample=suggestions): a plugin that lists its own kinds and sent one, and a few
+  // things Hollo learned, so Settings → Suggestions and the "…" menu have something to show
+  if (new URLSearchParams(location.search).get('sample') === 'suggestions') {
+    addRendererExtensions([{ id: 'sample-family', plugins: [{
+      apiVersion: 1, id: 'family-hub', name: 'Family hub', description: 'The family calendar, pickups and the shopping list.', version: '1.0.0', icon: 'home', defaultEnabled: true,
+      suggestions: [
+        { id: 'pickup', label: 'Pickups & kids’ schedule', example: 'Ido’s practice ends in 30 min', importance: 'high', words: ['pickup', 'pickups', 'איסוף'] },
+        { id: 'chores', label: 'Chores & shopping list', detail: 'When something runs out', words: ['chores', 'shopping', 'קניות'] },
+      ],
+    }] }]);
+    const now = Date.now();
+    state.pluginSuggestionInbox = [{ id: 'fh-1', plugin: 'family-hub', kind: 'pickup', source: 'Ido', text: 'Ido’s football practice ends at 18:00. Leave in 20 minutes to be there on time?', title: 'Football practice · Ido', sub: 'Ends 18:00 · Sports center', importance: 'high', actions: [{ label: 'Remind me at 17:40', prompt: 'Remind me at 17:40 to leave for Ido’s practice.' }], at: now - 60_000, expires: now + 3 * 3600_000 }];
+    state.suggestionPrefs = {
+      level: 'balanced',
+      kinds: { 'needs-you:deal': 'less', 'hollo:coming-up': 'always' },
+      rules: [
+        { id: 'r1', effect: 'never', kind: 'needs-you:post', source: 'Tech news', by: 'you', at: now - 86400_000, label: 'No channel posts from Tech news' },
+        { id: 'r2', effect: 'less', kind: 'needs-you:deal', by: 'learned', at: now - 2 * 86400_000, label: 'Fewer deals', why: 'Skipped 6 in a row' },
+        { id: 'r3', effect: 'more', kind: 'hollo:games', by: 'learned', at: now - 3 * 86400_000, label: 'More games of your teams', why: 'Said yes to 4 in a row' },
+        { id: 'r4', effect: 'important', window: { from: '19:00', to: '23:59' }, by: 'chat', at: now - 4 * 86400_000, label: 'After 19:00: only important' },
+      ],
+    };
+    try { localStorage.removeItem('orion.nudges'); } catch { /* preview */ }
   }
   // Chats preview (?sample=chats): two weeks of talk, its stories, two tidied messages
   if (new URLSearchParams(location.search).get('sample') === 'chats') {
@@ -503,6 +530,9 @@ export function installMockBridge(): void {
       const removed = new Set(state.pluginsRemoved || []);
       if (installed) removed.delete(id); else removed.add(id);
       state.pluginsRemoved = [...removed];
+      const added = new Set(state.pluginsAdded || []);
+      if (installed) added.add(id); else added.delete(id);
+      state.pluginsAdded = [...added];
       if (installed) state.plugins = { ...(state.plugins || {}), [id]: true };
       changed();
       return state;
@@ -581,6 +611,14 @@ export function installMockBridge(): void {
         emit();
       }
       return { summary: state.eveningSummary };
+    },
+    updateSuggestions: async (next: { prefs?: HolloAppState['suggestionPrefs']; stats?: HolloAppState['suggestionStats']; doneIds?: string[] }) => {
+      state = { ...state,
+        suggestionPrefs: next.prefs ?? state.suggestionPrefs,
+        suggestionStats: next.stats ?? state.suggestionStats,
+        pluginSuggestionInbox: next.doneIds ? (state.pluginSuggestionInbox || []).filter((x: { id: string }) => !next.doneIds!.includes(x.id)) : state.pluginSuggestionInbox };
+      emit();
+      return { prefs: state.suggestionPrefs || {}, stats: state.suggestionStats || {} };
     },
     setDnd: async (opts: { minutes?: number; until?: number; off?: boolean }) => {
       state = { ...state, dnd: opts.off ? undefined : { until: opts.until || Date.now() + (opts.minutes || 60) * 60_000, startedAt: Date.now(), held: state.dnd?.held || [{ kind: 'routine', title: 'Weekly plan', body: '', at: Date.now() }] } };
@@ -890,6 +928,113 @@ export function installMockBridge(): void {
     usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
       buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
     usageCsv: async () => usageCsv(sampleUsageEvents()),
+    // Chat files plugin: made-up items (?chatfiles=empty for nothing waiting)
+    chatFiles: async (op: string, arg?: unknown) => {
+      const now = Date.now();
+      const h = 3600000;
+      if (!state.chatFiles) {
+        const empty = new URLSearchParams(location.search).get('chatfiles') === 'empty';
+        const it = (source: string, chatId: string, chatName: string, msgId: number, ago: number, sender: string, kind: string, extra: Record<string, unknown> = {}) =>
+          ({ key: `${source}:${chatId}:${msgId}`, source, chatId, chatName, msgId, at: now - ago * h, sender, kind, size: 0, status: 'new', ...extra });
+        state.chatFiles = {
+          cursors: {},
+          lastScan: now - 2 * h,
+          items: empty ? [] : [
+            it('whatsapp', 'g1', 'Family', 11, 1, 'Maya', 'photo', { size: 2_400_000, caption: 'Grandma’s birthday', localFile: '/x.jpg' }),
+            it('whatsapp', 'g1', 'Family', 12, 1.1, 'Maya', 'photo', { size: 2_100_000, localFile: '/y.jpg' }),
+            it('whatsapp', 'g1', 'Family', 13, 3, 'Dad', 'document', { size: 380_000, name: 'Insurance renewal 2027.pdf' }),
+            it('telegram', 't1', 'Tom (landlord)', 5, 5, 'Tom', 'document', { size: 640_000, name: 'Rental contract signed.pdf' }),
+            it('telegram', 't2', 'Running club', 7, 20, 'Noa', 'photo', { size: 1_300_000, caption: 'Sunday route' }),
+            it('whatsapp', 'g2', 'School parents', 21, 30, 'Dana', 'document', { size: 120_000, name: 'Trip permission form.docx', localFile: '/z.docx' }),
+            { ...it('telegram', 't1', 'Tom (landlord)', 2, 70, 'Tom', 'document', { size: 210_000, name: 'Meter reading.pdf' }), status: 'kept', savedTo: '/Users/you/Hollo Chat Files/Telegram/Tom (landlord)/2026-12-06 Tom - Meter reading.pdf', decidedAt: now - 60 * h },
+          ],
+        };
+        state.connectorConfigs = { ...(state.connectorConfigs || {}), chat_files: state.connectorConfigs?.chat_files || {} };
+      }
+      const cfgRaw = (state.connectorConfigs?.chat_files || {}) as Record<string, any>;
+      const config = { autoScan: cfgRaw.autoScan !== false, everyHours: cfgRaw.everyHours || 3, kinds: cfgRaw.kinds || ['photo', 'document'], channels: Boolean(cfgRaw.channels), autoKeepDocuments: Boolean(cfgRaw.autoKeepDocuments) };
+      const view = (extra: Record<string, unknown> = {}) => ({ ...state.chatFiles, folder: '~/Hollo Chat Files', config, active: true, whatsappHere: new URLSearchParams(location.search).get('care') !== 'win', ...extra });
+      const pick = (k: string) => arg === 'all' || (Array.isArray(arg) && arg.includes(k));
+      if (op === 'keep' || op === 'skip') {
+        let n = 0;
+        state.chatFiles.items = state.chatFiles.items.map((i: any) => {
+          if (i.status !== 'new' || !pick(i.key)) return i;
+          if (op === 'keep' && i.source === 'whatsapp' && !i.localFile) return i;
+          n += 1;
+          return op === 'keep' ? { ...i, status: 'kept', savedTo: `/Users/you/Hollo Chat Files/${i.source === 'whatsapp' ? 'WhatsApp' : 'Telegram'}/${i.chatName}/${i.name || 'Photo.jpg'}`, decidedAt: now } : { ...i, status: 'skipped', decidedAt: now };
+        });
+        changed();
+        return view({ result: op === 'keep' ? `Kept ${n} in ~/Hollo Chat Files` : `Skipped ${n}.` });
+      }
+      if (op === 'setConfig' && arg && typeof arg === 'object') {
+        state.connectorConfigs.chat_files = { ...cfgRaw, ...(arg as object) };
+        return (await (api as any).chatFiles('state'));
+      }
+      if (op === 'thumb') return null;
+      return view();
+    },
+    // Computer care: a made-up Mac (?care=win for a PC)
+    care: async (op: string) => {
+      const win = new URLSearchParams(location.search).get('care') === 'win';
+      const GB = 1e9;
+      const day = 86400000;
+      const now = Date.now();
+      if (op === 'report') {
+        return {
+          platform: win ? 'windows' : 'mac', computer: win ? 'PC' : 'Mac', at: now,
+          disk: { total: 494 * GB, free: 61.4 * GB, used: 432.6 * GB },
+          folders: [
+            { name: win ? 'AppData' : 'Library', path: '/u/Library', bytes: 118 * GB },
+            { name: 'Pictures', path: '/u/Pictures', bytes: 96.2 * GB },
+            { name: 'git repos', path: '/u/git', bytes: 41.7 * GB },
+            { name: 'Downloads', path: '/u/Downloads', bytes: 28.3 * GB },
+            { name: 'Movies', path: '/u/Movies', bytes: 19.9 * GB },
+            { name: 'Documents', path: '/u/Documents', bytes: 9.4 * GB },
+            { name: 'Desktop', path: '/u/Desktop', bytes: 2.1 * GB },
+          ],
+          cleanup: win
+            ? [
+                { id: 'downloads_old', label: 'Old downloads', detail: 'In Downloads, not opened for 90 days.', bytes: 14.2 * GB, count: 212, how: 'trash' },
+                { id: 'temp', label: 'Temporary files', detail: 'Your Temp folder: files apps left behind.', bytes: 6.8 * GB, count: 1430, how: 'trash' },
+                { id: 'installers', label: 'Installers', detail: '.exe and .msi files in Downloads, usually not needed after installing.', bytes: 3.1 * GB, count: 17, how: 'trash' },
+                { id: 'trash', label: 'Recycle Bin', detail: 'Files you already deleted. Emptying it frees the space for good.', bytes: 2.4 * GB, count: 88, how: 'empty' },
+              ]
+            : [
+                { id: 'downloads_old', label: 'Old downloads', detail: 'In Downloads, not opened for 90 days.', bytes: 14.2 * GB, count: 212, how: 'trash' },
+                { id: 'caches', label: 'App caches', detail: 'Temporary files apps keep in Library/Caches. Apps rebuild them when needed.', bytes: 9.6 * GB, count: 164, how: 'trash' },
+                { id: 'installers', label: 'Installers', detail: '.dmg and .pkg files in Downloads, usually not needed after installing.', bytes: 5.3 * GB, count: 11, how: 'trash' },
+                { id: 'trash', label: 'Trash', detail: 'Files you already deleted. Emptying it frees the space for good.', bytes: 2.4 * GB, count: 88, how: 'empty' },
+                { id: 'xcode', label: 'Xcode build files', detail: 'DerivedData: Xcode makes it again on the next build.', bytes: 1.2 * GB, count: 6, how: 'trash' },
+              ],
+        };
+      }
+      if (op === 'apps') {
+        return win
+          ? [
+              { name: 'Microsoft Office', bytes: 3.9 * GB, installed: now - 400 * day, publisher: 'Microsoft Corporation' },
+              { name: 'Adobe Photoshop 2026', bytes: 3.4 * GB, installed: now - 220 * day, publisher: 'Adobe' },
+              { name: 'Steam', bytes: 1.1 * GB, installed: now - 600 * day, publisher: 'Valve' },
+              { name: 'Spotify', bytes: 0.38 * GB, installed: now - 90 * day, publisher: 'Spotify AB' },
+            ]
+          : [
+              { name: 'Xcode', path: '/Applications/Xcode.app', bytes: 12.8 * GB, lastUsed: now - 3 * day },
+              { name: 'Adobe Photoshop 2026', path: '/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app', bytes: 3.4 * GB, lastUsed: now - 240 * day },
+              { name: 'GarageBand', path: '/Applications/GarageBand.app', bytes: 2.1 * GB, lastUsed: now - 700 * day },
+              { name: 'LM Studio', path: '/Applications/LM Studio.app', bytes: 1.4 * GB, lastUsed: now - 0.2 * day },
+              { name: 'Zoom', path: '/Applications/zoom.us.app', bytes: 0.31 * GB, lastUsed: now - 130 * day },
+              { name: 'WhatsApp', path: '/Applications/WhatsApp.app', bytes: 0.29 * GB, lastUsed: now - 0.1 * day },
+            ];
+      }
+      if (op === 'bigFiles') {
+        return [
+          { path: '/u/Movies/Wedding 2024.mov', name: 'Wedding 2024.mov', folder: '~/Movies', bytes: 8.4 * GB, modified: now - 500 * day },
+          { path: '/u/Downloads/ubuntu-24.04.iso', name: 'ubuntu-24.04.iso', folder: '~/Downloads', bytes: 6.1 * GB, modified: now - 300 * day },
+          { path: '/u/git/models/gemma-4-12b.gguf', name: 'gemma-4-12b.gguf', folder: '~/git/models', bytes: 7.2 * GB, modified: now - 20 * day },
+        ];
+      }
+      if (op === 'clean' || op === 'trash_file' || op === 'remove_app') return { ok: true, summary: 'Moved to the Trash (sample)' };
+      return { ok: true };
+    },
     actionLog: async (opts: { from?: number; to?: number }) => {
       const now = Date.now();
       const sample = [
@@ -916,6 +1061,11 @@ export function installMockBridge(): void {
     ttsSignature: async () => ({ ok: false, lang: 'en', error: 'preview' }),
     onStateChanged: (cb: Listener) => { listeners.add(cb); return () => listeners.delete(cb); },
     onMissionUpdate: () => () => undefined,
+    // A plugin with its own code, from a file: the preview pretends it installed
+    installExtensionFile: async (text: string) => {
+      const v = JSON.parse(text) as { extension?: { id?: string; name?: string; version?: string } };
+      return { ok: true, id: v.extension?.id, name: v.extension?.name, version: v.extension?.version, replaced: '1.0.0' };
+    },
     // Preview only: window.__go('needs') switches screens (used by the screenshot scripts, also at phone size).
     onNavigate: (cb: (view: string) => void) => {
       (window as unknown as { __go?: (v: string) => void }).__go = cb;

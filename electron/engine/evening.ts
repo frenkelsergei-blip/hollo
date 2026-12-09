@@ -157,14 +157,17 @@ export function closingQuestion(he: boolean): string {
   return he ? 'יש משהו שתרצה שאזכיר לך מחר?' : 'Anything you want me to remind you about tomorrow?';
 }
 
-export function eveningGreeting(he: boolean, name?: string): string {
-  return he ? (name ? `ערב טוב ${name}.` : 'ערב טוב.') : name ? `Good evening, ${name}.` : 'Good evening.';
+/** The greeting for the hour it is spoken (a summary asked for at 09:18 isn't "good evening") */
+export function eveningGreeting(he: boolean, name?: string, now: Date = new Date()): string {
+  const h = now.getHours();
+  const [heWord, enWord] = h >= 5 && h < 12 ? ['בוקר טוב', 'Good morning'] : h >= 12 && h < 17 ? ['צהריים טובים', 'Good afternoon'] : ['ערב טוב', 'Good evening'];
+  return he ? (name ? `${heWord} ${name}.` : `${heWord}.`) : name ? `${enWord}, ${name}.` : `${enWord}.`;
 }
 
 /** The plain summary, for when no model answered */
-export function plainSummary(he: boolean, name: string | undefined, plain: string[]): string {
+export function plainSummary(he: boolean, name: string | undefined, plain: string[], now: Date = new Date()): string {
   const body = plain.length ? plain : [he ? 'היום עבר בשקט, אין משהו פתוח שדורש אותך.' : 'A quiet day, nothing open that needs you.'];
-  return [eveningGreeting(he, name), ...body, closingQuestion(he)].join(' ');
+  return [eveningGreeting(he, name, now), ...body, closingQuestion(he)].join(' ');
 }
 
 /**

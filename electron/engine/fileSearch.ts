@@ -256,7 +256,7 @@ export async function searchFiles(q: FileQuery, home = os.homedir()): Promise<Se
 const PRIVATE_DIRS = ['.ssh', '.gnupg', '.aws', '.config', 'Library', 'AppData', '.hollo', '.orion'];
 
 /** A file Hollo may open or read for you: a real file inside home, not in a hidden or app folder. */
-export function checkUserFile(p: unknown, home = os.homedir()): { ok: true; path: string } | { ok: false; error: string } {
+export function checkUserFile(p: unknown, home = os.homedir(), opts: { folders?: boolean } = {}): { ok: true; path: string } | { ok: false; error: string } {
   let raw = String(p ?? '').trim().replace(/^file:\/\//, '');
   if (!raw) return { ok: false, error: 'Which file? Give its full path from the search results.' };
   if (raw.startsWith('~')) raw = path.join(home, raw.slice(1));
@@ -265,7 +265,7 @@ export function checkUserFile(p: unknown, home = os.homedir()): { ok: true; path
   try {
     real = fs.realpathSync(raw);
   } catch {
-    return { ok: false, error: 'That file is not there anymore.' };
+    return { ok: false, error: `There is no file at ${raw}.` };
   }
   // Compare real paths on both sides (macOS: /var is /private/var; a home behind a link)
   let realHome = home;
@@ -277,11 +277,13 @@ export function checkUserFile(p: unknown, home = os.homedir()): { ok: true; path
   const rel = path.relative(realHome, real);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, error: 'Only files in your home folder.' };
   const segs = rel.split(/[\\/]/);
+  // Never a whole top folder (Documents, Desktop…) in one go
+  if (opts.folders && segs.length < 2 && fs.statSync(real).isDirectory()) return { ok: false, error: 'Not a whole top folder of your home.' };
   if (segs.some((s) => s.startsWith('.') || PRIVATE_DIRS.includes(s))) return { ok: false, error: 'That file is in a private or app folder.' };
   try {
-    if (!fs.statSync(real).isFile()) return { ok: false, error: 'That is a folder, not a file.' };
+    if (!opts.folders && !fs.statSync(real).isFile()) return { ok: false, error: 'That is a folder, not a file.' };
   } catch {
-    return { ok: false, error: 'That file is not there anymore.' };
+    return { ok: false, error: `There is no file at ${raw}.` };
   }
   return { ok: true, path: real };
 }

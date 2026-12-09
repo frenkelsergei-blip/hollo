@@ -1,6 +1,7 @@
 import { setSpeechAnalyser } from '../components/avatar/speechTap';
 import { isDuplicateSubmission, isFillerTranscript, SILENT_MIC_SPEAK_GAP_MS, silentMicMessage } from '../../electron/engine/turnTaking';
 import { takeSentences } from '../../electron/engine/speechStream';
+import { speakableTimes } from '../../electron/engine/speakTimes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SignatureKind, SpeechLang, TtsResult, VoiceSettings } from '../types/hollo';
 import { connectVoiceInput } from './connectVoiceInput';
@@ -586,7 +587,7 @@ export function useVoice(
       new Promise((resolve) => {
         if (gen !== playGenRef.current) return resolve('interrupted');
         if (!('speechSynthesis' in window)) return resolve('failed');
-        const utterance = new SpeechSynthesisUtterance(text);
+        const utterance = new SpeechSynthesisUtterance(speakableTimes(text, lang));
         utterance.rate = voiceSettings.rate || 1.04;
         utterance.pitch = voiceSettings.pitch || 1.0;
         const voices = window.speechSynthesis.getVoices();

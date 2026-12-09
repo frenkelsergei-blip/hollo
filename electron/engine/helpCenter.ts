@@ -6,6 +6,9 @@
  */
 
 /** Where a button in Help (or in a helper answer) can take you. */
+/** The computer's system, in the app (main process) and in the screen that shows Help (renderer) */
+const HOST_OS: string = (typeof process !== 'undefined' && process.platform) || (globalThis as { hollo?: { platform?: string } }).hollo?.platform || '';
+
 export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   today: { label: 'Open Today', view: 'dashboard' },
   discover: { label: 'Open Discover', view: 'discover' },
@@ -15,9 +18,11 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   plugins: { label: 'Open Plugins', view: 'plugins' },
   spaces: { label: 'Open Spaces', view: 'spaces' },
   usage: { label: 'Open Usage', view: 'usage' },
+  computer: { label: HOST_OS === 'win32' ? 'Open This PC' : HOST_OS === 'darwin' ? 'Open This Mac' : 'Open Computer', view: 'computer' },
   needs: { label: 'Open Needs you', view: 'needs' },
   projects: { label: 'Open Projects', view: 'projects' },
   meetings: { label: 'Open Meetings', view: 'meetings' },
+  chatfiles: { label: 'Open Chat files', view: 'chatfiles' },
   history: { label: 'Open Chats', view: 'conversations' },
   memory: { label: 'Open Memory', view: 'brain' },
   connections: { label: 'Open Connections', view: 'connections' },
@@ -61,7 +66,7 @@ export interface HelpFeature {
   /** How to get it working, when it needs something */
   howTo?: string;
   needs?: FeatureNeed[];
-  /** process.platform values it works on; all when left out */
+  /** HOST_OS values it works on; all when left out */
   platforms?: string[];
   /** Words that point a question at this feature (any language), and the guide section about it */
   keywords: string[];
@@ -252,6 +257,16 @@ export const HELP_FEATURES: HelpFeature[] = [
     guide: '4. Talking to Hollo',
   },
   {
+    id: 'computer',
+    title: HOST_OS === 'win32' ? 'Look after this PC' : 'Look after this Mac',
+    summary: 'See how full the disk is, what takes the space, which apps you have (and which you never open), and clear old downloads, installers, caches or the Trash. Nothing is deleted without your OK.',
+    tryIt: ['How much space do I have left?', 'What can I clean up?', 'Which apps haven’t I opened in months?'],
+    place: 'computer',
+    howTo: HOST_OS === 'win32' ? 'More → This PC, or ask in chat. Apps are uninstalled from Windows Settings, which Hollo opens for you.' : 'More → This Mac, or ask in chat. Cleaned files go to the Trash first; only emptying the Trash removes them for good.',
+    keywords: ['disk', 'space', 'storage', 'clean', 'cleanup', 'trash', 'recycle bin', 'apps', 'uninstall', 'big files', 'מקום', 'דיסק', 'אחסון', 'לנקות', 'ניקוי', 'פח', 'אפליקציות', 'להסיר', 'קבצים גדולים'],
+    guide: '4. Talking to Hollo',
+  },
+  {
     id: 'needs',
     title: 'Never miss a reply',
     summary: 'Needs you shows who is waiting for your answer on WhatsApp or Telegram and what came up in the groups you follow, read on this computer by local models only.',
@@ -282,6 +297,17 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Open Meetings and press Start recording, or drop a recording there. On a Mac, allow Hollo under Privacy & Security → Screen & System Audio Recording to include the other side of a call. Phone calls: record them in the iPhone’s Phone app (Notes → Call Recordings) or the Android recorder, and share the file to the watched folder.',
     needs: [{ plugin: 'meetings' }],
     keywords: ['meeting', 'meetings', 'record', 'recording', 'transcript', 'transcribe', 'minutes', 'call notes', 'zoom', 'teams', 'action items', 'פגישה', 'פגישות', 'הקלטה', 'להקליט', 'תמלול', 'סיכום', 'סיכומי', 'שיחת טלפון', 'זום'],
+    guide: '8. Plugins and Spaces',
+  },
+  {
+    id: 'chatfiles',
+    title: 'Files people send you',
+    summary: 'Chat files finds the photos and documents people sent you on WhatsApp and Telegram, asks about each one, and keeps the ones you want in a folder on this computer, sorted by chat.',
+    tryIt: ['What files did I get on WhatsApp this week?', 'Keep the PDF Tom sent'],
+    place: 'chatfiles',
+    howTo: 'Add Chat files from More → Plugins → Store, and turn on WhatsApp (macOS) or Telegram in Settings → Messages privacy. It looks every few hours; choose Keep or Skip on its screen or in chat.',
+    needs: [{ plugin: 'chat-files' }],
+    keywords: ['files', 'photos', 'documents', 'pdf', 'attachments', 'sent me', 'save', 'whatsapp', 'telegram', 'קבצים', 'תמונות', 'מסמכים', 'שלחו לי', 'קובץ', 'לשמור', 'צרופות'],
     guide: '8. Plugins and Spaces',
   },
   {

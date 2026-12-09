@@ -53,6 +53,8 @@ import { AutomationsView } from './components/views/AutomationsView';
 import { WatchesView } from './components/views/WatchesView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
+import { ComputerView } from './components/views/ComputerView';
+import { ChatFilesView } from './components/views/ChatFilesView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
@@ -188,7 +190,7 @@ export const App: React.FC = () => {
   const [userScreens, setUserScreens] = useState<PluginStatus[]>([]);
   useEffect(() => {
     void window.hollo?.listPlugins?.().then((l) => setUserScreens((l?.plugins || []).filter((p) => p.source === 'user' && p.screenView))).catch(() => undefined);
-  }, [state?.plugins, state?.pluginsRemoved]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state?.plugins, state?.pluginsRemoved, state?.pluginsAdded]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (activeView.startsWith('plugin:') && !userScreens.some((p) => p.active && p.screenView === activeView) && userScreens.length) setActiveView('home');
   }, [activeView, userScreens]);
@@ -959,6 +961,8 @@ export const App: React.FC = () => {
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
           {activeView === 'usage' && <UsageView />}
+          {activeView === 'computer' && <ComputerView />}
+          {activeView === 'chatfiles' && <ChatFilesView state={state} />}
           {activeView === 'help' && (
             <HelpView state={state} connectors={connectors} phone={isPhone} onNavigate={navigate}
               onTry={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />
@@ -1021,6 +1025,7 @@ export const App: React.FC = () => {
             onNewChat={() => void window.hollo?.createConversation()}
             onToggleNight={() => void window.hollo?.updateAppearance({ mode: nightMode ? 'light' : 'dark' })}
             onEverything={() => navigate('dashboard')}
+            onSuggestionSettings={() => navigate('settings:suggestions')}
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}

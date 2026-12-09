@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
 import { Button, TextArea } from '../ui';
 import type { HolloAppState, NavView, PluginList } from '../../types/hollo';
-import { BUILTIN_PLUGINS, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
+import { BUILTIN_PLUGINS, pluginRemoved, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
 import { isPluginIcon, PLUGIN_ICON_NAMES } from '../../../electron/engine/pluginIcons';
 import { extensionPlugins } from '../../extensions';
 import { parseUserPlugin } from '../../../electron/engine/userPluginManifest';
@@ -26,6 +26,9 @@ import { PLUGIN_ICON_DRAWINGS, pluginIconDrawing } from './pluginIcons';
 import { latestWorkshopJob, PluginFromFile, PluginWizard } from './PluginWizard';
 
 const EXAMPLES = ['Show Premier League news in Discover', 'Add gardening and houseplant tips to Discover', 'Let me search Hacker News from chat'];
+
+/** Said after installing or removing a plugin that brings its own code */
+export const RESTART_NOTE = 'Restart Hollo to finish.';
 
 export type Editor = { from: 'ai' | 'file' | 'catalog' | 'edit' | 'built'; json: string; replace?: boolean; describe?: boolean; description?: string; /** Its screen page, from the workshop */ screen?: string } | null;
 
@@ -140,8 +143,8 @@ function PluginRow({
           </div>
           {confirming && onUninstall && (
             <div className="pm-confirm">
-              <span>{p.source === 'builtin' ? `Remove ${p.name}? It goes back to the Store, where you can install it again; its settings are kept.` : `Uninstall ${p.name}? Its file goes to the Trash, so you can put it back.`}</span>
-              {p.source !== 'builtin' && (
+              <span>{p.source === 'builtin' ? `Remove ${p.name}? It goes back to the Store, where you can install it again; its settings are kept.` : p.source === 'personal' ? `Uninstall ${p.name}? Its folder goes to the Trash, so you can put it back; its settings are kept.` : `Uninstall ${p.name}? Its file goes to the Trash, so you can put it back.`}</span>
+              {p.source === 'user' && (
                 <label>
                   <input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} /> Also delete its data (its settings and keys in Hollo)
                 </label>
@@ -293,11 +296,11 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
   const refresh = useCallback(() => {
     void window.hollo?.listPlugins?.().then(setList).catch(() => undefined);
   }, []);
-  useEffect(refresh, [refresh, state.plugins, state.pluginIcons, state.pluginsRemoved]);
+  useEffect(refresh, [refresh, state.plugins, state.pluginIcons, state.pluginsRemoved, state.pluginsAdded]);
   const manifests = [...BUILTIN_PLUGINS, ...extensionPlugins()];
   const fallback = pluginStatuses(state, manifests);
   const all = (Array.isArray(list?.plugins) ? list!.plugins : fallback)
-    .filter((p) => !state.pluginsRemoved?.includes(p.id) || p.source !== 'builtin')
+    .filter((p) => p.source !== 'builtin' || !pluginRemoved(state, { id: p.id, source: p.source, inStore: manifests.find((m) => m.id === p.id)?.inStore }))
     .map((p) => {
       const picked = state.pluginIcons?.[p.id];
       return isPluginIcon(picked) ? { ...p, icon: picked } : p;
@@ -333,7 +336,11 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
       setMessage(`${p.name} is removed. It waits in the Store if you want it back.`);
     } else {
       const res = await window.hollo?.uninstallPlugin(p.id, deleteData);
-      setMessage(res?.ok ? `${p.name} is uninstalled${deleteData ? ', with its data' : ' (its settings are kept)'}. Its file is in the Trash.` : res?.error || 'Could not uninstall it.');
+      setMessage(
+        !res?.ok ? res?.error || 'Could not uninstall it.'
+          : res.restart ? `${p.name} is uninstalled. Its folder is in the Trash. ${RESTART_NOTE}`
+          : `${p.name} is uninstalled${deleteData ? ', with its data' : ' (its settings are kept)'}. Its file is in the Trash.`,
+      );
     }
     refresh();
   };
@@ -350,7 +357,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
       ownIcon={ownIcon(p.id)}
       onOpen={p.screenView && p.active && onNavigate ? () => onNavigate(p.screenView as NavView) : undefined}
       onEdit={p.source === 'user' && !phone ? () => void edit(p.id) : undefined}
-      onUninstall={(p.source === 'user' || p.source === 'builtin') && !phone ? (d) => void uninstall(p, d) : undefined}
+      onUninstall={(p.source === 'user' || p.source === 'builtin' || p.source === 'personal') && !phone ? (d) => void uninstall(p, d) : undefined}
     />
   );
   const storeRow = ({ e, why }: { e: CatalogEntry; why: string }) => {
@@ -376,7 +383,14 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
           </button>
         ))}
       </div>}
-      {message && <Note>{message}</Note>}
+      {message && (
+        <Note>
+          {message.replace(RESTART_NOTE, '')}
+          {message.includes(RESTART_NOTE) && (
+            <> {RESTART_NOTE} <Button size="sm" variant="primary" onClick={() => void window.hollo?.relaunchApp?.()}>Restart now</Button></>
+          )}
+        </Note>
+      )}
 
       {tab === 'installed' && (
         <>
@@ -391,7 +405,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
             <div className="pm-list">{shared.map(row)}</div>
           </Panel>
           {personal.length > 0 && (
-            <Panel title="Personal" description="Your own plugins: made by you, added from a file, or part of your own build. Only on this computer, never in the Store.">
+            <Panel title="Personal" description="Your own plugins: added from a file someone shared, or plugins with their own code (like a family hub you wrote). Only on this computer, never in the Store. What you make yourself in Hollo lives in Spaces.">
               <div className="pm-list">{personal.map(row)}</div>
             </Panel>
           )}

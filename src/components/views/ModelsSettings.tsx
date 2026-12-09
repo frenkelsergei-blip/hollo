@@ -4,6 +4,7 @@ import { HolloAppState, ProviderCredentials, ProviderHealth, ProviderId } from '
 import { Button, Tone } from '../ui';
 import { Chip, ChipTone, IC, ICs, Panel, Row, Rows, Toggle, toneChip } from '../settings/SettingsKit';
 import { assistantNameOf } from '../../utils/assistantName';
+import { bestLocalChatModel } from '../../../electron/engine/localPick';
 
 interface Props {
   state: HolloAppState;
@@ -62,8 +63,10 @@ const ProviderRow: React.FC<{
   tone: ChipTone;
   health?: ProviderHealth;
   extra?: React.ReactNode;
+  /** A local runner: name the model it uses for everyday chat */
+  local?: boolean;
   children: React.ReactNode;
-}> = ({ name, description, icon, tone, health, extra, children }) => {
+}> = ({ name, description, icon, tone, health, extra, local, children }) => {
   const st = healthTone(health);
   const [open, setOpen] = useState(false);
   const models = (health?.discoveredModels || []).slice(0, 6);
@@ -86,6 +89,21 @@ const ProviderRow: React.FC<{
                 </code>
               ))}
               {more > 0 && <span className="s2-muted self-center">+{more}</span>}
+            </span>
+          )}
+          {local && health?.status === 'online' && (
+            <span className="s2-small s2-muted block">
+              {bestLocalChatModel(health.discoveredModels) ? (
+                <>
+                  Used for everyday chat:{' '}
+                  <code className="s2-mono" dir="ltr">
+                    {bestLocalChatModel(health.discoveredModels)}
+                  </code>{' '}
+                  (the best of the models you have)
+                </>
+              ) : (
+                'No chat model yet: download one, such as gpt-oss, Qwen or Gemma.'
+              )}
             </span>
           )}
         </>
@@ -169,7 +187,8 @@ export const ModelsSettings: React.FC<Props> = ({ state, providerHealth, onRefre
         <Rows>
           <ProviderRow
             name="LM Studio"
-            description="Runs Gemma, Qwen and other local models."
+            description="Runs gpt-oss, Qwen, Gemma and other local models."
+            local
             icon={<Monitor {...IC} />}
             tone="sage"
             health={h.lmstudio}
@@ -196,7 +215,7 @@ export const ModelsSettings: React.FC<Props> = ({ state, providerHealth, onRefre
             </F>
             {lmsNote && <small className="s2-small s2-muted">{lmsNote}</small>}
           </ProviderRow>
-          <ProviderRow name="Ollama" description="Local model runner." icon={<Monitor {...IC} />} tone="sage" health={h.ollama}>
+          <ProviderRow name="Ollama" description="Local model runner." icon={<Monitor {...IC} />} tone="sage" health={h.ollama} local>
             <F label="Server address">{path('ollamaUrl', 'http://127.0.0.1:11434', 'Ollama server address')}</F>
           </ProviderRow>
         </Rows>

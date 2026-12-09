@@ -5,6 +5,7 @@
  *
  * One check at a time, so watches never pile up searches and model calls in the background.
  */
+import { helperMayReport } from './suggestions';
 import { withUsage } from './usageLog';
 import { getStore } from '../store';
 import type { ChatMessage, Helper, HelperReport, HolloAppState, Watch, WatchCheck } from '../types';
@@ -256,7 +257,7 @@ function helperAfterCheck(d: HolloAppState, helper: Helper, w: Watch, check: Omi
   if (check.error) return null;
   const prevNote = helper.notes[0]?.text;
   addNote(helper, verdict?.note || (check.value && check.value !== prevNote ? check.value : undefined), check.at);
-  if (helper.status !== 'active' || !shouldReport(helper, alerted, true)) {
+  if (helper.status !== 'active' || !shouldReport(helper, alerted, true) || !helperMayReport(d.suggestionPrefs, helper.id, alerted)) {
     // Quiet helpers ("in the morning brief") keep what they found for the brief
     if (alerted) helper.lastReport = toReport(w, check);
     return null;

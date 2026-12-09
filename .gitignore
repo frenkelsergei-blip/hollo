@@ -30,3 +30,6 @@ dist-ext/
 # Private extensions (see docs/PLUGINS.md): never part of the public source
 electron/personal/
 src/personal/
+
+# Your own plugins (npm run build:personal); never published
+/personal/

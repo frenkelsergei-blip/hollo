@@ -173,11 +173,29 @@ Type or talk. Some things it can do in chat:
   shows the name, folder and date of each. Then "read it" (PDF, Word, Excel/CSV, text: read on this
   computer and answered by a local model only), "open it", or "show it in Finder / File Explorer".
   Hidden folders, app data and code dependencies are never searched or read.
+- **Look after the computer**: "how much space do I have left?", "what can I clean?", "which apps
+  haven't I opened in months?". The same is on **More → This Mac** (or **This PC** on Windows): free
+  space, which folders take it, big files, installed apps, and what can be cleared (old downloads,
+  installers, app caches or temporary files, the Trash / Recycle Bin). Each delete asks first, on a
+  card in chat or with "Sure?" on the button, and files go to the Trash / Recycle Bin, where you can
+  still put them back; only emptying it removes them for good. On a Mac you can move an app to the
+  Trash; on Windows Hollo opens Settings → Installed apps for you. Each system shows only its own
+  tools.
 
 **Suggestions** appear as chips above the input: what came up in your chats, events to add to the
 calendar, replies you owe. Each chip says what, when and where it came from; tap it to see the full
 card before anything happens. While you are in the middle of a conversation Hollo only suggests
 things related to it, and nothing that has already passed or is already on your calendar.
+
+You decide how much: the small **level button** in the text field (and Settings → **Suggestions**)
+has **Off**, **Only important** (people waiting, today's plans), **Balanced** and **Lots** (ideas too:
+deals, posts). The **…** on a suggestion works like hiding a post: **More like this**, **Remind me
+later**, **Fewer like this**, **Nothing from** that chat or channel, **Stop these**, and **Why this?**.
+Hollo says back what it understood, with **Undo**. It also learns: when you skip one kind (or one
+channel) again and again it shows fewer of them, and says so once. You can say it in chat too: "stop
+suggesting deals", "תפסיק להציע לי מבצעים, ובערב רק דברים חשובים". Settings → Suggestions lists every
+kind by where it comes from (Hollo, each plugin, each helper) with **Always / Normal / Less / Never**,
+the hours suggestions may come, and everything Hollo learned, each with Undo.
 
 A conversation that holds **private messages** (for example a WhatsApp chat you asked about) is
 marked private, and every turn of it stays on local models.
@@ -341,6 +359,15 @@ The **Plugins** page (More → Plugins) has two tabs:
 - **Store**: what you haven't installed, with search and suggestions first ("Because you follow AI
   in Discover"). An installed plugin is never listed here. More arrive from the community. **Add a
   plugin from a file** takes one someone shared with you.
+
+Some plugins come with Hollo but wait in the Store until you add them. **Chat files** is one:
+it finds the photos and documents people send you on WhatsApp and Telegram and asks about each
+one. **Keep** copies it to a folder on your computer (`~/Hollo Chat Files` by default, then by app
+and chat); **Skip** leaves it in the chat. It looks every few hours on its own and tells you once
+what came; you can also ask in chat ("keep the PDF Tom sent"). Telegram works on Mac and Windows.
+WhatsApp works on a Mac, from WhatsApp for Mac: only files it already downloaded can be kept, so
+open the chat there first if Hollo says a file is still only on your phone. Nothing is copied
+until you choose, unless you turn on "Keep documents without asking".
 
 Plugins can also live in a folder on your computer (`~/.hollo/extensions`): that's how features that
 are yours alone, like a family calendar of your own, stay installed through updates. See [PLUGINS.md](PLUGINS.md).
@@ -543,6 +570,7 @@ your computer is opened to the internet.
 | **Character** | Your companion: ready-made and your own characters, then Body, Face, Clothes (shirts in any colour) and Accessories (hats, a baseball cap in any colour, glasses, scarves). The figure stays in view while you change parts. **New** opens the character maker (below) |
 | **Appearance** | Light / dark / by time of day / follow the system, accent colours, text size, density, card roundness, reduced motion |
 | **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
+| **Suggestions** | How much Hollo brings up on its own (Off, Only important, Balanced, Lots); every kind by where it comes from (Hollo, each plugin, each helper) with Always / Normal / Less / Never; hours; hold during do not disturb; what Hollo learned, with Undo |
 | **Permissions** | What Hollo may do, line by line: **Allow**, **Ask me** or **Never**, with Careful / Balanced / Hands-free as starting points |
 | **Plugins** | Installed plugins and Spaces: each on or off, with its icon, Suggest in chat, edit, uninstall |
 | **Messages privacy** | WhatsApp (macOS) and Telegram for Needs you; which people to nudge you about; which groups and channels to follow. Read by local models only |

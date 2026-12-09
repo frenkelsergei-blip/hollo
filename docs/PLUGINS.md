@@ -270,6 +270,8 @@ An extension can bring, among others:
 | `assistantAliases`, `sttFixes` | Other spellings of the assistant's name (`{ nova: ['נובה'] }`) and fixes for words speech recognition mishears |
 | `phone` | What a paired phone may read and do for it |
 | `start(host)` / `stop()` | Background work. `host` can notify, broadcast state, run connector actions, and `handle(name, fn)` an IPC call that the interface makes with `window.hollo.invokeExtension(name, …)` |
+| `plugins[].suggestions` | What the plugin may bring up in the chat on its own: `[{ "id": "pickup", "label": "Pickups & kids’ schedule", "example": "Ido’s practice ends in 30 min", "importance": "high", "words": ["pickup", "איסוף"] }]`. Each kind gets a row in Settings → Suggestions (Always / Normal / Less / Never), works with the "…" menu on a suggestion, with what Hollo learns, and with "stop suggesting pickups" in chat (that is what `words` are for). Without it, a plugin with `suggests` (one sentence) gets a single row, "Everything from it". |
+| `host.suggest(pluginId, { kind, source?, text, title?, sub?, actions?: [{ label, prompt }], importance?, expires? })` | Sends one suggestion. It waits until the person's settings and Hollo's pace allow it (level, the kind's row, what they hid, their hours, do not disturb), and goes away when done, dismissed or expired (a day by default). `source` is what "Nothing from …" hides (a person, a group). Returns false when the plugin is off or told to be quiet. |
 
 ### Interface (`src/extensions.ts`)
 
@@ -289,8 +291,24 @@ tracks, leaves out both private folders, and checks the copy for keys and privat
 ### Extensions in a folder (with the released app)
 
 The released app has no `personal` folders, but it loads the same extensions from a folder on your
-computer: `~/.hollo/extensions/<id>/` (or `~/.orion/extensions/<id>/` on a computer that ran the app
-before it was renamed). App updates never touch that folder.
+computer: `~/.hollo/extensions/<id>/`. App updates never touch that folder. (A computer that ran the
+app before it was renamed had `~/.orion`; Hollo moves it to `~/.hollo` once and leaves a link.)
+
+You don't copy anything there by hand. In **Plugins → Store**, choose **Add a plugin file someone
+shared** for a packed file, or **or a plugin folder** for a folder with `extension.json`. To pack a
+folder into one file you can send to someone:
+
+```
+npm run build:personal -- path/to/my-hub     # → path/to/my-hub.hollo-plugin
+```
+
+Hollo warns that the plugin brings its own code, installs it, keeps the copy it replaces in
+`~/.hollo/extensions-previous/`, and asks for a restart. It is listed under Installed as
+"Only on this computer"; **Uninstall** there moves its folder to the Trash.
+
+Keep the source of your own extensions in a `personal/` folder at the top of your clone (git
+ignores it). `npm run build:personal` runs `personal/build.mjs` if there is one, then packs every
+folder it left in `personal/dist/`.
 
 ```
 extension.json   { "apiVersion": 1, "id": "my-hub", "name": "My hub", "version": "1.0.0",
@@ -307,7 +325,7 @@ renderer.css     optional styles for its screens
   `HOST_MODULES`, `src/extensionHost.ts`) instead of bundling its own React.
 - `startOff: true` switches its plugins and connectors off the first time Hollo finds it; turn it on in
   Plugins when you want it. A folder whose id the build already has is skipped.
-- Restart Hollo after adding or updating a folder. Problems are written to the log as `[extensions]`.
+- Restart Hollo after installing or updating one. Problems are written to the log as `[extensions]`.
 
 A fork can turn its `personal` folders into such folders with esbuild: keep imports of the app's
 `electron/` files external as `hollo/electron/<path>`, and map `react`, `react/jsx-runtime` and the

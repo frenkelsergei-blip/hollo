@@ -41,37 +41,28 @@ export const DEFAULT_MODELS: ModelConfig[] = [
     strengths: ['coding', 'quick_chat', 'automation'],
   },
   {
-    id: 'lmstudio:gemma-4-12b',
-    provider: 'lmstudio',
-    modelName: 'google/gemma-4-12b',
-    displayName: 'Gemma 4 12B (LM Studio)',
-    tier: 'local',
-    enabled: true,
-    contextWindow: 32768,
-    costPer1kTokens: 0,
-    strengths: ['quick_chat', 'home_family', 'messaging', 'creative', 'research'],
-  },
-  {
-    id: 'lmstudio:qwen3.5-9b',
-    provider: 'lmstudio',
-    modelName: 'qwen/qwen3.5-9b',
-    displayName: 'Qwen 3.5 9B (LM Studio)',
-    tier: 'local',
-    enabled: true,
-    contextWindow: 32768,
-    costPer1kTokens: 0,
-    strengths: ['quick_chat', 'automation', 'research'],
-  },
-  {
+    // Not a particular model: whichever chat model this LM Studio has, best first (see localPick.ts).
+    // Nobody has to have a given model, and a better one is used as soon as it is installed.
     id: 'lmstudio:local',
     provider: 'lmstudio',
     modelName: 'local-model',
-    displayName: 'LM Studio Local',
+    displayName: 'Best local model (LM Studio)',
     tier: 'local',
     enabled: true,
     contextWindow: 32768,
     costPer1kTokens: 0,
-    strengths: ['quick_chat', 'home_family', 'coding'],
+    strengths: ['quick_chat', 'home_family', 'messaging', 'automation', 'research'],
+  },
+  {
+    id: 'ollama:local',
+    provider: 'ollama',
+    modelName: 'local-model',
+    displayName: 'Best local model (Ollama)',
+    tier: 'local',
+    enabled: true,
+    contextWindow: 32768,
+    costPer1kTokens: 0,
+    strengths: ['quick_chat', 'home_family', 'messaging', 'automation', 'research'],
   },
   {
     id: 'claude:sonnet',
@@ -152,8 +143,8 @@ export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
   {
     category: 'quick_chat',
     label: 'Quick Chat & Voice',
-    primaryModelId: 'lmstudio:gemma-4-12b',
-    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
+    primaryModelId: 'lmstudio:local',
+    fallbackModelIds: ['ollama:local', 'claude:haiku', 'openrouter:free', 'gemini:flash', 'claude:sonnet'],
     allowCloud: true,
   },
   {
@@ -174,21 +165,21 @@ export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
     category: 'research',
     label: 'Research & Synthesis',
     primaryModelId: 'gemini:pro',
-    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'claude:sonnet', 'gemini:flash', 'lmstudio:gemma-4-12b'],
+    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'claude:sonnet', 'gemini:flash', 'lmstudio:local'],
     allowCloud: true,
   },
   {
     category: 'home_family',
     label: 'Calendar, Home & Family',
-    primaryModelId: 'lmstudio:gemma-4-12b',
-    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
+    primaryModelId: 'lmstudio:local',
+    fallbackModelIds: ['ollama:local', 'claude:haiku', 'openrouter:free', 'gemini:flash', 'claude:sonnet'],
     allowCloud: true,
   },
   {
     category: 'messaging',
     label: 'Mail, Telegram & WhatsApp',
     primaryModelId: 'gemini:flash',
-    fallbackModelIds: ['lmstudio:gemma-4-12b', 'claude:haiku', 'openrouter:free', 'claude:sonnet', 'codex:gpt'],
+    fallbackModelIds: ['lmstudio:local', 'claude:haiku', 'openrouter:free', 'claude:sonnet', 'codex:gpt'],
     allowCloud: true,
   },
   {
@@ -202,7 +193,7 @@ export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
     category: 'creative',
     label: 'Writing & Creative',
     primaryModelId: 'claude:sonnet',
-    fallbackModelIds: ['gemini:pro', 'lmstudio:gemma-4-12b', 'codex:gpt'],
+    fallbackModelIds: ['gemini:pro', 'lmstudio:local', 'codex:gpt'],
     allowCloud: true,
   },
   {
@@ -227,7 +218,7 @@ const DEFAULT_AUTOMATIONS: AutomationRule[] = [
     connectorIds: ['weather', 'web_search'],
     promptTemplate: 'Generate my morning brief with weather, schedule, tasks, and key updates.',
     kind: 'morning_brief',
-    preferredModelId: 'lmstudio:gemma-4-12b',
+    preferredModelId: 'lmstudio:local',
     enabled: true,
   },
   {
@@ -238,7 +229,7 @@ const DEFAULT_AUTOMATIONS: AutomationRule[] = [
     schedule: '0 21 * * *',
     connectorIds: ['weather'],
     promptTemplate: 'Summarize tomorrow’s weather, schedule, and any open tasks or reminders.',
-    preferredModelId: 'lmstudio:gemma-4-12b',
+    preferredModelId: 'lmstudio:local',
     enabled: false,
   },
 ];
@@ -261,7 +252,7 @@ const INITIAL_CONVERSATION: Conversation = {
 
 const INITIAL_MISSIONS: Mission[] = [];
 
-export const STATE_SCHEMA_VERSION = 18;
+export const STATE_SCHEMA_VERSION = 20;
 
 export const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -464,7 +455,7 @@ function migrateState(state: HolloAppState): HolloAppState {
     state.models = state.models.filter((m) => !paid.has(m.id));
     state.routingRules = state.routingRules.map((r) => ({
       ...r,
-      primaryModelId: paid.has(r.primaryModelId) ? r.fallbackModelIds.find((id) => !paid.has(id)) || 'lmstudio:gemma-4-12b' : r.primaryModelId,
+      primaryModelId: paid.has(r.primaryModelId) ? r.fallbackModelIds.find((id) => !paid.has(id)) || 'lmstudio:local' : r.primaryModelId,
       fallbackModelIds: r.fallbackModelIds.filter((id) => !paid.has(id)),
       ...(r.primaryProvider === 'openrouter' && r.primaryModelName && !isFreeOpenRouterModel(r.primaryModelName)
         ? { primaryProvider: undefined, primaryModelName: undefined }
@@ -551,8 +542,29 @@ function migrateState(state: HolloAppState): HolloAppState {
     // A name the user chose themselves (anything but the old default) stays.
     state.assistantName = 'Hollo';
   }
-  // Watches, Reminders, Helpers, Spaces, Activity, Memory and Files are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory', 'files']) state.connectorEnabled[id] = true;
+  if (version < 20) {
+    // v20: chat, voice and home use "the best local model on this computer" (LM Studio, then
+    // Ollama) instead of a model named in the code: Gemma 4 12B until v18, gpt-oss 20B in v19.
+    // A route the user pointed at another model stays as it is.
+    for (const id of ['lmstudio:local', 'ollama:local']) {
+      const def = DEFAULT_MODELS.find((m) => m.id === id);
+      if (!def) continue;
+      const had = state.models.find((m) => m.id === id);
+      state.models = had
+        ? state.models.map((m) => (m.id === id && m.modelName === 'local-model' ? { ...m, displayName: def.displayName, strengths: def.strengths } : m))
+        : [...state.models, { ...def }];
+    }
+    const named = new Set(['lmstudio:gemma-4-12b', 'lmstudio:gpt-oss-20b', 'lmstudio:local']);
+    state.routingRules = state.routingRules.map((r) =>
+      (r.category === 'quick_chat' || r.category === 'home_family') && named.has(r.primaryModelId)
+        ? { ...r, primaryModelId: 'lmstudio:local', fallbackModelIds: ['ollama:local', ...r.fallbackModelIds.filter((id) => !named.has(id) && id !== 'ollama:local')] }
+        : r
+    );
+  }
+  // Watches, Reminders, Helpers, Spaces, Activity, Memory, Files and Computer care are part of Hollo (core): always on, never a switch in Connections
+  for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
+  // Its plugin turns it on and off
+  state.connectorEnabled.chat_files ??= true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -645,11 +657,14 @@ function createDefaultState(): HolloAppState {
       activity: true,
       memory: true,
       files: true,
+      computer: true,
       // Helpers are part of Hollo (like Watches): on unless you turn them off
       helpers: true,
       spaces: true,
       projects: true,
       meetings: true,
+      // The Chat files plugin decides (it starts in the store, not installed)
+      chat_files: true,
       music: true,
       feeds: false,
       google_workspace: false,

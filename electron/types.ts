@@ -1129,6 +1129,12 @@ export interface HolloAppState {
   appearance: AppearanceSettings;
   /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
   capabilities?: import('./engine/capabilities').CapabilitySettings;
+  /** Settings → Suggestions (engine/suggestions.ts): level, per kind, rules from the "…" menu, chat and learning */
+  suggestionPrefs?: import('./engine/suggestions').SuggestionPrefs;
+  /** How often each kind was shown, taken up or skipped: what Hollo learns from */
+  suggestionStats?: import('./engine/suggestions').SuggestionStats;
+  /** Suggestions plugins sent (host.suggest), waiting to be shown */
+  pluginSuggestionInbox?: import('./engine/suggestions').PluginSuggestion[];
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1140,6 +1146,8 @@ export interface HolloAppState {
   reminders?: Reminder[];
   /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
   actionLog?: ActionLogEntry[];
+  /** Chat files plugin: photos and files people sent, waiting for keep / skip (engine/chatFiles.ts) */
+  chatFiles?: import('./engine/chatFiles').ChatFilesState;
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
@@ -1172,6 +1180,8 @@ export interface HolloAppState {
   pluginIcons?: Record<string, string>;
   /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
   pluginsRemoved?: string[];
+  /** Plugins that come with Hollo but start in the store, which you added */
+  pluginsAdded?: string[];
   /** Extension folders on this computer that Hollo has already found (see electron/extensions.ts) */
   extensionsSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */

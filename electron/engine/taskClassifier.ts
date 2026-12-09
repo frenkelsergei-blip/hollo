@@ -141,8 +141,26 @@ export function classifyTask(prompt: string): TaskClassification {
     connectorSet.add('files');
   }
 
+  // Files people sent in the chats ("what photos did I get on WhatsApp", "שמור את הקובץ שדנה שלחה"): the Chat files plugin
+  if (
+    (/\b(whats ?app|telegram|chats?|sent me|sent to me)\b/i.test(trimmed) && /\b(files?|documents?|docs?|pdfs?|photos?|pictures?|images?|attachments?)\b/i.test(trimmed)) ||
+    (/(וואטסאפ|ווטסאפ|ווצאפ|טלגרם|בצ'?אט|בקבוצה|שלח(ה|ו)? לי)/.test(trimmed) && /(קובץ|קבצים|מסמך|מסמכים|תמונה|תמונות|צרופה|צרופות|pdf)/i.test(trimmed))
+  ) {
+    connectorSet.add('chat_files');
+  }
+
+  // Computer care: disk space, cleanup, installed apps on this computer
+  if (
+    /\b(disk|storage|free space|space left|running out of space|clean ?up|clear space|installed apps|apps (i|do i) (don'?t|never) use|uninstall|big(gest)? files|recycle bin|empty (the )?trash)\b/i.test(trimmed) ||
+    /(מקום (פנוי|בדיסק|במחשב|נשאר)|כמה מקום|מה תופס|הדיסק|נגמר (לי )?המקום|תנקה|לנקות|ניקוי|פח האשפה|לרוקן|אפליקציות (מותקנות|שלא)|להסיר (את )?(האפליקציה|התוכנה)|קבצים (גדולים|כבדים))/.test(trimmed)
+  ) {
+    connectorSet.add('computer');
+  }
+
   const isPersonalOnly =
+    connectorSet.has('computer') ||
     connectorSet.has('files') ||
+    connectorSet.has('chat_files') ||
     connectorSet.has('calendar') ||
     connectorSet.has('weather') ||
     connectorSet.has('mac_system') ||

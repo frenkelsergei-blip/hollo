@@ -1027,17 +1027,18 @@ test('plugins: a plugin shows only when it is on and its source is connected', (
   const needs = BUILTIN_PLUGINS.find((m) => m.id === 'needs-you');
   // Nothing connected: hidden, nothing turned off
   const bare = { connectorEnabled: {}, privacy: {} };
-  assert.deepEqual(pluginHiddenViews(bare).sort(), ['needs']);
+  // Chat files waits in the store (not installed), so its screen is hidden too
+  assert.deepEqual(pluginHiddenViews(bare).sort(), ['chatfiles', 'needs']);
   assert.deepEqual(pluginHiddenWidgets(bare).sort(), ['inbox']);
   assert.ok(pluginStatuses(bare).filter((p) => p.id === 'needs-you').every((p) => p.enabled && !p.available && /Shows when/.test(p.note)));
   // Telegram alone is enough for Needs you
   assert.ok(pluginAvailable({ privacy: { telegramEnabled: true } }, needs));
   const connected = { connectorEnabled: {}, privacy: { whatsappEnabled: true } };
-  assert.deepEqual(pluginHiddenViews(connected), []);
+  assert.deepEqual(pluginHiddenViews(connected), ['chatfiles']);
   assert.deepEqual(pluginHiddenWidgets(connected), []);
   // Turned off: hidden even though connected
   const off = { ...connected, plugins: { 'needs-you': false } };
-  assert.deepEqual(pluginHiddenViews(off), ['needs']);
+  assert.deepEqual(pluginHiddenViews(off).sort(), ['chatfiles', 'needs']);
   assert.match(pluginStatuses(off).find((p) => p.id === 'needs-you').note, /Nothing is deleted/);
   // Manifests from a newer core, a too-old one, or with a bad id are refused with a reason
   assert.match(manifestProblem({ ...needs, apiVersion: PLUGIN_API_VERSION + 1 }), /Needs plugin API/);
@@ -1076,7 +1077,8 @@ test('plugins that come with Hollo can be removed (back to the store); your own 
   const { reviewPlugin } = require('../dist-electron/engine/pluginWizard');
   const st = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsRemoved: ['projects'] };
   assert.ok(!pluginStatuses(st).some((p) => p.id === 'projects'));
-  assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects']);
+  // Chat files comes with Hollo but starts in the store
+  assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects', 'chat-files']);
   assert.ok(pluginHiddenViews(st).includes('projects'));
   const shot = parseUserPlugin({ apiVersion: 1, id: 'league', name: 'League', screen: { label: 'League' }, http: { baseUrl: 'https://x.test', actions: [{ name: 'table', method: 'GET', path: '/t' }] } }, 'f').plugin;
   assert.deepEqual(shot.screen, { label: 'League', file: 'screen.html' });
@@ -1226,4 +1228,13 @@ test('plugins: "suggest in chat" is on by default, off when you say so, and neve
   const st = pluginStatuses({ ...on, pluginSuggestions: { 'needs-you': false } }).find((p) => p.id === 'needs-you');
   assert.equal(st.suggestOn, false);
   assert.ok(st.suggests);
+});
+
+test('"best local model" routes are skipped when the runner has no chat model', () => {
+  const best = { id: 'ollama:local', modelName: 'local-model', provider: 'ollama', tier: 'local', enabled: true };
+  const s = state('auto', [best, haiku]);
+  s.routingRules = [{ category: 'quick_chat', primaryModelId: best.id, fallbackModelIds: [haiku.id], allowCloud: true }];
+  const health = (names) => ({ ollama: { provider: 'ollama', status: 'online', discoveredModels: names }, claude: { provider: 'claude', status: 'online' } });
+  assert.equal(planRoute('hi there', s, health(['gemma3:12b'])).selectedModel?.id, best.id);
+  assert.equal(planRoute('hi there', s, health(['nomic-embed-text:latest'])).selectedModel?.id, haiku.id);
 });

@@ -47,6 +47,13 @@ export interface ExtensionHost {
   /** Register an IPC handler that the renderer calls with `window.hollo.invokeExtension(name, ...)` */
   handle: (channel: string, handler: (...args: unknown[]) => unknown) => void;
   executeConnectorAction: (connectorId: string, action: string, params?: Record<string, unknown>) => Promise<ConnectorActionResult>;
+  /**
+   * Bring something up in the chat on its own: { kind, source?, text, title?, sub?, actions?: [{ label, prompt }],
+   * importance?, expires? }. `kind` is one of the plugin's manifest `suggestions` ids. It shows only if
+   * the person's Settings → Suggestions allow it (level, Always/Normal/Less/Never, what they hid), and
+   * at Hollo's pace. Returns false when the plugin is off or told to be quiet.
+   */
+  suggest?: (plugin: string, s: Record<string, unknown>) => boolean;
 }
 
 export interface HolloExtension {
@@ -95,8 +102,8 @@ export interface HolloExtension {
 }
 
 /**
- * An extension in a folder on this computer: <Hollo folder>/extensions/<id>/ (~/.hollo/extensions, or
- * ~/.orion/extensions on a computer that ran the app before it was renamed). It is yours alone: the app
+ * An extension in a folder on this computer: ~/.hollo/extensions/<id>/, installed from one file with
+ * Plugins → Store → "Add a plugin file" (see installExtensionBundle). It is yours alone: the app
  * updates never touch that folder, and nothing in it is part of the public source.
  *
  *   extension.json  { "apiVersion": 1, "id": "family-hub", "name": "Family hub", "version": "1.0.0",
@@ -344,4 +351,99 @@ export async function myDay(state: HolloAppState, refresh: boolean): Promise<Day
     note: days.map((d) => d.note).filter(Boolean).join(' ') || undefined,
     view: days.find((d) => d.view)?.view,
   };
+}
+
+// ---------- One-file extension bundles ("Add from file" in Plugins) ----------
+
+/**
+ * An extension packed into one file, so it can be installed from Plugins → Store → "Add a plugin
+ * file" like any shared plugin, with no folder to find:
+ *   { "holloExtension": 1, "extension": {…extension.json…}, "files": { "main.js": "…", "renderer.js": "…" } }
+ * Files are flat names only (.js, .css, .json, .md, .txt), at most 5 MB in all.
+ */
+export interface ExtensionBundle {
+  meta: Record<string, unknown> & { id: string; name: string; version: string };
+  files: Record<string, string>;
+}
+
+const BUNDLE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(js|cjs|css|json|md|txt)$/;
+const BUNDLE_MAX = 5 * 1024 * 1024;
+
+/** Read and check a bundle; throws an Error with a sentence for the user. */
+export function parseExtensionBundle(text: string): ExtensionBundle {
+  if (text.length > BUNDLE_MAX * 1.5) throw new Error('This file is too big for a plugin.');
+  let v: { holloExtension?: unknown; extension?: unknown; files?: unknown };
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new Error('This isn’t a Hollo plugin file.');
+  }
+  if (!v || v.holloExtension !== 1 || !v.extension || typeof v.extension !== 'object' || !v.files || typeof v.files !== 'object') {
+    throw new Error('This isn’t a Hollo plugin file.');
+  }
+  const meta = { ...(v.extension as Record<string, unknown>) };
+  if (typeof meta.id !== 'string' || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(meta.id)) throw new Error('The plugin’s id must be lowercase letters, digits and dashes.');
+  if (typeof meta.apiVersion !== 'number' || meta.apiVersion > LOCAL_API_VERSION) throw new Error(`This plugin needs a newer Hollo (extension API ${String(meta.apiVersion)}).`);
+  const files: Record<string, string> = {};
+  let size = 0;
+  for (const [name, body] of Object.entries(v.files as Record<string, unknown>)) {
+    if (name === 'extension.json') continue; // written from `extension`
+    if (!BUNDLE_FILE.test(name) || typeof body !== 'string') throw new Error(`The plugin file has a file Hollo won’t install: ${name.slice(0, 60)}`);
+    size += Buffer.byteLength(body);
+    files[name] = body;
+  }
+  if (size > BUNDLE_MAX) throw new Error('This plugin is bigger than 5 MB.');
+  for (const key of ['main', 'renderer', 'style'] as const) {
+    if (meta[key] !== undefined && (typeof meta[key] !== 'string' || !(meta[key] as string in files))) throw new Error(`The plugin names ${String(meta[key])}, but that file isn’t in it.`);
+  }
+  return { meta: { ...meta, id: meta.id, name: String(meta.name || meta.id), version: String(meta.version || '0.0.0') }, files };
+}
+
+/** Pack an extension folder (extension.json + its files) into one bundle file's text. */
+export function packExtensionFolder(folder: string): string {
+  const meta = JSON.parse(fs.readFileSync(path.join(folder, 'extension.json'), 'utf8')) as Record<string, unknown>;
+  const files: Record<string, string> = {};
+  for (const name of fs.readdirSync(folder)) {
+    if (name === 'extension.json' || !BUNDLE_FILE.test(name)) continue;
+    if (!fs.statSync(path.join(folder, name)).isFile()) continue;
+    files[name] = fs.readFileSync(path.join(folder, name), 'utf8');
+  }
+  const text = JSON.stringify({ holloExtension: 1, extension: meta, files });
+  parseExtensionBundle(text); // same checks as installing
+  return text;
+}
+
+/**
+ * Install (or update) a bundle into <Hollo folder>/extensions/<id>/. The copy it replaces is kept in
+ * extensions-previous/. Takes effect after a restart.
+ */
+export function installExtensionBundle(text: string, dir = LOCAL_EXTENSIONS_DIR): { id: string; name: string; version: string; replaced?: string } {
+  const { meta, files } = parseExtensionBundle(text);
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, meta.id);
+  const incoming = path.join(dir, `.incoming-${meta.id}-${Date.now()}`);
+  fs.mkdirSync(incoming);
+  try {
+    fs.writeFileSync(path.join(incoming, 'extension.json'), JSON.stringify(meta, null, 2));
+    for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(incoming, name), body);
+    let replaced: string | undefined;
+    if (fs.existsSync(target)) {
+      try {
+        replaced = String((JSON.parse(fs.readFileSync(path.join(target, 'extension.json'), 'utf8')) as { version?: unknown }).version || '');
+      } catch { replaced = ''; }
+      const keep = path.join(path.dirname(dir), 'extensions-previous');
+      fs.mkdirSync(keep, { recursive: true });
+      fs.renameSync(target, path.join(keep, `${meta.id}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
+    }
+    fs.renameSync(incoming, target);
+    return { id: meta.id, name: meta.name, version: meta.version, replaced };
+  } finally {
+    fs.rmSync(incoming, { recursive: true, force: true });
+  }
+}
+
+/** The extension folder on this computer that brings this plugin, if any. */
+export function localExtensionOfPlugin(pluginId: string): LocalExtensionInfo | undefined {
+  const byExt = new Map<string, HolloExtension>(extensions().map((x) => [x.id, x]));
+  return localInfo.find((info) => info.extensionIds.some((xid) => (byExt.get(xid)?.plugins || []).some((p) => p.id === pluginId)));
 }

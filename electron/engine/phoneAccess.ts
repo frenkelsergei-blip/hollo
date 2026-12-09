@@ -11,7 +11,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
   'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
   // Look and names
-  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'characterLibrary', 'saveCharacter', 'saveWear', 'deleteCharacterItem', 'designCharacter', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
+  'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updateSuggestions', 'characterLibrary', 'saveCharacter', 'saveWear', 'deleteCharacterItem', 'designCharacter', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
   'updateVoice', 'ttsSynthesize', 'ttsSignature', 'ttsTest', 'sttTranscribe', 'sttRestart', 'clearTtsCache',
   // Provider keys: add or replace only, never read (filtered by the server)
@@ -25,6 +25,10 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'brainPage', 'brainGraph', 'brainPortrait', 'brainTend', 'brainSync', 'brainSaveFacts', 'updateMemory', 'addMemory', 'togglePinMemory', 'deleteMemory',
   // Usage: the report and its CSV (read-only)
   'usageReport', 'usageCsv', 'actionLog',
+  // Computer care: the phone may look; orion:care refuses cleaning when the call comes from the phone
+  'care',
+  // Chat files: look and keep/skip from the phone; its folder and settings are changed on the computer
+  'chatFiles',
   // Meetings: read the notes, and send a recording from the phone (it is transcribed on the computer)
   'meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish', 'onMeetingsChanged',
   // English practice
@@ -53,7 +57,7 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',
-  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'openCharactersFolder', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'uninstallPlugin', 'installBuiltServer',
+  'brainScanProjects', 'brainImport', 'openFolder', 'openFullDiskAccess', 'openCharactersFolder', 'setPluginEnabled', 'setPluginSuggests', 'setPluginIcon', 'setBuiltinInstalled', 'openPluginsFolder', 'pluginFile', 'sharePlugin', 'installExtensionFile', 'installExtensionFolder', 'relaunchApp', 'uninstallPlugin', 'installBuiltServer',
   'addAutomation', 'updateAutomation', 'deleteAutomation', 'runAutomation', 'invokeExtension',
   'meetingsSettings', 'meetingsSummarize', 'meetingsRename', 'meetingsDelete', 'meetingsAddTasks', 'meetingsPickFiles', 'meetingsPickFolder', 'meetingsPendingFiles',
   'meetingsReadFile', 'meetingsSkipFile', 'meetingsShowNote', 'meetingsCaptureStatus', 'meetingsOpenCaptureSettings', 'onMeetingsCommand', 'onMeetingsFiles',

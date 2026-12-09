@@ -75,6 +75,10 @@ export type NavView =
   | 'messages_settings'
   /** Usage: calls, tokens and cost of every model, by day / week / month */
   | 'usage'
+  /** Computer care: disk space, cleanup, installed apps (This Mac / This PC) */
+  | 'computer'
+  /** The Chat files plugin: photos and documents from WhatsApp and Telegram to keep or skip */
+  | 'chatfiles'
   /** Help: what Hollo can do, every plugin and how to connect it, and the helper */
   | 'help'
   /** A Settings section opened from Help ("settings:plugins") */
@@ -1204,6 +1208,10 @@ export interface HolloAppState {
   appearance: AppearanceSettings;
   /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
   capabilities?: import('../../electron/engine/capabilities').CapabilitySettings;
+  /** Settings → Suggestions (electron/engine/suggestions.ts) */
+  suggestionPrefs?: import('../../electron/engine/suggestions').SuggestionPrefs;
+  suggestionStats?: import('../../electron/engine/suggestions').SuggestionStats;
+  pluginSuggestionInbox?: import('../../electron/engine/suggestions').PluginSuggestion[];
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;
@@ -1215,6 +1223,8 @@ export interface HolloAppState {
   reminders?: Reminder[];
   /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
   actionLog?: ActionLogEntry[];
+  /** Chat files plugin: photos and files people sent, waiting for keep / skip */
+  chatFiles?: import('../../electron/engine/chatFiles').ChatFilesState;
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
@@ -1245,6 +1255,8 @@ export interface HolloAppState {
   pluginIcons?: Record<string, string>;
   /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
   pluginsRemoved?: string[];
+  /** Plugins that come with Hollo but start in the store, which you added */
+  pluginsAdded?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
@@ -1360,7 +1372,12 @@ export interface HolloBridge {
   pluginFile: (id: string) => Promise<string | null>;
   /** Save a Space as a plugin file to share (asks where) */
   sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
-  uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /** Install a plugin that brings its own code (one-file bundle); needs a restart */
+  installExtensionFile?: (text: string) => Promise<{ ok: boolean; id?: string; name?: string; version?: string; replaced?: string; error?: string }>;
+  /** Pick a plugin folder (extension.json…): returns it packed, for the same review as a file */
+  installExtensionFolder?: () => Promise<{ ok: boolean; text?: string; name?: string; version?: string; error?: string; canceled?: boolean }>;
+  relaunchApp?: () => Promise<void>;
+  uninstallPlugin: (id: string, deleteData?: boolean) => Promise<{ ok: boolean; error?: string; restart?: boolean }>;
   /** Characters and clothes you made, kept in <app home>/characters */
   characterLibrary?: () => Promise<CharacterLibrary>;
   saveCharacter?: (character: UserCharacter) => Promise<{ ok: boolean; character?: UserCharacter; error?: string }>;
@@ -1393,6 +1410,8 @@ export interface HolloBridge {
   macInfo: () => Promise<MacInfo>;
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
   updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
+  /** Settings → Suggestions and the "…" menu: saves the settings and/or what was learned */
+  updateSuggestions?: (next: { prefs?: import('../../electron/engine/suggestions').SuggestionPrefs; stats?: import('../../electron/engine/suggestions').SuggestionStats; doneIds?: string[] }) => Promise<{ prefs: import('../../electron/engine/suggestions').SuggestionPrefs; stats: import('../../electron/engine/suggestions').SuggestionStats }>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;
   setPrivateChatMode: (chatId: string, mode: PrivateChatMode) => Promise<{ ok: boolean; summary: string; privacy?: PrivacySettings }>;
@@ -1501,6 +1520,11 @@ export interface HolloBridge {
   usageReport: (opts: { range: UsageRange; offset?: number; weekStart?: number; locale?: string }) => Promise<UsageReport>;
   /** Every logged call as CSV text */
   usageCsv: () => Promise<string>;
+
+  /** Computer care (electron/engine/computerCare.ts): report, apps, bigFiles, reveal, clean, trash_file, remove_app, open_apps_settings */
+  care?: (op: string, arg?: unknown) => Promise<unknown>;
+  /** Chat files plugin: state, scan, keep, skip, thumb, reveal, openFolder, pickFolder, setConfig */
+  chatFiles?: (op: string, arg?: unknown) => Promise<unknown>;
 
   // Meetings plugin
   meetingsList: () => Promise<MeetingRecord[]>;

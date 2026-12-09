@@ -10,7 +10,9 @@ import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
-import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses } from './engine/plugins';
+import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
+import { readConfig, shouldScan, summaryText } from './engine/chatFiles';
+import { chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
 import { spaceScreenHtml } from './engine/spaceScreen';
@@ -110,7 +112,7 @@ import { isEveningSummaryRequest } from './engine/evening';
 import { mailAction, scanMailInbox, startMailInbox, stopMailInbox } from './engine/mailInbox';
 import { dndOffText, dndOnText, heldSummary, parseDndIntent, untilText } from './engine/dnd';
 import { endDnd, holdItem, isDndOn, startDnd, startDndWatch, stopDndWatch } from './engine/dndRunner';
-import { extensionForConnector, extensions, firstSeenOff, localExtensions, localRendererBundles } from './extensions';
+import { extensionForConnector, extensions, firstSeenOff, installExtensionBundle, localExtensionOfPlugin, packExtensionFolder, localExtensions, localRendererBundles } from './extensions';
 import { clearWidgetCache, getWidgetData } from './engine/widgetData';
 import { discoverPreferencePatch, discoverTopics } from './engine/discoverTopics';
 import { invalidateRecommendations, startRecommendationRefresher, userWritesHebrew } from './engine/recommendations';
@@ -128,6 +130,8 @@ import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
+import { bigFiles, careReport, carePlatform, installedApps, macAppPathOk } from './engine/computerCare';
+import { checkUserFile } from './engine/fileSearch';
 import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
 import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
@@ -153,6 +157,7 @@ import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModel
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
+import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -236,6 +241,9 @@ function visibleStreamText(raw: string): string {
   if (openAction >= 0) t = t.slice(0, openAction);
   const openThink = t.toLowerCase().indexOf('<think>');
   if (openThink >= 0) t = t.slice(0, openThink);
+  // gpt-oss tool calls in its own form (<|channel|>…): they become actions once the reply is done
+  const openHarmony = t.indexOf('<|');
+  if (openHarmony >= 0) t = t.slice(0, openHarmony);
   return t.replace(/\n{3,}/g, '\n\n').trimStart();
 }
 
@@ -312,7 +320,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read', 'chat_files.list', 'chat_files.scan']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -644,6 +652,10 @@ function registerIpcHandlers(): void {
       if (installed) removed.delete(id);
       else removed.add(id);
       d.pluginsRemoved = [...removed];
+      const added = new Set(d.pluginsAdded || []);
+      if (installed) added.add(id);
+      else added.delete(id);
+      d.pluginsAdded = [...added];
       // Installed again, it starts on, like on a new install
       if (installed) d.plugins = { ...(d.plugins || {}), [id]: true };
     });
@@ -754,8 +766,41 @@ function registerIpcHandlers(): void {
   });
   // Uninstall: the plugin's file goes to the Trash (so it can be put back); its settings and keys
   // stay unless you ticked "Also delete its data"
+  // A plugin with its own code, from one file (Plugins → Store → "Add a plugin file"): takes effect after a restart
+  handleIpc('orion:installExtensionFile', (_e, text: string) => {
+    try {
+      const r = installExtensionBundle(String(text || ''));
+      console.log(`[extensions] installed ${r.id} ${r.version}${r.replaced !== undefined ? ` (replaced ${r.replaced || 'an earlier copy'})` : ''}`);
+      return { ok: true, ...r };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+  // The same, from a folder with extension.json (what a developer builds)
+  handleIpc('orion:installExtensionFolder', async () => {
+    const res = await dialog.showOpenDialog({ title: 'Add a plugin folder', properties: ['openDirectory'] });
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true };
+    try {
+      if (!fs.existsSync(path.join(res.filePaths[0], 'extension.json'))) return { ok: false, error: 'That folder has no extension.json, so it isn’t a Hollo plugin.' };
+      const text = packExtensionFolder(res.filePaths[0]);
+      const meta = (JSON.parse(text) as { extension: { name?: string; version?: string } }).extension;
+      return { ok: true, text, name: String(meta.name || ''), version: String(meta.version || '') };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+  handleIpc('orion:relaunchApp', () => {
+    app.relaunch();
+    app.quit();
+  });
   handleIpc('orion:uninstallPlugin', async (_e, id: string, deleteData = false) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    const ext = p ? undefined : localExtensionOfPlugin(id);
+    if (ext) {
+      // A plugin that came with its own code: its whole folder goes to the Trash; gone after a restart
+      await shell.trashItem(ext.dir);
+      return { ok: true, restart: true };
+    }
     if (!p) return { ok: false, error: 'Only plugins you installed can be uninstalled; built-in ones can be turned off.' };
     const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
     await shell.trashItem(target);
@@ -949,6 +994,21 @@ function registerIpcHandlers(): void {
     });
     broadcastState();
     return getStore().getState().capabilities || {};
+  });
+
+  // Settings → Suggestions and the "…" menu on a suggestion (engine/suggestions.ts). The phone may use it too.
+  handleIpc('orion:updateSuggestions', (_e, next: { prefs?: unknown; stats?: unknown; doneIds?: unknown }) => {
+    getStore().updateState((d) => {
+      if (next?.prefs !== undefined) d.suggestionPrefs = cleanPrefs(next.prefs);
+      if (next?.stats !== undefined) d.suggestionStats = cleanStats(next.stats);
+      if (Array.isArray(next?.doneIds) && d.pluginSuggestionInbox?.length) {
+        const done = new Set(next.doneIds.filter((x): x is string => typeof x === 'string'));
+        d.pluginSuggestionInbox = d.pluginSuggestionInbox.filter((x) => !done.has(x.id));
+      }
+    });
+    broadcastState();
+    const st = getStore().getState();
+    return { prefs: st.suggestionPrefs || {}, stats: st.suggestionStats || {} };
   });
 
   handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
@@ -1207,6 +1267,101 @@ function registerIpcHandlers(): void {
     const to = Number(opts?.to) || Date.now();
     const from = Number(opts?.from) || to - 86_400_000;
     return logBetween(getStore().getState().actionLog, from, to).slice(0, 300);
+  });
+  // ---------- Computer care (More → This Mac / This PC) ----------
+  // Reads go straight to the engine; deletes go through the connector so the action log records
+  // them. The screen asks "Sure?" on the button itself before it calls a delete.
+  handleIpc('orion:care', async (e, op: string, arg?: unknown) => {
+    // Deleting from the phone is not offered: only on the computer itself
+    const remote = Boolean((e as { remote?: boolean } | undefined)?.remote);
+    switch (op) {
+      case 'report': return careReport(arg === true);
+      case 'apps': return installedApps(carePlatform(), arg === true);
+      case 'bigFiles': return bigFiles(Math.max(50, Number(arg) || 500) * 1e6);
+      case 'reveal': {
+        const f = checkUserFile(arg, undefined, { folders: true });
+        const appPath = typeof arg === 'string' && arg.endsWith('.app') && macAppPathOk(arg) ? arg : '';
+        if (f.ok || appPath) shell.showItemInFolder(f.ok ? f.path : appPath);
+        return { ok: f.ok || Boolean(appPath) };
+      }
+      case 'clean': case 'trash_file': case 'remove_app': case 'open_apps_settings': {
+        if (remote && op !== 'open_apps_settings') return { ok: false, summary: 'Cleaning is done on the computer itself.' };
+        const params = op === 'clean' ? { item: String(arg || '') } : op === 'open_apps_settings' ? {} : { path: String(arg || '') };
+        return executeConnectorAction('computer', op, params);
+      }
+      default: return null;
+    }
+  });
+  // ---------- Chat files plugin (from the store) ----------
+  // The list, keep/skip, and its settings. The phone may look and choose; the folder and its
+  // settings are changed on the computer.
+  handleIpc('orion:chatFiles', async (e, op: string, arg?: unknown) => {
+    const remote = Boolean((e as { remote?: boolean } | undefined)?.remote);
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files')!;
+    const active = pluginStatuses(getStore().getState(), [plugin])[0]?.active ?? false;
+    const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active, whatsappHere: process.platform === 'darwin' });
+    switch (op) {
+      case 'state': return view();
+      case 'scan': {
+        if (!active) return { ...view(), error: 'Chat files is off.' };
+        await scanChatFiles();
+        broadcastState();
+        return view();
+      }
+      case 'keep': case 'skip': {
+        if (!active) return { ...view(), error: 'Chat files is off.' };
+        const keys = arg === 'all' ? 'all' : Array.isArray(arg) ? arg.map(String) : [];
+        const r = await executeConnectorAction('chat_files', op, { keys });
+        broadcastState();
+        return { ...view(), result: r.summary };
+      }
+      case 'thumb': {
+        // A small picture of a WhatsApp photo already on this Mac (Telegram ones are downloaded only when kept)
+        const item = chatFilesState().items.find((i) => i.key === arg);
+        if (!item?.localFile || item.kind !== 'photo') return null;
+        try {
+          const img = await nativeImage.createThumbnailFromPath(item.localFile, { width: 240, height: 240 });
+          return img.isEmpty() ? null : img.toDataURL();
+        } catch {
+          return null;
+        }
+      }
+      case 'reveal': {
+        if (remote) return false;
+        const item = chatFilesState().items.find((i) => i.key === arg);
+        if (item?.savedTo && fs.existsSync(item.savedTo)) shell.showItemInFolder(item.savedTo);
+        return Boolean(item?.savedTo);
+      }
+      case 'openFolder': {
+        if (remote) return false;
+        await executeConnectorAction('chat_files', 'open_folder', {});
+        return true;
+      }
+      case 'pickFolder': {
+        if (remote) return view();
+        const res = await dialog.showOpenDialog({ title: 'Where to keep files from your chats', properties: ['openDirectory', 'createDirectory'], defaultPath: chatFilesFolder() });
+        if (!res.canceled && res.filePaths[0]) {
+          getStore().updateState((d) => {
+            d.connectorConfigs.chat_files = { ...(d.connectorConfigs.chat_files || {}), folder: res.filePaths[0] };
+          });
+          broadcastState();
+        }
+        return view();
+      }
+      case 'setConfig': {
+        if (remote || !arg || typeof arg !== 'object') return view();
+        const patch = arg as Record<string, unknown>;
+        const allowed = ['autoScan', 'everyHours', 'kinds', 'channels', 'autoKeepDocuments'];
+        getStore().updateState((d) => {
+          const next = { ...(d.connectorConfigs.chat_files || {}) } as Record<string, unknown>;
+          for (const k of allowed) if (k in patch) next[k] = patch[k];
+          d.connectorConfigs.chat_files = { ...readConfig(next) };
+        });
+        broadcastState();
+        return view();
+      }
+      default: return null;
+    }
   });
   // ---------- Meetings plugin ----------
   handleIpc('orion:meetings:list', () => listMeetings());
@@ -1698,6 +1853,28 @@ function registerIpcHandlers(): void {
           content = isDndOn() && dnd ? (he ? `כן, מצב אל תפריע פעיל ${untilText(dnd.until, true)}.` : `Yes, do not disturb is on ${untilText(dnd.until, false)}.`) : he ? 'לא, מצב אל תפריע כבוי.' : 'No, do not disturb is off.';
         }
         const reply: ChatMessage = { id: `msg-dnd-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // "Stop suggesting deals" / "תפסיק להציע לי מבצעים, ובערב רק דברים חשובים": Settings → Suggestions, said in chat
+      const suggestCmd = payload.forceDelegate || images.length ? null : parseSuggestionCommand(userMsg.content, allKinds(suggestionGroups(
+        allPlugins().filter((p) => pluginSuggests(store.getState(), p)), store.getState().helpers || [])));
+      if (suggestCmd) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        store.updateState((d) => {
+          d.suggestionPrefs = cleanPrefs(applyCommand(d.suggestionPrefs, suggestCmd));
+        });
+        const content = (he ? 'בסדר. ככה הבנתי:\n' : 'Okay. This is how I understood it:\n')
+          + suggestCmd.lines.map((l) => `• ${l}`).join('\n')
+          + (he ? '\n\nאפשר לשנות או לבטל ב-Settings → Suggestions.' : '\n\nYou can change or undo it in Settings → Suggestions.');
+        const reply: ChatMessage = { id: `msg-suggest-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
         store.updateState((draft) => {
           const target = draft.conversations.find((item) => item.id === conv.id);
           if (!target) return;
@@ -3198,6 +3375,32 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // Chat files (a plugin from the store): every few hours, when it is installed and on, look for new
+  // photos and documents in the chats and say once what came. Names stay on this computer.
+  const chatFilesTick = () => {
+    const st = getStore().getState();
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
+    if (!plugin || !pluginStatuses(st, [plugin])[0]?.active) return;
+    const cfg = chatFilesConfig();
+    if (!cfg.autoScan || !shouldScan(st.chatFiles?.lastScan, cfg.everyHours)) return;
+    void scanChatFiles()
+      .then((added) => {
+        broadcastState();
+        if (!added.length) return;
+        const he = userWritesHebrew();
+        deliver({
+          kind: 'plugin',
+          title: he ? `קבצים חדשים מהצ'אטים (${added.length})` : `New files from your chats (${added.length})`,
+          from: 'Chat files',
+          body: he ? 'לשמור או לדלג? פתחו את Chat files.' : `${summaryText(added)}. Keep or skip?`,
+          telegram: null,
+          open: 'chatfiles',
+        });
+      })
+      .catch((err) => console.error('[chat-files]', err));
+  };
+  setTimeout(chatFilesTick, 90_000);
+  setInterval(chatFilesTick, 20 * 60_000);
   // Smart inbox: new mail that needs you (a reply, or something important) comes as one notice per check.
   // The rest is counted, never announced.
   startMailInbox((items) => {
@@ -3254,6 +3457,20 @@ app.whenReady().then(async () => {
       broadcast,
       handle: (name, handler) => handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args)),
       executeConnectorAction,
+      // A plugin brings something up in the chat: it waits in the state, and the chat shows it if
+      // Settings → Suggestions allow it, at Hollo's pace (src/components/companion/Nudges.tsx)
+      suggest: (pluginId, raw) => {
+        const st = getStore().getState();
+        const m = allPlugins().find((p) => p.id === pluginId);
+        if (!m || !pluginSuggests(st, m)) return false;
+        const sug = cleanPluginSuggestion(m.id, raw, cleanKindSpecs(m.suggestions));
+        if (!sug) return false;
+        getStore().updateState((d) => {
+          d.pluginSuggestionInbox = addPluginSuggestion(d.pluginSuggestionInbox, sug);
+        });
+        broadcastState();
+        return true;
+      },
     });
   }
   // Private inbox: reply reminders and what matters in the groups you follow (local only)
