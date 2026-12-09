@@ -13,11 +13,13 @@ export interface WardrobeItem {
   id: string;
   name: string;
   slot: 'shirt' | 'head';
-  /** tee: short sleeves and a round collar; jersey: sleeveless basketball top with trims; baseball: a cap with a front visor */
+  /** tee: short sleeves and a round collar; jersey: sleeveless basketball top with a V collar and piping; baseball: a cap with a front visor */
   style: 'tee' | 'jersey' | 'baseball';
   /** Main colour (the wearer can change it) */
   color: string;
-  /** Collar, hem, armholes, piping; the cap's button and visor edge */
+  /** A cap: small and perched on top (default), or full, covering the top of the head */
+  fit?: 'small' | 'full';
+  /** Collar, hem, piping; the cap's button and visor edge */
   trim?: string;
   /** What is printed on the front, drawn in order */
   print?: PrintLayer[];
@@ -143,6 +145,7 @@ export function cleanWardrobeItem(input: unknown, fallbackId?: string): Wardrobe
   };
   const trim = hex(o.trim);
   if (trim) item.trim = trim;
+  if (style === 'baseball' && o.fit === 'full') item.fit = 'full';
   const print = cleanLayers(o.print);
   if (print.length) item.print = print;
   const back = cleanLayers(o.back);
@@ -221,7 +224,7 @@ Any colour works; warm, soft colours suit best (some we like: ${parts.colors.joi
   return `${common}
 Make something to wear. JSON shape:
 {"name": "...", "style": "tee" | "jersey" | "baseball", "color": "#rrggbb", "trim": "#rrggbb", "print": [layer, ...], "back": [layer, ...]}
-tee = short-sleeved T-shirt; jersey = sleeveless basketball top with trim at the neck and armholes; baseball = a small cap with a front visor (no "back").
+tee = short-sleeved T-shirt; jersey = sleeveless basketball top with a V collar in the trim colour; baseball = a small cap perched on top with a front visor (no "back"; add "fit": "full" only if asked for a cap covering the whole head). Keep a print simple: at most a word, a number and one mark, so it reads on a small body.
 A layer is {"type": "logo"|"text"|"number", "value": ..., "x": 0, "y": 0, "size": 0.2, "color": "#rrggbb", "outline": "#rrggbb", "font": "block"|"serif"|"rounded"|"script", "arc": 0..1, "rotate": degrees}.
 Units: the chest is about 1 wide and 0.7 tall, x right, y up, 0,0 is the middle of the chest; size is the height (logos 0.15-0.35, words 0.08-0.14, a jersey number 0.25-0.35). On a cap the front panel is about 0.5 wide and 0.3 tall.
 Logo values: "mark:<${PRINT_MARKS.join('|')}>", "emoji:<one emoji>", or "path:<an SVG path d drawn in a 48x48 box>" for a simple original symbol (only if you can draw it cleanly).

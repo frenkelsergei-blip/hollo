@@ -75,6 +75,7 @@ export const COMPANION_OPTIONS = {
     ['headphones', 'Headphones'],
     ['crown', 'Crown'],
     ['baseball', 'Baseball cap'],
+    ['baseball-big', 'Big cap'],
   ],
   face: [
     ['none', 'Nothing'],
@@ -141,6 +142,6 @@ export function matchingPreset(look: CompanionLook): string | undefined {
 
 /** What a look is wearing that can be coloured: the shirt and/or the cap */
 export function wornItems(look: CompanionLook) {
-  const head = look.head === 'baseball' ? resolveWear('hollo-cap') : look.head?.startsWith('w:') ? resolveWear(look.head) : undefined;
+  const head = look.head === 'baseball' || look.head === 'baseball-big' ? resolveWear('hollo-cap') : look.head?.startsWith('w:') ? resolveWear(look.head) : undefined;
   return { shirt: resolveWear(look.shirt), cap: head };
 }

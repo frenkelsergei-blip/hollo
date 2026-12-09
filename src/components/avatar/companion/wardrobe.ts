@@ -29,8 +29,8 @@ export const BUILTIN_WEAR: WardrobeItem[] = [
     color: '#25306b',
     trim: '#f8b23c',
     print: [
-      { type: 'text', value: 'COMETS', y: 0.04, size: 0.08, font: 'block', arc: 0.35, color: '#fff8ee', outline: '#f8b23c' },
-      { type: 'number', value: '24', y: -0.14, size: 0.22, font: 'block', color: '#f8b23c', outline: '#fff8ee' },
+      { type: 'text', value: 'COMETS', y: 0.14, size: 0.08, font: 'block', arc: 0.35, color: '#fff8ee', outline: '#f8b23c' },
+      { type: 'number', value: '24', y: -0.08, size: 0.22, font: 'block', color: '#f8b23c', outline: '#fff8ee' },
     ],
     back: [{ type: 'number', value: '24', y: 0, size: 0.34, font: 'block', color: '#f8b23c', outline: '#fff8ee' }],
     source: 'builtin',
@@ -139,6 +139,30 @@ const images = new Map<string, HTMLImageElement>();
  * are pixels per body unit across and up (the cloth is wrapped round a curved body, so they differ).
  * onLater is called when something that loads later (a font, a picture) is ready to be drawn again.
  */
+/**
+ * The rough box a print covers, in body units around its centre (y up). Used to fit a print
+ * to the room a body actually has, so it is never squeezed under the collar on a short body.
+ */
+export function printBox(layers: PrintLayer[] | undefined): { top: number; bottom: number; left: number; right: number } | null {
+  if (!layers?.length) return null;
+  let top = -Infinity, bottom = Infinity, left = Infinity, right = -Infinity;
+  for (const l of layers) {
+    const size = l.size ?? (l.type === 'number' ? 0.3 : l.type === 'logo' ? 0.22 : 0.1);
+    const x = l.x || 0, y = l.y || 0;
+    let w = size, h = size;
+    if (l.type !== 'logo') {
+      const per = l.font === 'block' ? 0.66 : l.font === 'script' ? 0.5 : 0.58;
+      w = Math.max(size * 0.5, [...l.value].length * size * per);
+      if (l.arc && l.type === 'text') h = size + w * l.arc * 0.22; // the arch drops at its ends
+    }
+    top = Math.max(top, y + h / 2);
+    bottom = Math.min(bottom, y - (l.arc && l.type === 'text' ? h - size / 2 : h / 2));
+    left = Math.min(left, x - w / 2);
+    right = Math.max(right, x + w / 2);
+  }
+  return { top, bottom, left, right };
+}
+
 export function paintPrint(
   ctx: CanvasRenderingContext2D,
   layers: PrintLayer[] | undefined,

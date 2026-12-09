@@ -364,7 +364,7 @@ const Maker: React.FC<{
             <div className="st-row st-row--wide">
               <div className="st-row__copy">
                 <strong>Kind</strong>
-                <span>A tee has sleeves; a jersey has trims; a cap sits on the head.</span>
+                <span>A tee has sleeves; a jersey has a V collar; a cap sits on the head.</span>
               </div>
               <div className="st-row__end">
                 <div className="st-pills">
@@ -376,11 +376,28 @@ const Maker: React.FC<{
                 </div>
               </div>
             </div>
+            {wear.style === 'baseball' && (
+              <div className="st-row st-row--wide">
+                <div className="st-row__copy">
+                  <strong>Size</strong>
+                  <span>Small sits on top, between the ears; big covers the top of the head.</span>
+                </div>
+                <div className="st-row__end">
+                  <div className="st-pills">
+                    {(['small', 'full'] as const).map((f) => (
+                      <button key={f} type="button" className="st-pill" aria-pressed={(wear.fit || 'small') === f} onClick={() => setWear({ ...wear, fit: f === 'full' ? 'full' : undefined })}>
+                        {f === 'small' ? 'Small' : 'Big'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             {(['color', 'trim'] as const).map((k) => (
               <div key={k} className="st-row st-row--wide">
                 <div className="st-row__copy">
                   <strong>{k === 'color' ? 'Colour' : 'Trim'}</strong>
-                  <span>{k === 'color' ? 'The cloth.' : 'Collar, armholes and piping.'}</span>
+                  <span>{k === 'color' ? 'The cloth.' : 'Collar and piping.'}</span>
                 </div>
                 <div className="st-row__end">
                   <div className="st-pills">
