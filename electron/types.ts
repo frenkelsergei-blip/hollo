@@ -940,6 +940,18 @@ export interface Reminder {
   pluginName?: string;
 }
 
+/** One thing Hollo did that changed something (engine/actionLog.ts) */
+export interface ActionLogEntry {
+  id: string;
+  at: number;
+  connector: string;
+  action: string;
+  permission: string;
+  ok: boolean;
+  /** What happened, in words (the action's own result line) */
+  summary: string;
+}
+
 /** The chat whose reply makes a reminder unnecessary */
 export interface ReplyCondition {
   chatId: string;
@@ -1103,6 +1115,8 @@ export interface HolloAppState {
   watches?: Watch[];
   /** Reminders at a clock time ("remind me at 21:30…") */
   reminders?: Reminder[];
+  /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
+  actionLog?: ActionLogEntry[];
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
