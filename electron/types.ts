@@ -1197,6 +1197,10 @@ export interface HolloAppState {
   pluginsAdded?: string[];
   /** Apps you added from a file someone shared (not built by you); their tiles say so */
   pluginsFromFile?: string[];
+  /** Apps added from the Gallery, with the version added (so an update can be offered) */
+  pluginsFromGallery?: Record<string, string>;
+  /** Gallery apps that were turned off because the Gallery took them out (each told once) */
+  galleryBlockedSeen?: string[];
   /** Extension folders on this computer that Hollo has already found (see electron/extensions.ts) */
   extensionsSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */

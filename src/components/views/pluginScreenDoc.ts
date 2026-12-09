@@ -1,0 +1,13 @@
+/**
+ * The page a plugin screen runs as (PluginScreenFrame): its own HTML inside Hollo's frame, with a
+ * content policy that allows no network, Hollo's design kit and the `hollo` bridge. Pure, so the
+ * Gallery's check (scripts/check-app.cjs) runs a screen in exactly the page Hollo gives it.
+ */
+export const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+
+/** window.hollo inside the frame: every call is a message to Hollo, answered with { hollo: 'result' } */
+export const BRIDGE = `(function(){var n=0,w={};function ask(m){return new Promise(function(res,rej){var id=++n;w[id]={res:res,rej:rej};m.id=id;parent.postMessage(m,'*');});}window.hollo={call:function(a,p){return ask({hollo:'call',action:String(a),params:p||{}});},storage:{get:function(k){return ask({hollo:'storage',request:{op:'get',key:String(k)}});},set:function(k,v){return ask({hollo:'storage',request:{op:'set',key:String(k),value:v}});},remove:function(k){return ask({hollo:'storage',request:{op:'remove',key:String(k)}});},keys:function(){return ask({hollo:'storage',request:{op:'keys'}});}},data:{list:function(c,o){var r={op:'list',collection:String(c)};o=o||{};for(var k in o)r[k]=o[k];return ask({hollo:'data',request:r});},add:function(c,v){return ask({hollo:'data',request:{op:'add',collection:String(c),values:v||{}}});},update:function(c,i,v){return ask({hollo:'data',request:{op:'update',collection:String(c),id:String(i),values:v||{}}});},remove:function(c,i){return ask({hollo:'data',request:{op:'remove',collection:String(c),id:String(i)}});}},notify:function(t,b){return ask({hollo:'cap',request:{op:'notify',title:String(t||''),body:String(b||'')}});},remind:function(o){return ask({hollo:'cap',request:{op:'remind',reminder:o||{}}});},reminders:{list:function(){return ask({hollo:'cap',request:{op:'reminders'}});},cancel:function(i){return ask({hollo:'cap',request:{op:'cancel',id:String(i)}});}},image:function(u){return ask({hollo:'image',url:String(u)});},onChange:function(f){ch.push(f);}};var ch=[];addEventListener('message',function(e){var d=e.data||{};if(d.hollo==='changed'){ch.forEach(function(f){try{f();}catch(x){}});return;}if(d.hollo==='result'&&w[d.id]){if(d.ok)w[d.id].res(d.data);else w[d.id].rej(new Error(d.error||'The call failed'));delete w[d.id];}});})();`;
+
+export function screenDocument(page: string, kitCss: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${kitCss}</style><script>${BRIDGE}</script></head><body>${page.replace(/<!doctype[^>]*>/i, '')}</body></html>`;
+}

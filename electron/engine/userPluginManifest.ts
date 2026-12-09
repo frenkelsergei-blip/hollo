@@ -3,7 +3,7 @@
  *
  * A plugin you add is a manifest: it can add Discover topics, HTTP actions on the sites named in
  * the manifest, a screen of its own, and records of its own ("data": what makes it a Space). It
- * starts off until you turn it on in Settings → Plugins, every one of its HTTP actions asks for your
+ * can be turned off from its ··· menu in Apps, every one of its HTTP actions asks for your
  * OK in chat, and it can't add phone methods or use other connectors. Manifests in the older
  * connector-only format (no apiVersion) still load.
  */

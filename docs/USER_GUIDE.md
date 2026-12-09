@@ -412,8 +412,13 @@ its screen right to left. Apps open on the phone too and keep their records on y
 
 1. **Send it as a file**: saves the app as one file, its screen included but not your entries. Anyone
    adds it with Apps → Gallery → **Add from a file**.
-2. **Put it in the Gallery**: for everyone. Send the file to the Gallery with a pull request; it is
-   checked before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
+2. **Put it in the Gallery**: for everyone. Send the file to the
+   [Gallery repository](https://github.com/frenkelsergei-blip/hollo-gallery) with a pull request; it is
+   checked by a machine and a person before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
+
+In **Gallery → From the community** you find apps other people shared, with their name. Hollo uses the
+Gallery's list only when it carries the Gallery's signature, and offers **Update** when an app you added
+has a newer version.
 
 ### App settings
 
