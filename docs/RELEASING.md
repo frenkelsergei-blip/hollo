@@ -31,6 +31,13 @@ fix as a normal update.
   Apple Developer ID, add the secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
   `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` to the repository; the workflow then signs and
   notarizes, and signed copies update fully on their own.
+- **macOS without a Developer ID**: a self-signed code-signing certificate in `MAC_CERT_P12_BASE64` /
+  `MAC_CERT_PASSWORD` (no `APPLE_*` secrets) is trusted on the build machine and signs every
+  release. The app's identity then stays the same from one version to the next, so macOS keeps
+  "Always Allow" for Keychain ("Hollo Safe Storage") and the privacy permissions after updates,
+  instead of asking again each time. Gatekeeper still warns on the first install and updates
+  stay "assisted". Use the same certificate for every release; keep its backup off the repo.
+  Changing certificates makes macOS ask once more.
 
 ## Settings data
 
