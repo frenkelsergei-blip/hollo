@@ -5,6 +5,7 @@
  * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
  */
 import * as THREE from 'three';
+import { paintPrint, inkFor, resolveWear } from './wardrobe';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
 export const SHAPES = {
@@ -289,7 +290,7 @@ const hash = (i) => {
   return s - Math.floor(s);
 };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', shirt: 'none', shirtColor: '', headColor: '' };
 
 export class Companion {
   constructor() {
@@ -450,7 +451,7 @@ export class Companion {
     const armR = Math.max(this.radiusAt(armY), this.radiusAt(Math.max(0.1 * H, armY - 0.18)) * 0.94);
     const armZ = this.shape.armZ || 0.06;
     const jointShade = base.clone().offsetHSL(-0.01, 0.12, -0.2);
-    const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : 0;
+    const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : this.capItem() ? this.capY0() : 0;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const phi = Math.atan2(x, z);
@@ -530,7 +531,7 @@ export class Companion {
     for (const grp of [this.acc, this.earGroup, this.limbs, this.feetGroup]) {
       grp.traverse((n) => {
         if (!n.isMesh) return;
-        n.castShadow = true;
+        n.castShadow = !n.userData.noShadow;
         n.receiveShadow = true;
         const mats = Array.isArray(n.material) ? n.material : [n.material];
         for (const m of mats) {
@@ -767,6 +768,214 @@ export class Companion {
     g.add(knot);
     return g;
   }
+  // ---------- clothes (wardrobe.ts): a shirt wraps the body, a cap sits on the head ----------
+  capItem() {
+    const h = this.opts.head;
+    const item = h === 'baseball' ? resolveWear('hollo-cap') : h && h.startsWith('w:') ? resolveWear(h) : undefined;
+    return item && item.slot === 'head' ? item : undefined;
+  }
+  capY0() {
+    return Math.max(this.faceY + 0.29, 0.7 * this.shape.H);
+  }
+  clothMaterial(map, color, extra = {}) {
+    const c = new THREE.Color(color);
+    const fabric = this.tex.fuzz.clone();
+    fabric.repeat.set(6, 3);
+    fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
+    fabric.needsUpdate = true;
+    return new THREE.MeshPhysicalMaterial({
+      color: map ? '#ffffff' : c, map, roughness: 0.82, sheen: 0.55, sheenRoughness: 0.5,
+      sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.45), bumpMap: fabric, bumpScale: 0.25, side: THREE.DoubleSide, ...extra,
+    });
+  }
+  buildShirt() {
+    const item = resolveWear(this.opts.shirt);
+    if (!item || item.slot !== 'shirt') return;
+    const { H } = this.shape;
+    const jersey = item.style === 'jersey';
+    const color = /^#[0-9a-f]{6}$/i.test(this.opts.shirtColor || '') ? this.opts.shirtColor : item.color;
+    const trim = item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
+    const yTop = this.faceY - 0.34;
+    const yBot = Math.max(0.12 * H, 0.17);
+    const span = yTop - yBot;
+    if (span < 0.2) return;
+    const off = (v) => 0.016 + 0.014 * (1 - v) * (1 - v); // a little looser at the hem
+    // u: round the body (front at u = 0.25, back at 0.75, seam under the right arm); v: hem → collar
+    // a tee's round neck dips a little in front, so it reads as a collar, not a straight rim
+    const scoop = (phi) => (jersey ? 0 : 0.07 * Math.pow(Math.max(0, Math.cos(phi)), 2));
+    const geo = sweep((u, v, out) => {
+      const phi = u * Math.PI * 2 - Math.PI / 2;
+      this.surface(yBot + (span - scoop(phi)) * v, phi, off(v), out);
+    }, 160, 48);
+
+    // the cloth: colour, trims, cut-outs (jersey neck and armholes) and the print, on a canvas
+    const W = 2048, Hc = 1024;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = Hc;
+    const x = cv.getContext('2d');
+    const yc = yBot + span * 0.6; // middle of the chest
+    const rc = this.radiusAt(yc) + off(0.6);
+    const sx = W / (Math.PI * 2 * rc), sy = Hc / span;
+    const py = (y) => (1 - (y - yBot) / span) * Hc; // body height → canvas row
+    const armY = (this.shape.arm || 0.45) * H;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const paint = () => {
+      x.globalCompositeOperation = 'source-over';
+      x.clearRect(0, 0, W, Hc);
+      x.fillStyle = color;
+      x.fillRect(0, 0, W, Hc);
+      // a soft rib at the hem
+      x.fillStyle = new THREE.Color(color).offsetHSL(0, 0, -0.05).getStyle();
+      x.fillRect(0, Hc - 0.05 * sy, W, 0.05 * sy);
+      const neck = (grow) => {
+        x.beginPath();
+        const cx = W * 0.25, w = (0.14 + grow) * sx, d = (0.075 + grow) * sy;
+        x.moveTo(cx - w, -2);
+        x.lineTo(cx, d);
+        x.lineTo(cx + w, -2);
+        x.closePath();
+      };
+      const holes = (grow) => {
+        x.beginPath();
+        const depth = Math.max(0.12, yTop - (armY - 0.08));
+        for (const cx of [0, W * 0.5, W]) x.ellipse(cx, -2, (0.21 + grow) * sx, (depth + grow) * sy, 0, 0, Math.PI * 2);
+      };
+      if (jersey) {
+        x.fillStyle = trim;
+        neck(0.04);
+        x.fill();
+        holes(0.035);
+        x.fill();
+        // piping down the sides
+        for (const cx of [W * 0.5, 0, W]) x.fillRect(cx - 0.018 * sx, py(armY - 0.1), 0.036 * sx, Hc);
+      }
+      paintPrint(x, item.print, { cx: W * 0.25, cy: py(yc), sx, sy, cloth: color }, () => {
+        paint();
+        tex.needsUpdate = true;
+      });
+      paintPrint(x, item.back, { cx: W * 0.75, cy: py(yc + 0.02), sx, sy, cloth: color });
+      if (jersey) {
+        x.globalCompositeOperation = 'destination-out';
+        neck(0);
+        x.fill();
+        holes(0);
+        x.fill();
+        x.globalCompositeOperation = 'source-over';
+      }
+    };
+    paint();
+    tex.needsUpdate = true;
+    const mat = this.clothMaterial(tex, color, jersey ? { alphaTest: 0.5 } : {});
+    const shirt = new THREE.Mesh(geo, mat);
+    shirt.userData.noShadow = true; // the body below would catch a shadow of the cut-outs
+    shirt.receiveShadow = true;
+    this.acc.add(shirt);
+
+    if (!jersey) {
+      // a ribbed round collar, and short sleeves that move with the arms
+      const ribMat = this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -0.04).getStyle());
+      const ring = [];
+      for (let i = 0; i < 96; i++) {
+        const phi = (i / 96) * Math.PI * 2;
+        ring.push(this.surface(yTop - scoop(phi), phi, off(1) + 0.004));
+      }
+      const collar = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true), 120, 0.02, 10, true), ribMat);
+      this.acc.add(collar);
+      const sleeveMat = this.clothMaterial(null, color);
+      for (const arm of this.arms || []) {
+        const limb = arm.pv.children[0];
+        if (!limb) continue;
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.09, 0.13, 28, 1, true), sleeveMat);
+        sleeve.position.y = 0.0;
+        sleeve.scale.z = 0.82;
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 8, 28), ribMat);
+        cuff.rotation.x = Math.PI / 2;
+        cuff.position.y = -0.062;
+        cuff.scale.y = 0.84;
+        sleeve.castShadow = cuff.castShadow = true;
+        limb.add(sleeve, cuff);
+      }
+    }
+  }
+  buildCap(item) {
+    const { H } = this.shape;
+    const color = /^#[0-9a-f]{6}$/i.test(this.opts.headColor || '') ? this.opts.headColor : item.color;
+    const y0 = this.capY0();
+    const off = 0.022;
+    // crown: the head's top, puffed a little (6 panels, a button on top)
+    const pts = [];
+    const N = 30;
+    for (let i = 0; i <= N; i++) {
+      const y = y0 + ((H - y0) * i) / N;
+      const n = this.normalAt(Math.min(y, H * 0.9995), 0);
+      const k = i / N;
+      const puff = 1 + 0.06 * Math.sin(k * Math.PI * 0.85);
+      pts.push(new THREE.Vector2(Math.max(0.0001, (this.radiusAt(y) + n.z * off) * puff), y + n.y * off + 0.05 * Math.pow(k, 1.5)));
+    }
+    pts.push(new THREE.Vector2(0.0001, H + off + 0.05));
+    const crownGeo = new THREE.LatheGeometry(pts, 120, Math.PI, Math.PI * 2); // front of the cap at u = 0.5
+    const W = 1024, Hc = 512;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = Hc;
+    const x = cv.getContext('2d');
+    const r0 = this.radiusAt(y0) + off;
+    const len = (H + off + 0.05 - y0) * 1.35; // the crown's profile, bottom edge → button
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const paint = () => {
+      x.fillStyle = color;
+      x.fillRect(0, 0, W, Hc);
+      // panel seams
+      x.strokeStyle = new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle();
+      x.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        const sx0 = ((i + 0.5) / 6) * W;
+        x.beginPath();
+        x.moveTo(sx0, 0);
+        x.lineTo(sx0, Hc);
+        x.stroke();
+      }
+      paintPrint(x, item.print, { cx: W / 2, cy: Hc * 0.66, sx: W / (Math.PI * 2 * r0), sy: Hc / len, cloth: color }, () => {
+        paint();
+        tex.needsUpdate = true;
+      });
+    };
+    paint();
+    tex.needsUpdate = true;
+    const crown = new THREE.Mesh(crownGeo, this.clothMaterial(tex, color));
+    const button = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), this.clothMaterial(null, item.trim || color));
+    button.position.y = H + off + 0.06;
+    button.scale.y = 0.6;
+    // the visor: a curved bill out in front, bent down a little at the sides
+    const brimCol = new THREE.Color(color).offsetHSL(0, 0, -0.04);
+    const reach = 0.25;
+    const visorGeo = sweep((u, v, out) => {
+      const phi = (u - 0.5) * 2.1;
+      const base = this.surface(y0 + 0.02, phi, off - 0.01);
+      const edge = Math.sqrt(Math.max(0, 1 - Math.pow((u - 0.5) * 2, 2)));
+      const L = reach * edge * v;
+      // tipped down, so from the front you see its top as a curved bill
+      out.set(base.x + Math.sin(phi) * L * 0.92, base.y - 0.07 * v - 0.03 * v * v - 0.05 * Math.pow(Math.abs(u - 0.5) * 2, 2) * v, base.z + Math.cos(phi) * L * 0.92);
+    }, 48, 12);
+    const visor = new THREE.Mesh(visorGeo, this.clothMaterial(null, color));
+    // a rounded edge, so the bill has some thickness
+    const rim = [];
+    for (let i = 0; i <= 48; i++) rim.push(new THREE.Vector3().fromBufferAttribute(visorGeo.attributes.position, i * 13 + 12));
+    const edge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 60, 0.012, 8), this.clothMaterial(null, item.trim || brimCol.getStyle()));
+    // a band round the bottom of the crown closes its edge against the head
+    const band = new THREE.Mesh(new THREE.TorusGeometry(r0 - 0.004, 0.018, 10, 96), this.clothMaterial(null, brimCol.getStyle()));
+    band.rotation.x = Math.PI / 2;
+    band.position.y = y0 + 0.004;
+    const cap = new THREE.Group();
+    cap.add(crown, button, visor, edge, band);
+    cap.rotation.x = -0.04; // a touch back, so the face stays clear
+    this.acc.add(cap);
+  }
   buildAccessories() {
     this.acc.clear();
     this.faceAcc.clear();
@@ -774,8 +983,13 @@ export class Companion {
     const { H } = this.shape;
     const { head, face, neck } = this.opts;
     const browTop = this.faceY + 0.27;
+    this.buildShirt();
+    const capItem = this.capItem();
+    if (capItem) this.buildCap(capItem);
 
-    if (head === 'beanie') {
+    if (capItem) {
+      // drawn above
+    } else if (head === 'beanie') {
       const y0 = Math.max(browTop, 0.74 * H);
       const color = companionAccent(this.base);
       const knit = this.tex.knit.clone();

@@ -481,6 +481,12 @@ export interface CompanionLook {
   head: string;
   face: string;
   neck: string;
+  /** A shirt: one that comes with Hollo ("hollo-tee") or one of yours ("w:<id>"); "none" or absent for none */
+  shirt?: string;
+  /** The shirt's colour, when you changed it */
+  shirtColor?: string;
+  /** A cap's colour, when you changed it */
+  headColor?: string;
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */

@@ -1,3 +1,4 @@
+import { cleanCharacter, cleanWardrobeItem, slugId, type UserCharacter, type WardrobeItem } from '../../electron/engine/characterData';
 import { sampleChats } from './sampleChats';
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
 import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
@@ -21,6 +22,13 @@ import { buildUsageReport, usageCsv } from '../../electron/engine/usageStats';
 const personalMock = Object.values(import.meta.glob('../personal/mockData.json', { eager: true, import: 'default' }))[0] as
   | { connectors?: unknown[]; state?: Record<string, unknown>; widgets?: Record<string, unknown> }
   | undefined;
+const mockCharacters: { characters: UserCharacter[]; wardrobe: WardrobeItem[] } = {
+  characters: [
+    { id: 'biscuit', name: 'Biscuit', personality: 'Warm and a bit sleepy.', look: { shape: 'round', color: '#c98f32', ears: 'lop', material: 'plush', markings: 'belly', iris: 'brown', head: 'beanie', face: 'none', neck: 'none', shirt: 'none' } },
+  ],
+  wardrobe: [],
+};
+
 const mock = {
   ...publicMock,
   connectors: [...(personalMock?.connectors || []), ...publicMock.connectors] as typeof publicMock.connectors,
@@ -439,6 +447,38 @@ export function installMockBridge(): void {
       if (hit) Object.assign(hit, { enabled, config });
       changed();
       return state;
+    },
+    // Characters and clothes you made: kept in memory; ?design=fail makes the model step fail
+    characterLibrary: async () => ({ characters: mockCharacters.characters, wardrobe: mockCharacters.wardrobe, folder: '~/.hollo/characters' }),
+    saveCharacter: async (c: UserCharacter) => {
+      const clean = cleanCharacter(c);
+      if (!clean) return { ok: false, error: 'A character needs a name and a look.' };
+      const known = mockCharacters.characters.some((o) => o.id === c.id);
+      if (!known) clean.id = slugId(clean.name, mockCharacters.characters.map((o) => o.id));
+      mockCharacters.characters = [...mockCharacters.characters.filter((o) => o.id !== clean.id), clean];
+      return { ok: true, character: clean };
+    },
+    saveWear: async (w: WardrobeItem) => {
+      const clean = cleanWardrobeItem(w);
+      if (!clean) return { ok: false, error: 'Pick a tee, a jersey or a cap.' };
+      const known = mockCharacters.wardrobe.some((o) => o.id === w.id);
+      if (!known) clean.id = slugId(clean.name, mockCharacters.wardrobe.map((o) => o.id));
+      mockCharacters.wardrobe = [...mockCharacters.wardrobe.filter((o) => o.id !== clean.id), clean];
+      return { ok: true, item: clean };
+    },
+    deleteCharacterItem: async (kind: 'character' | 'wear', id: string) => {
+      if (kind === 'wear') mockCharacters.wardrobe = mockCharacters.wardrobe.filter((o) => o.id !== id);
+      else mockCharacters.characters = mockCharacters.characters.filter((o) => o.id !== id);
+      return { ok: true };
+    },
+    openCharactersFolder: async () => '~/.hollo/characters',
+    designCharacter: async (kind: 'character' | 'wear', description: string) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (new URLSearchParams(location.search).get('design') === 'fail') return { ok: false, error: 'No AI model answered. This works best with a cloud model (Claude, ChatGPT or Gemini) in Settings → AI models.' };
+      if (kind === 'wear') {
+        return { ok: true, kind, result: cleanWardrobeItem({ name: 'Rocket tee', style: 'tee', color: '#9ccbe8', print: [{ type: 'logo', value: 'emoji:🚀', y: 0.05, size: 0.22 }, { type: 'text', value: description.split(/\s+/).slice(0, 2).join(' ').toUpperCase() || 'TO THE MOON', y: -0.15, size: 0.07, font: 'rounded' }] }) };
+      }
+      return { ok: true, kind, result: cleanCharacter({ name: 'Juniper', personality: 'Calm and a little dreamy.', look: { shape: 'drop', color: '#4d9e8e', ears: 'cat', material: 'clay', markings: 'spots', iris: 'amber', head: 'none', face: 'none', neck: 'scarf', shirt: 'none' } }) };
     },
     // Help: the helper finds the real guide sections; the answer itself is a sample
     helpInfo: async () => ({ platform: 'darwin', codingAgents: ['claude', 'codex'], workshop: '~/.hollo/plugin-workshop' }),

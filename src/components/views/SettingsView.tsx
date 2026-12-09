@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Brain, BrainCircuit, Lock, Mic, Monitor, PanelLeft, RefreshCw, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
+import { Brain, BrainCircuit, Lock, Smile, Mic, Monitor, PanelLeft, RefreshCw, Route, SlidersHorizontal, Puzzle, Smartphone, Sun, Users } from 'lucide-react';
 import { NavView, HolloAppState, ProviderHealth, ProviderId, SystemTelemetry } from '../../types/hollo';
 import { ModelRouterView } from './ModelRouterView';
 import { VoicePersonaSettings } from '../VoicePersonaSettings';
@@ -8,6 +8,7 @@ import { DeviceSettings } from '../settings/DeviceSettings';
 import { BrainSettings } from '../settings/BrainSettings';
 import { ProfileSettings as ProfilePage } from '../settings/ProfileSettings';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
+import { CharacterSettings } from '../settings/CharacterSettings';
 import { PersonalitySettings } from '../settings/PersonalitySettings';
 import { PhoneSettings } from '../settings/PhoneSettings';
 import { PrivateSettings } from '../settings/PrivateSettings';
@@ -20,7 +21,7 @@ import { BAR_MAX, BAR_MIN, barItems, type BarCounts } from '../companion/tabBar'
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
-export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
+export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'character' | 'navigation' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
 
 interface SettingsViewProps {
   state: HolloAppState;
@@ -45,7 +46,8 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'personality', label: 'Personality', icon: SlidersHorizontal, title: 'Personality', description: 'How {assistant} talks to you: style, humor, reply length and what it calls you.' },
   { id: 'models', label: 'AI models', icon: Brain, title: 'AI models', description: 'Local models (LM Studio, Ollama) and cloud providers — keys and command-line tools.' },
   { id: 'routing', label: 'Routing', icon: Route, title: 'Routing', description: 'Which model handles which kind of request, with privacy rules and fallbacks.' },
-  { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'The look of Hollo, your companion, and the finer details of type and layout.' },
+  { id: 'character', label: 'Character', icon: Smile, title: 'Character', description: 'Pick {assistant}’s character, dress it, or make your own.' },
+  { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'Light and dark, colours, and the finer details of type and layout.' },
   { id: 'navigation', label: 'Navigation', icon: PanelLeft, title: 'Navigation', description: 'Choose shortcuts for the sidebar and phone tabs.' },
   { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'The plugins you have: turn them on or off, pick their icons, or remove them. Get more on the Plugins page.' },
   { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
@@ -129,7 +131,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'private' && <PrivateSettings state={state} onOpenChat={onNavigate ? () => onNavigate('conversations') : undefined} />}
           {tab === 'models' && <ModelsSettings state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} />}
           {tab === 'navigation' && <NavigationSettings state={state} />}
-          {tab === 'appearance' && <AppearanceSettings state={state} />}
+          {tab === 'appearance' && <AppearanceSettings state={state} onOpenCharacter={() => setTab('character')} />}
+          {tab === 'character' && <CharacterSettings state={state} />}
           {tab === 'updates' && <UpdateSettings />}
           {tab === 'plugins' && <PluginSettings state={state} onNavigate={onNavigate} only="installed" phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}
         </div>

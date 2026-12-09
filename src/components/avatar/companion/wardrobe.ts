@@ -1,0 +1,242 @@
+/**
+ * Clothes for the companion: the shirts and caps that come with Hollo, the ones you made (loaded from
+ * <app home>/characters/wardrobe via the bridge), and the painter that prints their logos, words and
+ * numbers onto the cloth. The 3D figure (companion.ts) asks resolveWear() for an item by id.
+ */
+import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/characterData';
+
+export type { PrintLayer, WardrobeItem };
+
+/** Comes with Hollo: three shirts and a cap, with original logos only. */
+export const BUILTIN_WEAR: WardrobeItem[] = [
+  {
+    id: 'hollo-tee',
+    name: 'Hollo tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#f7f1e8',
+    print: [
+      { type: 'logo', value: 'mark:hollo', y: 0.07, size: 0.26, color: '#ec5a32' },
+      { type: 'text', value: 'Hollo.', y: -0.15, size: 0.1, font: 'serif' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'comets-jersey',
+    name: 'Comets jersey',
+    slot: 'shirt',
+    style: 'jersey',
+    color: '#25306b',
+    trim: '#f8b23c',
+    print: [
+      { type: 'text', value: 'COMETS', y: 0.04, size: 0.08, font: 'block', arc: 0.35, color: '#fff8ee', outline: '#f8b23c' },
+      { type: 'number', value: '24', y: -0.14, size: 0.22, font: 'block', color: '#f8b23c', outline: '#fff8ee' },
+    ],
+    back: [{ type: 'number', value: '24', y: 0, size: 0.34, font: 'block', color: '#f8b23c', outline: '#fff8ee' }],
+    source: 'builtin',
+  },
+  {
+    id: 'lantern-tee',
+    name: 'Lantern Club tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#2b2238',
+    print: [
+      { type: 'logo', value: 'mark:moon', y: 0.06, size: 0.24, color: '#ffb070' },
+      { type: 'logo', value: 'mark:star', x: 0.13, y: 0.15, size: 0.07, color: '#ffe0b0' },
+      { type: 'text', value: 'LANTERN CLUB', y: -0.15, size: 0.065, font: 'rounded', color: '#ffe0b0' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'hollo-cap',
+    name: 'Baseball cap',
+    slot: 'head',
+    style: 'baseball',
+    color: '#34507d',
+    print: [{ type: 'logo', value: 'mark:hollo', y: 0, size: 0.2, color: '#fff8ee' }],
+    source: 'builtin',
+  },
+];
+
+// ---------- your own items (from the bridge) ----------
+let userWear: WardrobeItem[] = [];
+let version = 0;
+const listeners = new Set<() => void>();
+
+export function setUserWear(items: WardrobeItem[]): void {
+  userWear = items.map((i) => ({ ...i, slot: i.style === 'baseball' ? ('head' as const) : ('shirt' as const), source: 'user' as const }));
+  version++;
+  for (const fn of listeners) fn();
+}
+export function userWearItems(): WardrobeItem[] {
+  return userWear;
+}
+/** Changes whenever your items change, so cached portraits and live figures redraw. */
+export function wearVersion(): number {
+  return version;
+}
+export function onWearChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** "hollo-tee" (comes with Hollo) or "w:<id>" (yours). */
+export function resolveWear(id: string | undefined): WardrobeItem | undefined {
+  if (!id || id === 'none') return undefined;
+  if (id.startsWith('w:')) return userWear.find((i) => i.id === id.slice(2));
+  return BUILTIN_WEAR.find((i) => i.id === id);
+}
+
+// ---------- symbols ----------
+const sunRays = Array.from({ length: 8 }, (_, i) => {
+  const a = (i / 8) * Math.PI * 2;
+  const p = (r: number, da: number) => `${(24 + Math.cos(a + da) * r).toFixed(2)} ${(24 + Math.sin(a + da) * r).toFixed(2)}`;
+  return `M${p(15, -0.17)}L${p(22, 0)}L${p(15, 0.17)}Z`;
+}).join(' ');
+
+/** Built-in symbols, drawn in a 48×48 box. */
+export const MARK_PATHS: Record<string, string> = {
+  comet: 'M33 7a8 8 0 1 1 -0.01 0Z M27 13L5 31L8 34L30 18Z M30 21L13 42L16 44L34 24Z M36 25L26 44L29 45L39 26Z',
+  moon: 'M30 6A18 18 0 1 0 42 34A14 14 0 1 1 30 6Z',
+  star: 'M24 4C24 17 31 24 44 24C31 24 24 31 24 44C24 31 17 24 4 24C17 24 24 17 24 4Z',
+  heart: 'M24 42L8 26A9 9 0 0 1 24 12A9 9 0 0 1 40 26Z',
+  bolt: 'M27 4L10 27H22L19 44L38 19H26L29 4Z',
+  paw: 'M24 24c-7 0-12 7-12 12c0 4 4 6 8 5c2-1 6-1 8 0c4 1 8-1 8-5c0-5-5-12-12-12Z M10 17a4 5 0 1 0 0.01 0Z M19 9a4 5 0 1 0 0.01 0Z M29 9a4 5 0 1 0 0.01 0Z M38 17a4 5 0 1 0 0.01 0Z',
+  leaf: 'M8 40C8 18 22 8 42 6C40 26 30 40 8 40Z',
+  sun: `M24 14a10 10 0 1 1 -0.01 0Z ${sunRays}`,
+  wave: 'M4 28C10 20 16 20 22 28C28 36 34 36 44 24V40H4Z',
+  crown: 'M6 36L10 14L18 24L24 10L30 24L38 14L42 36Z',
+  note: 'M18 8V32A6 6 0 1 0 22 37V16L38 12V28A6 6 0 1 0 42 33V4Z',
+};
+// Hollo's mark ("Threshold"): the doorway is a line, the star inside is filled (as HolloMark.tsx)
+const HOLLO_DOOR = 'M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8';
+const HOLLO_STAR = 'M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z';
+
+// ---------- printing ----------
+const FONTS: Record<string, string> = {
+  block: "900 {px}px 'Arial Black', 'Arial Rounded MT Bold', Impact, 'Segoe UI Black', sans-serif",
+  serif: "700 {px}px 'Fraunces Variable', 'Fraunces', Georgia, serif",
+  rounded: "700 {px}px 'Rubik Variable', 'Rubik', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif",
+  script: "italic 400 {px}px 'Instrument Serif', 'Snell Roundhand', 'Segoe Script', cursive",
+};
+
+const lum = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+/** Dark ink on a light cloth, light ink on a dark one. */
+export const inkFor = (cloth: string) => (lum(cloth) > 0.36 ? '#2a1a14' : '#fff8ee');
+
+const images = new Map<string, HTMLImageElement>();
+
+/**
+ * Print layers onto a cloth canvas. (cx, cy) is the middle of the print area in pixels, and sx/sy
+ * are pixels per body unit across and up (the cloth is wrapped round a curved body, so they differ).
+ * onLater is called when something that loads later (a font, a picture) is ready to be drawn again.
+ */
+export function paintPrint(
+  ctx: CanvasRenderingContext2D,
+  layers: PrintLayer[] | undefined,
+  at: { cx: number; cy: number; sx: number; sy: number; cloth: string },
+  onLater?: () => void,
+): void {
+  if (!layers?.length) return;
+  const ink = inkFor(at.cloth);
+  const K = 100; // draw at 100× and scale down, so small sizes stay crisp
+  for (const l of layers) {
+    const size = l.size ?? (l.type === 'number' ? 0.3 : l.type === 'logo' ? 0.22 : 0.1);
+    const color = l.color || ink;
+    ctx.save();
+    ctx.translate(at.cx + (l.x || 0) * at.sx, at.cy - (l.y || 0) * at.sy);
+    ctx.scale(at.sx / K, at.sy / K);
+    if (l.rotate) ctx.rotate((l.rotate * Math.PI) / 180);
+    const h = size * K;
+    if (l.type === 'logo') {
+      const v = l.value;
+      if (v.startsWith('emoji:')) {
+        ctx.font = `${h}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(v.slice(6), 0, h * 0.06);
+      } else if (v.startsWith('image:')) {
+        const src = v.slice(6);
+        let img = images.get(src);
+        if (!img) {
+          img = new Image();
+          img.onload = () => onLater?.();
+          img.src = src;
+          images.set(src, img);
+        }
+        if (img.complete && img.naturalWidth) {
+          const w = (h * img.naturalWidth) / img.naturalHeight;
+          ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        }
+      } else {
+        ctx.scale(h / 48, h / 48);
+        ctx.translate(-24, -24);
+        ctx.fillStyle = ctx.strokeStyle = color;
+        if (v === 'mark:hollo') {
+          ctx.lineWidth = 3.6;
+          ctx.lineCap = ctx.lineJoin = 'round';
+          ctx.stroke(new Path2D(HOLLO_DOOR));
+          ctx.fill(new Path2D(HOLLO_STAR));
+        } else {
+          const d = v.startsWith('path:') ? v.slice(5) : MARK_PATHS[v.slice(5)];
+          if (d) {
+            try {
+              ctx.fill(new Path2D(d), 'nonzero');
+            } catch {
+              /* a path the browser can't read draws nothing */
+            }
+          }
+        }
+      }
+    } else {
+      const font = l.font || (l.type === 'number' ? 'block' : 'rounded');
+      // the cap height of these faces is ~0.72 of the font size
+      const px = h / 0.72;
+      ctx.font = FONTS[font].replace('{px}', px.toFixed(1));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      const draw = (s: string, x: number, y: number) => {
+        if (l.outline) {
+          ctx.strokeStyle = l.outline;
+          ctx.lineWidth = px * 0.16;
+          ctx.strokeText(s, x, y);
+        }
+        ctx.fillStyle = color;
+        ctx.fillText(s, x, y);
+      };
+      if (l.arc && l.type === 'text' && l.value.length > 1) {
+        // an arch: letters along a circle whose bend grows with arc
+        const total = ctx.measureText(l.value).width * 1.04;
+        const R = total / (l.arc * 1.6);
+        const chars = [...l.value];
+        let a = -total / R / 2;
+        for (const ch of chars) {
+          const w = ctx.measureText(ch).width * 1.04;
+          const mid = a + w / R / 2;
+          ctx.save();
+          ctx.translate(Math.sin(mid) * R, R - Math.cos(mid) * R);
+          ctx.rotate(mid);
+          draw(ch, 0, 0);
+          ctx.restore();
+          a += w / R;
+        }
+      } else {
+        draw(l.value, 0, 0);
+      }
+      if (typeof document !== 'undefined' && document.fonts && onLater && font !== 'block') {
+        const spec = ctx.font;
+        if (!document.fonts.check(spec)) document.fonts.load(spec).then(() => onLater()).catch(() => undefined);
+      }
+    }
+    ctx.restore();
+  }
+}

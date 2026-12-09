@@ -3,8 +3,10 @@
  * (appearance.companion) and shared by the renderer and the settings picker.
  */
 import type { CompanionLook } from '../../../types/hollo';
+import { BUILTIN_WEAR, resolveWear } from './wardrobe';
 
-export const COMPANION_PRESETS: Record<string, Required<Omit<CompanionLook, 'preset'>>> = {
+type BaseLook = Required<Omit<CompanionLook, 'preset' | 'shirt' | 'shirtColor' | 'headColor'>>;
+export const COMPANION_PRESETS: Record<string, BaseLook> = {
   Hollo: { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' },
   Pixel: { shape: 'bean', color: '#5b8ec9', ears: 'cat', material: 'plush', markings: 'stripes', iris: 'amber', head: 'headphones', face: 'none', neck: 'none' },
   Moss: { shape: 'drop', color: '#5f9a68', ears: 'none', material: 'clay', markings: 'spots', iris: 'brown', head: 'crown', face: 'none', neck: 'none' },
@@ -72,6 +74,7 @@ export const COMPANION_OPTIONS = {
     ['bow', 'Bow'],
     ['headphones', 'Headphones'],
     ['crown', 'Crown'],
+    ['baseball', 'Baseball cap'],
   ],
   face: [
     ['none', 'Nothing'],
@@ -87,7 +90,22 @@ export const COMPANION_OPTIONS = {
     ['bandana', 'Bandana'],
     ['cape', 'Cape'],
   ],
-} as const satisfies Record<keyof Omit<CompanionLook, 'preset'>, ReadonlyArray<readonly [string, string]>>;
+  shirt: [['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const)],
+} as const satisfies Record<keyof Omit<CompanionLook, 'preset' | 'shirtColor' | 'headColor'>, ReadonlyArray<readonly [string, string]>>;
+
+/** Colours for shirts and caps */
+export const CLOTH_COLORS: ReadonlyArray<readonly [string, string]> = [
+  ['#f7f1e8', 'Cream'],
+  ['#2a2530', 'Black'],
+  ['#25306b', 'Navy'],
+  ['#34507d', 'Denim'],
+  ['#ec5a32', 'Coral'],
+  ['#f8b23c', 'Sunflower'],
+  ['#5f9a68', 'Forest'],
+  ['#7e67b5', 'Plum'],
+  ['#c25c78', 'Berry'],
+  ['#9ccbe8', 'Sky'],
+];
 
 export const IRIS_SWATCH: Record<string, string> = { ink: '#4a3026', brown: '#8a5a3c', blue: '#3f7fc4', green: '#4f9a6a', amber: '#d69032' };
 
@@ -101,7 +119,13 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
   for (const key of Object.keys(COMPANION_OPTIONS) as Array<keyof typeof COMPANION_OPTIONS>) {
     const v = input?.[key];
     if (typeof v !== 'string') continue;
-    if (key === 'color' ? /^#[0-9a-f]{6}$/i.test(v) : COMPANION_OPTIONS[key].some(([id]) => id === v)) out[key] = v;
+    // your own shirts and caps ("w:<id>") are kept even before they have loaded
+    const yours = (key === 'shirt' || key === 'head') && /^w:[a-z0-9][a-z0-9-]{1,40}$/.test(v);
+    if (yours || (key === 'color' ? /^#[0-9a-f]{6}$/i.test(v) : (COMPANION_OPTIONS[key] as ReadonlyArray<readonly [string, string]>).some(([id]) => id === v))) out[key] = v;
+  }
+  for (const key of ['shirtColor', 'headColor'] as const) {
+    const v = input?.[key];
+    if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[key] = v;
   }
   // presets were recoloured to match the concept art: a look still on a preset's old colour follows it
   const legacy = out.preset ? LEGACY_PRESET_COLORS[out.preset] : undefined;
@@ -113,4 +137,10 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
 /** The preset this look matches exactly, if any. */
 export function matchingPreset(look: CompanionLook): string | undefined {
   return Object.entries(COMPANION_PRESETS).find(([, p]) => (Object.keys(p) as Array<keyof typeof p>).every((k) => p[k] === look[k]))?.[0];
+}
+
+/** What a look is wearing that can be coloured: the shirt and/or the cap */
+export function wornItems(look: CompanionLook) {
+  const head = look.head === 'baseball' ? resolveWear('hollo-cap') : look.head?.startsWith('w:') ? resolveWear(look.head) : undefined;
+  return { shirt: resolveWear(look.shirt), cap: head };
 }
