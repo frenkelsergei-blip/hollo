@@ -1,4 +1,5 @@
 import { clipboard, Notification, shell } from 'electron';
+import { findContactsInDb, isDenied } from '../../engine/contactsDb';
 import { holloNotification } from '../../notify';
 import { deliver } from '../../engine/deliver';
 import os from 'os';
@@ -669,6 +670,13 @@ const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<C
   async find_contact(params) {
     const name = String(params.name || '').trim().slice(0, 80);
     if (!name) return { ok: false, summary: 'Whose details should I look up?' };
+    // First the address book files (fast, no prompt; needs Full Disk Access), then the Contacts app
+    try {
+      const people = findContactsInDb(name, 5);
+      if (people) return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
+    } catch (err) {
+      if (!isDenied(err)) console.warn('[contacts] address book read failed, asking the Contacts app:', (err as Error).message);
+    }
     try {
       const people = parseScriptJson<{ name: string }>(await jxa(contactsScript(name, 5)));
       return { ok: true, summary: people.length ? `Found ${people.map((p) => p.name).join(', ')}` : `No contact named “${name}”`, data: people };
