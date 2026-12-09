@@ -187,3 +187,15 @@
 }
 
 .usg-card__head .usg-muted, .usg-card__head .usg-link { white-space: nowrap; }
+
+/* Usage → Actions: what Hollo did, by day */
+.usg-acts + .usg-acts { margin-top: 14px; }
+.usg-acts__day { font-size: 12px; font-weight: 600; letter-spacing: .02em; opacity: .7; margin: 0 0 6px; }
+.usg-acts ul { list-style: none; margin: 0; padding: 0; }
+.usg-acts__row { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent); font-size: 13.5px; }
+.usg-acts__row:first-child { border-top: 0; }
+.usg-acts__row time { flex: none; min-width: 64px; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .6; }
+.usg-acts__what { flex: 1; min-width: 0; }
+.usg-acts__row[data-failed] .usg-acts__what { opacity: .65; }
+.usg-acts__tag { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, #d0453a 14%, transparent); color: #c0392b; }
+.usg-acts__tag--del { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; opacity: .75; }

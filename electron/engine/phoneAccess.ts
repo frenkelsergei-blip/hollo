@@ -24,7 +24,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // Brain: read it, and your own notes
   'brainPage', 'brainGraph', 'brainPortrait', 'brainTend', 'brainSync', 'brainSaveFacts', 'updateMemory', 'addMemory', 'togglePinMemory', 'deleteMemory',
   // Usage: the report and its CSV (read-only)
-  'usageReport', 'usageCsv',
+  'usageReport', 'usageCsv', 'actionLog',
   // Meetings: read the notes, and send a recording from the phone (it is transcribed on the computer)
   'meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish', 'onMeetingsChanged',
   // English practice
@@ -35,7 +35,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'executeConnector',
   // Plugins: open their screens (GET actions and their own small store only), and make and install
   // one from the phone; the build runs on the computer and you review it before installing
-  'pluginScreen', 'runPluginAction', 'pluginStorage', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
+  'pluginScreen', 'runPluginAction', 'pluginStorage', 'pluginCapability', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
   // Turning an automation on or off (making, changing or running one is Mac-only)
   'toggleAutomation',
   // Event subscriptions
@@ -49,7 +49,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
  * own screen.
  */
 export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
-  'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain',
+  'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain', 'updateCapabilities',
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',
   'updateRoutingPolicy', 'updateRoutingRule', 'startLmStudio',

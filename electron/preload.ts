@@ -43,6 +43,7 @@ const holloApi = {
   runPluginAction: (id: string, action: string, params?: Record<string, unknown>) => ipcRenderer.invoke('orion:runPluginAction', id, action, params),
   pluginStorage: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginStorage', id, request),
   pluginRecords: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginRecords', id, request),
+  pluginCapability: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginCapability', id, request),
   listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
   extensionBundles: () => ipcRenderer.invoke('orion:extensionBundles'),
   localExtensions: () => ipcRenderer.invoke('orion:localExtensions'),
@@ -72,6 +73,7 @@ const holloApi = {
   updateProfile: (patch: Partial<UserProfile>) => ipcRenderer.invoke('orion:updateProfile', patch),
   macInfo: () => ipcRenderer.invoke('orion:macInfo'),
   updateAppearance: (patch: Partial<AppearanceSettings>) => ipcRenderer.invoke('orion:updateAppearance', patch),
+  updateCapabilities: (next: unknown) => ipcRenderer.invoke('orion:updateCapabilities', next),
   updateBrain: (patch: Partial<BrainSettings>) => ipcRenderer.invoke('orion:updateBrain', patch),
   morningBrief: (opts?: { onlyIfDue?: boolean; force?: boolean }) => ipcRenderer.invoke('orion:morningBrief', opts),
   markBriefSpoken: () => ipcRenderer.invoke('orion:markBriefSpoken'),
@@ -204,6 +206,7 @@ const holloApi = {
   invokeExtension: (name: string, ...args: unknown[]) => ipcRenderer.invoke(`orion:ext:${name}`, ...args),
 
   // Usage screen (electron/engine/usageLog.ts)
+  actionLog: (opts: { from?: number; to?: number }) => ipcRenderer.invoke('orion:actionLog', opts),
   usageReport: (opts: { range: string; offset?: number; weekStart?: number; locale?: string }) => ipcRenderer.invoke('orion:usage:report', opts),
   usageCsv: () => ipcRenderer.invoke('orion:usage:csv'),
   // Meetings plugin (electron/engine/meetings.ts)

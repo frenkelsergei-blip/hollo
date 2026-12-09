@@ -9,6 +9,7 @@
  */
 import { BUILTIN_PLUGINS, manifestProblem, type PluginManifest } from './plugins';
 import { closestPluginIcon } from './pluginIcons';
+import { PLUGIN_CAPABILITIES, type PluginCapability } from './pluginCapabilities';
 import { parseDataSpec, type PluginData } from './pluginRecords';
 import { parseSpaceViews, SPACE_TEMPLATES, type SpaceView } from './spaceScreen';
 
@@ -45,6 +46,8 @@ export interface UserPlugin extends PluginManifest {
   screen?: PluginScreenSpec;
   /** Its own records (a Space): collections of entries the chat and its screen read and write */
   data?: PluginData;
+  /** What its screen may ask beyond reading: notifications, reminders (engine/pluginCapabilities.ts) */
+  capabilities?: PluginCapability[];
   /** Parts of the manifest that were left out, in words */
   ignored?: string[];
 }
@@ -220,6 +223,16 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
     }
   }
 
+  let capabilities: PluginCapability[] | undefined;
+  if (raw.capabilities !== undefined) {
+    if (!Array.isArray(raw.capabilities)) return fail('capabilities must be a list, like ["notify", "remind"]');
+    const known = raw.capabilities.filter((c): c is PluginCapability => PLUGIN_CAPABILITIES.includes(c as PluginCapability));
+    const unknown = raw.capabilities.filter((c) => !PLUGIN_CAPABILITIES.includes(c as PluginCapability)).map((c) => String(c).slice(0, 20));
+    if (unknown.length) ignored.push(`capabilities ${unknown.map((c) => `"${c}"`).join(', ')} (Hollo offers ${PLUGIN_CAPABILITIES.map((c) => `"${c}"`).join(' and ')})`);
+    if (known.length && !screen) ignored.push('capabilities (they are for a screen, and this plugin has none)');
+    else if (known.length) capabilities = [...new Set(known)];
+  }
+
   if (!http && !discoverTopics?.length && !screen && !data) return fail('The plugin adds nothing: give it "discoverTopics", "http" actions, "data" or a "screen"');
 
   return {
@@ -240,6 +253,7 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       file,
       http,
       data,
+      capabilities,
       ignored: ignored.length ? ignored : undefined,
     },
   };

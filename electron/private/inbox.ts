@@ -20,6 +20,7 @@ import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
 import { fitBatch } from '../engine/inboxBatch';
 import { isRelevant } from '../engine/relevance';
 import { eventDay } from '../engine/eventDates';
+import { repliedAfter } from '../engine/reminders';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -495,6 +496,16 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
 }
 
 /** Run a scan now (one at a time). */
+/** Did this chat write after `since`? null when it can't be read now (app closed, access, error). */
+export async function chatRepliedSince(chatId: string, since: number): Promise<boolean | null> {
+  try {
+    const msgs = await readMessages(chatId, { sinceMs: since, limit: 40, fromSince: true });
+    return repliedAfter(msgs, since);
+  } catch {
+    return null;
+  }
+}
+
 export function scanPrivateInbox(opts: { notify?: boolean } = {}): Promise<void> {
   if (scanning) return scanning;
   scanning = scanInner({ notify: opts.notify !== false })

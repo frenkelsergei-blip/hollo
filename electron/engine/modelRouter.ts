@@ -1,3 +1,4 @@
+import { limits as deadlineLimits, withDeadline } from './deadline';
 import {
   ModelConfig,
   HolloAppState,
@@ -403,7 +404,15 @@ export async function routeAndExecute(
     feature: currentUsageTag().feature ?? (options?.voiceMode ? 'voice' : undefined),
   };
   let tried = 0;
+  const { attemptMs, answerMs } = deadlineLimits();
+  const routeStarted = Date.now();
+  let outOfTime = false;
   for (const modelId of chain) {
+    // All the fallbacks together get a limit too: a local-only answer once waited 15+ minutes
+    if (Date.now() - routeStarted > answerMs) {
+      outOfTime = true;
+      break;
+    }
     let model = byId.get(modelId);
     if (!model && modelId.includes(':')) {
       const idx = modelId.indexOf(':');
@@ -425,15 +434,21 @@ export async function routeAndExecute(
       if (model.provider === 'ollama' && (requiresLocal || state.modelRoutingMode === 'local_only') && !allowedOllamaModels?.length) {
         throw new Error('No installed local Ollama model was found');
       }
-      const result = await withUsage({ ...usageTag, step: tried > 0 ? 'fallback' : 'main' }, () => invokeModel(
+      // A try that runs out of time is left behind: its late words must not reach the chat
+      let gaveUp = false;
+      const onDelta = options?.onDelta ? (d: string) => { if (!gaveUp) options.onDelta!(d); } : undefined;
+      const result = await withDeadline(withUsage({ ...usageTag, step: tried > 0 ? 'fallback' : 'main' }, () => invokeModel(
         model,
         messages,
         state.credentials,
         allowedOllamaModels,
         decision.reasoningEffort || 'medium',
-        options?.onDelta,
+        onDelta,
         options,
-      ));
+      )), Math.max(5_000, Math.min(attemptMs, answerMs - (Date.now() - routeStarted))), model.modelName || model.id).catch((err) => {
+        gaveUp = true;
+        throw err;
+      });
       if (result.text) {
         recentFailures.delete(model.id);
         noteProviderResult(model.provider);
@@ -534,6 +549,18 @@ export async function routeAndExecute(
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  if (outOfTime || fallbacksAttempted.some((f) => /took too long|stopped answering/.test(f.error)) && !fallbacksAttempted.some((f) => !/took too long|stopped answering/.test(f.error))) {
+    const he = /[\u05D0-\u05EA]/.test(prompt);
+    const local = requiresLocal || state.modelRoutingMode === 'local_only';
+    return {
+      text: he
+        ? `המודל${local ? ' המקומי' : ''} לא ענה בזמן, אז עצרתי. ${local ? 'אולי LM Studio או Ollama עסוקים בטעינת מודל. ' : ''}נסה שוב בעוד רגע.`
+        : `The ${local ? 'local ' : ''}model didn't answer in time, so I stopped. ${local ? 'LM Studio or Ollama may be busy loading a model. ' : ''}Try again in a moment.`,
+      routing: { ...decision, selectedModel: null, fallbacksAttempted },
+      usedOfflineFallback: true,
+    };
   }
 
   if (state.modelRoutingMode !== 'auto' || requiresLocal) {
