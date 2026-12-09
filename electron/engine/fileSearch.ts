@@ -267,7 +267,14 @@ export function checkUserFile(p: unknown, home = os.homedir()): { ok: true; path
   } catch {
     return { ok: false, error: 'That file is not there anymore.' };
   }
-  const rel = path.relative(home, real);
+  // Compare real paths on both sides (macOS: /var is /private/var; a home behind a link)
+  let realHome = home;
+  try {
+    realHome = fs.realpathSync(home);
+  } catch {
+    /* keep it */
+  }
+  const rel = path.relative(realHome, real);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, error: 'Only files in your home folder.' };
   const segs = rel.split(/[\\/]/);
   if (segs.some((s) => s.startsWith('.') || PRIVATE_DIRS.includes(s))) return { ok: false, error: 'That file is in a private or app folder.' };
