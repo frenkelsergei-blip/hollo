@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { findContactsInDb } = require('../dist-electron/engine/contactsDb');
+const { findContactsInDb, nameVariants } = require('../dist-electron/engine/contactsDb');
 const { hostAppName } = require('../dist-electron/hostApp');
 
 /** A tiny address book with Apple's table layout. */
@@ -29,6 +29,8 @@ makeBook(path.join(root, 'Sources', 'ICLOUD', 'AddressBook-v22.abcddb'), [
   { first: 'Dana', last: 'Levi', nick: 'Dad', emails: ['dana@example.com'], phones: ['+972 50 000 0000'], bday: 0 },
   { first: 'אבא', emails: ['abba@example.com'] },
   { first: 'Dani', last: 'Cohen' },
+  { first: 'Marco', last: 'Daddario' },
+  { first: 'אמא', phones: ['+972 52 000 0000'] },
 ]);
 // the same person synced twice shows once
 makeBook(path.join(root, 'Sources', 'GOOGLE', 'AddressBook-v22.abcddb'), [{ first: 'Dana', last: 'Levi', emails: ['dana@example.com'], phones: ['+972 50 000 0000'] }]);
@@ -58,4 +60,29 @@ test('app name for privacy lists: Hollo when built, Electron from source', () =>
   assert.equal(hostAppName('/Applications/Hollo.app/Contents/MacOS/Hollo'), 'Hollo');
   assert.equal(hostAppName('/x/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), 'Electron');
   assert.equal(hostAppName('C:\\Program Files\\Hollo\\Hollo.exe'), 'Hollo');
+});
+
+test('family words find the card saved in the other language', () => {
+  assert.deepEqual(findContactsInDb('Mom', 5, root).map((p) => p.name), ['אמא']);
+  assert.deepEqual(findContactsInDb('my mother', 5, root).map((p) => p.name), ['אמא']);
+  // "Dad" is Dana's nickname: found by name, family words not needed
+  assert.deepEqual(findContactsInDb('Dad', 5, root).map((p) => p.name), ['Dana Levi']);
+  // a family word never matches inside another name
+  assert.ok(!findContactsInDb('father', 5, root).some((p) => p.name.includes('Daddario')));
+  assert.deepEqual(findContactsInDb('father', 5, root).map((p) => p.name), ['Dana Levi', 'אבא']);
+  assert.deepEqual(findContactsInDb('אבא', 5, root).map((p) => p.name), ['אבא']);
+  assert.deepEqual(findContactsInDb('Dani', 5, root).map((p) => p.name), ['Dani Cohen']);
+});
+
+test('name variants', () => {
+  assert.ok(nameVariants('Dad').includes('אבא'));
+  assert.ok(nameVariants('האבא').includes('dad'));
+  assert.equal(nameVariants('Dani')[0], 'Dani');
+  assert.equal(nameVariants('Dani').length, 1);
+});
+
+test('"Dad" finds אבא even when another name contains "dad"', () => {
+  const r2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test2-'));
+  makeBook(path.join(r2, 'AddressBook-v22.abcddb'), [{ first: 'Marco', last: 'Daddario' }, { first: 'אבא', emails: ['abba@example.org'] }]);
+  assert.deepEqual(findContactsInDb('Dad', 5, r2).map((p) => p.name), ['אבא']);
 });
