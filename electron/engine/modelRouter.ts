@@ -586,7 +586,7 @@ export async function routeAndExecute(
     '',
     '**Quick setup to unlock live AI replies:**',
     '- **Local (Free & Private):** Start `ollama serve` (e.g. `ollama pull qwen2.5-coder` or `gemma4`) or launch LM Studio.',
-    '- **Cloud / Gateway / CLI:** Add an OpenRouter, Anthropic, OpenAI, or Gemini API key in **System -> Models & Keys**, or verify your local `claude` CLI.',
+    '- **Cloud / Gateway / CLI:** Add an OpenRouter (free models available), Anthropic, OpenAI or Gemini key in **Settings → AI models**, or sign in to the `claude` CLI.',
     '',
     options?.extraSystemContext
       ? `**Live Ecosystem Context Collected:**\n${options.extraSystemContext}`

@@ -75,10 +75,80 @@ const POLICIES: Array<{ id: RoutingPolicy | 'cloud_only'; title: string; detail:
 ];
 
 type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'connect' | 'features' | 'models' | 'voice' | 'wake';
-const ALL_STEPS: StepKey[] = ['welcome', 'you', 'name', 'character', 'apps', 'connect', 'features', 'models', 'voice', 'wake'];
-// "Hey <name>" listens with this computer's microphone: not a step on the phone
+/**
+ * Five steps, about two minutes: who you are (and my name), a model that is checked to really answer,
+ * what I may read, and a voice. The character, connections, plugins and "Hey Hollo" come later, from
+ * Settings and from suggestions in chat, once the basics work. (Their screens stay here for reuse.)
+ */
+const STEPS: StepKey[] = ['welcome', 'you', 'models', 'apps', 'voice'];
 const IS_REMOTE = typeof window !== 'undefined' && Boolean((window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
-const STEPS: StepKey[] = IS_REMOTE ? ALL_STEPS.filter((s) => s !== 'wake') : ALL_STEPS;
+
+/** Cloud keys you can paste here; OpenRouter first, since it has free models */
+const KEY_PROVIDERS = [
+  { field: 'openrouterApiKey', label: 'OpenRouter (free models available)', placeholder: 'sk-or-v1-…', url: 'https://openrouter.ai/keys' },
+  { field: 'anthropicApiKey', label: 'Anthropic (Claude)', placeholder: 'sk-ant-…', url: 'https://console.anthropic.com/settings/keys' },
+  { field: 'openaiApiKey', label: 'OpenAI', placeholder: 'sk-…', url: 'https://platform.openai.com/api-keys' },
+  { field: 'geminiApiKey', label: 'Google Gemini', placeholder: 'AIza…', url: 'https://aistudio.google.com/apikey' },
+] as const;
+type KeyField = (typeof KEY_PROVIDERS)[number]['field'];
+
+/**
+ * Connect a model and check it with a real question. Hollo is no use until something answers, so this
+ * step says plainly whether it works, and how to fix it if not.
+ */
+const ModelCheck: React.FC<{ self: string; onWorks: (ok: boolean) => void }> = ({ self, onWorks }) => {
+  const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
+  const [field, setField] = useState<KeyField>('openrouterApiKey');
+  const [key, setKey] = useState('');
+  const [phase, setPhase] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle');
+  const [result, setResult] = useState('');
+  const provider = KEY_PROVIDERS.find((p) => p.field === field)!;
+  const test = async () => {
+    if (!bridge) return;
+    setPhase('testing');
+    setResult('');
+    try {
+      if (key.trim()) {
+        await bridge.updateCredentials({ [field]: key.trim() });
+        await bridge.getProviderHealth?.(true).catch(() => undefined);
+      }
+      const res = await bridge.personaPreview('Say hello in one short sentence.');
+      const works = Boolean(res?.model) && res.model !== 'No model available' && Boolean(res.text?.trim()) && !/no (local|cloud) model is available|no local llm daemon|didn.t answer in time/i.test(res.text);
+      setPhase(works ? 'ok' : 'fail');
+      setResult(works ? `${res.model}: “${res.text.trim().slice(0, 140)}”` : (res?.text || '').replace(/\*\*/g, '').split('\n').find((l) => l.trim()) || 'No model answered.');
+      onWorks(works);
+    } catch (err) {
+      setPhase('fail');
+      setResult(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : 'No model answered.');
+      onWorks(false);
+    }
+  };
+  return (
+    <div className="ob-form ob-modelcheck">
+      <label className="ob-field">
+        <span>Cloud provider (skip if Ollama or LM Studio runs here)</span>
+        <select className="ob-select" value={field} onChange={(e) => setField(e.target.value as KeyField)} aria-label="Model provider">
+          {KEY_PROVIDERS.map((p) => (
+            <option key={p.field} value={p.field}>{p.label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="ob-field">
+        <span>
+          Key · <a href={provider.url} target="_blank" rel="noreferrer">get one</a>
+        </span>
+        <input type="password" dir="ltr" value={key} onChange={(e) => setKey(e.target.value)} placeholder={provider.placeholder} autoComplete="off" spellCheck={false} />
+      </label>
+      <div className="ob-field ob-field--wide">
+        <button type="button" className="ob-btn ob-btn--ghost" onClick={() => void test()} disabled={phase === 'testing'}>
+          {phase === 'testing' ? 'Asking…' : key.trim() ? 'Save and test' : `Test that ${self} can answer`}
+        </button>
+        {phase === 'ok' && <p className="ob-note ob-note--ok" role="status"><Check size={13} strokeWidth={2.4} /> It works. {result}</p>}
+        {phase === 'fail' && <p className="ob-note ob-note--warn" role="alert">Not yet: {result}</p>}
+      </div>
+    </div>
+  );
+};
 
 const Toggle: React.FC<{ on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }> = ({ on, label, onChange, disabled }) => (
   <button type="button" className="ob-switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
@@ -286,6 +356,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
   const [step, setStep] = useState(0);
   const [connectPicked, setConnectPicked] = useState(0);
+  const [modelWorks, setModelWorks] = useState<boolean | null>(null);
   const key = STEPS[step];
   const last = step === STEPS.length - 1;
 
@@ -419,13 +490,13 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
 
   const COPY: Record<StepKey, [string, string, string]> = {
     welcome: ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
-    you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you and where you live — I use it for greetings, weather and anything “near me”.'],
+    you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you, what to call me, and where you live (for greetings, weather and anything “near me”). Say “Hey” and my name to wake me later.'],
     name: ['Name your companion', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
     apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
     connect: ['Connections', 'What do you use?', `Tap the services you use, and ${self} can answer about them and act on them in chat. Nothing here is required; add more any time in Connections.`],
     features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
-    models: ['Choose how I think', 'Private, or powerful?', 'Models on this computer keep everything private; cloud models help with the hard questions.'],
+    models: ['Connect a model', 'Let’s make sure I can answer.', 'Models on this computer keep everything private; cloud models help with the hard questions. Connect at least one and test it.'],
     voice: ['Find your voice', `Say hello to ${self}.`, 'Choose a language and a voice, then try a short preview.'],
     wake: ['Hands-free', `Just say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`, `Start talking to ${self} without a click. Try it now: turn it on and say the phrase.`],
   };
@@ -449,6 +520,10 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         <label className="ob-field">
           <span>Your name</span>
           <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="What should I call you?" dir="auto" autoComplete="given-name" autoFocus />
+        </label>
+        <label className="ob-field">
+          <span>And what should you call me?</span>
+          <input value={assistantName} maxLength={24} onChange={(e) => setAssistantName(e.target.value)} placeholder="Hollo" dir="auto" aria-label="Companion name" />
         </label>
         <label className="ob-field">
           <span>Your city</span>
@@ -542,6 +617,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   if (key === 'models')
     content = (
       <>
+        <ModelCheck self={self} onWorks={setModelWorks} />
+        <p className="ob-note">How should I choose between them?</p>
         <div className="ob-list" role="radiogroup" aria-label={`How ${self} picks a model`}>
           {policies.map((p) => {
             const mode = p.id === 'privacy_strict' ? 'local_only' : p.id === 'cloud_only' ? 'cloud_only' : 'auto';
@@ -564,7 +641,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           })}
         </div>
         <p className="ob-note">
-          {localCount} on this computer · {cloudCount} in the cloud. Choose models and keys in Settings → Models.
+          {localCount} on this computer · {cloudCount} in the cloud. More models and keys in Settings → AI models.
         </p>
       </>
     );
@@ -747,7 +824,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
                 </button>
               )}
               <button type="submit" className="ob-btn ob-btn--primary">
-                {last ? 'Open Hollo' : key === 'connect' && !connectPicked ? 'Skip this step' : 'Continue'}
+                {last ? 'Open Hollo' : key === 'connect' && !connectPicked ? 'Skip this step' : key === 'models' && modelWorks !== true ? 'Continue without testing' : 'Continue'}
                 <ArrowRight size={18} strokeWidth={2} />
               </button>
             </div>
