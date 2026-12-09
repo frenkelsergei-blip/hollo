@@ -1108,6 +1108,8 @@ export interface HolloAppState {
   home: HomeLayout;
   profile: UserProfile;
   appearance: AppearanceSettings;
+  /** Settings → Features and Permissions (electron/engine/capabilities.ts): absent = defaults */
+  capabilities?: import('./engine/capabilities').CapabilitySettings;
   brain: BrainSettings;
   remote: RemoteAccessSettings;
   privacy: PrivacySettings;

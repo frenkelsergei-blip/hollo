@@ -470,3 +470,22 @@ button.pw-chip, .pw .pw-examples button { display: inline-flex; padding: 6px 12p
 /* Settings → Updates: download progress */
 .upd-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); overflow: hidden; margin: 4px 0 10px; }
 .upd-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent, #c9774a); transition: width 0.3s ease; }
+
+/* ---------- Features & Permissions (CapabilitySettings.tsx) ---------- */
+.cmp-app .cap-row--never .s2-seg button[aria-pressed='true'], .cap-row--never .s2-seg button[aria-pressed='true'] {
+  background: light-dark(#f6ddd6, rgba(214, 96, 72, 0.28)) !important; color: light-dark(#8f3424, #ffc2b3) !important; }
+.cmp-app .cap-row--ask .s2-seg button[aria-pressed='true'], .cap-row--ask .s2-seg button[aria-pressed='true'] {
+  background: light-dark(#f7e8cc, rgba(226, 166, 72, 0.26)) !important; color: light-dark(#7a4d0c, #ffd99a) !important; }
+.cmp-app .cap-row--allow .s2-seg button[aria-pressed='true'], .cap-row--allow .s2-seg button[aria-pressed='true'] {
+  background: light-dark(#dcefe2, rgba(96, 186, 132, 0.24)) !important; color: light-dark(#1d6040, #a9ecc4) !important; }
+.cap-row--off .s2-copy strong, .cap-row--off .s2-copy span { opacity: 0.55; }
+.cap-state { font-size: 0.82rem; font-weight: 650; color: var(--muted, var(--text-secondary)); }
+.cap-preset-note { margin: 10px 2px 0; font-size: 0.84rem; color: var(--muted, var(--text-secondary)); }
+/* Narrow panel / phone: the choice goes under its line, full width, so it never wraps into two rows */
+@media (max-width: 560px) {
+  .cap-row .s2-row, .cap-feature .s2-row { flex-wrap: wrap; }
+  .cap-row .s2-end, .cap-feature .s2-end { flex: 1 0 100%; justify-content: flex-start; }
+}
+.orion-phone :is(.cap-row, .cap-feature) .s2-row { flex-wrap: wrap; }
+.orion-phone :is(.cap-row, .cap-feature) .s2-end { flex: 1 0 100%; justify-content: flex-start; }
+.orion-phone :is(.cap-row, .cap-feature) .s2-seg { flex-wrap: nowrap; }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { hiddenScreens } from '../electron/engine/capabilities';
 import { setBriefPlayer, todaysBrief } from './utils/brief';
 import { useHolloStore } from './hooks/useHolloStore';
 import { detectLang, primeVoiceAudio, useVoice } from './hooks/useVoice';
@@ -191,8 +192,8 @@ export const App: React.FC = () => {
     if (activeView.startsWith('plugin:') && !userScreens.some((p) => p.active && p.screenView === activeView) && userScreens.length) setActiveView('home');
   }, [activeView, userScreens]);
   const hiddenNavigation = useMemo(
-    () => [...(state?.appearance.hiddenNavigation || []), ...(pluginHidden as NavView[])],
-    [state?.appearance.hiddenNavigation, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
+    () => [...(hiddenScreens(state?.capabilities, state?.appearance.hiddenNavigation || []) as NavView[]), ...(pluginHidden as NavView[])],
+    [state?.appearance.hiddenNavigation, state?.capabilities, pluginHiddenKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The conversation is always on screen and everything else opens in a panel beside it,
   // so "show the thread" has nothing to do.
