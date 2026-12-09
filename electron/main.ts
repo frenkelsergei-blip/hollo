@@ -126,6 +126,8 @@ import { runCapability } from './engine/pluginCapabilities';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
+import { bigFiles, careReport, carePlatform, installedApps, macAppPathOk } from './engine/computerCare';
+import { checkUserFile } from './engine/fileSearch';
 import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
 import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
@@ -1178,6 +1180,30 @@ function registerIpcHandlers(): void {
     const to = Number(opts?.to) || Date.now();
     const from = Number(opts?.from) || to - 86_400_000;
     return logBetween(getStore().getState().actionLog, from, to).slice(0, 300);
+  });
+  // ---------- Computer care (More → This Mac / This PC) ----------
+  // Reads go straight to the engine; deletes go through the connector so the action log records
+  // them. The screen asks "Sure?" on the button itself before it calls a delete.
+  handleIpc('orion:care', async (e, op: string, arg?: unknown) => {
+    // Deleting from the phone is not offered: only on the computer itself
+    const remote = Boolean((e as { remote?: boolean } | undefined)?.remote);
+    switch (op) {
+      case 'report': return careReport(arg === true);
+      case 'apps': return installedApps(carePlatform(), arg === true);
+      case 'bigFiles': return bigFiles(Math.max(50, Number(arg) || 500) * 1e6);
+      case 'reveal': {
+        const f = checkUserFile(arg, undefined, { folders: true });
+        const appPath = typeof arg === 'string' && arg.endsWith('.app') && macAppPathOk(arg) ? arg : '';
+        if (f.ok || appPath) shell.showItemInFolder(f.ok ? f.path : appPath);
+        return { ok: f.ok || Boolean(appPath) };
+      }
+      case 'clean': case 'trash_file': case 'remove_app': case 'open_apps_settings': {
+        if (remote && op !== 'open_apps_settings') return { ok: false, summary: 'Cleaning is done on the computer itself.' };
+        const params = op === 'clean' ? { item: String(arg || '') } : op === 'open_apps_settings' ? {} : { path: String(arg || '') };
+        return executeConnectorAction('computer', op, params);
+      }
+      default: return null;
+    }
   });
   // ---------- Meetings plugin ----------
   handleIpc('orion:meetings:list', () => listMeetings());

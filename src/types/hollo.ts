@@ -72,6 +72,8 @@ export type NavView =
   | 'messages_settings'
   /** Usage: calls, tokens and cost of every model, by day / week / month */
   | 'usage'
+  /** Computer care: disk space, cleanup, installed apps (This Mac / This PC) */
+  | 'computer'
   /** Help: what Hollo can do, every plugin and how to connect it, and the helper */
   | 'help'
   /** A Settings section opened from Help ("settings:plugins") */
@@ -1482,6 +1484,9 @@ export interface HolloBridge {
   usageReport: (opts: { range: UsageRange; offset?: number; weekStart?: number; locale?: string }) => Promise<UsageReport>;
   /** Every logged call as CSV text */
   usageCsv: () => Promise<string>;
+
+  /** Computer care (electron/engine/computerCare.ts): report, apps, bigFiles, reveal, clean, trash_file, remove_app, open_apps_settings */
+  care?: (op: string, arg?: unknown) => Promise<unknown>;
 
   // Meetings plugin
   meetingsList: () => Promise<MeetingRecord[]>;

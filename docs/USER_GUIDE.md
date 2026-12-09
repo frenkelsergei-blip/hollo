@@ -173,6 +173,14 @@ Type or talk. Some things it can do in chat:
   shows the name, folder and date of each. Then "read it" (PDF, Word, Excel/CSV, text: read on this
   computer and answered by a local model only), "open it", or "show it in Finder / File Explorer".
   Hidden folders, app data and code dependencies are never searched or read.
+- **Look after the computer**: "how much space do I have left?", "what can I clean?", "which apps
+  haven't I opened in months?". The same is on **More → This Mac** (or **This PC** on Windows): free
+  space, which folders take it, big files, installed apps, and what can be cleared (old downloads,
+  installers, app caches or temporary files, the Trash / Recycle Bin). Each delete asks first, on a
+  card in chat or with "Sure?" on the button, and files go to the Trash / Recycle Bin, where you can
+  still put them back; only emptying it removes them for good. On a Mac you can move an app to the
+  Trash; on Windows Hollo opens Settings → Installed apps for you. Each system shows only its own
+  tools.
 
 **Suggestions** appear as chips above the input: what came up in your chats, events to add to the
 calendar, replies you owe. Each chip says what, when and where it came from; tap it to see the full

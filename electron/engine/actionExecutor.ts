@@ -7,6 +7,7 @@ import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
+import { describeCareAction } from './careLabels';
 import { mentionsLocalFile } from './fileIntent';
 import { addressList, classifyRecipient, emailsIn, madeUpAddress, madeUpNote, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
@@ -403,6 +404,10 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'mac_system.create_reminder':
     case 'mac_system.complete_reminder':
       return describeTaskAction(act.action, p, new Date());
+    case 'computer.clean':
+    case 'computer.trash_file':
+    case 'computer.remove_app':
+      return describeCareAction(act.action, p);
     case 'memory.forget':
     case 'memory.update': {
       const found = findMemory(getStore().getState().memories, str(p.memory ?? p.id));
