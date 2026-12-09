@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hollo — a personal AI companion for your computer</title>
-<meta name="description" content="Hollo is an open-source personal AI companion for macOS and Windows: local or cloud models, voice, a private Brain, a team of helpers, Spaces you build yourself, your phone over Tailscale, and plugins that make it yours.">
+<meta name="description" content="Hollo is an open-source personal AI companion for macOS and Windows: local or cloud models, voice, a private Brain, a team of helpers, an inbox for your chats, apps you add from the Gallery or build yourself, and your phone over Tailscale.">
 <meta property="og:title" content="Hollo — a personal AI companion">
-<meta property="og:description" content="Talk to it, let it learn what matters to you, and make it yours with plugins. Local-first, open source.">
+<meta property="og:description" content="Talk to it, let it learn what matters to you, and make it yours with apps. Local-first, open source.">
 <meta property="og:image" content="images/themes/ember/desk-today-light.jpg">
 <meta name="theme-color" content="#d5603b">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
@@ -377,6 +377,10 @@
 
   /* ---------- four kinds + Spaces ---------- */
   .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 54px; }
+  .kinds.three { grid-template-columns: repeat(3, 1fr); }
+  .kinds.two { grid-template-columns: repeat(2, 1fr); max-width: 900px; margin-inline: auto; }
+  .gallery-flow { align-items: start; }
+  .anchor-alias { position: absolute; }
   .kind { position: relative; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 26px; display: flex; flex-direction: column; transition: transform .35s var(--ease), box-shadow .35s; }
   .kind:hover { transform: translateY(-4px); box-shadow: var(--shadow); }
   .kind .k-ico { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); margin-bottom: 18px; }
@@ -413,12 +417,12 @@
 
   @media (max-width: 980px) {
     .helpers-body, .space-feature, .store-row { grid-template-columns: minmax(0, 1fr); }
-    .kinds { grid-template-columns: repeat(2, 1fr); }
+    .kinds, .kinds.three { grid-template-columns: repeat(2, 1fr); }
     .space-feature { margin-top: 90px; }
   }
   @media (max-width: 620px) {
     .helpers { padding: 100px 0 140px; }
-    .kinds, .news-big { grid-template-columns: 1fr; }
+    .kinds, .kinds.three, .kinds.two, .news-big { grid-template-columns: 1fr; }
     .shot-card .shot { height: 220px; }
     .space-shots { padding: 20px 0 40px 20px; }
     .helpers-body { margin-top: 50px; gap: 40px; }
@@ -673,7 +677,7 @@
 <div class="showcase plain">
   <div class="wrap">
     <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
-    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#spaces">Spaces</a><a href="#plugins">Plugins</a><a href="#phone">Phone &amp; colours</a><a href="#more">More</a></nav>
+    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#apps">Apps</a><a href="#contribute">Build &amp; share</a><a href="#phone">Phone &amp; colours</a><a href="#more">More</a></nav>
   </div>
 </div>
 
@@ -715,7 +719,7 @@
           <div class="clock" id="clock"><b id="clock-t">07:30</b><span id="clock-l">Morning</span></div>
           <div class="cards">
             <div class="notice on"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Morning brief</div><h4>Good morning.</h4>
-              <ul><li>Light rain after four<i>18°</i></li><li>Team meeting<i>9:30</i></li><li>Two people waiting on a reply<i>Needs you</i></li></ul>
+              <ul><li>Light rain after four<i>18°</i></li><li>Team meeting<i>9:30</i></li><li>Two people waiting on a reply<i>Inbox</i></li></ul>
               <div class="acts"><span>Play the brief</span><span>Later</span></div></div>
             <div class="notice"><div class="hd"><img src="images/companions/hollo.jpg" alt=""><b>Hollo</b><em>now</em></div><div class="ey">Waiting for you</div><h4>Dana</h4><p>“Are we still on for Saturday?” Asked two hours ago.</p>
               <div class="acts"><span>Draft a reply</span><span>Not now</span></div></div>
@@ -731,20 +735,20 @@
         <li class="beat on" data-t="07:30" data-l="Morning">
           <span class="time">07:30 · Morning</span>
           <h3>It starts the day with you.</h3>
-          <p>Routines run on their own: weather, your calendar, the stories you follow. The morning brief can be read aloud the moment you sit down.</p>
-          <span class="tag">Routines</span>
+          <p>Routines run on their own: weather, your calendar, the stories you follow. The morning brief can be read aloud the moment you sit down, and if it is raining outside, a few drops fall around your companion too.</p>
+          <span class="tag">Routines · Weather</span>
         </li>
         <li class="beat" data-t="11:10" data-l="Late morning">
           <span class="time">11:10 · Late morning</span>
           <h3>It notices who is waiting.</h3>
-          <p>Needs you reads your chats on this computer, with a local model only, and nudges you about the people you chose. A draft is one tap away; nothing is sent without you.</p>
-          <span class="tag">Needs you · local only</span>
+          <p>Inbox reads your chats on this computer, with a local model only, and nudges you about the people you chose. A draft is one tap away; nothing is sent without you. The files they sent are saved to a folder, chat by chat.</p>
+          <span class="tag">Inbox · local only</span>
         </li>
         <li class="beat" data-t="16:45" data-l="Afternoon">
           <span class="time">16:45 · Afternoon</span>
           <h3>It keeps an eye out.</h3>
           <p>“Tell me when flights to Rome drop under $300.” A watch checks quietly in the background and speaks up once, when it matters.</p>
-          <span class="tag">Watches</span>
+          <span class="tag">Helpers · watches</span>
         </li>
         <li class="beat" data-t="22:10" data-l="Night">
           <span class="time">22:10 · Night</span>
@@ -782,8 +786,8 @@
       </div>
       <div class="card rv" style="--i:3">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></div>
-        <h3>Needs you</h3>
-        <p>Who is waiting for your reply, what came up in the groups you follow, and a draft when you want one. Read on your computer by local models only.</p>
+        <h3>Inbox</h3>
+        <p>Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved chat by chat. Read on your computer by local models only.</p>
       </div>
       <div class="card rv" style="--i:4">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg></div>
@@ -793,7 +797,7 @@
       <div class="card rv" style="--i:5">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <h3>Today, Discover, Routines</h3>
-        <p>A dashboard of your day, a feed of news, videos and podcasts on your topics, routines that run on their own, and watches that wait for the moment that matters.</p>
+        <p>A dashboard of your day, a feed of news, videos and podcasts on your topics, and reminders and routines that run on their own.</p>
       </div>
     </div>
   </div>
@@ -810,7 +814,7 @@
     <div class="promises">
       <div class="promise rv" style="--i:0"><h3>On your computer</h3><p>Settings, chats and keys stay in your user folder. The Brain is Markdown in a folder you choose.</p></div>
       <div class="promise rv" style="--i:1"><h3>Local where it counts</h3><p>Private messages are read only by local models, and secrets never go to the cloud.</p></div>
-      <div class="promise rv" style="--i:2"><h3>Nothing without your OK</h3><p>Sending, creating and running always wait for you to say yes.</p></div>
+      <div class="promise rv" style="--i:2"><h3>Nothing without your OK</h3><p>Sending, deleting and anything that can’t be undone always wait for your yes. Everything else follows the permissions you set.</p></div>
       <div class="promise rv" style="--i:3"><h3>No telemetry</h3><p>It talks to the services you connect, and to nothing else.</p></div>
     </div>
     <div class="compare rv">
@@ -821,7 +825,7 @@
           <tr><th scope="row">Private chats</th><td class="us" data-row="Private chats">WhatsApp and Telegram read on your computer, by local models only.</td><td class="them" data-row="Private chats">Uploaded to be read, if they can be read at all.</td></tr>
           <tr><th scope="row">Cost</th><td class="us" data-row="Cost">Free. Local models cost nothing per message; cloud keys only when you choose, and Usage shows every cent.</td><td class="them" data-row="Cost">A monthly plan, with the limits it sets.</td></tr>
           <tr><th scope="row">Your computer</th><td class="us" data-row="Your computer">Opens apps, reads your calendar and files, runs Claude Code or Codex in your projects.</td><td class="them" data-row="Your computer">Mostly what you upload or connect.</td></tr>
-          <tr><th scope="row">Making it yours</th><td class="us" data-row="Making it yours">Helpers, Spaces, plugins, MCP servers, or the code itself (MIT).</td><td class="them" data-row="Making it yours">What the vendor ships.</td></tr>
+          <tr><th scope="row">Making it yours</th><td class="us" data-row="Making it yours">Helpers, apps from the Gallery or your own, MCP servers, or the code itself (MIT).</td><td class="them" data-row="Making it yours">What the vendor ships.</td></tr>
           <tr><th scope="row">Languages</th><td class="us" data-row="Languages">A model and a voice per language, Hebrew included, with right-to-left screens.</td><td class="them" data-row="Languages">Whatever the vendor supports.</td></tr>
           <tr class="honest"><th scope="row">Getting started</th><td class="us" data-row="Getting started">You install it and pick your models. Best on a recent Mac or a good PC.</td><td class="them" data-row="Getting started">Sign in and go.</td></tr>
           <tr class="honest"><th scope="row">Away from home</th><td class="us" data-row="Away from home">Your phone reaches Hollo through your computer, so the computer has to be on.</td><td class="them" data-row="Away from home">Works anywhere, any time.</td></tr>
@@ -834,7 +838,7 @@
     <div class="scenarios">
       <div class="scenario rv" style="--i:0"><span class="sn">1</span><h3>The cloud for the big questions, Hollo for the private ones</h3><p>Research and long writing go to your cloud assistant. Your family groups, health notes and money stay with Hollo and a local model.</p></div>
       <div class="scenario rv" style="--i:1"><span class="sn">2</span><h3>A night shift that costs nothing</h3><p>Helpers keep checking flight prices or the school website on a local model while you sleep, and the news is in your morning brief.</p></div>
-      <div class="scenario rv" style="--i:2"><span class="sn">3</span><h3>The tool nobody sells</h3><p>A training log, your team's internal API, the league table you care about: make a Space or a plugin in a minute instead of waiting for a vendor.</p></div>
+      <div class="scenario rv" style="--i:2"><span class="sn">3</span><h3>The tool nobody sells</h3><p>A training log, your team's internal API, the league table you care about: make an app in a minute instead of waiting for a vendor.</p></div>
     </div>
   </div>
 </section>
@@ -897,66 +901,87 @@
     <h2 class="words">Everything else, <span class="soft">one tap away.</span></h2>
     <p class="lede rv" style="margin-inline:auto">Pick what you want to see. Nothing here is required reading.</p>
   </div>
-  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-spaces" href="#spaces" aria-controls="spaces" aria-selected="true">Spaces</a><a role="tab" id="tab-plugins" href="#plugins" aria-controls="plugins" aria-selected="false">Plugins</a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> &amp; colours</span></a><a role="tab" id="tab-more" href="#more" aria-controls="more" aria-selected="false">More</a></nav></div>
-<div class="xpanel" id="spaces" role="tabpanel" aria-labelledby="tab-spaces">
-  
+  <div class="xnav-wrap"><nav class="xnav" role="tablist" aria-label="Explore Hollo"><a role="tab" id="tab-apps" href="#apps" aria-controls="apps" aria-selected="true">Apps</a><a role="tab" id="tab-contribute" href="#contribute" aria-controls="contribute" aria-selected="false">Build<span class="wide-only"> &amp; share</span></a><a role="tab" id="tab-phone" href="#phone" aria-controls="phone" aria-selected="false">Phone<span class="wide-only"> &amp; colours</span></a><a role="tab" id="tab-more" href="#more" aria-controls="more" aria-selected="false">More</a></nav></div>
+<div class="xpanel" id="apps" role="tabpanel" aria-labelledby="tab-apps">
+  <span id="spaces" class="anchor-alias"></span><span id="plugins" class="anchor-alias"></span>
   <div class="wrap">
     <div class="center">
       <div class="eyebrow rv">How Hollo is put together</div>
-      <h2 class="words">Four kinds of things. <span class="soft">That's all.</span></h2>
-      <p class="lede rv" style="margin-inline:auto">Everything in Hollo is one of four kinds, so you always know what something is, where it lives and what it needs.</p>
+      <h2 class="words">Three kinds of things. <span class="soft">That's all.</span></h2>
+      <p class="lede rv" style="margin-inline:auto">Everything in Hollo is one of three kinds, so you always know what something is, where it lives and what it needs.</p>
     </div>
-    <div class="kinds">
+    <div class="kinds three">
       <div class="kind rv" style="--i:0">
         <span class="k-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg></span>
         <h3>Core</h3><p>Part of Hollo, always there. Nothing to switch on.</p>
-        <span class="ex">Chat · Today · Discover · Routines, Watches &amp; Helpers · Chats · Memory · Usage · Help</span>
+        <span class="ex">Chat · Today · Discover · Helpers · Reminders &amp; routines · Chats · Memory · Usage · Help</span>
       </div>
       <div class="kind rv" style="--i:1">
         <span class="k-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg></span>
         <h3>Connection</h3><p>An account or a source Hollo reads from or acts in.</p>
         <span class="ex">Google · WhatsApp · Telegram · email · web search · any MCP server</span>
       </div>
-      <div class="kind rv" style="--i:2">
+      <div class="kind mine rv" style="--i:2">
         <span class="k-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/></svg></span>
-        <h3>Plugin</h3><p>Ready-made by someone else. Install it from the Store, or remove it.</p>
-        <span class="ex">Needs you · Projects · Meetings · Hacker News · Wikipedia</span>
-      </div>
-      <div class="kind mine rv" style="--i:3">
-        <span class="k-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16v5M16.5 18.5h5"/></svg></span>
-        <h3>Space</h3><p>Anything you make for yourself: a log, a tracker, a screen of your own.</p>
-        <span class="ex">A running log · a reading list · your league table</span>
+        <h3>App</h3><p>Everything you add, whoever made it: one that came with Hollo, one from the Gallery, or one you built.</p>
+        <span class="ex">Inbox · Projects · Meetings · Hacker News · your half-marathon log</span>
       </div>
     </div>
 
     <div class="space-feature">
       <div>
-        <div class="eyebrow rv">Spaces</div>
+        <div class="eyebrow rv">Make an app</div>
         <h2 class="words" style="font-size: clamp(2.1rem, 4.4vw, 3.3rem)">Build your own <span class="scribble">screens<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 14C40 6 90 4 130 9S180 16 196 8"/></svg></span>.</h2>
         <p class="lede rv">Say what you want. Hollo makes it in under a minute: a few numbers with goals, a chart, the list and a form. Then just talk to it.</p>
         <ol class="steps">
-          <li class="rv" style="--i:1"><span class="n">1</span><div><b>Ask, or use Make a Space</b><span>“Build me a tracker for my half-marathon training.” Or three questions: what it does, what it connects to, and how its screen looks.</span></div></li>
+          <li class="rv" style="--i:1"><span class="n">1</span><div><b>Ask, or press Make an app</b><span>“Build me a tracker for my half-marathon training.” Or three questions: what it does, what it connects to, and how its screen looks.</span></div></li>
           <li class="rv" style="--i:2"><span class="n">2</span><div><b>Built on your computer</b><span>The local AI writes simple ones. Claude Code or Codex builds the ones that need code, and you get a card with <em>Install and open</em>.</span></div></li>
           <li class="rv" style="--i:3"><span class="n">3</span><div><b>Just tell Hollo</b><span>“I ran 8 km today in 46 minutes.” It adds the entry. “How far did I run this month?” It answers from your records.</span></div></li>
-          <li class="rv" style="--i:4"><span class="n">4</span><div><b>Share as plugin</b><span>One file with its screen and none of your entries. Anyone can add it, or open a pull request to put it in the Store.</span></div></li>
+          <li class="rv" style="--i:4"><span class="n">4</span><div><b>Share it</b><span>Send it as one file, with its screen and none of your entries, or put it in the Gallery for everyone.</span></div></li>
         </ol>
       </div>
       <div class="space-shots">
-        <figure class="window desk rv-scale"><img data-app="space" src="images/app/space-light.jpg" alt="A Space called Half marathon: longest run, distance this week, number of runs, a chart of kilometres per week and the list of runs" loading="lazy"></figure>
-        <figure class="window back rv-scale" style="--i:1"><img data-app="spaces" src="images/app/spaces-light.jpg" alt="More, Spaces: two Spaces made by you, each with Pin and Share as plugin, and a Make a Space button" loading="lazy"></figure>
-        <img class="phone-shot rv-scale" style="--i:2" data-app="phone-space" src="images/app/phone-space-light.jpg" alt="The same Space on a phone" loading="lazy">
+        <figure class="window desk rv-scale"><img data-app="space" src="images/app/space-light.jpg" alt="An app called Half marathon: longest run, distance this week, number of runs, a chart of kilometres per week and the list of runs" loading="lazy"></figure>
+        <figure class="window back rv-scale" style="--i:1"><img data-app="myapps" src="images/app/myapps-light.jpg" alt="More, Apps, My apps: every app you have in one list, each tile saying where it came from, with a Make an app button" loading="lazy"></figure>
+        <img class="phone-shot rv-scale" style="--i:2" data-app="phone-space" src="images/app/phone-space-light.jpg" alt="The same app on a phone" loading="lazy">
+      </div>
+    </div>
+
+    <div class="store-row">
+      <figure class="window rv-scale"><img data-app="gallery" src="images/app/gallery-light.jpg" alt="More, Apps, Gallery: featured apps, categories, and Add from a file someone shared" loading="lazy"></figure>
+      <div>
+        <div class="eyebrow rv">My apps and the Gallery</div>
+        <h3 class="rv" style="font-size: clamp(1.7rem, 3vw, 2.3rem)">Everything you have, and more one tap away.</h3>
+        <ul class="ticks">
+          <li class="rv" style="--i:1"><b>My apps</b> lists every app you have in one place. Each tile says where it came from: <em>Came with Hollo</em>, <em>From the Gallery</em>, or <em>Built by you</em>.</li>
+          <li class="rv" style="--i:2"><b>Gallery</b> has free apps from the Hollo team and the community. <em>Add</em> shows what an app adds and which sites it calls first.</li>
+          <li class="rv" style="--i:3"><b>Add from a file</b> takes an app a friend sent you, with the same review.</li>
+          <li class="rv" style="--i:4">An app stays out of sight until what it needs is connected, and anything it does that acts waits for your OK.</li>
+        </ul>
       </div>
     </div>
   </div>
-  
 </div>
-<div class="xpanel" id="plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden>
+<div class="xpanel" id="contribute" role="tabpanel" aria-labelledby="tab-contribute" hidden>
   <div class="wrap">
     <div class="center">
-      <div class="eyebrow rv">Plugins</div>
-      <h2 class="words">Make it <span class="scribble">yours<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 14C40 6 90 4 130 9S180 16 196 8"/></svg></span>, piece by piece.</h2>
-      <p class="lede rv">Ready-made plugins come from the Store: install one, pin its screen as a tab, remove it again. A plugin can reach into every part of the app, stays out of sight until what it needs is connected, and anything that acts waits for your OK.</p>
+      <div class="eyebrow rv">Build &amp; share</div>
+      <h2 class="words">Make it <span class="scribble">yours<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M4 14C40 6 90 4 130 9S180 16 196 8"/></svg></span>, then share it.</h2>
+      <p class="lede rv">Some apps come with Hollo. The rest are made by people like you: anyone can build one, and anyone can put one in the Gallery for everyone.</p>
     </div>
+    <div class="kinds two">
+      <div class="kind rv" style="--i:0">
+        <span class="k-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S9 8 12 8c3 0 6-.5 6-1.5S14 4 12 8z"/></svg></span>
+        <h3>Comes with Hollo</h3><p>Built in and kept up to date with the app. Turn each one on or off; remove one and it waits in the Gallery.</p>
+        <span class="ex">The character maker · Inbox · Projects · Meetings · Hacker News · Wikipedia</span>
+      </div>
+      <div class="kind mine rv" style="--i:1">
+        <span class="k-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c2.9.2 5 2.5 5 5.8"/></svg></span>
+        <h3>From the community</h3><p>Made by anyone, in the app or as code, and shared in the Gallery. Free, checked, and reviewed in the open.</p>
+        <span class="ex">Your team’s league table · a dictionary · a plant-watering log · the next one is yours</span>
+      </div>
+    </div>
+
     <div class="board" data-reveal>
       <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <line x1="50" y1="50" x2="18" y2="28"/><line x1="50" y1="50" x2="50" y2="11"/><line x1="50" y1="50" x2="82" y2="28"/>
@@ -964,36 +989,23 @@
       </svg>
       <div class="core">
         <div class="ring"></div><div class="ring r2"></div><div class="ring r3"></div>
-        <div class="in"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg><b>The core</b><small>Chat &amp; companion · Brain · Voice · Today · Discover · Routines, Watches &amp; Helpers · Chats · Help</small></div>
+        <div class="in"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11.5 40.3V20.5a12.5 12.5 0 0 1 25 0v19.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M24 17.4C24 23.03 27.17 26.2 32.8 26.2C27.17 26.2 24 29.37 24 35C24 29.37 20.83 26.2 15.2 26.2C20.83 26.2 24 23.03 24 17.4Z" fill="currentColor"/></svg><b>The core</b><small>Chat &amp; companion · Brain · Voice · Today · Discover · Helpers · Routines · Chats · Help</small></div>
       </div>
-      <div class="slot" style="--x:18%;--y:28%;--i:0"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span><b>Screens</b><span>A whole screen in the Plugins launcher, pinned as a tab if you like.</span></div>
+      <div class="slot" style="--x:18%;--y:28%;--i:0"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></span><b>Screens</b><span>A whole screen in My apps, pinned as a tab if you like.</span></div>
       <div class="slot" style="--x:50%;--y:11%;--i:1"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><b>Today cards</b><span>A card on your dashboard, sized and placed like the rest.</span></div>
       <div class="slot" style="--x:82%;--y:28%;--i:2"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span><b>Discover topics</b><span>News, videos, posts and podcasts on new subjects.</span></div>
       <div class="slot" style="--x:82%;--y:72%;--i:3"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="m9 10 2 2 4-4"/></svg></span><b>Chat actions</b><span>New things to ask for, each shown as a card that waits for your OK.</span></div>
       <div class="slot" style="--x:50%;--y:89%;--i:4"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg></span><b>Connections &amp; MCP</b><span>New data sources, and the tools of any Model Context Protocol server.</span></div>
-      <div class="slot" style="--x:18%;--y:72%;--i:5"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17v4M17 19h4"/></svg></span><b>Suggestions in chat</b><span>Gentle ideas from a plugin, with a switch per plugin to keep them quiet.</span></div>
+      <div class="slot" style="--x:18%;--y:72%;--i:5"><span class="si"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17v4M17 19h4"/></svg></span><b>Suggestions in chat</b><span>Gentle ideas from an app, with a switch per app to keep them quiet.</span></div>
     </div>
-    <p class="board-note rv">A <code>plugin.json</code> adds topics, actions and a screen of its own; deeper changes come from extensions in your own build.</p>
-    <div class="store-row">
-      <figure class="window rv-scale"><img data-app="store" src="images/app/store-light.jpg" alt="More, Plugins, Store: search, plugins suggested because of the topics you follow, and Add a plugin file someone shared" loading="lazy"></figure>
-      <div>
-        <div class="eyebrow rv">The plugin store</div>
-        <h3 class="rv" style="font-size: clamp(1.7rem, 3vw, 2.3rem)">Installed, or one tap away.</h3>
-        <ul class="ticks">
-          <li class="rv" style="--i:1"><b>Installed</b> shows every screen your plugins add. Open one, or pin it as a tab.</li>
-          <li class="rv" style="--i:2"><b>Store</b> suggests what fits you first (“because you follow AI in Discover”), and never lists what you already have.</li>
-          <li class="rv" style="--i:3"><b>Add a plugin from a file</b> takes one a friend shared. Publishing to the Store is a pull request, reviewed in the open.</li>
-          <li class="rv" style="--i:4"><b>Settings → Plugins</b> keeps the switches: on or off, the icon, suggestions in chat, uninstall.</li>
-        </ul>
-      </div>
-    </div>
+    <p class="board-note rv">Under the hood an app is a <code>plugin.json</code>: topics, actions, records and a screen of its own. Deeper changes come from extensions in your own build.</p>
 
     <div class="ways">
       <div>
         <div class="eyebrow rv">Four ways in</div>
         <h2 class="rv" style="font-size: clamp(2rem, 4vw, 3rem)">From a sentence to <span class="soft">your own fork.</span></h2>
-        <div class="tabs" role="tablist" aria-label="Ways to make a plugin">
-          <button role="tab" aria-selected="true" data-pane="say"><span class="n">1</span><span><b>Say it</b><span>Spaces → Make a Space. Describe it; review it; share it as a plugin.</span></span></button>
+        <div class="tabs" role="tablist" aria-label="Ways to make an app">
+          <button role="tab" aria-selected="true" data-pane="say"><span class="n">1</span><span><b>Say it</b><span>Make an app, or just ask in chat. Describe it; review it; share it.</span></span></button>
           <button role="tab" aria-selected="false" data-pane="write"><span class="n">2</span><span><b>Write it</b><span>One <code>plugin.json</code>: topics and actions on a web API. No code.</span></span></button>
           <button role="tab" aria-selected="false" data-pane="mcp"><span class="n">3</span><span><b>Plug it in</b><span>Any MCP server becomes a set of tools.</span></span></button>
           <button role="tab" aria-selected="false" data-pane="fork"><span class="n">4</span><span><b>Fork it</b><span>Your own screens and cards, MIT-licensed, yours to change.</span></span></button>
@@ -1002,8 +1014,8 @@
       <div class="panes rv">
         <div class="pane on" data-pane="say">
           <div class="chat">
-            <div class="msg me">Make me a Space that looks up words in the Free Dictionary API.</div>
-            <div class="msg it">Here it is. It reads one public site, and it starts turned off until you say so.</div>
+            <div class="msg me">Make me an app that looks up words in the Free Dictionary API.</div>
+            <div class="msg it">Here it is. It reads one public site. Look it over before you install it.</div>
             <div class="review"><b>Free Dictionary</b><ul><li>Calls <code>api.dictionaryapi.dev</code>, 1 action: <em>define a word</em></li><li>Reads only: nothing is sent or changed for you</li><li>The file itself, editable before you install</li></ul><div class="acts"><span>Install</span><span>Edit file</span></div></div>
           </div>
         </div>
@@ -1051,7 +1063,33 @@
         </div>
       </div>
     </div>
-    <div class="cta" style="justify-content:center; margin-top: 56px"><a class="btn btn-solid" href="plugins.html">The plugin guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></div>
+
+    <div class="space-feature gallery-flow">
+      <div>
+        <div class="eyebrow rv">Into the Gallery</div>
+        <h2 class="words" style="font-size: clamp(2.1rem, 4.4vw, 3.3rem)">Shared with <span class="soft">everyone.</span></h2>
+        <p class="lede rv">The Gallery has its own public repository. Adding an app is a pull request, and nothing is listed until it works.</p>
+      </div>
+      <ol class="steps">
+        <li class="rv" style="--i:1"><span class="n">1</span><div><b>Build it</b><span>In the app with Make an app, or by hand: a <code>plugin.json</code> and an optional <code>screen.html</code> that follow the schema.</span></div></li>
+        <li class="rv" style="--i:2"><span class="n">2</span><div><b>Open a pull request</b><span>Add its folder to the Gallery repository. You don’t need anyone’s permission to open one.</span></div></li>
+        <li class="rv" style="--i:3"><span class="n">3</span><div><b>Checked automatically</b><span>It must match the schema, list every site it calls, carry no secrets, and load and run in Hollo. If a check fails, the pull request says why.</span></div></li>
+        <li class="rv" style="--i:4"><span class="n">4</span><div><b>Reviewed, then listed</b><span>A maintainer reads it and merges it. From then on it is in every Hollo’s Gallery, free.</span></div></li>
+      </ol>
+    </div>
+
+    <div class="center" style="margin-top: 110px">
+      <div class="eyebrow rv">Open source</div>
+      <h2 class="words" style="font-size: clamp(2rem, 4vw, 3rem)">Help build <span class="wm">Hollo<i>.</i></span> itself.</h2>
+      <p class="lede rv" style="margin-inline:auto">Hollo is MIT-licensed and made in the open. This is how it works, here and in the Gallery.</p>
+    </div>
+    <div class="promises">
+      <div class="promise rv" style="--i:0"><h3>Anyone can open an issue</h3><p>A bug, an idea or a question. Security problems are reported privately instead.</p></div>
+      <div class="promise rv" style="--i:1"><h3>Anyone can open a pull request</h3><p>Fork the repository, change your copy, and open a pull request. No invitation needed.</p></div>
+      <div class="promise rv" style="--i:2"><h3>Checked on Mac and Windows</h3><p>Every pull request is built and tested on both systems before anyone reviews it.</p></div>
+      <div class="promise rv" style="--i:3"><h3>Maintainers merge</h3><p>Changes reach the main branch only through a reviewed pull request.</p></div>
+    </div>
+    <div class="cta" style="justify-content:center; margin-top: 56px; flex-wrap: wrap"><a class="btn btn-solid" href="plugins.html">The app guide <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn" href="https://github.com/frenkelsergei-blip/hollo/blob/main/CONTRIBUTING.md">How to contribute</a><a class="btn" href="https://github.com/frenkelsergei-blip/hollo/issues/new/choose">Open an issue</a></div>
   </div>
 </div>
 <div class="xpanel" id="phone" role="tabpanel" aria-labelledby="tab-phone" hidden>
@@ -1099,7 +1137,7 @@
     <div class="news-big">
       <article class="shot-card rv" style="--i:0">
         <div class="shot"><img data-app="meetings" src="images/app/meetings-light.jpg" alt="The Meetings screen: start recording, the computer's sound switch, import a recording, and finished meeting notes" loading="lazy"></div>
-        <div class="txt"><span class="badge">Plugin</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
+        <div class="txt"><span class="badge">App</span><h3>Meeting notes</h3><p>Record a meeting or a call, or drop in a recording. It is transcribed on your computer, then you get a summary, decisions and action items, kept with the rest of what your companion knows.</p><span class="quote">“What did we decide about the launch?”</span></div>
       </article>
       <article class="shot-card rv" style="--i:1">
         <div class="shot"><img data-app="chats" src="images/app/chats-light.jpg" alt="The Chats screen: search, people and tags, stories grouped by week, and a story with what Hollo knows so far and linked chats" loading="lazy"></div>
@@ -1118,8 +1156,9 @@
       <div class="card rv" style="--i:0"><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline, needs no training, and records nothing. Setup lets you try it right away.</p></div>
       <div class="card rv" style="--i:1"><h3>Voices on your computer</h3><p>Each character with its own natural English voice, running offline: the ones you hear when you tap the companion on this page.</p></div>
       <div class="card rv" style="--i:2"><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
-      <div class="card rv" style="--i:3"><h3>Panels your size</h3><p>Open a screen beside the chat, wide, or full. Drag its edge and it snaps; in full, the chat folds into a slim rail with your companion.</p></div>
-      <div class="card rv" style="--i:4"><h3>Your tabs, your order</h3><p>Pin the screens you use every day as tabs on top: up to seven on the computer and five on the phone, the rest one tap away in More.</p></div>
+      <div class="card rv" style="--i:3"><h3>Panels and tabs your way</h3><p>Open a screen beside the chat, wide, or full; in full, the chat folds into a slim rail. Pin the screens you use every day as tabs on top, the rest one tap away in More.</p></div>
+      <div class="card rv" style="--i:4"><h3>Weather around your companion</h3><p>Rain, snow, a gust of leaves or a hot glow, when it is really happening outside. It plays for a minute, then settles down. Or turn it off.</p></div>
+      <div class="card rv" style="--i:5"><h3>Make a character</h3><p>Describe one (“a sleepy teal fox with a warm scarf”) or dress your own: shirts with your words or logo, caps, glasses. It comes with Hollo.</p></div>
     </div>
   </div>
   
@@ -1158,7 +1197,7 @@ npm start</pre>
 <footer>
   <div class="wrap">
     <span><span class="wm">Hollo<i>.</i></span> Open-source personal AI companion · MIT license</span>
-    <span class="links"><a href="guide.html">Guide</a><a href="plugins.html">Plugins</a><a href="https://github.com/frenkelsergei-blip/hollo">GitHub</a></span>
+    <span class="links"><a href="guide.html">Guide</a><a href="plugins.html">Build apps</a><a href="https://github.com/frenkelsergei-blip/hollo/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/frenkelsergei-blip/hollo">GitHub</a></span>
   </div>
 </footer>
 
@@ -1276,7 +1315,9 @@ npm start</pre>
       };
       if ('onscrollend' in window) window.addEventListener('scrollend', settle, { once: true }); else setTimeout(settle, 900);
     }
+    var aliases = { spaces: 'apps', plugins: 'apps' };
     function openTab(id, scroll) {
+      if (aliases[id]) id = aliases[id];
       if (panelIds.indexOf(id) < 0) return false;
       xtabs.forEach(function (t) { t.setAttribute('aria-selected', String(t.getAttribute('aria-controls') === id)); });
       panelIds.forEach(function (pid) { document.getElementById(pid).hidden = pid !== id; });
@@ -1294,7 +1335,7 @@ npm start</pre>
       var id = a.getAttribute('href').slice(1);
       if (openTab(id, true)) { e.preventDefault(); history.replaceState(null, '', '#' + id); }
     });
-    if (location.hash && openTab(location.hash.slice(1), false)) setTimeout(function () { toPanel(document.getElementById(location.hash.slice(1)), 'auto'); }, 50);
+    if (location.hash && openTab(location.hash.slice(1), false)) setTimeout(function () { var h = location.hash.slice(1); toPanel(document.getElementById(aliases[h] || h), 'auto'); }, 50);
 
     // The crew: the helpers hop in once the stage is in view, then take turns reporting to Hollo
     var crew = document.getElementById('crew');

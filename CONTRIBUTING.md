@@ -17,8 +17,8 @@ This is how most open-source projects on GitHub work, and Hollo works the same w
 | Publish a release | | ✓ |
 
 You don't need to ask for permission or be added to the project to contribute: fork it, change your
-copy, and open a pull request. Nobody can push to `main` directly, maintainers included: every change
-arrives through a pull request, and it is merged only when:
+copy, and open a pull request. `main` is protected: changes reach it only through pull requests,
+and a pull request is merged only when:
 
 - the checks pass on **Windows and macOS** (type check, every test, a build), and
 - a maintainer has reviewed it.
@@ -91,9 +91,11 @@ There are two kinds of plugins, and they are added in different places:
     file.
   - **As code**: write the manifest yourself, starting from the
     [example](docs/examples/plugins/hacker-news/plugin.json), and load it from `~/.hollo/plugins`.
-  - **For everyone**: how to list a plugin for every Hollo user, and the checks it must pass, are in
-    [docs/PLUGINS.md](docs/PLUGINS.md#sharing-a-plugin). A plugin that doesn't validate against
-    the schema, or doesn't load and run in Hollo, isn't listed.
+  - **For everyone**: plugins for every Hollo user are listed in the Gallery, which has its own
+    public repository, [hollo-gallery](https://github.com/frenkelsergei-blip/hollo-gallery), with
+    its own contributing guide, the schema an app must follow, and the automated checks it must
+    pass. An app that doesn't match the schema, or doesn't load and run in Hollo, isn't listed. See
+    also [Sharing in docs/PLUGINS.md](docs/PLUGINS.md#sharing-a-plugin).
 
 ## Being kind
 
