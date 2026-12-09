@@ -213,6 +213,7 @@ const holloApi = {
   usageCsv: () => ipcRenderer.invoke('orion:usage:csv'),
   // Computer care (electron/engine/computerCare.ts)
   care: (op: string, arg?: unknown) => ipcRenderer.invoke('orion:care', op, arg),
+  chatFiles: (op: string, arg?: unknown) => ipcRenderer.invoke('orion:chatFiles', op, arg),
   // Meetings plugin (electron/engine/meetings.ts)
   meetingsList: () => ipcRenderer.invoke('orion:meetings:list'),
   meetingsGet: (id: string) => ipcRenderer.invoke('orion:meetings:get', id),

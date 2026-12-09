@@ -23,6 +23,7 @@ import { homeAssistantConnector } from './builtin/homeAssistant';
 import { googleWorkspaceConnector } from './builtin/googleWorkspace';
 import { projectsConnector } from './builtin/projects';
 import { meetingsConnector } from './builtin/meetings';
+import { chatFilesConnector } from './builtin/chatFiles';
 import { whatsappSelfConnector } from './builtin/whatsappSelf';
 import { watchesConnector } from './builtin/watches';
 import { spacesConnector } from './builtin/spaces';
@@ -52,6 +53,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   // Official universal plugins (opt-in)
   projectsConnector,
   meetingsConnector,
+  chatFilesConnector,
   musicConnector,
   youtubeMusicAccountConnector,
   spotifyConnector,
@@ -83,6 +85,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   helpers: 'core',
   projects: 'official',
   meetings: 'official',
+  chat_files: 'official',
   music: 'official',
   youtube_music: 'official',
   spotify: 'official',

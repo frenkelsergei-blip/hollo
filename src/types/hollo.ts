@@ -74,6 +74,8 @@ export type NavView =
   | 'usage'
   /** Computer care: disk space, cleanup, installed apps (This Mac / This PC) */
   | 'computer'
+  /** The Chat files plugin: photos and documents from WhatsApp and Telegram to keep or skip */
+  | 'chatfiles'
   /** Help: what Hollo can do, every plugin and how to connect it, and the helper */
   | 'help'
   /** A Settings section opened from Help ("settings:plugins") */
@@ -1210,6 +1212,8 @@ export interface HolloAppState {
   reminders?: Reminder[];
   /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
   actionLog?: ActionLogEntry[];
+  /** Chat files plugin: photos and files people sent, waiting for keep / skip */
+  chatFiles?: import('../../electron/engine/chatFiles').ChatFilesState;
   /** Helpers: named sub-assistants that run watches and report to you through Hollo */
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
@@ -1240,6 +1244,8 @@ export interface HolloAppState {
   pluginIcons?: Record<string, string>;
   /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
   pluginsRemoved?: string[];
+  /** Plugins that come with Hollo but start in the store, which you added */
+  pluginsAdded?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
@@ -1493,6 +1499,8 @@ export interface HolloBridge {
 
   /** Computer care (electron/engine/computerCare.ts): report, apps, bigFiles, reveal, clean, trash_file, remove_app, open_apps_settings */
   care?: (op: string, arg?: unknown) => Promise<unknown>;
+  /** Chat files plugin: state, scan, keep, skip, thumb, reveal, openFolder, pickFolder, setConfig */
+  chatFiles?: (op: string, arg?: unknown) => Promise<unknown>;
 
   // Meetings plugin
   meetingsList: () => Promise<MeetingRecord[]>;

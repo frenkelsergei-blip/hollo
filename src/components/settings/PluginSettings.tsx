@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
 import { Button, TextArea } from '../ui';
 import type { HolloAppState, NavView, PluginList } from '../../types/hollo';
-import { BUILTIN_PLUGINS, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
+import { BUILTIN_PLUGINS, pluginRemoved, pluginStatuses, removedBuiltins, type PluginManifest, type PluginStatus } from '../../../electron/engine/plugins';
 import { isPluginIcon, PLUGIN_ICON_NAMES } from '../../../electron/engine/pluginIcons';
 import { extensionPlugins } from '../../extensions';
 import { parseUserPlugin } from '../../../electron/engine/userPluginManifest';
@@ -293,11 +293,11 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
   const refresh = useCallback(() => {
     void window.hollo?.listPlugins?.().then(setList).catch(() => undefined);
   }, []);
-  useEffect(refresh, [refresh, state.plugins, state.pluginIcons, state.pluginsRemoved]);
+  useEffect(refresh, [refresh, state.plugins, state.pluginIcons, state.pluginsRemoved, state.pluginsAdded]);
   const manifests = [...BUILTIN_PLUGINS, ...extensionPlugins()];
   const fallback = pluginStatuses(state, manifests);
   const all = (Array.isArray(list?.plugins) ? list!.plugins : fallback)
-    .filter((p) => !state.pluginsRemoved?.includes(p.id) || p.source !== 'builtin')
+    .filter((p) => p.source !== 'builtin' || !pluginRemoved(state, { id: p.id, source: p.source, inStore: manifests.find((m) => m.id === p.id)?.inStore }))
     .map((p) => {
       const picked = state.pluginIcons?.[p.id];
       return isPluginIcon(picked) ? { ...p, icon: picked } : p;

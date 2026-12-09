@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Blocks, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import { BarChart3, Blocks, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, splitBar } from './tabBar';
 
@@ -34,7 +34,7 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
 export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean; /** One you made yourself (a Space), not a plugin you installed */ space?: boolean }
 
 /** Icons for the built-in plugins' screens (extension screens bring their own). */
-export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic };
+export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic, chatfiles: FolderDown };
 
 /** The pinned plugin screens, in order: your choice, or the plugins' own default until you choose. */
 export const pinnedScreens = (screens: PluginScreen[], pinned: NavView[] | undefined, hidden: NavView[], limit = PIN_LIMIT, autofill = true) => {

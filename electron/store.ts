@@ -553,6 +553,8 @@ function migrateState(state: HolloAppState): HolloAppState {
   }
   // Watches, Reminders, Helpers, Spaces, Activity, Memory, Files and Computer care are part of Hollo (core): always on, never a switch in Connections
   for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
+  // Its plugin turns it on and off
+  state.connectorEnabled.chat_files ??= true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
   return state;
 }
@@ -651,6 +653,8 @@ function createDefaultState(): HolloAppState {
       spaces: true,
       projects: true,
       meetings: true,
+      // The Chat files plugin decides (it starts in the store, not installed)
+      chat_files: true,
       music: true,
       feeds: false,
       google_workspace: false,

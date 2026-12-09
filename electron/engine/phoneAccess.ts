@@ -27,6 +27,8 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'usageReport', 'usageCsv', 'actionLog',
   // Computer care: the phone may look; orion:care refuses cleaning when the call comes from the phone
   'care',
+  // Chat files: look and keep/skip from the phone; its folder and settings are changed on the computer
+  'chatFiles',
   // Meetings: read the notes, and send a recording from the phone (it is transcribed on the computer)
   'meetingsList', 'meetingsGet', 'meetingsBegin', 'meetingsAudio', 'meetingsFinish', 'onMeetingsChanged',
   // English practice

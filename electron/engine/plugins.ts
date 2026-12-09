@@ -58,6 +58,8 @@ export interface PluginManifest {
   source?: PluginSource;
   /** Parts of the manifest that were left out, in words */
   ignored?: string[];
+  /** Comes with Hollo but waits in the plugin store until you add it (not installed by default) */
+  inStore?: boolean;
 }
 
 /** Built-in plugins: features of Hollo that not everyone uses. */
@@ -121,6 +123,23 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     waitingFor: 'Shows when Computer Control is on (Connections).',
     waitingShort: 'Computer Control',
   },
+  {
+    apiVersion: 1,
+    id: 'chat-files',
+    name: 'Chat files',
+    description: 'Finds the photos and documents people sent you on WhatsApp and Telegram, asks you about each one, and keeps the ones you want in a folder on this computer, sorted by chat. Can look every few hours on its own. Read on this computer only. Telegram works on Mac and Windows; WhatsApp on a Mac (files the WhatsApp app already downloaded).',
+    version: '1.0.0',
+    icon: 'camera',
+    defaultEnabled: true,
+    inStore: true,
+    requires: [{ source: 'whatsapp' }, { source: 'telegram' }],
+    nav: [{ view: 'chatfiles', label: 'Chat files' }],
+    connectors: ['chat_files'],
+    phoneMethods: ['chatFiles'],
+    suggests: 'New photos and documents from your chats that are waiting for you to keep or skip.',
+    waitingFor: 'Works when WhatsApp or Telegram is turned on (Settings → Messages privacy).',
+    waitingShort: 'WhatsApp or Telegram',
+  },
 ];
 
 /** The parts of Hollo's state that decide whether a plugin shows. */
@@ -136,11 +155,15 @@ export interface PluginStateLike {
   pluginIcons?: Record<string, string>;
   /** Plugins that come with Hollo which you removed: they wait in the plugin store */
   pluginsRemoved?: string[];
+  /** Plugins that come with Hollo but start in the store (inStore) which you added */
+  pluginsAdded?: string[];
 }
 
-/** A plugin that comes with Hollo and that you removed (it is then in the store, not installed). */
-export const pluginRemoved = (state: PluginStateLike, m: Pick<PluginManifest, 'id' | 'source'>) =>
-  (m.source || 'builtin') === 'builtin' && Boolean(state.pluginsRemoved?.includes(m.id));
+/** A plugin that comes with Hollo and is not installed: you removed it, or it starts in the store
+ *  and you haven't added it yet. It is then in the store. */
+export const pluginRemoved = (state: PluginStateLike, m: Pick<PluginManifest, 'id' | 'source' | 'inStore'>) =>
+  (m.source || 'builtin') === 'builtin' &&
+  (Boolean(state.pluginsRemoved?.includes(m.id)) || (Boolean(m.inStore) && !state.pluginsAdded?.includes(m.id)));
 
 /** The plugins that come with Hollo which you removed, for the store. */
 export function removedBuiltins(state: PluginStateLike, plugins: PluginManifest[] = BUILTIN_PLUGINS): PluginManifest[] {

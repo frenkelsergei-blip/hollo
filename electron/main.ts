@@ -11,6 +11,8 @@ import { APP_HOME, isMac, isWindows } from './platform';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
+import { readConfig, shouldScan, summaryText } from './engine/chatFiles';
+import { chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
 import { spaceScreenHtml } from './engine/spaceScreen';
@@ -313,7 +315,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read', 'chat_files.list', 'chat_files.scan']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -645,6 +647,10 @@ function registerIpcHandlers(): void {
       if (installed) removed.delete(id);
       else removed.add(id);
       d.pluginsRemoved = [...removed];
+      const added = new Set(d.pluginsAdded || []);
+      if (installed) added.add(id);
+      else added.delete(id);
+      d.pluginsAdded = [...added];
       // Installed again, it starts on, like on a new install
       if (installed) d.plugins = { ...(d.plugins || {}), [id]: true };
     });
@@ -1217,6 +1223,77 @@ function registerIpcHandlers(): void {
         if (remote && op !== 'open_apps_settings') return { ok: false, summary: 'Cleaning is done on the computer itself.' };
         const params = op === 'clean' ? { item: String(arg || '') } : op === 'open_apps_settings' ? {} : { path: String(arg || '') };
         return executeConnectorAction('computer', op, params);
+      }
+      default: return null;
+    }
+  });
+  // ---------- Chat files plugin (from the store) ----------
+  // The list, keep/skip, and its settings. The phone may look and choose; the folder and its
+  // settings are changed on the computer.
+  handleIpc('orion:chatFiles', async (e, op: string, arg?: unknown) => {
+    const remote = Boolean((e as { remote?: boolean } | undefined)?.remote);
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files')!;
+    const active = pluginStatuses(getStore().getState(), [plugin])[0]?.active ?? false;
+    const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active, whatsappHere: process.platform === 'darwin' });
+    switch (op) {
+      case 'state': return view();
+      case 'scan': {
+        if (!active) return { ...view(), error: 'Chat files is off.' };
+        await scanChatFiles();
+        broadcastState();
+        return view();
+      }
+      case 'keep': case 'skip': {
+        if (!active) return { ...view(), error: 'Chat files is off.' };
+        const keys = arg === 'all' ? 'all' : Array.isArray(arg) ? arg.map(String) : [];
+        const r = await executeConnectorAction('chat_files', op, { keys });
+        broadcastState();
+        return { ...view(), result: r.summary };
+      }
+      case 'thumb': {
+        // A small picture of a WhatsApp photo already on this Mac (Telegram ones are downloaded only when kept)
+        const item = chatFilesState().items.find((i) => i.key === arg);
+        if (!item?.localFile || item.kind !== 'photo') return null;
+        try {
+          const img = await nativeImage.createThumbnailFromPath(item.localFile, { width: 240, height: 240 });
+          return img.isEmpty() ? null : img.toDataURL();
+        } catch {
+          return null;
+        }
+      }
+      case 'reveal': {
+        if (remote) return false;
+        const item = chatFilesState().items.find((i) => i.key === arg);
+        if (item?.savedTo && fs.existsSync(item.savedTo)) shell.showItemInFolder(item.savedTo);
+        return Boolean(item?.savedTo);
+      }
+      case 'openFolder': {
+        if (remote) return false;
+        await executeConnectorAction('chat_files', 'open_folder', {});
+        return true;
+      }
+      case 'pickFolder': {
+        if (remote) return view();
+        const res = await dialog.showOpenDialog({ title: 'Where to keep files from your chats', properties: ['openDirectory', 'createDirectory'], defaultPath: chatFilesFolder() });
+        if (!res.canceled && res.filePaths[0]) {
+          getStore().updateState((d) => {
+            d.connectorConfigs.chat_files = { ...(d.connectorConfigs.chat_files || {}), folder: res.filePaths[0] };
+          });
+          broadcastState();
+        }
+        return view();
+      }
+      case 'setConfig': {
+        if (remote || !arg || typeof arg !== 'object') return view();
+        const patch = arg as Record<string, unknown>;
+        const allowed = ['autoScan', 'everyHours', 'kinds', 'channels', 'autoKeepDocuments'];
+        getStore().updateState((d) => {
+          const next = { ...(d.connectorConfigs.chat_files || {}) } as Record<string, unknown>;
+          for (const k of allowed) if (k in patch) next[k] = patch[k];
+          d.connectorConfigs.chat_files = { ...readConfig(next) };
+        });
+        broadcastState();
+        return view();
       }
       default: return null;
     }
@@ -3233,6 +3310,32 @@ app.whenReady().then(async () => {
   }, broadcastState);
   // The morning brief is written soon after you wake up, ready for your first "good morning"
   startMorningBrief(() => broadcastState());
+  // Chat files (a plugin from the store): every few hours, when it is installed and on, look for new
+  // photos and documents in the chats and say once what came. Names stay on this computer.
+  const chatFilesTick = () => {
+    const st = getStore().getState();
+    const plugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
+    if (!plugin || !pluginStatuses(st, [plugin])[0]?.active) return;
+    const cfg = chatFilesConfig();
+    if (!cfg.autoScan || !shouldScan(st.chatFiles?.lastScan, cfg.everyHours)) return;
+    void scanChatFiles()
+      .then((added) => {
+        broadcastState();
+        if (!added.length) return;
+        const he = userWritesHebrew();
+        deliver({
+          kind: 'plugin',
+          title: he ? `קבצים חדשים מהצ'אטים (${added.length})` : `New files from your chats (${added.length})`,
+          from: 'Chat files',
+          body: he ? 'לשמור או לדלג? פתחו את Chat files.' : `${summaryText(added)}. Keep or skip?`,
+          telegram: null,
+          open: 'chatfiles',
+        });
+      })
+      .catch((err) => console.error('[chat-files]', err));
+  };
+  setTimeout(chatFilesTick, 90_000);
+  setInterval(chatFilesTick, 20 * 60_000);
   // Smart inbox: new mail that needs you (a reply, or something important) comes as one notice per check.
   // The rest is counted, never announced.
   startMailInbox((items) => {
