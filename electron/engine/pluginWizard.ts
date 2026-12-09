@@ -156,6 +156,7 @@ export function reviewPlugin(p: UserPlugin): PluginReview {
     const hosts = [...(p.http.baseUrl ? [new URL(p.http.baseUrl).host] : p.http.actions.some((a) => !a.site) ? ['an address you set in Connections'] : []), ...Object.values(p.http.sites || {}).map((u) => new URL(u).host)];
     const site = hosts.length > 1 ? `${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}` : hosts[0];
     access.push(`Calls ${site} only, and only with the ${p.http.actions.length === 1 ? 'action' : `${p.http.actions.length} actions`} above (${p.http.actions.map((a) => `${a.method || 'POST'} ${a.path || '/'}`).join(', ')}).`);
+    if (p.http.images?.length && p.screen) access.push(`Its screen may show pictures from ${p.http.images.map((u) => new URL(u).host).join(', ')} (fetched by Hollo; nothing is sent there but the picture's address).`);
     access.push(p.screen ? 'From chat, each call waits for your OK. Its screen can only read (GET actions), through Hollo.' : 'Each call waits for your OK in chat.');
   } else {
     access.push(p.screen || p.data ? 'Calls nothing on the internet.' : 'Calls nothing: it only adds topics to Discover.');

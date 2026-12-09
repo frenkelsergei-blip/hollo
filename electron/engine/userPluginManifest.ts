@@ -33,6 +33,9 @@ export interface PluginHttp {
   sites?: Record<string, string>;
   healthEndpoint?: string;
   headers?: Record<string, string>;
+  /** Up to MAX_IMAGE_SITES https sites its screen may show pictures from (team logos, covers),
+   *  fetched by Hollo with hollo.image(url): the screen itself still has no network */
+  images?: string[];
   actions: PluginHttpAction[];
 }
 
@@ -74,6 +77,8 @@ export const pluginDataConnectorId = (id: string) => `data-${id}`;
 const ACTION_NAME = /^[a-z][a-z0-9_]{0,40}$/;
 const SITE_NAME = /^[a-z][a-z0-9_-]{0,20}$/;
 export const MAX_EXTRA_SITES = 3;
+/** Sites a screen may show pictures from (http.images) */
+export const MAX_IMAGE_SITES = 4;
 const PATH_PARAM = /\{([A-Za-z_][A-Za-z0-9_]{0,40})\}/g;
 const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 /** Secrets belong in the plugin's settings (kept with your other keys), not in a file anyone can read. */
@@ -194,8 +199,19 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
         site,
       });
     }
+    let images: string[] | undefined;
+    if (h.images !== undefined) {
+      if (!Array.isArray(h.images)) return fail('http.images must be a list of https sites, like ["https://a.espncdn.com"]');
+      if (h.images.length > MAX_IMAGE_SITES) return fail(`A plugin may name at most ${MAX_IMAGE_SITES} picture sites in http.images`);
+      images = [];
+      for (const v of h.images) {
+        const u = httpUrl(v);
+        if (!u || !u.startsWith('https://') || new URL(u).pathname !== '/') return fail('http.images must list https sites only (no paths), like "https://a.espncdn.com"');
+        images.push(new URL(u).origin);
+      }
+    }
     const health = typeof h.healthEndpoint === 'string' && !/^[a-z]+:|^\/\/|\.\./i.test(h.healthEndpoint) ? h.healthEndpoint : undefined;
-    http = { baseUrl, sites, healthEndpoint: health, headers, actions };
+    http = { baseUrl, sites, healthEndpoint: health, headers, ...(images?.length ? { images } : {}), actions };
   }
 
   let data: PluginData | undefined;

@@ -44,6 +44,7 @@ const holloApi = {
   pluginStorage: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginStorage', id, request),
   pluginRecords: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginRecords', id, request),
   pluginCapability: (id: string, request: unknown) => ipcRenderer.invoke('orion:pluginCapability', id, request),
+  pluginImage: (id: string, url: string) => ipcRenderer.invoke('orion:pluginImage', id, url),
   listPlugins: () => ipcRenderer.invoke('orion:listPlugins'),
   extensionBundles: () => ipcRenderer.invoke('orion:extensionBundles'),
   localExtensions: () => ipcRenderer.invoke('orion:localExtensions'),

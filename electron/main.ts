@@ -129,6 +129,7 @@ import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
 import { runCapability } from './engine/pluginCapabilities';
+import { netFetcher, pluginImage } from './engine/pluginImages';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
@@ -715,6 +716,12 @@ function registerIpcHandlers(): void {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
     return pluginStorageOp(PLUGIN_DATA_DIR, id, request);
+  });
+  // Pictures for a plugin screen (hollo.image): only from the https sites in its http.images
+  handleIpc('orion:pluginImage', async (_e, id: string, url: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    return pluginImage(p.http?.images, url, netFetcher);
   });
   // What a screen may ask beyond reading, if its plugin.json named it: notifications and its own reminders
   handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
