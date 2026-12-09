@@ -62,12 +62,25 @@ jobs:
       - name: Build and upload to the draft release
         shell: bash
         run: |
-          # Mac signing and notarization turn on by themselves once these secrets exist (Apple
-          # Developer Program). Without them the Mac build is unsigned and updates "assisted".
+          # Mac signing turns on by itself once MAC_CERT_P12_BASE64 exists: an Apple Developer ID
+          # certificate (then notarization too, with the APPLE_* secrets) or a self-signed one.
+          # Without a Developer ID the Mac build updates "assisted".
           # An empty CSC_LINK makes electron-builder read the working folder as a certificate, so
           # the signing variables are only set when there is something in them.
-          if [ -n "$MAC_CERT" ]; then
+          if [ -n "$MAC_CERT" ] && [ "$RUNNER_OS" = "macOS" ]; then
             export CSC_LINK="$MAC_CERT" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
+            # A self-signed certificate (no Apple Developer ID yet) only counts as a signing identity
+            # once it is trusted for code signing. Signing every release with the same certificate
+            # keeps the app's identity fixed, so macOS remembers "Always Allow" for Keychain and the
+            # privacy permissions across updates instead of asking again after each one.
+            tmp="$RUNNER_TEMP/hollo-cert"; mkdir -p "$tmp"
+            printf '%s' "$MAC_CERT" | base64 --decode > "$tmp/cert.p12"
+            openssl pkcs12 -in "$tmp/cert.p12" -nokeys -clcerts -passin env:MAC_CERT_PASSWORD -out "$tmp/cert.pem" 2>/dev/null \
+              || openssl pkcs12 -legacy -in "$tmp/cert.p12" -nokeys -clcerts -passin env:MAC_CERT_PASSWORD -out "$tmp/cert.pem"
+            if ! openssl x509 -in "$tmp/cert.pem" -noout -issuer | grep -q "Apple"; then
+              sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$tmp/cert.pem"
+            fi
+            rm -f "$tmp/cert.p12"
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
