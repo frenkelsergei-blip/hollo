@@ -17,9 +17,10 @@ export const isWindows = process.platform === 'win32';
  *
  * A computer that ran the app before it was renamed has ~/.orion. On start that folder is moved to
  * ~/.hollo once (a rename: instant, nothing copied or lost), and ~/.orion is left as a link to the
- * new folder so paths saved elsewhere (git worktrees, settings) keep working. A ~/.hollo that
- * already exists is set aside (~/.hollo.before-orion-<date>), never deleted. If the move fails,
- * the old folder stays in use, as before.
+ * new folder so paths saved elsewhere (git worktrees, settings) keep working. When a ~/.hollo
+ * already exists, whatever it has that ~/.orion doesn't (models, plugins…) is moved in; anything
+ * both have stays in ~/.hollo.before-orion-<date>, never overwritten or deleted. If the move
+ * fails, the old folder stays in use, as before.
  */
 export function resolveAppHome(home: string, opts: { move: boolean; log?: (msg: string) => void }): string {
   const log = opts.log || (() => {});
@@ -46,6 +47,15 @@ export function resolveAppHome(home: string, opts: { move: boolean; log?: (msg: 
     log(`[hollo] could not move ~/.orion to ~/.hollo, still using ~/.orion: ${(err as Error).message}`);
     return legacy;
   }
+  // What the set-aside ~/.hollo had and the moved folder doesn't (models, plugins…) comes back in
+  if (parked) {
+    try {
+      mergeInto(parked, current);
+      if (!fs.readdirSync(parked).length) fs.rmdirSync(parked);
+    } catch (err) {
+      log(`[hollo] could not bring everything back from ${path.basename(parked)}: ${(err as Error).message}`);
+    }
+  }
   try {
     fs.symlinkSync(current, legacy, process.platform === 'win32' ? 'junction' : 'dir');
   } catch (err) {
@@ -53,6 +63,23 @@ export function resolveAppHome(home: string, opts: { move: boolean; log?: (msg: 
   }
   log(`[hollo] moved ~/.orion to ~/.hollo${parked ? ` (the earlier ~/.hollo is in ${path.basename(parked)})` : ''}`);
   return current;
+}
+
+/**
+ * Move each entry of `from` that `to` doesn't have; folders both have are merged the same way
+ * (a few levels deep). Files both have stay in `from`, so nothing is overwritten.
+ */
+export function mergeInto(from: string, to: string, depth = 4): void {
+  for (const name of fs.readdirSync(from)) {
+    const a = path.join(from, name);
+    const b = path.join(to, name);
+    if (!fs.existsSync(b)) {
+      fs.renameSync(a, b);
+    } else if (depth > 0 && fs.lstatSync(a).isDirectory() && fs.lstatSync(b).isDirectory()) {
+      mergeInto(a, b, depth - 1);
+      if (!fs.readdirSync(a).length) fs.rmdirSync(a);
+    }
+  }
 }
 
 /** Only the app itself moves the folder; scripts and tests run with Node just look. */

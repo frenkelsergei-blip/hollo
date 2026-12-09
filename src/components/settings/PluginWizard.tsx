@@ -8,7 +8,7 @@
  * Either way the result is reviewed right here, and nothing is installed until you press Install.
  */
 import React, { useEffect, useState } from 'react';
-import { Bot, FileUp, Hammer, Server, Sparkles } from 'lucide-react';
+import { Bot, FileUp, FolderOpen, Hammer, Server, Sparkles } from 'lucide-react';
 import type { CodingJob, HolloAppState, NavView } from '../../types/hollo';
 import type { WorkshopResults } from '../../../electron/engine/pluginWorkshop';
 import { Button, TextArea } from '../ui';
@@ -274,6 +274,12 @@ export function PluginFromFile({ onInstalled }: { onInstalled: (msg: string) => 
   return (
     <>
       <button type="button" className="pm-link" onClick={() => ref.current?.click()}><FileUp {...ICs} /> Add a plugin file someone shared</button>
+      {window.hollo?.installExtensionFolder && (
+        <button type="button" className="pm-link" onClick={() => void window.hollo!.installExtensionFolder!().then((r) => {
+          if (r?.ok && r.text) open(r.text);
+          else if (r && !r.canceled) setError(r.error || 'Could not read that folder.');
+        })}><FolderOpen {...ICs} /> or a plugin folder</button>
+      )}
       <input ref={ref} type="file" accept=".json,.hollo-plugin,.hollo-extension,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.text().then(open); }} />
       {editor && <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); onInstalled(msg); }} />}
       {withCode && (

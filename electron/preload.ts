@@ -54,6 +54,7 @@ const holloApi = {
   pluginFile: (id: string): Promise<string | null> => ipcRenderer.invoke('orion:pluginFile', id),
   sharePlugin: (id: string) => ipcRenderer.invoke('orion:sharePlugin', id),
   installExtensionFile: (text: string) => ipcRenderer.invoke('orion:installExtensionFile', text),
+  installExtensionFolder: () => ipcRenderer.invoke('orion:installExtensionFolder'),
   relaunchApp: () => ipcRenderer.invoke('orion:relaunchApp'),
   uninstallPlugin: (id: string, deleteData?: boolean): Promise<{ ok: boolean; error?: string; restart?: boolean }> => ipcRenderer.invoke('orion:uninstallPlugin', id, deleteData),
   helpInfo: () => ipcRenderer.invoke('orion:helpInfo'),

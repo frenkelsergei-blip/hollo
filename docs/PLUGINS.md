@@ -294,8 +294,9 @@ The released app has no `personal` folders, but it loads the same extensions fro
 computer: `~/.hollo/extensions/<id>/`. App updates never touch that folder. (A computer that ran the
 app before it was renamed had `~/.orion`; Hollo moves it to `~/.hollo` once and leaves a link.)
 
-You don't copy anything there by hand. Pack the folder into one file and install it like any shared
-plugin, with **Plugins → Store → Add a plugin file someone shared**:
+You don't copy anything there by hand. In **Plugins → Store**, choose **Add a plugin file someone
+shared** for a packed file, or **or a plugin folder** for a folder with `extension.json`. To pack a
+folder into one file you can send to someone:
 
 ```
 npm run build:personal -- path/to/my-hub     # → path/to/my-hub.hollo-plugin

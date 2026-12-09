@@ -27,16 +27,32 @@ test('~/.orion moves to ~/.hollo once, leaving a link', () => {
   assert.equal(resolveAppHome(h, { move: true }), path.join(h, '.hollo'));
 });
 
-test('an existing ~/.hollo is set aside, not merged or deleted', () => {
+test('an existing ~/.hollo is merged in; only what both have is parked', () => {
   const h = home();
-  fs.mkdirSync(path.join(h, '.orion', 'models'), { recursive: true });
-  fs.mkdirSync(path.join(h, '.hollo'), { recursive: true });
-  fs.writeFileSync(path.join(h, '.hollo', 'note.txt'), 'kept');
+  fs.mkdirSync(path.join(h, '.orion', 'models', 'whisper'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.orion', 'models', 'whisper', 'w.bin'), 'old');
+  fs.mkdirSync(path.join(h, '.hollo', 'models', 'kokoro'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.hollo', 'models', 'kokoro', 'k.onnx'), 'k');
+  fs.mkdirSync(path.join(h, '.hollo', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.hollo', 'plugins', 'p.json'), '{}');
+  fs.writeFileSync(path.join(h, '.orion', 'same.txt'), 'orion');
+  fs.writeFileSync(path.join(h, '.hollo', 'same.txt'), 'hollo');
   assert.equal(resolveAppHome(h, { move: true }), path.join(h, '.hollo'));
-  assert.ok(fs.existsSync(path.join(h, '.hollo', 'models')));
+  assert.ok(fs.existsSync(path.join(h, '.hollo', 'models', 'whisper', 'w.bin')));
+  assert.ok(fs.existsSync(path.join(h, '.hollo', 'models', 'kokoro', 'k.onnx')));
+  assert.ok(fs.existsSync(path.join(h, '.hollo', 'plugins', 'p.json')));
+  assert.equal(fs.readFileSync(path.join(h, '.hollo', 'same.txt'), 'utf8'), 'orion');
   const parked = fs.readdirSync(h).find((n) => n.startsWith('.hollo.before-orion-'));
-  assert.ok(parked);
-  assert.equal(fs.readFileSync(path.join(h, parked, 'note.txt'), 'utf8'), 'kept');
+  assert.deepEqual(fs.readdirSync(path.join(h, parked)), ['same.txt']);
+});
+
+test('nothing left to park: the set-aside folder goes away', () => {
+  const h = home();
+  fs.mkdirSync(path.join(h, '.orion', 'extensions'), { recursive: true });
+  fs.mkdirSync(path.join(h, '.hollo', 'models'), { recursive: true });
+  resolveAppHome(h, { move: true });
+  assert.ok(fs.existsSync(path.join(h, '.hollo', 'models')));
+  assert.ok(!fs.readdirSync(h).some((n) => n.startsWith('.hollo.before-orion-')));
 });
 
 test('scripts and tests only look: the old folder stays where it is', () => {

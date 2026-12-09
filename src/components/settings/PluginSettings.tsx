@@ -405,7 +405,7 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
             <div className="pm-list">{shared.map(row)}</div>
           </Panel>
           {personal.length > 0 && (
-            <Panel title="Personal" description="Your own plugins: made by you, added from a file, or part of your own build. Only on this computer, never in the Store.">
+            <Panel title="Personal" description="Your own plugins: added from a file someone shared, or plugins with their own code (like a family hub you wrote). Only on this computer, never in the Store. What you make yourself in Hollo lives in Spaces.">
               <div className="pm-list">{personal.map(row)}</div>
             </Panel>
           )}
