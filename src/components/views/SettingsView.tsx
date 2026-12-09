@@ -53,7 +53,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'navigation', label: 'Features', icon: PanelLeft, title: 'Features', description: 'What {assistant} has: show it, hide it, or switch it off. And the tabs on top.' },
   { id: 'suggestions', label: 'Suggestions', icon: Sparkles, title: 'Suggestions', description: 'What {assistant} brings up on its own in the chat, how often, and what it has learned you don’t want.' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, title: 'Permissions', description: 'What {assistant} may do: on its own, only after asking you, or never.' },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, title: 'Plugins', description: 'The plugins you have: turn them on or off, pick their icons, or remove them. Get more on the Plugins page.' },
+  { id: 'plugins', label: 'Apps', icon: Puzzle, title: 'Apps', description: 'The apps you have: turn them on or off, pick their icons, or remove them. Get more in Apps → Gallery.' },
   { id: 'private', label: 'Messages privacy', icon: Lock, title: 'Messages privacy', description: 'WhatsApp and Telegram, read on this computer by local models only: who is waiting for your reply, what matters in your groups, and picks from your channels.' },
   { id: 'phone', label: 'Phone pairing', icon: Smartphone, title: 'Phone pairing', description: 'Use Hollo from your phone — at home or anywhere — as a private app served by this computer.' },
   { id: 'device', label: 'This computer', icon: Monitor, title: 'This computer', description: 'Live status of your computer, local AI, permissions and Hollo’s data.' },
@@ -79,7 +79,8 @@ const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device', 
 const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS;
 const MENU_GROUPS = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((id) => MENU.some((m) => m.id === id)) })).filter((g) => g.tabs.length);
-const groupOf = (t: SettingsTab) => MENU_GROUPS.find((g) => g.tabs.includes(t)) || MENU_GROUPS[0];
+// A section in no group (Apps, opened from an app's ··· menu) shows alone, with no strip on top
+const groupOf = (t: SettingsTab) => MENU_GROUPS.find((g) => g.tabs.includes(t)) || { ...MENU_GROUPS[0], tabs: [t] };
 const firstTab = (t?: SettingsTab): SettingsTab => (t && MENU.some((m) => m.id === t) ? t : 'general');
 
 export const SettingsView: React.FC<SettingsViewProps> = ({

@@ -6,7 +6,7 @@
  * exists it runs first; it should leave one folder per plugin in `personal/dist/<id>/`
  * (extension.json + main.js / renderer.js / renderer.css, see docs/PLUGINS.md). Each folder is then
  * packed into `personal/dist/<id>.hollo-plugin`: install it in Hollo with
- * Plugins → Store → "Add a plugin file someone shared", like any shared plugin.
+ * Apps → Gallery → "Add from a file someone shared", like any shared app.
  *
  *   npm run build:personal                 build and pack
  *   npm run build:personal -- <folder>     pack one extension folder from anywhere
