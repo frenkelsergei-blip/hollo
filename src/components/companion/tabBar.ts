@@ -30,3 +30,17 @@ export const splitBar = (items: number, fixed: number, pins: number) => {
   const pinsShown = Math.max(0, Math.min(pins, tabs - fixedShown));
   return { fixedShown, pinsShown };
 };
+
+/**
+ * The plugin screens offered in the bar: the ones you pinned first, then (with autofill) the screens it
+ * offers on its own: the plugins' default tabs, then the next screens, three in all. A screen you pin
+ * never pushes an offered one out: it moves to the top of More instead (the bar shows as many as fit).
+ * Pinning Chat files once dropped Projects from both the bar and More.
+ */
+export const offeredScreens = <T extends { view: string; defaultTab?: boolean }>(screens: T[], pinned: string[] | undefined, hidden: string[], limit: number, autofill = true): T[] => {
+  const shown = screens.filter((x) => !hidden.includes(x.view));
+  const chosen = pinned ? pinned.map((v) => shown.find((x) => x.view === v)).filter((x): x is T => Boolean(x)) : [];
+  if (!autofill) return chosen.slice(0, limit);
+  const offered = [...shown.filter((x) => x.defaultTab), ...shown.filter((x) => !x.defaultTab)].slice(0, Math.min(limit, 3));
+  return [...chosen, ...offered.filter((x) => !chosen.includes(x))].slice(0, Math.max(chosen.length, limit));
+};

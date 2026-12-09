@@ -35,3 +35,24 @@ test('you can choose fewer, down to Today and More, never more than fits', () =>
   assert.deepEqual(splitBar(2, 3, 2), { fixedShown: 1, pinsShown: 0 });
   assert.deepEqual(splitBar(4, 3, 2), { fixedShown: 3, pinsShown: 0 });
 });
+
+const { offeredScreens } = load('src/components/companion/tabBar.ts');
+const S = (views) => views.map((view) => ({ view }));
+const ids = (xs) => xs.map((x) => x.view);
+
+test('with nothing pinned, three screens are offered', () => {
+  assert.deepEqual(ids(offeredScreens(S(['needs', 'projects', 'meetings', 'chatfiles']), [], [], 5)), ['needs', 'projects', 'meetings']);
+});
+
+test('a screen you pin does not push an offered one out (Projects stays, in More if the bar is full)', () => {
+  const screens = S(['needs', 'projects', 'meetings', 'chatfiles', 'ext:family']);
+  assert.deepEqual(ids(offeredScreens(screens, ['ext:family'], [], 5)), ['ext:family', 'needs', 'projects', 'meetings']);
+  assert.deepEqual(ids(offeredScreens(screens, ['ext:family', 'chatfiles'], [], 5)), ['ext:family', 'chatfiles', 'needs', 'projects', 'meetings']);
+});
+
+test('the limit, hidden screens and autofill off are kept', () => {
+  const screens = S(['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.equal(offeredScreens(screens, ['d', 'e', 'f'], [], 5).length, 5);
+  assert.deepEqual(ids(offeredScreens(screens, ['d'], ['a'], 5)), ['d', 'b', 'c']);
+  assert.deepEqual(ids(offeredScreens(screens, ['d'], [], 5, false)), ['d']);
+});
