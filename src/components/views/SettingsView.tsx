@@ -60,10 +60,26 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'updates', label: 'Updates', icon: RefreshCw, title: 'Updates', description: 'New versions of Hollo, and going back to the one before.' },
 ];
 
+/**
+ * Six groups instead of sixteen tabs: the menu lists the groups, and a group with more than one
+ * section shows them as a strip on top. Every section keeps its id, so links like settings:models
+ * still open the right place. Plugins are managed in More → Apps.
+ */
+const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsTab[] }> = [
+  { id: 'you', label: 'You', icon: Users, tabs: ['general', 'personality', 'character', 'appearance'] },
+  { id: 'brain', label: 'Brain', icon: BrainCircuit, tabs: ['brain', 'suggestions'] },
+  { id: 'voice', label: 'Voice', icon: Mic, tabs: ['voice'] },
+  { id: 'models', label: 'AI models', icon: Brain, tabs: ['models', 'routing'] },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck, tabs: ['permissions', 'private', 'navigation'] },
+  { id: 'devices', label: 'Devices', icon: Monitor, tabs: ['phone', 'device', 'updates'] },
+];
+
 /** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
 const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device', 'updates'];
 const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS;
+const MENU_GROUPS = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((id) => MENU.some((m) => m.id === id)) })).filter((g) => g.tabs.length);
+const groupOf = (t: SettingsTab) => MENU_GROUPS.find((g) => g.tabs.includes(t)) || MENU_GROUPS[0];
 const firstTab = (t?: SettingsTab): SettingsTab => (t && MENU.some((m) => m.id === t) ? t : 'general');
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -98,27 +114,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <div className="st-layout">
         <nav ref={menuRef} className="st-menu" aria-label="Settings categories">
-          {MENU.map((t) => {
-            const Icon = t.icon;
-            const active = t.id === tab;
+          {MENU_GROUPS.map((g) => {
+            const Icon = g.icon;
+            const active = g.tabs.includes(tab);
             return (
               <button
-                key={t.id}
+                key={g.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(g.tabs[0])}
                 aria-current={active ? 'page' : undefined}
-                title={withName(t.description, assistant)}
+                title={g.tabs.map((id) => TABS.find((t) => t.id === id)?.label).join(' · ')}
                 className="st-menu__item"
               >
                 <Icon strokeWidth={1.6} />
-                <span>{t.label}</span>
+                <span>{g.label}</span>
               </button>
             );
           })}
         </nav>
-        {ON_PHONE && <p className="st-phone-note">AI models, Routing, Messages privacy, This computer and Updates: change these on your computer.</p>}
+        {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy, This computer and Updates: change these on your computer.</p>}
 
         <div className="st-content" key={tab}>
+          {groupOf(tab).tabs.length > 1 && (
+            <div className="st-subnav" role="tablist" aria-label={groupOf(tab).label}>
+              {groupOf(tab).tabs.map((id) => {
+                const t = TABS.find((x) => x.id === id)!;
+                return (
+                  <button key={id} type="button" role="tab" aria-selected={id === tab} className="st-subnav__item" title={withName(t.description, assistant)} onClick={() => setTab(id)}>
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {tab === 'routing' && <ModelRouterView state={state} providerHealth={providerHealth} onRefreshHealth={onRefreshHealth} embedded />}
           {tab === 'general' && (
             <ProfilePage

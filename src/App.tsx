@@ -50,7 +50,6 @@ import { ConnectionsHub } from './components/views/ConnectionsHub';
 import { SettingsView, type SettingsTab } from './components/views/SettingsView';
 import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
-import { WatchesView } from './components/views/WatchesView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
 import { ComputerView } from './components/views/ComputerView';
@@ -962,8 +961,7 @@ export const App: React.FC = () => {
           {activeView === 'meetings' && <MeetingsView state={state} />}
           {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
-          {activeView === 'watches' && <WatchesView state={state} />}
-          {activeView === 'helpers' && <HelpersView state={state} />}
+          {(activeView === 'watches' || activeView === 'helpers') && <HelpersView state={state} />}
           {activeView === 'plugins' && (
             <PluginsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens.filter((x) => !x.space)} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />

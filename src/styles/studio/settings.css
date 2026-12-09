@@ -42,6 +42,11 @@
   color: var(--accent-primary);
 }
 .st-content { min-width: 0; display: grid; gap: 14px; align-content: start; }
+/* The sections of one group (You: Profile · Personality · Character · Appearance) */
+.st-subnav { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-subnav__item { padding: 6px 13px; border-radius: 999px; border: 1px solid var(--border, color-mix(in srgb, currentColor 14%, transparent)); background: transparent; color: var(--muted, var(--text-secondary)); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: background 160ms, color 160ms; }
+.st-subnav__item:hover { color: var(--accent-primary); }
+.st-subnav__item[aria-selected='true'] { background: var(--accent-soft, var(--accent-glow)); color: var(--accent-primary); border-color: transparent; }
 .st-tabhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 2px 2px 2px; }
 .st-tabhead h2 {
   font-family: var(--font-display, inherit);
