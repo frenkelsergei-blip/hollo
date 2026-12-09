@@ -270,6 +270,8 @@ An extension can bring, among others:
 | `assistantAliases`, `sttFixes` | Other spellings of the assistant's name (`{ nova: ['נובה'] }`) and fixes for words speech recognition mishears |
 | `phone` | What a paired phone may read and do for it |
 | `start(host)` / `stop()` | Background work. `host` can notify, broadcast state, run connector actions, and `handle(name, fn)` an IPC call that the interface makes with `window.hollo.invokeExtension(name, …)` |
+| `plugins[].suggestions` | What the plugin may bring up in the chat on its own: `[{ "id": "pickup", "label": "Pickups & kids’ schedule", "example": "Ido’s practice ends in 30 min", "importance": "high", "words": ["pickup", "איסוף"] }]`. Each kind gets a row in Settings → Suggestions (Always / Normal / Less / Never), works with the "…" menu on a suggestion, with what Hollo learns, and with "stop suggesting pickups" in chat (that is what `words` are for). Without it, a plugin with `suggests` (one sentence) gets a single row, "Everything from it". |
+| `host.suggest(pluginId, { kind, source?, text, title?, sub?, actions?: [{ label, prompt }], importance?, expires? })` | Sends one suggestion. It waits until the person's settings and Hollo's pace allow it (level, the kind's row, what they hid, their hours, do not disturb), and goes away when done, dismissed or expired (a day by default). `source` is what "Nothing from …" hides (a person, a group). Returns false when the plugin is off or told to be quiet. |
 
 ### Interface (`src/extensions.ts`)
 

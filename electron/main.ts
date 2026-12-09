@@ -10,7 +10,7 @@ import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
-import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses } from './engine/plugins';
+import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
 import { spaceScreenHtml } from './engine/spaceScreen';
@@ -153,6 +153,7 @@ import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModel
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
+import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
   buildAgentToolInstructions,
   describeAction,
@@ -922,6 +923,21 @@ function registerIpcHandlers(): void {
     });
     broadcastState();
     return getStore().getState().capabilities || {};
+  });
+
+  // Settings → Suggestions and the "…" menu on a suggestion (engine/suggestions.ts). The phone may use it too.
+  handleIpc('orion:updateSuggestions', (_e, next: { prefs?: unknown; stats?: unknown; doneIds?: unknown }) => {
+    getStore().updateState((d) => {
+      if (next?.prefs !== undefined) d.suggestionPrefs = cleanPrefs(next.prefs);
+      if (next?.stats !== undefined) d.suggestionStats = cleanStats(next.stats);
+      if (Array.isArray(next?.doneIds) && d.pluginSuggestionInbox?.length) {
+        const done = new Set(next.doneIds.filter((x): x is string => typeof x === 'string'));
+        d.pluginSuggestionInbox = d.pluginSuggestionInbox.filter((x) => !done.has(x.id));
+      }
+    });
+    broadcastState();
+    const st = getStore().getState();
+    return { prefs: st.suggestionPrefs || {}, stats: st.suggestionStats || {} };
   });
 
   handleIpc('orion:updateAppearance', (_e, patch: Partial<AppearanceSettings>) => {
@@ -1695,6 +1711,28 @@ function registerIpcHandlers(): void {
           content = isDndOn() && dnd ? (he ? `כן, מצב אל תפריע פעיל ${untilText(dnd.until, true)}.` : `Yes, do not disturb is on ${untilText(dnd.until, false)}.`) : he ? 'לא, מצב אל תפריע כבוי.' : 'No, do not disturb is off.';
         }
         const reply: ChatMessage = { id: `msg-dnd-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
+      // "Stop suggesting deals" / "תפסיק להציע לי מבצעים, ובערב רק דברים חשובים": Settings → Suggestions, said in chat
+      const suggestCmd = payload.forceDelegate || images.length ? null : parseSuggestionCommand(userMsg.content, allKinds(suggestionGroups(
+        allPlugins().filter((p) => pluginSuggests(store.getState(), p)), store.getState().helpers || [])));
+      if (suggestCmd) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        store.updateState((d) => {
+          d.suggestionPrefs = cleanPrefs(applyCommand(d.suggestionPrefs, suggestCmd));
+        });
+        const content = (he ? 'בסדר. ככה הבנתי:\n' : 'Okay. This is how I understood it:\n')
+          + suggestCmd.lines.map((l) => `• ${l}`).join('\n')
+          + (he ? '\n\nאפשר לשנות או לבטל ב-Settings → Suggestions.' : '\n\nYou can change or undo it in Settings → Suggestions.');
+        const reply: ChatMessage = { id: `msg-suggest-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content };
         store.updateState((draft) => {
           const target = draft.conversations.find((item) => item.id === conv.id);
           if (!target) return;
@@ -3251,6 +3289,20 @@ app.whenReady().then(async () => {
       broadcast,
       handle: (name, handler) => handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args)),
       executeConnectorAction,
+      // A plugin brings something up in the chat: it waits in the state, and the chat shows it if
+      // Settings → Suggestions allow it, at Hollo's pace (src/components/companion/Nudges.tsx)
+      suggest: (pluginId, raw) => {
+        const st = getStore().getState();
+        const m = allPlugins().find((p) => p.id === pluginId);
+        if (!m || !pluginSuggests(st, m)) return false;
+        const sug = cleanPluginSuggestion(m.id, raw, cleanKindSpecs(m.suggestions));
+        if (!sug) return false;
+        getStore().updateState((d) => {
+          d.pluginSuggestionInbox = addPluginSuggestion(d.pluginSuggestionInbox, sug);
+        });
+        broadcastState();
+        return true;
+      },
     });
   }
   // Private inbox: reply reminders and what matters in the groups you follow (local only)

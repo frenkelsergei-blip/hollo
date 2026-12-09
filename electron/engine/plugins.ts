@@ -1,3 +1,4 @@
+import type { SuggestionKindSpec } from './suggestions';
 import { isPluginIcon, type PluginIconName } from './pluginIcons';
 import { catalogEntry } from './pluginCatalog';
 
@@ -42,6 +43,10 @@ export interface PluginManifest {
   /** What Hollo brings up from it on its own in the chat (in words). Each such plugin gets a
    *  "Suggest in chat" switch in Settings → Plugins; on unless you turn it off. */
   suggests?: string;
+  /** The kinds of things it may bring up (Settings → Suggestions lists each with Always/Normal/Less/Never).
+   *  Each suggestion it makes names one of these, and goes through the same rules as Hollo's own
+   *  (engine/suggestions.ts). Without this list, `suggests` counts as one kind, "Everything from it". */
+  suggestions?: SuggestionKindSpec[];
   /** Bridge methods a paired phone may call for it */
   phoneMethods?: string[];
   /** Said in Settings when it is on but waiting for a source */
@@ -70,6 +75,12 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     widgets: ['inbox'],
     phoneMethods: ['inboxScan', 'inboxAction', 'updateMessagePreferences'],
     suggests: 'Who is waiting for your reply, events from the groups you follow, and deals or posts from your channels.',
+    suggestions: [
+      { id: 'reply', label: 'Someone waiting', detail: 'A chat waiting for your reply', importance: 'high', words: ['reply', 'replies', 'answer', 'waiting', 'תשובה', 'תשובות', 'לענות', 'מחכה', 'מחכים'] },
+      { id: 'event', label: 'Events from groups', detail: 'Something a group mentioned, to add to the calendar', importance: 'normal', words: ['group', 'groups', 'event', 'events', 'קבוצה', 'קבוצות', 'אירוע', 'אירועים'] },
+      { id: 'deal', label: 'Deals', detail: 'A price drop from a channel you follow', importance: 'low', words: ['deal', 'deals', 'sale', 'sales', 'price', 'prices', 'discount', 'discounts', 'coupon', 'מבצע', 'מבצעים', 'הנחה', 'הנחות', 'מחיר', 'מחירים', 'קופון', 'קופונים'] },
+      { id: 'post', label: 'Channel posts', detail: 'Something a channel posted that may interest you', importance: 'low', words: ['post', 'posts', 'channel', 'channels', 'news', 'פוסט', 'פוסטים', 'ערוץ', 'ערוצים', 'חדשות'] },
+    ],
     waitingFor: 'Shows when WhatsApp or Telegram is turned on (Settings → Messages privacy).',
     waitingShort: 'WhatsApp or Telegram',
   },
@@ -144,7 +155,7 @@ export function pluginIcon(state: PluginStateLike, m: Pick<PluginManifest, 'id' 
 
 /** Whether Hollo may bring up this plugin's things in the chat on its own: on, active, and not told to keep quiet. */
 export function pluginSuggests(state: PluginStateLike, m: PluginManifest): boolean {
-  return Boolean(m.suggests) && pluginActive(state, m) && state.pluginSuggestions?.[m.id] !== false;
+  return Boolean(m.suggests || m.suggestions?.length) && pluginActive(state, m) && state.pluginSuggestions?.[m.id] !== false;
 }
 
 /** Why a manifest can't be loaded by this core, or null when it can. */
@@ -246,7 +257,7 @@ export function pluginStatuses(state: PluginStateLike, plugins: PluginManifest[]
     return { id: m.id, name: m.name, description: m.description, version: m.version, enabled, available, active: enabled && available, note, source: m.source || 'builtin',
       personal: m.source === 'personal' || (m.source === 'user' && !catalogEntry(m.id)),
       icon: pluginIcon(state, m), ignored: m.ignored, waitingShort: m.waitingShort,
-      suggests: m.suggests, suggestOn: m.suggests ? state.pluginSuggestions?.[m.id] !== false : undefined,
+      suggests: m.suggests || m.suggestions?.map((k) => k.label).join(', '), suggestOn: m.suggests || m.suggestions?.length ? state.pluginSuggestions?.[m.id] !== false : undefined,
       ...pluginDetails(m),
     };
   });
