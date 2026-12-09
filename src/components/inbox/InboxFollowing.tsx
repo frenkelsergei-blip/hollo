@@ -1,0 +1,233 @@
+import React, { useMemo, useState } from 'react';
+import { CalendarDays, ChevronDown, Loader2, MessageCircle, RefreshCw, Search, ShoppingBag } from 'lucide-react';
+import type { HolloAppState, MessagePreferences, PrivacySettings, PrivateChatInfo, PrivateChatMode } from '../../types/hollo';
+import type { ChatFilesMode } from '../../../electron/engine/chatFiles';
+import { assistantNameOf } from '../../utils/assistantName';
+import { type ChatFilesApi, onPhone, useFilesModeOf } from './InboxFiles';
+import { Avatar, SourceTag } from './InboxBits';
+
+/**
+ * Inbox → Following: every chat in one list, with what Hollo follows it for and what happens to its
+ * files. The same choices as before (setPrivateChatMode, engine/skills.ts); the files choice is
+ * chat_files' perChat (engine/chatFiles.ts). The settings for reminders and deals sit below.
+ */
+
+type Kind = 'person' | 'group' | 'channel';
+type Filter = 'following' | Kind | 'all';
+const kindOf = (c: PrivateChatInfo): Kind => (c.isChannel ? 'channel' : c.isGroup ? 'group' : 'person');
+const KIND_NAME: Record<Kind, string> = { person: 'Person', group: 'Group', channel: 'Channel' };
+const ALLOWED: Record<Kind, PrivateChatMode[]> = { person: ['off', 'reply', 'never'], group: ['off', 'dates', 'deals', 'never'], channel: ['off', 'deals', 'never'] };
+const MODE_LABEL: Record<PrivateChatMode, string> = { off: 'Not followed', reply: 'Reply reminders', dates: 'Dates & tasks', deals: 'Deals & news', never: 'Never read' };
+const MODE_ICON: Partial<Record<PrivateChatMode, React.FC<{ size?: number }>>> = { reply: MessageCircle, dates: CalendarDays, deals: ShoppingBag };
+
+function modeOf(id: string, p: PrivacySettings): PrivateChatMode {
+  if (p.offChats?.includes(id)) return 'never';
+  if (p.importantChats.includes(id)) return 'reply';
+  if (p.watchedGroups.includes(id)) return 'dates';
+  if (p.pickChannels.includes(id)) return 'deals';
+  return 'off';
+}
+const followed = (m: PrivateChatMode) => m === 'reply' || m === 'dates' || m === 'deals';
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 60) return `${Math.max(1, m)}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+};
+
+const FILE_LABEL: Record<ChatFilesMode | 'important', string> = { auto: 'Auto-save', ask: 'Ask me', off: 'Off', important: 'Only important' };
+
+export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesApi; onOpenSettings: () => void; onOpenChat?: () => void }> = ({ state, files, onOpenSettings, onOpenChat }) => {
+  const name = assistantNameOf(state);
+  const phone = onPhone();
+  const [saved, setSaved] = useState<{ previous: PrivacySettings; value: PrivacySettings } | null>(null);
+  const p = saved?.previous === state.privacy ? saved.value : state.privacy;
+  const [filter, setFilter] = useState<Filter>('following');
+  const [source, setSource] = useState<'all' | 'whatsapp' | 'telegram'>('all');
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const cfg = files.view?.config;
+  const filesOn = Boolean(cfg?.on && files.view?.inboxOn);
+  const filesMode = useFilesModeOf(state, cfg);
+  const replyAll = (src: 'whatsapp' | 'telegram') => p.replyReminders?.[src] === 'everyone';
+
+  const appsOn = { whatsapp: Boolean(p.whatsappEnabled), telegram: Boolean(p.telegramEnabled) };
+  const chats = useMemo(() => (state.inbox?.chats || []).map((c) => ({ ...c, source: (c.source || 'whatsapp') as 'whatsapp' | 'telegram' })).filter((c) => appsOn[c.source]), [state.inbox?.chats, appsOn.whatsapp, appsOn.telegram]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isPicked = (c: PrivateChatInfo) => followed(modeOf(c.id, p)) || Boolean(cfg?.perChat?.[c.id] && cfg.perChat[c.id] !== 'off');
+  const needle = q.trim().toLowerCase();
+  const shownAll = chats
+    .filter((c) => source === 'all' || c.source === source)
+    .filter((c) => (filter === 'all' ? true : filter === 'following' ? isPicked(c) : kindOf(c) === filter))
+    .filter((c) => !needle || c.name.toLowerCase().includes(needle))
+    .sort((a, b) => Number(isPicked(b)) - Number(isPicked(a)) || b.lastAt - a.lastAt);
+  const shown = shownAll.slice(0, 80);
+  const count = (f: Filter) => chats.filter((c) => (f === 'following' ? isPicked(c) : f === 'all' ? true : kindOf(c) === f)).length;
+
+  const setMode = async (chat: PrivateChatInfo, mode: PrivateChatMode) => {
+    setBusy(chat.id);
+    setError('');
+    try {
+      const r = await window.hollo?.setPrivateChatMode(chat.id, mode);
+      if (!r?.ok || !r.privacy) throw new Error(r?.summary || 'Could not save this choice.');
+      setSaved({ previous: state.privacy, value: r.privacy });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save this choice.');
+    } finally {
+      setBusy('');
+    }
+  };
+  const setFiles = (chat: PrivateChatInfo, mode: ChatFilesMode | null) => void files.run(`m-${chat.id}`, 'setChatMode', { chatId: chat.id, mode });
+  const prefs = async (patch: Partial<MessagePreferences>) => {
+    try {
+      const value = await window.hollo?.updateMessagePreferences(patch);
+      if (value) setSaved({ previous: state.privacy, value });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save.');
+    }
+  };
+  const check = async () => {
+    setChecking(true);
+    try { await window.hollo?.inboxScan(); } finally { setChecking(false); }
+  };
+
+  if (!appsOn.whatsapp && !appsOn.telegram) {
+    return (
+      <section className="ib-card ib-empty">
+        <h3>Messages are off</h3>
+        <p>Turn on WhatsApp or Telegram in Settings → Messages, then choose here what {name} follows.</p>
+        <button type="button" className="ib-btn ib-btn--pri" onClick={onOpenSettings}>Open Settings → Messages</button>
+      </section>
+    );
+  }
+
+  const filters: Array<[Filter, string]> = [['following', 'Following'], ['person', 'People'], ['group', 'Groups'], ['channel', 'Channels'], ['all', 'All chats']];
+
+  return (
+    <div className="ib-follow">
+      {filesOn && (
+        <div className="ib-default">
+          <p><b>Chats you don’t follow:</b> bring up only files that look important to you (forms, tickets, receipts). Never ads, stickers or memes.</p>
+          <label className="ib-pill-select">
+            <select aria-label="Files from chats you don’t follow" value={cfg?.others || 'important'} disabled={phone} onChange={(e) => void files.run('cfg', 'setConfig', { others: e.target.value })}>
+              <option value="important">Only important</option>
+              <option value="off">Off</option>
+            </select>
+            <ChevronDown size={14} aria-hidden="true" />
+          </label>
+        </div>
+      )}
+
+      <div className="ib-filters">
+        {filters.filter(([f]) => f === 'following' || f === 'all' || count(f) > 0).map(([f, label]) => (
+          <button key={f} type="button" className="ib-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {label}{(f === 'following' || filter === f) && <small>{count(f)}</small>}
+          </button>
+        ))}
+        <span className="ib-filters__gap" />
+        {appsOn.whatsapp && appsOn.telegram && (['whatsapp', 'telegram'] as const).map((s) => (
+          <button key={s} type="button" className="ib-chip ib-chip--src" aria-pressed={source === s} onClick={() => setSource(source === s ? 'all' : s)}><SourceTag source={s} /></button>
+        ))}
+        <label className="ib-search">
+          <Search size={15} aria-hidden="true" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a chat" aria-label="Find a chat" />
+        </label>
+        <button type="button" className="ib-btn ib-btn--ghost" onClick={() => void check()} disabled={checking} title="Look for new chats now">
+          {checking ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}<span className="ib-hide-sm">Check now</span>
+        </button>
+      </div>
+      {error && <p className="ib-error" role="alert">{error}</p>}
+
+      <div className="ib-table" data-files={filesOn ? '' : undefined}>
+        <div className="ib-tr ib-tr--head" aria-hidden="true"><span>Chat</span><span>Follow for</span>{filesOn && <span>Files</span>}</div>
+        {shown.map((c) => {
+          const mode = modeOf(c.id, p);
+          const kind = kindOf(c);
+          const isFollowed = followed(mode);
+          const defaultReminders = kind === 'person' && mode === 'off' && replyAll(c.source);
+          const Icon = MODE_ICON[mode];
+          const fMode = filesMode(c.id);
+          const own = cfg?.perChat?.[c.id];
+          const waMacOnly = c.source === 'whatsapp' && files.view && !files.view.whatsappHere;
+          return (
+            <div key={c.id} className="ib-tr" data-followed={isPicked(c) ? '' : undefined} data-never={mode === 'never' ? '' : undefined}>
+              <span className="ib-chat">
+                <Avatar name={c.name} />
+                <span className="ib-chat__text">
+                  <strong><bdi>{c.name}</bdi></strong>
+                  <small>{KIND_NAME[kind]} · {c.source === 'telegram' ? 'Telegram' : 'WhatsApp'} · {ago(c.lastAt)}{c.unread ? ` · ${c.unread > 999 ? '999+' : c.unread} unread` : ''}</small>
+                </span>
+              </span>
+              <label className="ib-pill-select" data-mode={mode} aria-busy={busy === c.id}>
+                {Icon && <Icon size={14} />}
+                <select aria-label={`What ${name} follows in ${c.name}`} value={mode} disabled={busy === c.id} onChange={(e) => void setMode(c, e.target.value as PrivateChatMode)}>
+                  {ALLOWED[kind].map((m) => <option key={m} value={m}>{m === 'off' && defaultReminders ? 'Reminders (everyone)' : MODE_LABEL[m]}</option>)}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </label>
+              {filesOn && (
+                mode === 'never' ? <span className="ib-muted ib-files-note">Never read</span>
+                  : waMacOnly ? <span className="ib-muted ib-files-note" title="WhatsApp files can be read on a Mac only">Mac only</span>
+                  : (
+                    <span className="ib-seg" role="group" aria-label={`Files from ${c.name}`} data-dim={!own && !isFollowed ? '' : undefined}>
+                      {(isFollowed ? (['auto', 'ask', 'off'] as const) : (['important', 'ask', 'auto', 'off'] as const)).map((m) => {
+                        const on = fMode === m;
+                        return (
+                          <button key={m} type="button" aria-pressed={on} disabled={files.busy === `m-${c.id}`}
+                            onClick={() => setFiles(c, m === 'important' || (m === 'ask' && isFollowed && !own) ? null : m)}>
+                            {m === 'important' ? 'Important' : FILE_LABEL[m]}
+                          </button>
+                        );
+                      })}
+                    </span>
+                  )
+              )}
+            </div>
+          );
+        })}
+        {!shown.length && (
+          <p className="ib-muted ib-pad">
+            {needle ? `No chat matches “${q}”.` : filter === 'following' ? `Nothing followed yet. Pick chats under All chats, or tell ${name} in chat: “Follow the kindergarten group for dates and tasks.”` : 'No chats here yet. They appear after the first check.'}
+          </p>
+        )}
+        {shownAll.length > shown.length && <p className="ib-muted ib-pad">Showing the 80 most recent of {shownAll.length}. Search to find others.</p>}
+      </div>
+      {filesOn && <p className="ib-foot">Files go to {files.view?.folder || '~/Hollo Chat Files'} › app › chat. Read on this computer by local models only.{files.view && !files.view.whatsappHere ? ' On this computer files come from Telegram; WhatsApp files can be read on a Mac only.' : ''}</p>}
+      {onOpenChat && <p className="ib-foot">Or tell {name} in chat: “Follow the parents group for dates and tasks.” <button type="button" className="ib-link" onClick={onOpenChat}>Open chat</button></p>}
+
+      <section className="ib-card ib-settings">
+        <h3>Reply reminders</h3>
+        {(['whatsapp', 'telegram'] as const).filter((s) => appsOn[s]).map((s) => (
+          <div key={s} className="ib-set">
+            <span><b>{s === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</b><small>{replyAll(s) ? 'Everyone you talk to one-to-one, except chats set to Never read' : 'Only the people you set to Reply reminders'}</small></span>
+            <span className="ib-seg" role="group" aria-label={`Reply reminders in ${s}`}>
+              <button type="button" aria-pressed={!replyAll(s)} onClick={() => void prefs({ replyReminders: { [s]: 'chosen' } as never })}>Only chosen</button>
+              <button type="button" aria-pressed={replyAll(s)} onClick={() => void prefs({ replyReminders: { [s]: 'everyone' } as never })}>Everyone</button>
+            </span>
+          </div>
+        ))}
+        <div className="ib-set">
+          <span><b>Remind me after</b><small>How long someone waits before {name} tells you</small></span>
+          <label className="ib-pill-select">
+            <select aria-label="Remind me to reply after" value={String(p.replyNudgeHours)} onChange={(e) => void prefs({ replyNudgeHours: Number(e.target.value) })}>
+              {[1, 2, 3, 4, 6, 12, 24].map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}
+            </select>
+            <ChevronDown size={14} aria-hidden="true" />
+          </label>
+        </div>
+        <div className="ib-set">
+          <span><b>Pause reply reminders</b><small>Groups and channels keep working</small></span>
+          <button type="button" role="switch" aria-checked={Boolean(p.replyPaused)} className="ib-switch" data-on={p.replyPaused ? '' : undefined} onClick={() => void prefs({ replyPaused: !p.replyPaused })}><i /></button>
+        </div>
+        <h3>Deals &amp; news</h3>
+        <div className="ib-set ib-set--wide">
+          <span><b>What are you looking for?</b><small>Empty = your profile interests{state.profile.interests ? ` (${state.profile.interests})` : ''}</small></span>
+          <textarea key={p.pickInterests} className="ib-input" rows={2} maxLength={2000} defaultValue={p.pickInterests}
+            aria-label="Deals and news: what are you looking for?"
+            onBlur={(e) => { if (e.target.value !== p.pickInterests) void prefs({ pickInterests: e.target.value }); }} />
+        </div>
+      </section>
+    </div>
+  );
+};

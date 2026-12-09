@@ -86,29 +86,91 @@ test('summary and model lines', () => {
   assert.match(lines, /only on the phone so far/);
 });
 
-test('the plugin comes with Hollo but waits in the store until you add it', () => {
-  const m = plugins.BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
-  assert.ok(m && m.inStore);
+test('Chat files is part of Inbox: one plugin, files off until you turn them on', () => {
+  assert.ok(!plugins.BUILTIN_PLUGINS.some((p) => p.id === 'chat-files'), 'no separate plugin');
+  const m = plugins.BUILTIN_PLUGINS.find((p) => p.id === 'needs-you');
+  assert.equal(m.name, 'Inbox');
+  assert.ok(m.connectors.includes('chat_files'));
+  assert.ok(m.phoneMethods.includes('chatFiles'));
   const on = { privacy: { telegramEnabled: true }, hostPlatform: 'win32' };
-  assert.equal(plugins.pluginRemoved(on, m), true);
-  assert.equal(plugins.pluginActive(on, m), false);
-  assert.ok(plugins.removedBuiltins(on).some((p) => p.id === 'chat-files'), 'offered in the store');
-  assert.ok(!plugins.pluginStatuses(on).some((p) => p.id === 'chat-files'), 'not under Installed');
-  assert.ok(plugins.pluginHiddenViews(on).includes('chatfiles'));
-  assert.ok(plugins.pluginBlockingAction(on, 'chat_files', 'list'), 'its tools are off until added');
-  const added = { ...on, pluginsAdded: ['chat-files'] };
-  assert.equal(plugins.pluginActive(added, m), true);
-  assert.equal(plugins.pluginBlockingAction(added, 'chat_files', 'list'), null);
-  assert.ok(plugins.pluginStatuses(added).some((p) => p.id === 'chat-files'));
-  // Added, then removed again: back in the store
-  assert.equal(plugins.pluginRemoved({ ...added, pluginsRemoved: ['chat-files'] }, m), true);
-  // Needs WhatsApp or Telegram
-  assert.equal(plugins.pluginAvailable({ pluginsAdded: ['chat-files'], privacy: {} }, m), false);
-  // Other plugins that come with Hollo are still installed by default
-  assert.equal(plugins.pluginRemoved({}, plugins.BUILTIN_PLUGINS.find((p) => p.id === 'projects')), false);
+  assert.equal(plugins.pluginActive(on, m), true);
+  assert.equal(plugins.pluginBlockingAction(on, 'chat_files', 'list'), null);
+  assert.ok(plugins.pluginBlockingAction({ ...on, pluginsRemoved: ['needs-you'] }, 'chat_files', 'list'), 'Inbox removed: its file tools are off too');
+  assert.equal(cf.readConfig(undefined).on, false, 'files start off');
+  assert.equal(cf.readConfig({ on: true }).on, true);
 });
 
-test('asking about files from the chats goes to Chat files, on this computer', () => {
+test('each chat: your choice wins; followed chats ask; others only important; never-read and channels off', () => {
+  const cfg = cf.readConfig({ perChat: { a: 'auto', b: 'off', bad: 'evil' }, perChatKinds: { a: ['video', 'x'] } });
+  assert.deepEqual(cfg.perChat, { a: 'auto', b: 'off' });
+  assert.deepEqual(cfg.perChatKinds, { a: ['video'] });
+  assert.equal(cf.filesModeFor(cfg, { id: 'a' }, false, false), 'auto');
+  assert.equal(cf.filesModeFor(cfg, { id: 'a' }, true, true), 'off', 'a chat you turned Off is never read');
+  assert.equal(cf.filesModeFor(cfg, { id: 'b' }, true, false), 'off');
+  assert.equal(cf.filesModeFor(cfg, { id: 'c' }, true, false), 'ask');
+  assert.equal(cf.filesModeFor(cfg, { id: 'c' }, false, false), 'important');
+  assert.equal(cf.filesModeFor(cfg, { id: 'ch', isChannel: true }, true, false), 'off', 'channels only by your own choice');
+  assert.equal(cf.filesModeFor(cf.readConfig({ others: 'off' }), { id: 'c' }, false, false), 'off');
+  assert.deepEqual(cf.kindsFor(cfg, 'a'), ['video']);
+  assert.deepEqual(cf.kindsFor(cfg, 'c'), ['photo', 'document']);
+});
+
+test('chats you don\'t follow: only what looks important, never ads; more as the level rises', () => {
+  const doc = (name, caption) => ({ kind: 'document', name, caption, size: 1 });
+  assert.match(cf.noticeWhy(doc('טופס חניה 2027.pdf'), 'important'), /טופס/);
+  assert.match(cf.noticeWhy(doc('Boarding pass LY315.pdf'), 'important'), /boarding/i);
+  assert.equal(cf.noticeWhy(doc('menu.pdf'), 'important'), null, 'a plain document needs Balanced');
+  assert.ok(cf.noticeWhy(doc('menu.pdf'), 'balanced'));
+  assert.equal(cf.noticeWhy(doc('Black Friday sale coupon.pdf'), 'lots'), null, 'ads never');
+  assert.equal(cf.noticeWhy(doc('מבצע הנחה.pdf'), 'lots'), null);
+  assert.equal(cf.noticeWhy({ kind: 'photo', caption: 'בוקר טוב' }, 'lots'), null, 'greetings never');
+  assert.equal(cf.noticeWhy({ kind: 'photo', caption: 'the receipt' }, 'important'), null, 'photos need Balanced');
+  assert.ok(cf.noticeWhy({ kind: 'photo', caption: 'the receipt' }, 'balanced'));
+  assert.equal(cf.noticeWhy({ kind: 'photo' }, 'balanced'), null);
+  assert.ok(cf.noticeWhy({ kind: 'photo' }, 'lots'));
+  assert.equal(cf.noticeWhy(doc('Invoice.pdf'), 'off'), null, 'suggestions off: nothing');
+});
+
+test('sorting what was found: auto-save, ask, noticed, dropped', () => {
+  const f = (chatId, kind, name) => ({ chatId, kind, name, size: 1 });
+  const modes = { a: 'auto', k: 'ask', o: 'off', i: 'important' };
+  const r = cf.sortFound(
+    [f('a', 'photo'), f('a', 'video'), f('k', 'photo'), f('k', 'document', 'x.pdf'), f('o', 'document', 'Invoice.pdf'), f('i', 'document', 'Invoice.pdf'), f('i', 'photo')],
+    (id) => modes[id], () => ['photo', 'document'], 'important',
+  );
+  assert.deepEqual(r.auto.map((x) => x.chatId), ['a'], 'videos weren\'t picked');
+  assert.deepEqual(r.ask.map((x) => [x.chatId, Boolean(x.noticed)]), [['k', false], ['k', false], ['i', true]]);
+  const docs = cf.sortFound([f('k', 'document', 'x.pdf'), f('k', 'photo')], () => 'ask', () => ['photo', 'document'], 'important', true);
+  assert.equal(docs.auto.length, 1, 'documents without asking, in Ask me chats');
+  assert.equal(docs.ask.length, 1);
+});
+
+test('one check for reading your chats: Allow, Ask (only when you start it), Never', () => {
+  const ia = require('../dist-electron/engine/inboxAccess');
+  assert.equal(ia.inboxMayRead(undefined, false).ok, true, 'Allow by default');
+  const ask = { permissions: { 'messages.read': 'ask' } };
+  assert.equal(ia.inboxMayRead(ask, false).ok, false, 'no background reads');
+  assert.equal(ia.inboxMayRead(ask, true).ok, true, 'your own Look now');
+  const never = { permissions: { 'messages.read': 'never' } };
+  const r = ia.inboxMayRead(never, true);
+  assert.equal(r.ok, false);
+  assert.match(ia.inboxRefusalForPrompt(r), /Permissions → Read your messages/);
+  assert.deepEqual([...ia.INBOX_PRIVATE_CONNECTORS], ['chat_files', 'whatsapp', 'whatsapp_self', 'messages']);
+});
+
+test('moving from the old Chat files plugin keeps what you had', () => {
+  const { migrateChatFilesPlugin } = require('../dist-electron/engine/inboxAccess');
+  assert.equal(migrateChatFilesPlugin({ pluginsAdded: [], pinnedTabs: ['needs'] }), null);
+  const m = migrateChatFilesPlugin({ pluginsAdded: ['chat-files', 'x'], pluginsRemoved: ['needs-you'], pinnedTabs: ['dashboard', 'chatfiles', 'needs'], chatFilesConfig: { everyHours: 6 } });
+  assert.deepEqual(m.pluginsAdded, ['x']);
+  assert.deepEqual(m.pluginsRemoved, [], 'Inbox comes back: you were using its files');
+  assert.deepEqual(m.pinnedTabs, ['dashboard', 'needs']);
+  assert.deepEqual(m.chatFilesConfig, { everyHours: 6, on: true });
+  const pinOnly = migrateChatFilesPlugin({ pinnedTabs: ['chatfiles'], chatFilesConfig: {} });
+  assert.deepEqual(pinOnly.chatFilesConfig, {}, 'a pin alone does not turn files on');
+});
+
+test('asking about files from the chats goes to Inbox files, on this computer', () => {
   const { classifyTask } = require('../dist-electron/engine/taskClassifier');
   for (const q of ['What files did I get on WhatsApp this week?', 'keep the photos Maya sent me', 'אילו מסמכים שלחו לי בוואטסאפ?', 'תשמור את הקובץ שדנה שלחה לי']) {
     const c = classifyTask(q);
