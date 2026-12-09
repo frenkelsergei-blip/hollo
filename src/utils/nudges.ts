@@ -81,14 +81,25 @@ function eventWhen(date: string | undefined, time: string | undefined, he: boole
   return [day, time].filter(Boolean).join(' · ');
 }
 
+/** "since 18:25, 3 hours ago" / "מ-18:25, לפני 3 שעות": when the unanswered message came */
+export function sinceText(at: number, now: number, he: boolean): string {
+  const mins = Math.max(1, Math.round((now - at) / 60000));
+  const ago = mins < 60 ? (he ? `לפני ${mins} דק׳` : `${mins} min ago`)
+    : mins < 48 * 60 ? (he ? (Math.round(mins / 60) === 1 ? 'לפני שעה' : Math.round(mins / 60) === 2 ? 'לפני שעתיים' : `לפני ${Math.round(mins / 60)} שעות`) : `${Math.round(mins / 60)} h ago`)
+    : (he ? `לפני ${Math.round(mins / 1440)} ימים` : `${Math.round(mins / 1440)} days ago`);
+  const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
+  const when = sameDay ? clock(at) : `${dayWord(at, he) === (he ? 'היום' : 'today') ? '' : new Date(at).toLocaleDateString(he ? 'he-IL' : [], { weekday: 'short' }) + ' '}${clock(at)}`;
+  return he ? `מ-${when}, ${ago}` : `since ${when}, ${ago}`;
+}
+
 function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
   const he = HE.test(`${item.title} ${item.detail ?? ''}`);
   const src = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
   if (item.kind === 'reply_nudge') {
     return {
       key: `inbox:${item.id}`, kind: 'needs-you:reply', source: item.chatName, eyebrow: he ? 'מחכה לתשובה' : 'Waiting for you', icon: 'reply', weight: 88, rtl: he,
-      text: he ? `${item.chatName} מחכה לתשובה שלך. לנסח לך תשובה?` : `${item.chatName} is still waiting for your reply. Want me to draft one?`,
-      card: { title: item.chatName, sub: clip(item.detail || item.title, 90) },
+      text: he ? `${item.chatName} מחכה לתשובה שלך (${sinceText(item.at, now, true)}). לנסח לך תשובה?` : `${item.chatName} is still waiting for your reply (${sinceText(item.at, now, false)}). Want me to draft one?`,
+      card: { title: item.chatName, sub: `${clip(item.detail || item.title, 70)} · ${sinceText(item.at, now, he)}` },
       chip: he ? `לענות ל${item.chatName}` : `Reply to ${item.chatName}`,
       chipSub: clip(item.detail || item.title, 48),
       actions: [

@@ -651,8 +651,11 @@ export function useVoice(
               outcome = await speakWithSystemVoice(q.items[i], q.langs[i] ?? q.lang, q.gen);
               if (outcome === 'failed' && !reportedFailure) {
                 reportedFailure = true;
-                const why = res.ok ? 'the audio could not be played' : res.error || 'the voice service did not answer';
-                setSttError(`${nameRef.current} couldn’t speak (${why.slice(0, 140)}). The reply is on screen.`);
+                // A private reply (about your messages) is never sent to a cloud voice; if this device's
+                // own voice can't say it either, say that plainly: the answer itself is fine
+                setSttError(!res.ok && res.error === 'private'
+                  ? `This answer is about your private messages, so ${nameRef.current} reads it only with a voice on this device, and none could play here. The answer is on screen.`
+                  : `${nameRef.current} couldn’t speak (${(res.ok ? 'the audio could not be played' : res.error || 'the voice service did not answer').slice(0, 140)}). The reply is on screen.`);
               }
             }
             if (outcome === 'blocked') {

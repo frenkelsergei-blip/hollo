@@ -4,6 +4,7 @@ import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, inboxSource, pendingInbox, shortAgo, splitByAge, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds } from '../MailNeeds';
 import { assistantNameOf } from '../../utils/assistantName';
+import { sinceText } from '../../utils/nudges';
 import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
 import { type ChatFilesApi, FilesForYou } from './InboxFiles';
 
@@ -27,7 +28,7 @@ const Row: React.FC<{ item: InboxItem; busy: boolean; error?: string; act: (i: I
         <Avatar name={item.chatName} />
         <div className="ib-row__body">
           <div className="ib-row__t1"><bdi>{item.chatName}</bdi> <SourceTag source={inboxSource(item)} /></div>
-          <div className="ib-row__t2">{item.detail ? <><bdi>{item.detail}</bdi> · </> : ''}{shortAgo(item.at)}</div>
+          <div className="ib-row__t2">{item.detail ? <><bdi>{item.detail}</bdi> · </> : ''}<span title={new Date(item.at).toLocaleString()}>{sinceText(item.at, Date.now(), false)}</span></div>
           {error && <div className="ib-error">{error}</div>}
         </div>
         <div className="ib-row__acts">
