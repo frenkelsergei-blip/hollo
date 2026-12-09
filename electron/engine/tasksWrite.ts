@@ -5,6 +5,7 @@
  * runs the scripts.
  */
 import { parseClock } from './reminders';
+import { psLit } from './powershell';
 
 export interface TaskDraft {
   title: string;
@@ -138,7 +139,6 @@ JSON.stringify({ ok: true });`;
 
 // ---------- Outlook tasks (PowerShell + COM) ----------
 
-const psLit = (v: string) => `'${String(v).replace(/'/g, "''")}'`;
 const PS_HEAD = `$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ol = New-Object -ComObject Outlook.Application

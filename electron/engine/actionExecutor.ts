@@ -6,6 +6,7 @@ import { pluginBlockingAction } from './plugins';
 import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
+import { isHighStakesControl } from '../connectors/builtin/homeAssistant';
 import { checkParams, paramsPreview } from './toolParams';
 import { describeCareAction } from './careLabels';
 import { mentionsLocalFile } from './fileIntent';
@@ -360,9 +361,12 @@ export function actionPermission(connector: string, action: string): ActionPermi
 /**
  * Does this action wait for your OK? Sends and anything that can't be undone always do; reads
  * never do; writes do when the request may not be yours (from the phone, or after the model read
- * web pages, feeds or MCP output that could carry instructions).
+ * text someone else wrote). Unlocking a door or opening a garage always asks, like a send.
  */
 export function needsConfirmation(act: ParsedOrionAction, ctx: ActionContext = {}): boolean {
+  if (act.connector === 'home_assistant' && act.action === 'control_device' && isHighStakesControl(act.params)) {
+    return gateAction(getStore().getState().capabilities, act.connector, act.action, 'write').verdict !== 'refuse';
+  }
   return needsOk(getStore().getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action), ctx);
 }
 

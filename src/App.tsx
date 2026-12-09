@@ -439,6 +439,10 @@ export const App: React.FC = () => {
           files: opts?.files?.length ? opts.files : undefined,
         })]);
         clearAck();
+        // No model could answer at all (none set up, a key missing, the local server off): offer the fix
+        if (request.conversationId && reply?.routing && reply.routing.selectedModel === null && !/in time|בזמן/.test(reply.content || '')) {
+          setHomeSendError({ id: request.conversationId, message: 'No AI model could answer this.' });
+        }
         // Reopen the mic afterwards only when Hollo asked you something — never "just in case",
         // which kept recording whatever was being said in the room
         voiceTurnRef.current = Boolean(opts?.voiceMode && !opts.oneShot && !opts.callAudio && reply?.content && /[?？]\s*["')\]]*\s*$/.test(reply.content.trim()));
@@ -453,8 +457,10 @@ export const App: React.FC = () => {
           }
         }
       } catch (err) {
-        if (opts?.fromHome && request.conversationId) {
-          setHomeSendError({ id: request.conversationId, message: err instanceof Error ? err.message : 'Could not finish the request.' });
+        // Say what went wrong in the chat, not only with a sound
+        if (request.conversationId) {
+          const raw = err instanceof Error ? err.message : 'Could not finish the request.';
+          setHomeSendError({ id: request.conversationId, message: raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') });
         }
         clearAck();
         if (request.speaking) voice.stopSpeaking();
@@ -1035,6 +1041,7 @@ export const App: React.FC = () => {
             onToggleNight={() => void window.hollo?.updateAppearance({ mode: nightMode ? 'light' : 'dark' })}
             onEverything={() => navigate('dashboard')}
             onSuggestionSettings={() => navigate('settings:suggestions')}
+            onOpenModels={() => navigate('settings:models')}
           />
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}

@@ -163,6 +163,7 @@ import {
   buildAgentToolInstructions,
   describeAction,
   extractAndStripActions,
+  actionPermission,
   needsConfirmation,
   prepareActions,
   resetRecipientLookups,
@@ -320,8 +321,22 @@ function bootBackground(): string {
   return mode === 'dark' ? '#211e1a' : '#f8f5ee';
 }
 
-/** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file', 'files.read', 'chat_files.list', 'chat_files.scan']);
+/**
+ * Tool results that are private: your mail, messages, files, notes, contacts and meeting notes. The
+ * answer written from them uses local models only, and the conversation stays private after it, so
+ * the next turn doesn't carry them to a cloud model in its history.
+ */
+const PRIVATE_TOOL_ACTIONS = new Set([
+  'mac_system.read_mail', 'microsoft365.read_mail', 'google_workspace.search_gmail',
+  'mac_system.read_file', 'files.read', 'mac_system.clipboard_read',
+  'mac_system.search_notes', 'mac_system.find_contact',
+  'meetings.recent_meetings', 'meetings.search_meetings',
+  'telegram.get_updates',
+]);
+const PRIVATE_CONNECTORS = new Set(['chat_files', 'whatsapp', 'whatsapp_self', 'messages']);
+function isPrivateRead(r: { connectorId: string; action: string; status?: string }): boolean {
+  return r.status !== 'error' && (PRIVATE_CONNECTORS.has(r.connectorId) || PRIVATE_TOOL_ACTIONS.has(`${r.connectorId}.${r.action}`));
+}
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -498,7 +513,7 @@ const LAUNCH_AGENT = path.join(app.getPath('home'), 'Library', 'LaunchAgents', '
 function applyOpenAtLogin(on: boolean): void {
   try {
     if (app.isPackaged) {
-      app.setLoginItemSettings({ openAtLogin: on, openAsHidden: true });
+      app.setLoginItemSettings({ openAtLogin: on });
       return;
     }
     if (!isMac) {
@@ -2446,6 +2461,14 @@ function registerIpcHandlers(): void {
         readFileContext = true;
       }
 
+      // A file or the chat-files list was read into this turn: later turns stay local too
+      if (readFileContext && !conv.localOnly) {
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) target.localOnly = true;
+        });
+      }
+
       // Live ecosystem enrichment based on detected connectors
       // Extensions add their live data (e.g. a family calendar) when the request is about it
       // Extensions whose live data is in this turn's prompt: their reads need no second look
@@ -2615,7 +2638,7 @@ function registerIpcHandlers(): void {
         onWeakLocal: isPrivate
           ? undefined
           : (reason) => (reason === 'said it could not answer' || reason === 'left placeholders' ? runWebSearch() : Promise.resolve(null)), // 1st or 2nd (deeper) search
-        privateData: isPrivate || readFileContext,
+        privateData: isPrivate || readFileContext || Boolean(conv.localOnly),
         onDelta,
         onStreamReset,
         // Reading web results well matters more than staying local: Haiku → OpenRouter free → local
@@ -2650,9 +2673,24 @@ function registerIpcHandlers(): void {
       if (actionNotes.length) finalReplyText = [finalReplyText, ...actionNotes].filter(Boolean).join('\n\n');
       // Where the request came from and what the model had read decide which writes need your OK
       const fromPhone = Boolean(e?.remote);
-      const actionContext = (results: Array<{ connectorId: string }>) => ({
+      // Text someone else wrote: web pages, and anything read before the model (a file, mail, chats,
+      // an extension's data) or by its tools. A write's result is Hollo's own words, so it doesn't count.
+      const readOthersText = (r: { connectorId: string; action: string; status?: string }) =>
+        r.status !== 'error' && isUntrustedSource(r.connectorId, actionPermission(r.connectorId, r.action));
+      // A private read (mail, chats, files, notes, meetings) keeps this conversation's answers on local
+      // models from now on: the next turn's history would otherwise carry them to the cloud
+      const readPrivate = (results: Array<{ connectorId: string; action: string; status?: string }>) => {
+        if (!results.some(isPrivateRead)) return false;
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (target) target.localOnly = true;
+        });
+        return true;
+      };
+      const actionContext = (results: Array<{ connectorId: string; action: string; status?: string }>) => ({
         origin: fromPhone ? ('phone' as const) : ('mac' as const),
-        untrustedContent: readUntrusted || results.some((r) => isUntrustedSource(r.connectorId)),
+        untrustedContent: readUntrusted || readFileContext || Boolean(privateQuestion) || extensionsInPrompt.size > 0
+          || (toolTrace || []).some(readOthersText) || results.some(readOthersText),
       });
       const confirmActions = allowedActions.filter((a) => needsConfirmation(a, actionContext([])) || privateNeedsOk(a));
       const autoActions = allowedActions.filter((a) => !confirmActions.includes(a));
@@ -2757,7 +2795,7 @@ function registerIpcHandlers(): void {
                   voiceMode: payload.voiceMode,
                   lowLatency: payload.liveCall === true && payload.voiceMode === true,
                   // Your mail is read by a local model only, like WhatsApp and Telegram
-                  privateData: isPrivate || results.some((r) => PRIVATE_TOOL_ACTIONS.has(`${r.connectorId}.${r.action}`)),
+                  privateData: isPrivate || Boolean(conv.localOnly) || readPrivate(results),
                   onDelta: (d) => {
                     streamRaw += d;
                     emitStream('final');

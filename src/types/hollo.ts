@@ -345,6 +345,8 @@ export interface Conversation {
   messages: ChatMessage[];
   /** Holds private messages (WhatsApp…): every turn of it stays on local models */
   private?: boolean;
+  /** Hollo read your mail, files, notes or meetings here: answers stay on local models (actions still work) */
+  localOnly?: boolean;
   /** The story you are continuing in this chat ("In: Athens trip" by the input); new messages join it */
   threadId?: string;
 }
@@ -1305,6 +1307,8 @@ export interface MeetingRecord {
   endedAt?: number;
   duration: number;
   transcribed: number;
+  /** Pieces of audio the speech engine failed on: the audio is kept so nothing is lost */
+  failedPieces?: number;
   pending?: number;
   lang?: 'he' | 'en';
   summary?: { title: string; summary: string; decisions: string[]; actionItems: MeetingActionItem[]; people: string[]; facts: string[] };

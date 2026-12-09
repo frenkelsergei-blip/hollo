@@ -104,13 +104,13 @@ export function extractMainText(html: string): string {
 export async function readPage(url: string, maxChars = 1600): Promise<string> {
   if (SKIP_READ.test(url)) return '';
   try {
-    const res = await fetch(url, {
+    // Search results are links someone else chose: the same public-only check as fetch_url
+    const res = await fetchPublicUrl(url, 3, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml',
       },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(5500),
+      timeoutMs: 5500,
     });
     if (!res.ok || !/html/i.test(res.headers.get('content-type') || '')) return '';
     const html = (await res.text()).slice(0, 600_000);
@@ -441,38 +441,70 @@ async function searchWikipediaFallback(query: string, limit = 3): Promise<WebSea
 
 // ---------- fetch_url: public web only ----------
 
-/** Loopback, private, link-local and other non-public addresses (IPv4 and IPv6). */
-function isPrivateAddress(ip: string): boolean {
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (net.isIPv4(v4)) {
-    const [a, b] = v4.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+function privateV4(v4: string): boolean {
+  const [a, b] = v4.split('.').map(Number);
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+}
+
+/** An IPv6 address as 8 numbers, or null ("::ffff:127.0.0.1" and "::ffff:7f00:1" give the same) */
+function v6Groups(ip: string): number[] | null {
+  let s = ip.toLowerCase().replace(/%.*$/, '');
+  const dotted = s.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    if (!net.isIPv4(dotted[1])) return null;
+    const [a, b, c, d] = dotted[1].split('.').map(Number);
+    s = s.slice(0, -dotted[1].length) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
   }
-  const v6 = ip.toLowerCase();
-  return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || /^fe[89ab]/.test(v6);
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const parts = [...head, ...Array(Math.max(fill, 0)).fill('0'), ...tail];
+  if (parts.length !== 8 || parts.some((p) => !/^[0-9a-f]{1,4}$/.test(p))) return null;
+  return parts.map((p) => parseInt(p, 16));
+}
+
+const v4From = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+/**
+ * Loopback, private, link-local and other non-public addresses, IPv4 and IPv6, including IPv4 hidden
+ * inside IPv6 (mapped, compatible, NAT64 and 6to4), which reach the same machines.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  if (net.isIPv4(ip)) return privateV4(ip);
+  const g = v6Groups(ip);
+  if (!g) return true; // can't tell: treat as private
+  const zeros = (n: number) => g.slice(0, n).every((x) => x === 0);
+  if (zeros(8) || (zeros(7) && g[7] === 1)) return true; // :: and ::1
+  if (zeros(5) && (g[5] === 0xffff || g[5] === 0)) return privateV4(v4From(g[6], g[7])); // ::ffff:a.b.c.d, ::a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b) return privateV4(v4From(g[6], g[7])); // NAT64
+  if (g[0] === 0x2002) return privateV4(v4From(g[1], g[2])); // 6to4
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0 || (g[0] & 0xff00) === 0xff00;
 }
 
 /**
- * fetch_url can be triggered by text on a web page the model read: never let it reach this computer,
- * the home network (router, Home Assistant, LM Studio…) or cloud metadata. Redirects are checked too.
+ * Pages Hollo fetches can be named by text on a web page the model read: never let them reach this
+ * computer, the home network (router, Home Assistant, LM Studio…) or cloud metadata. Every redirect
+ * is checked the same way.
  */
-async function fetchPublicUrl(url: string, redirects = 3): Promise<Response> {
+async function fetchPublicUrl(url: string, redirects = 3, init: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Response> {
   const u = new URL(url);
   if (!/^https?:$/.test(u.protocol)) throw new Error('Only http(s) addresses can be fetched');
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (/^localhost$|\.local$|\.localhost$|\.internal$|\.lan$|\.home$/i.test(host)) throw new Error('Local addresses are not fetched');
+  if (/^localhost$|\.local$|\.localhost$|\.internal$|\.lan$|\.home$|\.arpa$/i.test(host)) throw new Error('Local addresses are not fetched');
   const addresses = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
   if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) throw new Error('Local and private-network addresses are not fetched');
   const res = await fetch(u, {
-    headers: { 'User-Agent': 'Hollo-Personal-Assistant/1.0' },
+    headers: init.headers || { 'User-Agent': 'Hollo-Personal-Assistant/1.0' },
     redirect: 'manual',
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(init.timeoutMs || 7000),
   });
   const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
   if (next) {
     if (redirects <= 0) throw new Error('Too many redirects');
-    return fetchPublicUrl(new URL(next, u).toString(), redirects - 1);
+    return fetchPublicUrl(new URL(next, u).toString(), redirects - 1, init);
   }
   return res;
 }

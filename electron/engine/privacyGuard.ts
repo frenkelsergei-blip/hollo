@@ -36,6 +36,15 @@ function hasCardNumber(text: string): boolean {
  */
 const LOCAL_ONLY_TRIGGERS = /\b(confidential|local[- ]only|keep (?:it |this )?(?:local|private)|don'?t send (?:it |this )?to (?:the )?cloud|do not send (?:it |this )?to (?:the )?cloud|this is (?:private|sensitive))\b|סודי|רק מקומי|תשאיר(?:ו)? (?:את זה )?מקומי|אל תשלח(?: את זה)? לענן|זה פרטי/i;
 
+/**
+ * Keys, passwords and card numbers in text Hollo put together itself (a Brain page, a helper's
+ * material, a Space). The "keep this private" words are not checked here: Hollo's own instructions
+ * use them, so only real secrets count.
+ */
+export function holdsSecrets(text: string): boolean {
+  return SECRET_PATTERNS.some((rule) => rule.regex.test(text)) || hasCardNumber(text);
+}
+
 export function scanPromptPrivacy(prompt: string, strictPolicy: boolean): PrivacyScanResult {
   const reasons: string[] = [];
 

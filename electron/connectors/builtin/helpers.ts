@@ -11,6 +11,11 @@ const STYLES: Array<Helper['reportStyle']> = ['found', 'every', 'brief'];
  * Helpers: named sub-assistants ("Zip, the flight hunter") that run watches with their own model and
  * report to Hollo, who passes the report on in the chat. The chat and the Helpers screen make them.
  */
+/** A helper that reads WhatsApp / Telegram or runs on local models: what it found is private */
+export function readsChats(h: Pick<Helper, 'localOnly' | 'sources'>): boolean {
+  return Boolean(h.localOnly) || (h.sources || []).includes('chats');
+}
+
 export const helpersConnector: HolloConnector = {
   id: 'helpers',
   name: 'Helpers',
@@ -32,11 +37,12 @@ export const helpersConnector: HolloConnector = {
     { name: 'delete_helper', permission: 'write', description: 'Delete a helper and its watches', paramsSchema: { id: 'string' } },
   ],
   promptInstructions: () => {
+    // What a helper that reads your chats found stays out of every prompt (it may go to a cloud model)
     const all = helpersOf().slice(0, 12);
     return [
       '- connector="helpers", action="create_helper", params={"job":"the user\'s words","name":"if they gave one"} — When the user asks for a helper / agent / sub-assistant to keep doing something in the background and report back.',
       '- connector="helpers", action="ask_helper" | "pause_helper" | "resume_helper" | "delete_helper" | "check_helper", params={"id":"..."} — Talk to or manage a helper.',
-      all.length ? `The user's helpers: ${all.map((h) => `${h.id} "${h.name}" (${h.role}, ${h.status})${h.lastReport ? ` last report: ${h.lastReport.value || h.lastReport.summary.slice(0, 80)}` : ''}`).join('; ')}.` : '',
+      all.length ? `The user's helpers: ${all.map((h) => `${h.id} "${h.name}" (${h.role}, ${h.status})${h.lastReport && !readsChats(h) ? ` last report: ${h.lastReport.value || h.lastReport.summary.slice(0, 80)}` : ''}`).join('; ')}.` : '',
     ].filter(Boolean);
   },
   async healthCheck() {
@@ -55,7 +61,6 @@ export const helpersConnector: HolloConnector = {
       return out.length ? out : undefined;
     };
     // What a helper read in your chats stays on this computer: this answer may go to a cloud model
-    const readsChats = (h: Helper) => h.localOnly || h.sources.includes('chats');
     switch (action) {
       case 'list_helpers': {
         const all = helpersOf();

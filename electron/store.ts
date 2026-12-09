@@ -694,7 +694,8 @@ function createDefaultState(): HolloAppState {
 
 // ---------- Secrets: API keys, tokens and passwords are encrypted with the macOS Keychain ----------
 
-const SECRET_FIELD = /(key|token|pass|secret)$/i;
+/** Keys, tokens, passwords and pairing codes: sealed with the system keychain, never written in the clear on Mac or Windows */
+const SECRET_FIELD = /(key|token|pass|secret|paircode)$/i;
 type SecretMap = Record<string, string>;
 const serializeSecrets = (secrets: SecretMap) => JSON.stringify(secrets, Object.keys(secrets).sort());
 

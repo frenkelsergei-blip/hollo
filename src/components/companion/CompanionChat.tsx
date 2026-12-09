@@ -16,6 +16,9 @@ import { isBriefRequest, playTodayBrief } from '../../utils/brief';
 import type { ChatFilePayload, ChatMessage, ChatImagePayload, Conversation, OrbStatus, HolloAppState } from '../../types/hollo';
 import { FILE_ACCEPT, MAX_FILES, MAX_PICTURES, isReadableFile, readDocument, readPicture } from '../../utils/pictures';
 
+/** A failed message that a working model would fix: no model, a missing or wrong key, a local server that's off */
+const MODEL_PROBLEM = /\b(model|api key|key|ollama|lm ?studio|provider|openrouter|anthropic|openai|gemini|401|403|unauthori[sz]ed|quota|credit)/i;
+
 /** How many turns stay fully visible; older ones fade back (they are still there when you scroll up). */
 const FRESH_MESSAGES = 2;
 /** a conversation counts as going on this long after its last message (suggestions then stay on its topic) */
@@ -53,6 +56,8 @@ export interface CompanionChatProps {
   onEverything: () => void;
   /** Opens Settings → Suggestions (from the "…" menu and the level button) */
   onSuggestionSettings?: () => void;
+  /** Settings → AI models, offered when a message failed because no model could answer */
+  onOpenModels?: () => void;
   /** Names on the phone's sheet handle ("Today · Discover · Routines") */
   sheetNames?: string;
   /** The weather around the companion right now (Settings → Appearance → Weather) */
@@ -100,7 +105,7 @@ const HolloLine: React.FC<{ msg?: ChatMessage; text?: string; conversationId?: s
  */
 export const CompanionChat: React.FC<CompanionChatProps> = ({
   state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
-  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, sheetNames = 'Today · Discover · Routines', weather,
+  sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, onOpenModels, sheetNames = 'Today · Discover · Routines', weather,
 }) => {
   const [draft, setDraft] = useState('');
   // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
@@ -393,6 +398,9 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         {(notice || (sttError && !isListening) || sendError) && (
           <p className="cmp-notice" role="alert" dir="auto">
             {sttError && !isListening ? <MicErrorText error={sttError} /> : notice || sendError}
+            {!notice && !(sttError && !isListening) && sendError && onOpenModels && MODEL_PROBLEM.test(sendError) && (
+              <button type="button" className="cmp-notice__action" onClick={onOpenModels}>Connect a model</button>
+            )}
           </p>
         )}
         {status ? (

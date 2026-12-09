@@ -6,9 +6,8 @@
  * is written, and no account or cloud sign-in is involved.
  */
 import type { CalEvent } from './appleData';
+import { psLit } from './powershell';
 
-/** A PowerShell string literal (single quotes, which PowerShell doesn't expand) */
-const psLit = (v: string) => `'${String(v).replace(/'/g, "''")}'`;
 
 /** Every script starts the same way: UTF-8 out (Hebrew names), Outlook's MAPI namespace, stop on errors. */
 const HEAD = `$ErrorActionPreference = 'Stop'

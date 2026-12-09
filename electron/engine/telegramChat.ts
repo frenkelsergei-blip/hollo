@@ -120,6 +120,28 @@ function setConfig(patch: Record<string, unknown>): void {
 }
 
 /** The code you send the bot once, so it knows the chat is yours. Made on first use. */
+/**
+ * Wrong pairing codes: 5 in 10 minutes, from anyone, and the code changes and pairing waits 15
+ * minutes. A 6-digit code can't be guessed that way.
+ */
+const PAIR_WINDOW_MS = 10 * 60_000;
+const PAIR_LOCK_MS = 15 * 60_000;
+const pairFailures: number[] = [];
+let pairLockedUntil = 0;
+export function pairingLocked(now = Date.now()): boolean {
+  return now < pairLockedUntil;
+}
+export function notePairFailure(now = Date.now()): void {
+  while (pairFailures.length && now - pairFailures[0] > PAIR_WINDOW_MS) pairFailures.shift();
+  pairFailures.push(now);
+  if (pairFailures.length >= 5) {
+    pairFailures.length = 0;
+    pairLockedUntil = now + PAIR_LOCK_MS;
+    setConfig({ pairCode: String(crypto.randomInt(100000, 1000000)) });
+    deps?.onChange();
+  }
+}
+
 export function pairingCode(): string {
   const c = config();
   if (typeof c.pairCode === 'string' && /^\d{6}$/.test(c.pairCode)) return c.pairCode;
@@ -222,10 +244,18 @@ async function handleUpdate(u: any): Promise<void> {
   const text = String(m.text || m.caption || '').trim();
   if (!owner || chatId !== owner) {
     const code = pairCodeOf(text);
-    if (code && code === pairingCode() && m.chat.type === 'private') {
+    if (code && m.chat.type === 'private' && pairingLocked()) {
+      await send(chatId, 'Too many wrong codes. Try again later with the new code shown in Hollo → Connections → Telegram.');
+    } else if (code && code === pairingCode() && m.chat.type === 'private') {
+      pairFailures.length = 0;
       setConfig({ ownerChatId: chatId, pairCode: String(crypto.randomInt(100000, 1000000)) });
       deps?.onChange();
       await send(chatId, 'Paired. This chat now talks to Hollo on your computer. Write here or send a voice note.');
+      // The chat that had it hears that it moved, in case it wasn't you
+      if (owner) await send(owner, 'Hollo was just paired with another Telegram chat, so this chat no longer reaches it. If that wasn’t you, check Hollo → Connections → Telegram on your computer.').catch(() => undefined);
+    } else if (code && m.chat.type === 'private') {
+      notePairFailure();
+      await send(chatId, 'That code is not right. Send /pair with the code shown in Hollo → Connections → Telegram.');
     } else if (m.chat.type === 'private') {
       await send(chatId, 'This is a private assistant. To pair, send /pair with the code shown in Hollo → Connections → Telegram.');
     }

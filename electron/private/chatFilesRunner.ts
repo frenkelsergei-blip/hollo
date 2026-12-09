@@ -7,6 +7,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getStore } from '../store';
+import { markDownloaded } from '../engine/quarantine';
 import { PrivateChatInfo } from '../types';
 import {
   ChatFileItem, ChatFilesState, emptyChatFiles, FIRST_LOOK_DAYS, freeName, keepable, mergeFound, pending, readConfig, savePathFor,
@@ -112,6 +113,8 @@ export async function keepChatFiles(keys: string[] | 'all'): Promise<{ kept: Cha
       await fs.promises.mkdir(path.dirname(dest), { recursive: true });
       if (item.source === 'whatsapp') await fs.promises.copyFile(item.localFile!, dest, fs.constants.COPYFILE_EXCL);
       else if (!(await telegramDownload(item.chatId, item.msgId, dest))) throw new Error('download failed');
+      // Someone else sent it: macOS checks it before anything in it runs
+      await markDownloaded(dest);
       kept.push({ ...item, status: 'kept', savedTo: dest, decidedAt: Date.now() });
     } catch {
       failed.push(item);
