@@ -95,7 +95,7 @@ There are two kinds of plugins, and they are added in different places:
     public repository, [hollo-gallery](https://github.com/frenkelsergei-blip/hollo-gallery), with
     its own contributing guide, the schema an app must follow, and the automated checks it must
     pass. An app that doesn't match the schema, or doesn't load and run in Hollo, isn't listed. See
-    also [Sharing in docs/PLUGINS.md](docs/PLUGINS.md#sharing-a-plugin).
+    also [Share an app in the Gallery](docs/PLUGINS.md#share-an-app-in-the-gallery).
 
 ## Being kind
 
