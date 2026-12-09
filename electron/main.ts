@@ -128,6 +128,8 @@ import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
 import { runCapability } from './engine/pluginCapabilities';
+import { calendarQuestion, newEvents, readPluginEvents, type PluginEvent } from './engine/pluginCalendar';
+import { netFetcher, pluginImage } from './engine/pluginImages';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
@@ -576,6 +578,86 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
   return null;
 }
 
+/** Calendars a plugin screen may add events to ("capabilities": ["calendar"]): an extension's
+ *  calendar (Family hub), Google Calendar when connected, and the calendar app on this computer. */
+function pluginCalendarTargets(): Array<{ id: string; name: string; note: string; add: (e: PluginEvent) => Promise<{ ok: boolean; summary: string }> }> {
+  const state = getStore().getState();
+  const out: ReturnType<typeof pluginCalendarTargets> = [];
+  for (const x of extensions()) {
+    const c = x.connectors?.find((k) => state.connectorEnabled[k.id]);
+    if (!x.addCalendarEvent || !c) continue;
+    out.push({
+      id: `ext:${c.id}`,
+      name: c.name,
+      note: 'From your extension',
+      add: (e) => x.addCalendarEvent!({ title: e.title, date: e.start.slice(0, 10), time: e.start.slice(11, 16), note: [e.location, e.notes].filter(Boolean).join('\n') }),
+    });
+  }
+  if (state.connectorEnabled.google_workspace) {
+    out.push({
+      id: 'google',
+      name: 'Google Calendar',
+      note: 'Your Google account',
+      add: (e) => executeConnectorAction('google_workspace', 'create_event', { title: e.title, start: e.start, end: e.end, location: e.location }),
+    });
+  }
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    const mac = process.platform === 'darwin';
+    out.push({
+      id: 'computer',
+      name: mac ? 'Calendar on this Mac' : 'Outlook on this PC',
+      note: mac ? 'The Calendar app, with the accounts added there' : 'The Outlook app',
+      add: (e) => executeConnectorAction('mac_system', 'add_event', { title: e.title, start: e.start, end: e.end, location: e.location, notes: e.notes }),
+    });
+  }
+  return out;
+}
+
+/** Adds a plugin screen's events after asking (or when always allowed); remembers what it added */
+async function pluginCalendarAdd(p: { id: string; name: string }, request: Record<string, unknown>): Promise<{ ok: boolean; data?: unknown; error?: string }> {
+  const read = readPluginEvents(request.events, Date.now());
+  if ('error' in read) return { ok: false, error: read.error };
+  const targets = pluginCalendarTargets();
+  const target = targets.find((t) => t.id === String(request.target || '')) || targets[0];
+  if (!target) return { ok: false, error: 'No calendar to add to: connect Google Calendar, or turn on the calendar on this computer in Connections.' };
+  const file = path.join(PLUGIN_DATA_DIR, `${p.id}.calendar.json`);
+  let rec: { always?: string[]; added?: Record<string, string> } = {};
+  try {
+    rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // first time
+  }
+  const added = rec.added || {};
+  const todo = newEvents(read.events, added, target.id);
+  if (!todo.length) return { ok: true, data: { added: 0, skipped: read.events.length } };
+  if (!(rec.always || []).includes(target.id)) {
+    const q = calendarQuestion(p.name, target.name, todo);
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const opts = { type: 'question' as const, message: q.message, detail: q.detail, buttons: ['Add', `Always allow ${p.name}`, 'Cancel'], defaultId: 0, cancelId: 2, noLink: true };
+    const answer = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (answer.response === 2) return { ok: false, error: 'Not added.' };
+    if (answer.response === 1) rec.always = [...new Set([...(rec.always || []), target.id])];
+  }
+  let ok = 0;
+  let firstError = '';
+  for (const e of todo) {
+    const r = await target.add(e).catch((err) => ({ ok: false, summary: err instanceof Error ? err.message : String(err) }));
+    if (r.ok) {
+      ok++;
+      added[e.key] = target.id;
+    } else if (!firstError) firstError = r.summary;
+  }
+  rec.added = added;
+  try {
+    fs.mkdirSync(PLUGIN_DATA_DIR, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(rec));
+  } catch {
+    // the events are in; only the memory of them is lost
+  }
+  if (!ok && firstError) return { ok: false, error: firstError };
+  return { ok: true, data: { added: ok, skipped: read.events.length - todo.length, failed: todo.length - ok, target: target.name, ...(firstError ? { error: firstError } : {}) } };
+}
+
 function registerIpcHandlers(): void {
   // Settings → Updates (this computer only, never from a paired phone)
   ipcMain.handle('orion:updates:status', () => getUpdateStatus());
@@ -700,10 +782,23 @@ function registerIpcHandlers(): void {
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
     return pluginStorageOp(PLUGIN_DATA_DIR, id, request);
   });
-  // What a screen may ask beyond reading, if its plugin.json named it: notifications and its own reminders
-  handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
+  // Pictures for a plugin screen (hollo.image): only from the https sites in its http.images
+  handleIpc('orion:pluginImage', async (_e, id: string, url: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    return pluginImage(p.http?.images, url, netFetcher);
+  });
+  // What a screen may ask beyond reading, if its plugin.json named it: notifications and its own reminders
+  handleIpc('orion:pluginCapability', async (e, id: string, request: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    const r = request && typeof request === 'object' ? (request as Record<string, unknown>) : {};
+    if (r.op === 'calendarTargets' || r.op === 'calendarAdd') {
+      if (!p.capabilities?.includes('calendar')) return { ok: false, error: `${p.name} didn't ask to add calendar events ("capabilities": ["calendar"] in its plugin.json).` };
+      if (e?.remote) return { ok: false, error: 'Add to a calendar from your computer: Hollo asks you there first.' };
+      if (r.op === 'calendarTargets') return { ok: true, data: pluginCalendarTargets().map(({ id: tid, name, note }) => ({ id: tid, name, note })) };
+      return pluginCalendarAdd(p, r);
+    }
     return runCapability(p, request, {
       now: Date.now(),
       notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),

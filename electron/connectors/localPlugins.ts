@@ -134,6 +134,9 @@ export function allPlugins(): PluginManifest[] {
   return [...BUILTIN_PLUGINS, ...extensions().flatMap((x) => x.plugins || []), ...loadUserPlugins().plugins];
 }
 
+/** The most of an answer a plugin action keeps */
+export const PLUGIN_RESPONSE_MAX = 3_000_000;
+
 function connectorFor(plugin: UserPlugin): HolloConnector {
   const http = plugin.http!;
   const id = pluginConnectorId(plugin.id);
@@ -176,7 +179,8 @@ function connectorFor(plugin: UserPlugin): HolloConnector {
       if (config.apiKey && !spec.site) headers.Authorization = `Bearer ${String(config.apiKey)}`;
       try {
         const res = await fetch(url, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(params || {}), signal: AbortSignal.timeout(10000), redirect: 'error' });
-        const text = (await res.text()).slice(0, 200_000);
+        // Up to 3 MB: a season's schedule or a league table is a few hundred KB (what the model sees is cut later)
+        const text = (await res.text()).slice(0, PLUGIN_RESPONSE_MAX);
         let data: unknown = text;
         try {
           data = JSON.parse(text);

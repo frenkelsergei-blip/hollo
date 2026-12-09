@@ -1369,6 +1369,7 @@ export interface HolloBridge {
   /** What Hollo did (Usage → Actions) between two times, newest first */
   actionLog?: (opts: { from?: number; to?: number }) => Promise<ActionLogEntry[]>;
   pluginCapability?: (id: string, request: unknown) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  pluginImage?: (id: string, url: string) => Promise<{ ok: boolean; data?: string; error?: string }>;
   onPluginDataChanged?: (cb: (id: string) => void) => () => void;
   listPlugins: () => Promise<PluginList>;
   /** Screens and cards of the extensions in the extensions folder on the computer (code + styles) */
