@@ -12,6 +12,11 @@ import { weatherConnector } from './builtin/weather';
 import { webSearchConnector } from './builtin/webSearch';
 import { musicConnector } from './builtin/music';
 import { feedsConnector } from './builtin/feeds';
+import { youtubeMusicAccountConnector } from './builtin/youtubeMusicAccount';
+import { spotifyConnector } from './builtin/spotify';
+import { appleMusicConnector } from './builtin/appleMusic';
+import { netflixConnector } from './builtin/netflix';
+import { streamingGuideConnector } from './builtin/streamingGuide';
 import { homeAssistantConnector } from './builtin/homeAssistant';
 import { googleWorkspaceConnector } from './builtin/googleWorkspace';
 import { projectsConnector } from './builtin/projects';
@@ -37,6 +42,12 @@ const CORE_CONNECTORS: HolloConnector[] = [
   projectsConnector,
   meetingsConnector,
   musicConnector,
+  youtubeMusicAccountConnector,
+  spotifyConnector,
+  // The Music app can be scripted on macOS only
+  ...(isMac ? [appleMusicConnector] : []),
+  netflixConnector,
+  streamingGuideConnector,
   feedsConnector,
   googleWorkspaceConnector,
   homeAssistantConnector,
@@ -61,6 +72,11 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   projects: 'official',
   meetings: 'official',
   music: 'official',
+  youtube_music: 'official',
+  spotify: 'official',
+  apple_music: 'official',
+  netflix: 'official',
+  streaming_guide: 'official',
   feeds: 'official',
   google_workspace: 'official',
   home_assistant: 'official',
