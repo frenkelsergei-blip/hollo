@@ -772,9 +772,38 @@ class HolloStore {
     const dir = app.getPath('userData');
     this.filePath = path.join(dir, 'orion-state.json');
     this.state = this.load();
-    // Saved before the rename? Then the keys are sealed with the old app's Keychain item. Ask for it
-    // in the background (macOS shows its own Allow prompt) so the app opens right away meanwhile.
-    if (this.lockedSecrets) void this.unlockLegacyKeys(this.lockedSecrets);
+    // On a Mac the keys are opened in the background: macOS may ask you to allow Keychain access
+    // (after every update of an app that is not signed with a fixed identity), and asking while
+    // the app starts would hold it with no window until you answer.
+    if (this.lockedSecrets) this.unlocking = this.unlockKeys(this.lockedSecrets);
+  }
+
+  private unlocking: Promise<void> = Promise.resolve();
+  /** Wait (at most `ms`) for the saved keys to open, so a normal start has them from the first moment. */
+  public keysOpened(ms: number): Promise<void> {
+    return Promise.race([this.unlocking.catch(() => undefined), new Promise<void>((r) => setTimeout(r, ms))]);
+  }
+
+  private async unlockKeys(sealed: string): Promise<void> {
+    if (process.platform === 'darwin') {
+      try {
+        await app.whenReady();
+        const { result } = await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'));
+        if (this.lockedSecrets !== sealed) return;
+        const secrets = JSON.parse(result) as SecretMap;
+        applySecrets(this.state, secrets);
+        this.lockedSecrets = null;
+        this.sealedSecrets = { serialized: serializeSecrets(secrets), encrypted: sealed };
+        // Keys typed while they were still locked are sealed now with the rest
+        this.save();
+        console.log('[HolloStore] Opened the saved keys.');
+        keysUnlockedListener?.();
+        return;
+      } catch (err) {
+        console.warn('[HolloStore] Could not open the saved keys with this app\'s Keychain item:', err);
+      }
+    }
+    await this.unlockLegacyKeys(sealed);
   }
 
   private async unlockLegacyKeys(sealed: string): Promise<void> {
@@ -783,7 +812,21 @@ class HolloStore {
     applySecrets(this.state, JSON.parse(text) as SecretMap);
     // Seal them again with this app's own key. If this app can't encrypt right now, the file keeps
     // the old sealed copy (never written in the clear) and the keys still work for this session.
-    if (canEncrypt()) {
+    if (process.platform === 'darwin') {
+      // Until the new seal is ready the file keeps the old sealed copy
+      try {
+        const secrets = JSON.parse(text) as SecretMap;
+        const serialized = serializeSecrets(secrets);
+        const encrypted = (await safeStorage.encryptStringAsync(serialized)).toString('base64');
+        if (this.lockedSecrets === sealed) {
+          this.lockedSecrets = null;
+          this.sealedSecrets = { serialized, encrypted };
+          this.save();
+        }
+      } catch (err) {
+        console.warn('[HolloStore] Could not seal the old keys again:', err);
+      }
+    } else if (canEncrypt()) {
       this.lockedSecrets = null;
       this.sealedSecrets = null;
       this.save();
@@ -798,7 +841,11 @@ class HolloStore {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<HolloAppState> & { _secrets?: string };
-        if (parsed._secrets) {
+        if (parsed._secrets && process.platform === 'darwin') {
+          // Opened in the background (see the constructor), so a Keychain prompt can't hold the start
+          this.lockedSecrets = parsed._secrets;
+          delete parsed._secrets;
+        } else if (parsed._secrets) {
           try {
             const secrets = JSON.parse(safeStorage.decryptString(Buffer.from(parsed._secrets, 'base64'))) as SecretMap;
             applySecrets(parsed as HolloAppState, secrets);
@@ -889,6 +936,26 @@ class HolloStore {
     });
   }
 
+  private sealing: string | null = null;
+  /** Mac: seal changed keys in the background (Keychain may ask first), then save again. */
+  private sealLater(serialized: string): void {
+    if (this.sealing === serialized) return;
+    this.sealing = serialized;
+    void (async () => {
+      try {
+        await app.whenReady();
+        const encrypted = (await safeStorage.encryptStringAsync(serialized)).toString('base64');
+        if (this.sealing !== serialized) return;
+        this.sealedSecrets = { serialized, encrypted };
+        this.sealing = null;
+        this.save();
+      } catch (err) {
+        if (this.sealing === serialized) this.sealing = null;
+        console.error('[HolloStore] Could not seal the keys with Keychain:', err);
+      }
+    })();
+  }
+
   public save(): void {
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
@@ -902,11 +969,14 @@ class HolloStore {
         payload = clean;
       } else {
         const serialized = serializeSecrets(secrets);
-        if (serialized !== this.sealedSecrets?.serialized && canEncrypt()) {
-          this.sealedSecrets = { serialized, encrypted: safeStorage.encryptString(serialized).toString('base64') };
+        if (serialized !== this.sealedSecrets?.serialized) {
+          if (process.platform === 'darwin') this.sealLater(serialized);
+          else if (canEncrypt()) this.sealedSecrets = { serialized, encrypted: safeStorage.encryptString(serialized).toString('base64') };
         }
         // Most saves only update settings or caches. Keep the encrypted keys without touching Keychain again.
         if (this.sealedSecrets) payload = { ...clean, _secrets: this.sealedSecrets.encrypted };
+        // Mac, first keys still being sealed: never write them in the clear meanwhile
+        else if (this.sealing) payload = clean;
       }
       const tmp = `${this.filePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
