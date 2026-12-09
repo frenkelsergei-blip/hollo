@@ -1,3 +1,4 @@
+import { BEST_LOCAL, bestLocalChatModel, rankLocalChatModels } from './localPick';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -64,21 +65,13 @@ export async function resolveLiveLmStudio(
   return value;
 }
 
-/** Non-chat models LM Studio may list (embeddings, tiny audio models, etc.) */
-const LMSTUDIO_NON_CHAT = /embed|whisper|tts|phonon|\b\d{1,3}m\b/i;
-const LMSTUDIO_CHAT_PREFERENCE = [/gpt-oss/i, /gemma-4/i, /gemma-3/i, /qwen3\.5/i, /qwen3(?!-vl)/i, /llama/i, /mistral/i];
-
 function pickLmStudioModel(requested: string, available: string[]): string {
   if (requested && available.includes(requested)) return requested;
-  if (requested && requested !== 'local-model') {
+  if (requested && requested !== BEST_LOCAL) {
     throw new Error(`LM Studio model "${requested}" is not available (available: ${available.join(', ')})`);
   }
-  const chat = available.filter((m) => !LMSTUDIO_NON_CHAT.test(m));
-  for (const pref of LMSTUDIO_CHAT_PREFERENCE) {
-    const hit = chat.find((m) => pref.test(m));
-    if (hit) return hit;
-  }
-  if (chat[0]) return chat[0];
+  const best = bestLocalChatModel(available);
+  if (best) return best;
   throw new Error('LM Studio has no chat model available');
 }
 
@@ -336,7 +329,8 @@ export async function checkProviderHealth(
       const live = await resolveLiveLmStudio(creds.lmstudioUrl);
       if (live) {
         const portLabel = live.baseUrl.split(':').pop();
-        const chatModels = live.models.filter((m) => !LMSTUDIO_NON_CHAT.test(m));
+        // Best for chat first: Settings shows the first as the one Hollo uses
+        const chatModels = rankLocalChatModels(live.models);
         const ordered = chatModels.length > 0 ? chatModels : live.models;
         return {
           provider,
@@ -737,7 +731,12 @@ async function invokeModelInner(
   if (model.provider === 'ollama') {
     const base = (creds.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/$/, '');
     let chosenModel = model.modelName;
-    if (discoveredOllamaModels && discoveredOllamaModels.length > 0) {
+    if (model.modelName === BEST_LOCAL) {
+      // "The best local model": whichever chat model this Ollama has
+      const best = bestLocalChatModel(discoveredOllamaModels);
+      if (!best) throw new Error('Ollama has no chat model installed');
+      chosenModel = best;
+    } else if (discoveredOllamaModels && discoveredOllamaModels.length > 0) {
       const base = model.modelName.split(':')[0];
       const match =
         discoveredOllamaModels.find((m) => m === model.modelName) ||
