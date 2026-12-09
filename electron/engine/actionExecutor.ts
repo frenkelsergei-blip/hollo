@@ -1,3 +1,4 @@
+import { limits as deadlineLimits, withDeadline } from './deadline';
 import { isMac } from '../platform';
 import { extensions } from '../extensions';
 import { HolloAppState } from '../types';
@@ -6,7 +7,7 @@ import { allPlugins } from '../connectors/localPlugins';
 import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
-import { classifyRecipient, recipientNote } from './recipients';
+import { addressList, classifyRecipient, emailsIn, madeUpAddress, madeUpNote, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
 import { describeEventAction } from './calendarWrite';
 import { describeTaskAction } from './tasksWrite';
@@ -308,7 +309,8 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
         results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: `${act.connector}.${act.action}: ${checked.problem}` });
         continue;
       }
-      const res = await executeConnectorAction(act.connector, act.action, checked.params);
+      // A tool that never comes back (a script waiting on a dialog, a stuck read) mustn't hold the chat
+      const res = await withDeadline(executeConnectorAction(act.connector, act.action, checked.params), deadlineLimits().actionMs, `${act.connector}.${act.action}`);
       results.push({
         connectorId: act.connector,
         action: act.action,
@@ -326,6 +328,8 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
     }
   }
 
+  // Addresses your own contacts and mail showed may be written to in this answer (never ones from the web)
+  for (const r of results) if (r.status === 'ok' && r.data != null && !/^(web|mcp:|browser|feeds)/.test(r.connectorId)) trustAddressesFrom(r.data);
   return results;
 }
 
@@ -430,6 +434,32 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
     // A message for a person by name goes to the number / address found in the contacts, never to a
     // default one: a name becomes a contacts lookup (a read, so it runs), and the model sends after it
     const channel = a.connector === 'whatsapp' && a.action === 'send_message' ? 'whatsapp' : a.connector === 'email' && a.action === 'send_email' ? 'email' : null;
+    // An email (sent or only drafted) goes only to an address you typed or a tool found: a small model
+    // once drafted "Email Dad…" to a made-up dad@example.com when the contact lookup found nothing
+    const isDraft = a.connector === 'mac_system' && a.action === 'draft_email';
+    if (channel === 'email' || isDraft) {
+      const p = a.params || (a.params = {});
+      const he = /[\u0590-\u05FF]/.test(`${String(p.body ?? p.text ?? '')} ${String(p.subject ?? '')} ${trustedText}`);
+      const addresses = [...addressList(p.to), ...addressList(p.cc)];
+      const names = addresses.filter((x) => !/@/.test(x));
+      if (isDraft && names.length) {
+        // "draft an email to Dani": look Dani up first, like a send
+        const name = names[0];
+        const canLookUp = state.connectorEnabled.mac_system !== false && (isMac || process.platform === 'win32');
+        if (!canLookUp || seenLookup.has(name)) {
+          notes.push(recipientNote('name', 'email', name, he));
+          continue;
+        }
+        seenLookup.add(name);
+        ready.push({ connector: 'mac_system', action: 'find_contact', params: { name } });
+        continue;
+      }
+      const bad = trustedActive ? madeUpAddress(addresses, trustedAddresses) : null;
+      if (bad) {
+        notes.push(madeUpNote(bad, he));
+        continue;
+      }
+    }
     if (channel) {
       const p = a.params || (a.params = {});
       const he = /[\u0590-\u05FF]/.test(`${String(p.text ?? '')} ${String(p.to ?? '')}`);
@@ -465,6 +495,19 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
 
 /** Names already looked up in this answer: a second send to the same name without a number stops */
 const seenLookup = new Set<string>();
-export function resetRecipientLookups(): void {
+/** Addresses an email may go to in this answer: typed by you, or shown by a tool (contacts, mail) */
+const trustedAddresses = new Set<string>();
+let trustedActive = false;
+let trustedText = '';
+/** Start of an answer: what you wrote decides which addresses are yours (no text: no address check) */
+export function resetRecipientLookups(userText?: string): void {
   seenLookup.clear();
+  trustedAddresses.clear();
+  trustedActive = typeof userText === 'string';
+  trustedText = userText || '';
+  for (const a of emailsIn(trustedText)) trustedAddresses.add(a);
+}
+/** Addresses in a tool's result (a contact found, a mail read) may be written to */
+export function trustAddressesFrom(data: unknown): void {
+  for (const a of emailsIn(data)) trustedAddresses.add(a);
 }
