@@ -103,7 +103,7 @@ front page?". Hollo shows the call it wants to make and waits for your OK.
 | `http` | one of these | Actions on a web API (below): one main site, and up to 3 more if it needs them |
 | `data` | one of these | Records of its own, an app that keeps your own records (below) |
 | `screen` | one of these | A ready-made screen for an app with records (`"template": "tracker"`, below), or a screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` and keeps its own settings (up to 64 KB, deleted on uninstall) with `await hollo.storage.get(key)`, `hollo.storage.set(key, value)`, `hollo.storage.remove(key)` and `hollo.storage.keys()`; `localStorage` doesn't work in the sandbox. Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
-| `capabilities` | no | What its screen may ask beyond reading: `"notify"` lets it show a notification with `await hollo.notify(title, body)` (at most 6 in 10 minutes, never on Telegram); `"remind"` lets it set reminders that come even when the screen is closed, with `await hollo.remind({ text, at: "YYYY-MM-DD HH:mm", repeat, days, until })` (the same options as a reminder in chat), and see or cancel its own with `hollo.reminders.list()` and `hollo.reminders.cancel(id)`. They come in the plugin's name, and they stop when it is uninstalled. |
+| `capabilities` | no | What its screen may ask beyond reading: `"notify"` lets it show a notification with `await hollo.notify(title, body)` (at most 6 in 10 minutes, never on Telegram); `"remind"` lets it set reminders that come even when the screen is closed, with `await hollo.remind({ text, at: "YYYY-MM-DD HH:mm", repeat, days, until })` (the same options as a reminder in chat), and see or cancel its own with `hollo.reminders.list()` and `hollo.reminders.cancel(id)`. They come in the plugin's name, and they stop when it is uninstalled. `"calendar"` lets it keep calendars of its own in the Hollo calendar: `await hollo.calendar.set("Blazers games", [{ id: "g-401", title: "Blazers vs Lakers", start: "2026-12-12T03:00:00Z", durationMinutes: 150, location: "Moda Center" }])` replaces what it sent before (new games are added, moved ones updated, dropped ones removed; at most 400 events, 5 calendars), `hollo.calendar.list()` returns them and `hollo.calendar.remove(name)` deletes one. You choose whether they show and whether they are copied to Google, Microsoft 365 or the computer's calendar; the app never sees your other events. |
 
 ### Apps that keep your own records
 
@@ -193,14 +193,40 @@ See [Share an app in the Gallery](#share-an-app-in-the-gallery) below.
 
 Only apps you built can be shared: open **My apps**, press **···** on the app and choose **Share…**.
 
-1. **Send it as a file.** Hollo saves one `.hollo` file with the app and its screen, without your
-   records. The person you send it to opens **Apps → Gallery → Add from a file someone shared**, sees
-   the same review as the wizard, and the app joins their My apps (its line says *From a file*).
-2. **Put it in the Gallery.** For now the Gallery lists the apps in
-   `electron/engine/pluginCatalog.ts`: open a pull request that adds yours (with `suggestFor` topics
-   or connectors if Hollo should suggest it). Apps are checked before they are listed, and every app
-   in the Gallery is free. A separate Gallery repository, where sharing is a pull request and Hollo
-   downloads signed apps without an app update, is on the way.
+1. **Send it as a file.** Hollo saves one `<id>.hollo-plugin.json` file with the app and its screen,
+   without your records. The person you send it to opens **Apps → Gallery → Add from a file someone
+   shared**, sees the same review as the wizard, and the app joins their My apps (*From a file*).
+2. **Put it in the Gallery.** The Gallery is its own public repository,
+   [hollo-gallery](https://github.com/frenkelsergei-blip/hollo-gallery). Anyone can add an app with a
+   pull request from their fork; its [CONTRIBUTING.md](https://github.com/frenkelsergei-blip/hollo-gallery/blob/main/CONTRIBUTING.md)
+   has the steps and the rules. In short:
+   - `node scripts/add-from-file.mjs <the shared file> <your GitHub name> <category>` there turns the
+     file into `apps/<id>/` (`plugin.json`, `screen.html`, `listing.json`, `README.md`). Or write the
+     folder by hand; `schema/plugin.schema.json` and `schema/listing.schema.json` help your editor.
+   - **Checks run on every pull request**, with Hollo's own checker (`npm run check:app` here):
+     only those files, no keys or passwords, Hollo installs it, its sites answer, and its screen runs
+     without errors in the same sandboxed page Hollo uses, day and night, phone and computer size
+     (pictures come with the run). An update must raise `version`.
+   - **A maintainer reviews and merges.** Only maintainers merge, and `main` is protected.
+   - **On merge** the Gallery's list (`registry.json`) is rebuilt and **signed**. Hollo reads it from
+     `https://frenkelsergei-blip.github.io/hollo-gallery/`, uses it only when the signature matches
+     the key built into Hollo (`electron/engine/gallery.ts`), and adds an app only when its file
+     matches the list. It shows under **Gallery → From the community**; a newer version shows under
+     **Updates**. An app taken out of the Gallery (`blocked.json` there) is turned off where it was
+     added, with the reason.
+
+   The Gallery takes apps without code of their own (a manifest and a page). An extension with its
+   own code (section 4) runs with Hollo's full access, so share it as a file with people who trust you.
+
+### Check an app
+
+```
+npm run check:app -- path/to/app-folder            # files, keys, installs, screen runs (offline)
+npm run check:app -- path/to/app-folder --live     # also calls its sites
+npm run check:app -- path/to/app-folder --gallery --live --shots shots   # what the Gallery runs
+```
+
+The screen check needs Playwright (`npm i --no-save playwright && npx playwright install chromium`).
 
 ## 2. Make an app
 

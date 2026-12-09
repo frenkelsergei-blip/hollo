@@ -29,6 +29,9 @@ export const SOURCE_STYLE: Record<'whatsapp' | 'telegram', { label: string; colo
 };
 
 export type InboxSourceFilter = 'all' | 'whatsapp' | 'telegram';
+/** Which app an item came from; older items carry no source, but a Telegram chat id starts with "tg:" */
+export const inboxSource = (i: { source?: 'whatsapp' | 'telegram'; chatId?: string }): 'whatsapp' | 'telegram' =>
+  i.source || (i.chatId?.startsWith('tg:') ? 'telegram' : 'whatsapp');
 
 export const SourceBadge: React.FC<{ source?: 'whatsapp' | 'telegram'; compact?: boolean }> = ({ source = 'whatsapp', compact }) => {
   const s = SOURCE_STYLE[source] || SOURCE_STYLE.whatsapp;
@@ -72,7 +75,7 @@ export const pendingInbox = (state: HolloAppState, hidden?: Set<string>, now = D
     .filter((i) => {
       if (i.status !== 'new' || hidden?.has(i.id)) return false;
       // A source you turned off shows nothing, not even what it found earlier (kept, not deleted)
-      if ((i.source || 'whatsapp') === 'whatsapp' ? !state.privacy?.whatsappEnabled : !state.privacy?.telegramEnabled) return false;
+      if (inboxSource(i) === 'whatsapp' ? !state.privacy?.whatsappEnabled : !state.privacy?.telegramEnabled) return false;
       return isRelevant(i, now, calendar);
     })
     .sort((a, b) => {
@@ -159,7 +162,7 @@ export function openInboxChat(item: InboxItem): void {
 
 /** One person waiting for you: name, their last message (if read on this computer), one time. Tap opens the chat. */
 export const ReplyRow: React.FC<{ item: InboxItem; showSource: boolean; busy: boolean; error?: string; onDone: (item: InboxItem) => void }> = ({ item, showSource, busy, error, onDone }) => {
-  const src = SOURCE_STYLE[item.source || 'whatsapp'] || SOURCE_STYLE.whatsapp;
+  const src = SOURCE_STYLE[inboxSource(item)] || SOURCE_STYLE.whatsapp;
   const SrcIcon = item.source === 'telegram' ? Send : MessageCircle;
   return (
     <li className="reply-row">
@@ -270,9 +273,9 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
   const [sourceFilter, setSourceFilter] = useState<InboxSourceFilter>('all');
   const enabled = inboxEnabled(state);
   const allUnfiltered = pendingInbox(state, hidden);
-  const waCount = allUnfiltered.filter((i) => (i.source || 'whatsapp') === 'whatsapp').length;
+  const waCount = allUnfiltered.filter((i) => inboxSource(i) === 'whatsapp').length;
   const tgCount = allUnfiltered.filter((i) => i.source === 'telegram').length;
-  const all = sourceFilter === 'all' ? allUnfiltered : allUnfiltered.filter((i) => (i.source || 'whatsapp') === sourceFilter);
+  const all = sourceFilter === 'all' ? allUnfiltered : allUnfiltered.filter((i) => inboxSource(i) === sourceFilter);
 
   const openMessenger = (source?: 'whatsapp' | 'telegram') => {
     const appName = source === 'telegram' ? 'Telegram' : 'WhatsApp';
@@ -332,7 +335,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
     }
     const tint = TINT[group] || TINT.picks;
     const Glyph = tint.icon;
-    const src = SOURCE_STYLE[item.source || 'whatsapp'] || SOURCE_STYLE.whatsapp;
+    const src = SOURCE_STYLE[inboxSource(item)] || SOURCE_STYLE.whatsapp;
     const titleText = item.title;
     const rtl = isHebrewText(titleText);
     return (
@@ -350,7 +353,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[12px] mt-1" style={{ color: 'var(--text-secondary)' }}>
-            <SourceBadge source={item.source || 'whatsapp'} />
+            <SourceBadge source={inboxSource(item)} />
             <span className="truncate" dir="auto">
               {[item.chatName, when(item.event), item.detail].filter(Boolean).join(' · ')}
             </span>

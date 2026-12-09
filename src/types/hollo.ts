@@ -47,6 +47,8 @@ import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
 
 export type NavView =
   | 'home'
+  /** The Hollo calendar: your events, connected calendars, apps and holidays */
+  | 'calendar'
   /** Apps you made for yourself (records, trackers, your own screens) */
   | 'spaces'
   /** "Needs you": the private inbox as its own screen */
@@ -1197,6 +1199,13 @@ export interface TrackedPackage {
   error?: string;
 }
 
+/** One app in the Gallery's list (electron/engine/gallery.ts GalleryApp) */
+export interface GalleryAppInfo {
+  id: string; name: string; description: string; icon?: string; version: string; author: string; category?: string;
+  sites: string[]; capabilities: string[]; screen: boolean; records: boolean; added?: string; updated?: string;
+  suggestFor?: { topics?: string[]; connectors?: string[] };
+}
+
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
@@ -1234,6 +1243,8 @@ export interface HolloAppState {
   /** Background watches you set in chat ("tell me when…") */
   watches?: Watch[];
   /** Reminders at a clock time ("remind me at 21:30…") */
+  /** The Hollo calendar (engine/calendar.ts): your own calendars and events, which accounts and apps are shown, holidays you follow */
+  calendar?: import('../../electron/engine/calendar').CalendarState;
   reminders?: Reminder[];
   /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
   actionLog?: ActionLogEntry[];
@@ -1273,6 +1284,10 @@ export interface HolloAppState {
   pluginsAdded?: string[];
   /** Apps you added from a file someone shared (not built by you); their tiles say so */
   pluginsFromFile?: string[];
+  /** Apps added from the Gallery, with the version added (so an update can be offered) */
+  pluginsFromGallery?: Record<string, string>;
+  /** Gallery apps that were turned off because the Gallery took them out (each told once) */
+  galleryBlockedSeen?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
@@ -1387,7 +1402,11 @@ export interface HolloBridge {
   reloadPlugins: () => Promise<boolean>;
   openPluginsFolder: () => Promise<string>;
   draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
-  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean; fromGallery?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  /** The Gallery's signed list of community apps (engine/gallery.ts) */
+  galleryList?: (force?: boolean) => Promise<{ ok: boolean; apps?: GalleryAppInfo[]; generated?: string; fetchedAt?: number; installed?: Record<string, string>; error?: string }>;
+  /** One Gallery app's file, checked against the list, for the review before Add */
+  galleryGet?: (id: string) => Promise<{ ok: boolean; text?: string; version?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
   /** Save a Space as a plugin file to share (asks where) */
   sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
@@ -1430,6 +1449,11 @@ export interface HolloBridge {
   updateAppearance: (patch: Partial<AppearanceSettings>) => Promise<AppearanceSettings>;
   updateCapabilities?: (next: import('../../electron/engine/capabilities').CapabilitySettings) => Promise<import('../../electron/engine/capabilities').CapabilitySettings>;
   /** Settings → Suggestions and the "…" menu: saves the settings and/or what was learned */
+  calendarView?: (from: string, to: string, refresh?: boolean) => Promise<import('../../electron/calendarHub').CalendarView>;
+  calendarAdd?: (input: import('../../electron/calendarHub').EventInput) => Promise<{ event: import('../../electron/engine/calendar').HolloEvent; problem?: string } | { error: string }>;
+  calendarUpdate?: (id: string, patch: Partial<import('../../electron/calendarHub').EventInput>) => Promise<{ event: import('../../electron/engine/calendar').HolloEvent; problem?: string } | { error: string }>;
+  calendarDelete?: (id: string) => Promise<{ ok: true; problem?: string } | { error: string }>;
+  calendarSettings?: (patch: import('../../electron/calendarHub').CalendarSettingsPatch) => Promise<import('../../electron/engine/calendar').CalendarState>;
   updateSuggestions?: (next: { prefs?: import('../../electron/engine/suggestions').SuggestionPrefs; stats?: import('../../electron/engine/suggestions').SuggestionStats; doneIds?: string[] }) => Promise<{ prefs: import('../../electron/engine/suggestions').SuggestionPrefs; stats: import('../../electron/engine/suggestions').SuggestionStats }>;
   updateBrain: (patch: Partial<BrainSettings>) => Promise<BrainSettings>;
   updatePrivacy: (patch: Partial<PrivacySettings>) => Promise<PrivacySettings>;

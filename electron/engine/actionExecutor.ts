@@ -99,10 +99,9 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       '- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.',
       '- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in Apple Contacts (phones, emails, birthday).',
       '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).',
-      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows). Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event. Use it for "תקבע לי פגישה", "תכניס ליומן", "add to my calendar".',
+      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event straight in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows), only when the user names that calendar ("in Apple Calendar", "in Outlook"); otherwise use calendar.add_event. Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event.',
       '- connector="mac_system", action="move_event", params={"event":"words of its title","on":"YYYY-MM-DD (its current day, optional)","newStart":"YYYY-MM-DD HH:mm or HH:mm"} — Move an event ("תזיז את הפגישה עם דני ל-15:00"). The length stays unless newEnd or durationMinutes is given.',
       '- connector="mac_system", action="cancel_event", params={"event":"words of its title","on":"YYYY-MM-DD optional"} — Delete an event ("תבטל את הפגישה מחר"). Repeating events are not changed here: say to change them in the calendar app.',
-      '- Calendar rule: an event at a time goes in the calendar (add_event); "remind me" at a time is reminders.remind_at. If the user says both, do both. Never move or delete an event the user did not name.'
     );
   }
 
@@ -404,6 +403,17 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
     case 'microsoft365.add_event':
     case 'microsoft365.move_event':
     case 'microsoft365.cancel_event':
+    case 'calendar.add_events': {
+      const list = (Array.isArray(p.events) ? p.events : []) as Array<Record<string, unknown>>;
+      const where = str(p.newCalendar) || str(p.calendar) || 'My calendar';
+      const he = /[\u0590-\u05FF]/.test(`${where} ${list.map((e) => e?.title).join(' ')}`);
+      const lines = list.slice(0, 8).map((e) => `${str(e?.start)} · ${str(e?.title)}`);
+      if (list.length > 8) lines.push(he ? `ועוד ${list.length - 8}` : `and ${list.length - 8} more`);
+      return { label: he ? `להוסיף ${list.length} אירועים ל"${where}"` : `Add ${list.length} events to “${where}”`, preview: lines.join('\n') };
+    }
+    case 'calendar.add_event':
+    case 'calendar.move_event':
+    case 'calendar.cancel_event':
       return describeEventAction(act.action, p, new Date());
     case 'microsoft365.add_task':
       return describeTaskAction('create_reminder', p, new Date());

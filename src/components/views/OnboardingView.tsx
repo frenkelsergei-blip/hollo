@@ -5,6 +5,8 @@
  * existing user can simply click through. The last step marks setup as done.
  */
 import { SetupConnections } from './SetupConnections';
+import { HolidayChooser } from './CalendarView';
+import { cleanCalendarState } from '../../../electron/engine/calendar';
 import { FeaturePicker } from '../settings/FeaturePicker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -74,13 +76,13 @@ const POLICIES: Array<{ id: RoutingPolicy | 'cloud_only'; title: string; detail:
   { id: 'frontier_max', title: 'Best quality', detail: 'Prefer the strongest cloud models for the most accurate answers.', icon: <Cloud {...IC} />, tone: 'lilac' },
 ];
 
-type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'connect' | 'features' | 'models' | 'voice' | 'wake';
+type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'holidays' | 'connect' | 'features' | 'models' | 'voice' | 'wake';
 /**
  * Five steps, about two minutes: who you are (and my name), a model that is checked to really answer,
  * what I may read, and a voice. The character, connections, plugins and "Hey Hollo" come later, from
  * Settings and from suggestions in chat, once the basics work. (Their screens stay here for reuse.)
  */
-const STEPS: StepKey[] = ['welcome', 'you', 'models', 'apps', 'voice'];
+const STEPS: StepKey[] = ['welcome', 'you', 'models', 'apps', 'holidays', 'voice'];
 const IS_REMOTE = typeof window !== 'undefined' && Boolean((window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 
 /** Cloud keys you can paste here; OpenRouter first, since it has free models */
@@ -493,6 +495,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you, what to call me, and where you live (for greetings, weather and anything “near me”). Say “Hey” and my name to wake me later.'],
     name: ['Name your companion', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
+    holidays: ['Holidays', 'Which holidays do you keep?', `Pick the ones you follow. ${self} marks them in your calendar, in English and Hebrew, and says a word the day before. Change it any time in Calendar.`],
     apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
     connect: ['Connections', 'What do you use?', `Tap the services you use, and ${self} can answer about them and act on them in chat. Nothing here is required; add more any time in Connections.`],
     features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
@@ -612,6 +615,11 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         </Row>
       </div>
     );
+  if (key === 'holidays') {
+    const he = /^(he|iw)/i.test(typeof navigator !== 'undefined' ? navigator.language : '') || (state.dailyBrief?.lang ?? '') === 'he';
+    const prefs = cleanCalendarState(state.calendar, he ? 'he' : 'en', /^Asia\/(Jerusalem|Tel_Aviv)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'IL' : undefined).holidays;
+    content = <HolidayChooser prefs={prefs} he={false} onChange={(holidays) => void bridge?.calendarSettings?.({ holidays, holidaysChosen: true })} />;
+  }
   if (key === 'connect') content = <SetupConnections onPicked={setConnectPicked} />;
   if (key === 'features') content = <FeaturePicker state={state} />;
   if (key === 'models')
@@ -719,6 +727,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     name: `Hi, I’m ${self}.`,
     character: 'How do I look?',
     apps: 'I only read what you let me.',
+    holidays: 'Any holiday I should know about?',
     connect: connectPicked ? 'Nice. I’ll keep an ear on those.' : 'Music, shows, mail… what’s yours?',
     features: 'Pick what helps. You can change it any time.',
     models: chosenPolicy ? `${chosenPolicy.title} it is.` : 'Private, or powerful? Your call.',

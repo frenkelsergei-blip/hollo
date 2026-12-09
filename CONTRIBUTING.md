@@ -32,7 +32,7 @@ never in an issue.
 ## Issues
 
 - **A bug**: use the *Bug report* form. Say what you did, what you expected, what happened, the
-  version (Settings → Devices → Updates) and the system (macOS or Windows). Leave out personal data:
+  version (Settings → About & updates) and the system (macOS or Windows). Leave out personal data:
   names, messages and keys from your chats don't belong in a public issue.
 - **An idea**: use the *Idea* form. Describe the problem first, then the change you'd like.
 - **Before a large pull request**, open an issue to agree on the direction. It saves you work if the

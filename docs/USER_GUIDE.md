@@ -38,7 +38,7 @@ npm start
 use the buttons on the [website](https://frenkelsergei-blip.github.io/hollo/#start). To make one yourself, run
 `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
 
-**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → Updates,
+**Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → About & updates,
 on the computer only). You can turn automatic updates off, choose **Stable** or **Beta**, press
 **Check now**, and read **What's new** before you update.
 On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
@@ -49,7 +49,7 @@ version fails to start twice in a row, Hollo offers to go back by itself. A copy
 updates with `git pull`, `npm install` and `npm start`.
 
 While Hollo starts, a short loading screen in your palette's colours shows what it is getting
-ready. The first launch then opens a short setup of five steps (about two minutes). Your companion
+ready. The first launch then opens a short setup of six steps (about two minutes). Your companion
 stands on the left and reacts to your choices, and **Back** is always there:
 
 1. **Welcome**: what Hollo does and that it runs on this computer.
@@ -61,7 +61,8 @@ stands on the left and reacts to your choices, and **Back** is always there:
    Balanced, Local first, Local only, Cloud only or Best quality (next section).
 4. **Your chats**: WhatsApp (macOS) or Telegram chats you pick, read on this computer, and
    notifications. You can change this any time in Settings → Privacy → Messages privacy.
-5. **Your voice**: the language and a voice, with a preview.
+5. **Holidays**: the traditions whose holidays show in your calendar (see [Calendar](#7-today-calendar-discover-and-routines)).
+6. **Your voice**: the language and a voice, with a preview.
 
 Everything else (the character and its clothes, "Hey <name>", the natural English voice, plugins)
 waits in Settings and the app until you want it. If a message fails, the chat says why, with a
@@ -116,7 +117,7 @@ The chat is always on screen, with your companion beside the input. Everything e
 - **Routines**: what runs on its own, in two places: **Helpers** (with your watches) and
   **Reminders & routines**.
 - **More**: always the same short list: Apps (every app you have, such as Inbox, Projects,
-  Meetings or the ones you built, and the Gallery), Chats, Memory, Connections, Usage,
+  Meetings or the ones you built, and the Gallery), Calendar, Chats, Memory, Connections, Usage,
   This Mac / This PC, Help and Settings.
 
 **Tabs on top.** Next to the fixed tabs, apps you pin (Apps → ··· → Pin to the tabs) get a tab of their
@@ -297,11 +298,28 @@ palette, calm by day and brighter by night.
 Hollo **tends** the Brain once a day (the hour is in Settings → Brain & learning): it merges
 duplicates, links pages and archives what no longer applies.
 
-## 7. Today, Discover and Routines
+## 7. Today, Calendar, Discover and Routines
 
-**Today** is a dashboard of cards: your day (weather and calendar), For you, Inbox, stocks,
+**Today** is a dashboard of cards: your day (weather, calendar and holidays), For you, Inbox, stocks,
 sports teams, memory, routines and more. Press **Customize** to add, remove, resize and reorder
 cards. The phone keeps its own order.
+
+**Calendar** (More → Calendar) is one calendar for everything. **My calendar** is Hollo's own and
+works with nothing connected; add more of your own (Work, Family) with **Add a calendar**. Each of
+yours can **Also copy to** an account that takes new events (Google with sign-in, Microsoft 365, or
+this computer's calendar), one way: what you add or change in Hollo is copied there. Connected
+accounts and apps (a family hub, a sports app) are read and shown next to yours; tick a calendar
+to show or hide it. In chat, "add dinner with Dana on Friday at 20:00" goes to My calendar and its
+copy; name a calendar ("in Google", "in my work calendar") to put it there instead.
+
+**Holidays** are worked out on this computer, in English and Hebrew, for the traditions you pick
+(Calendar → Choose holidays…, or the Holidays step in setup): Jewish (in Israel or outside),
+Christian (Western, Orthodox or both), Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and
+Baháʼí, everyday days like Mother's Day (by country) and cultural days. Each has its own icon.
+Days that depend on seeing the moon are marked as expected. Hollo says a word in chat the day
+before and on the day (Settings → Suggestions → Holidays, or the switches in Choose holidays).
+Dates come from the Hebrew, Islamic (Umm al-Qura) and Persian calendars built into the system and
+from astronomy-engine (MIT) for the moon and sun; the Jewish dates are checked against Hebcal.
 
 **Discover** brings recent posts, videos, episodes and news on your topics. Follow topics from
 your profile or by asking ("follow Formula 1"). YouTube channels, X accounts and podcasts are
@@ -362,7 +380,7 @@ has two tabs:
 
 The rest of Hollo is not an app: **Connections** are the accounts and sources Hollo reads from or acts in
 (Google, WhatsApp, email, MCP servers under Advanced), and **Routines** are what runs on its own
-(Routines, Watches and Helpers). An app can use a connection: Meetings uses your calendar.
+(Helpers, with their watches, and Reminders & routines). An app can use a connection: Meetings uses your calendar.
 
 ### My apps
 
@@ -407,8 +425,13 @@ its screen right to left. Apps open on the phone too and keep their records on y
 
 1. **Send it as a file**: saves the app as one file, its screen included but not your entries. Anyone
    adds it with Apps → Gallery → **Add from a file**.
-2. **Put it in the Gallery**: for everyone. Send the file to the Gallery with a pull request; it is
-   checked before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
+2. **Put it in the Gallery**: for everyone. Send the file to the
+   [Gallery repository](https://github.com/frenkelsergei-blip/hollo-gallery) with a pull request; it is
+   checked by a machine and a person before it is listed (see [PLUGINS.md](PLUGINS.md#share-an-app-in-the-gallery)).
+
+In **Gallery → From the community** you find apps other people shared, with their name. Hollo uses the
+Gallery's list only when it carries the Gallery's signature, and offers **Update** when an app you added
+has a newer version.
 
 ### App settings
 
@@ -577,7 +600,7 @@ your computer is opened to the internet.
 
 ## 12. Settings, section by section
 
-Settings has six groups. A group with more than one section shows them as a strip on top.
+Settings has seven groups. A group with more than one section shows them as a strip on top.
 
 | Group | Section | What is there |
 |---|---|---|
@@ -595,11 +618,11 @@ Settings has six groups. A group with more than one section shows them as a stri
 | | **Features** | Every feature, core ones too: **On**, **Hidden** (works from chat, no screen) or **Off** (nothing runs, its chat tools refuse); **Tabs on top**: how many tabs fit (computer 2 to 7, phone 2 to 5, More included) |
 | **Devices** | **Phone pairing** | On/off, addresses, QR code, PIN, paired phones, Tailscale and voice on the phone, start with the computer |
 | | **This computer** | CPU, memory, storage, battery, network, busiest apps; LM Studio and Ollama status; permissions (microphone, and on macOS automation); Hollo's data folder and voice cache; the floating widget |
-| | **Updates** | This version, Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
+| **About & updates** | **About & updates** | This version (also shown under the menu), Check now, What's new, get updates on their own, Stable or Beta, Go back to the version before, backups of your settings |
 
 The apps you have are turned on and off, and their settings opened, from the ··· menu on their tile in
 More → Apps, not from Settings.
-On the phone, AI models, Routing, Messages privacy, This computer and Updates are changed on the
+On the phone, AI models, Routing, Messages privacy, This computer and About & updates are changed on the
 computer.
 
 ### Make your own character or something to wear

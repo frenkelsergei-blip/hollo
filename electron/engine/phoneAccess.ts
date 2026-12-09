@@ -9,7 +9,7 @@
 /** Using Hollo: reading, chatting, voice, your own notes and lists, look and feel. */
 export const PHONE_METHODS: ReadonlySet<string> = new Set([
   // State and status
-  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
+  'getState', 'remoteStatus', 'widgetData', 'macInfo', 'getTelemetry', 'getProviderHealth', 'sttStatus', 'listConnectors', 'isWidgetPinned', 'listPlugins', 'galleryList', 'extensionBundles', 'localExtensions', 'helpInfo', 'helpAsk',
   // Look and names
   'setAccent', 'setUserName', 'setAssistantName', 'updateAppearance', 'updateSuggestions', 'characterLibrary', 'saveCharacter', 'saveWear', 'deleteCharacterItem', 'designCharacter', 'updatePersona', 'personaPreview', 'updateHome', 'updateDiscover', 'updateProfile',
   // Voice
@@ -35,6 +35,8 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'beginEnglishPractice', 'englishPracticeTurn', 'finishEnglishPractice', 'saveEnglishNotes',
   // Spaces on the phone: a plugin's own records, and the event that redraws its screen
   'pluginRecords', 'onPluginDataChanged',
+  // The Hollo calendar: look, and change your own events and what is shown
+  'calendarView', 'calendarAdd', 'calendarUpdate', 'calendarDelete', 'calendarSettings',
   // Connector actions: only those phoneMayRun() allows
   'executeConnector',
   // Plugins: open their screens (GET actions and their own small store only), and sketch one from the
@@ -53,7 +55,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
  * own screen.
  */
 export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
-  'buildPlugin', 'installPlugin',
+  'buildPlugin', 'installPlugin', 'galleryGet',
   'updateRemote', 'rotateRemotePin', 'remoteEnableHttps', 'completeSetup', 'updatePrivacy', 'updateBrain', 'updateCapabilities',
   'telegramSendCode', 'telegramSignIn', 'telegramSignOut', 'azureConnect',
   'updateConnector', 'addCustomConnector', 'deleteCustomConnector', 'addMcpServer', 'removeMcpServer', 'discoverMcpTools', 'callMcpTool',

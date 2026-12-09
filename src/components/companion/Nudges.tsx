@@ -14,6 +14,7 @@ import { dndActive } from '../../../electron/engine/dnd';
 import '../../styles/suggestions.css';
 import type { HolloAppState } from '../../types/hollo';
 import { featureMode } from '../../../electron/engine/capabilities';
+import { HolidayIcon } from '../calendar/HolidayIcon';
 
 export const NUDGE_ICON: Record<Nudge['icon'], React.ElementType> = {
   reply: MessageCircle, event: CalendarPlus, deal: Tag, post: Newspaper, game: Trophy, calendar: CalendarClock, brief: Sun, plugin: Puzzle,
@@ -341,7 +342,7 @@ export const NudgeLine: React.FC<{ item: ShownNudge; result?: string; old?: bool
         <p className="cmp-nudge__text" dir="auto">{n.text}<time className="cmp-time" dateTime={new Date(item.at).toISOString()}>{stamp(item.at, n.rtl)}</time></p>
         <div className="cmp-nudge__card" data-tap={openOf(n) && !result ? 'true' : undefined}
           onClick={(e) => { const o = openOf(n); if (o && !result && !(e.target as HTMLElement).closest('button')) onAction(n, o); }}>
-          <span className="cmp-nudge__icon"><Icon size={19} strokeWidth={1.7} /></span>
+          <span className="cmp-nudge__icon">{n.holiday ? <HolidayIcon icon={n.holiday.icon} hue={n.holiday.hue} size="s" /> : <Icon size={19} strokeWidth={1.7} />}</span>
           {api && !result && (
             <span className="cmp-nudge__more-wrap">
               <button type="button" className="cmp-nudge__more" data-open={menu ? 'true' : undefined} aria-label="Options for this suggestion" aria-haspopup="menu" aria-expanded={Boolean(menu)}

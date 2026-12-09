@@ -41,9 +41,11 @@ connected stays out of sight.
 | | |
 |---|---|
 | **A companion, not a window full of tabs** | The chat is always there. Today, Discover, Routines and everything else open beside it as a panel (or a sheet on the phone), and the companion comments on what is shown. Make the panel wide or full screen when you need room; the chat folds into a rail. |
+| **One calendar, with holidays** | Your own events in Hollo, copied to Google, Microsoft 365 or your computer's calendar if you like, next to every connected calendar and app. Holidays of the traditions you pick (Jewish, Christian, Muslim, Lunar New Year, Hindu, Sikh, Buddhist, Persian and more), worked out offline in English and Hebrew, each with its own icon, and a word in chat the day before. |
 | **Pictures and files in chat** | Attach, paste or drop a picture, PDF, Excel, Word or CSV file and ask about it. Read by a model on your computer first, the cloud only when none can. |
 | **Helpers, reminders and routines** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. A watch ("tell me when…") stays quiet until something happens, then tells you once. Reminders and routines run on a schedule. |
 | **Inbox** | Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved to a folder chat by chat. Read on your computer by local models only. |
+| **One calendar** | Hollo's own calendar plus your accounts (Google, Microsoft 365, this computer's calendar) and your apps, in one place. Add events by asking, and copy them to an account if you like. Holidays for the traditions you pick, worked out on your computer, in English and Hebrew. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
 | **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
@@ -76,9 +78,9 @@ npm install
 npm start
 ```
 
-On first launch a five-step setup (about two minutes) asks your name and city and what to call the
+On first launch a six-step setup (about two minutes) asks your name and city and what to call the
 companion, finds a model and asks it a real question to show it works, lets you pick the chats it may
-read, and a voice. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model
+read, the holidays you keep, and a voice. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model
 loaded: free, private and offline. A cloud key works too, in setup or later in **Settings → AI models**.
 
 | Command | What it does |

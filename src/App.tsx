@@ -54,6 +54,7 @@ import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
+import { CalendarView } from './components/views/CalendarView';
 import { ComputerView } from './components/views/ComputerView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
@@ -861,7 +862,7 @@ export const App: React.FC = () => {
       view: p.screenView as NavView, label: p.screens?.[0] || p.name, description: p.description,
       icon: pluginIconDrawing(isPluginIcon(state.pluginIcons?.[p.id]) ? state.pluginIcons?.[p.id] : p.icon),
       // From the Gallery, added from a file someone shared, or built by you in Hollo
-      origin: (catalogEntry(p.id) ? 'gallery' : state.pluginsFromFile?.includes(p.id) ? 'file' : 'mine') as AppOrigin,
+      origin: (catalogEntry(p.id) || state.pluginsFromGallery?.[p.id] ? 'gallery' : state.pluginsFromFile?.includes(p.id) ? 'file' : 'mine') as AppOrigin,
     })),
   ];
   const visibleScreens = pluginScreens.filter((x) => !hiddenNavigation.includes(x.view));
@@ -968,6 +969,7 @@ export const App: React.FC = () => {
             <AppsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
+          {activeView === 'calendar' && <CalendarView state={state} phone={isPhone} />}
           {activeView === 'usage' && <UsageView />}
           {activeView === 'computer' && <ComputerView />}
           {activeView === 'help' && (

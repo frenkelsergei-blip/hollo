@@ -8,11 +8,12 @@ import { checkForUpdates, downloadUpdate, getUpdateStatus, installUpdate, markLa
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
+import { checkAppFile, GALLERY_REFRESH_MS, GALLERY_URL, parseRegistry, verifyRegistry, type GalleryRegistry } from './engine/gallery';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
 import { chatFilesContextBlock, itemsForAsk, parseChatFilesAsk, pending as pendingChatFiles, readConfig, shouldScan, summaryText } from './engine/chatFiles';
-import { autoSavedSince, chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
+import { autoSavedSince, chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles, tidyChatFiles } from './private/chatFilesRunner';
 import { INBOX_PLUGIN_ID, INBOX_PRIVATE_CONNECTORS, inboxMayRead, inboxRefusalForPrompt, migrateChatFilesPlugin } from './engine/inboxAccess';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
@@ -128,7 +129,7 @@ import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
-import { runCapability } from './engine/pluginCapabilities';
+import { calendarRequest, runCapability } from './engine/pluginCapabilities';
 import { netFetcher, pluginImage } from './engine/pluginImages';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
@@ -155,10 +156,11 @@ import { telegramSendCode, telegramSignIn, telegramSignOut } from './private/tel
 import { addPackages, isParcelQuestion, parcelContextFor, refreshPackages, removePackage, startPackageTracker, stopPackageTracker } from './engine/packages';
 import { enableTailscaleHttps, forgetPairedDevices, getRemoteStatus, remoteBroadcast, startRemoteServer, stopRemoteServer } from './remote/server';
 import crypto from 'crypto';
-import { connectAzureSpeechViaCli, synthesizeSpeech, testTtsProvider, warmUpTts } from './voice/tts';
+import { connectAzureSpeechViaCli, synthesizeSpeech, synthMacVoice, testTtsProvider, warmUpTts } from './voice/tts';
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
+import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
@@ -259,6 +261,63 @@ function announceHeld(held: import('./engine/dnd').HeldItem[]): void {
   deliver({ kind: 'brief', title: sum.title, from: assistantNameOf(getStore().getState()), body: sum.body, telegram: null, open: 'home', notice: { ruleId: 'dnd', name: sum.title, output: `${sum.title}. ${sum.body.replace(/\n/g, '. ')}`, isBrief: false } });
 }
 
+/**
+ * The Gallery's list (engine/gallery.ts): fetched at most once an hour, kept in <app home>/gallery so
+ * the Gallery still shows offline, and used only when its signature matches. An app the Gallery took
+ * out (blocked) is turned off here, once, with a notification that says why.
+ */
+let galleryCache: { registry: GalleryRegistry; fetchedAt: number } | null = null;
+async function loadGallery(force: boolean): Promise<{ registry?: GalleryRegistry; fetchedAt?: number; error?: string }> {
+  const dir = path.join(APP_HOME, 'gallery');
+  const read = (bytes: Buffer, sig: string): GalleryRegistry | { error: string } => {
+    if (!verifyRegistry(bytes, sig)) return { error: 'The Gallery list is not signed by the Gallery, so Hollo did not use it.' };
+    try {
+      return parseRegistry(JSON.parse(bytes.toString('utf-8')));
+    } catch {
+      return { error: 'The Gallery list is not readable.' };
+    }
+  };
+  if (!galleryCache) {
+    try {
+      const bytes = fs.readFileSync(path.join(dir, 'registry.json'));
+      const reg = read(bytes, fs.readFileSync(path.join(dir, 'registry.sig'), 'utf-8'));
+      if (!('error' in reg)) galleryCache = { registry: reg, fetchedAt: fs.statSync(path.join(dir, 'registry.json')).mtimeMs };
+    } catch {
+      // nothing kept yet
+    }
+  }
+  if (galleryCache && !force && Date.now() - galleryCache.fetchedAt < GALLERY_REFRESH_MS) return galleryCache;
+  try {
+    const get = async (name: string) => {
+      const r = await fetch(new URL(name, GALLERY_URL).toString(), { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      return Buffer.from(await r.arrayBuffer());
+    };
+    const [bytes, sig] = await Promise.all([get('registry.json'), get('registry.sig')]);
+    const reg = read(bytes, sig.toString('utf-8'));
+    if ('error' in reg) return { ...(galleryCache || {}), error: reg.error };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'registry.json'), bytes);
+    fs.writeFileSync(path.join(dir, 'registry.sig'), sig);
+    galleryCache = { registry: reg, fetchedAt: Date.now() };
+    turnOffBlockedGalleryApps(reg);
+    return galleryCache;
+  } catch {
+    return { ...(galleryCache || {}), error: 'Could not reach the Gallery. Showing what was there last time.' };
+  }
+}
+function turnOffBlockedGalleryApps(reg: GalleryRegistry): void {
+  const st = getStore().getState();
+  const hit = reg.blocked.filter((b) => st.pluginsFromGallery?.[b.id] && st.plugins?.[b.id] !== false && !(st.galleryBlockedSeen || []).includes(b.id));
+  if (!hit.length) return;
+  getStore().updateState((d) => {
+    for (const b of hit) d.plugins = { ...(d.plugins || {}), [b.id]: false };
+    d.galleryBlockedSeen = [...new Set([...(d.galleryBlockedSeen || []), ...hit.map((b) => b.id)])];
+  });
+  broadcastState();
+  for (const b of hit) holloNotification({ title: 'An app was turned off', body: `“${b.id}” was taken out of the Gallery${b.reason ? `: ${b.reason}` : ''}. It is off; you can remove it in Apps.`, onClick: () => openMainWindow('plugins') });
+}
+
 function broadcastState(): void {
   broadcast('orion:stateChanged', getStore().getState());
   scheduleTopics();
@@ -300,6 +359,7 @@ function changeModelRoutingMode(mode: ModelRoutingMode, publish = true): ModelRo
   return mode;
 }
 setSkillsBroadcaster(() => broadcastState());
+setCalendarBroadcaster(() => broadcastState());
 // Profile edits (from Settings or chat) show up in the brain's About me page right away
 setProfileChangeHook(() => scheduleMarkdownSync());
 
@@ -727,6 +787,12 @@ function registerIpcHandlers(): void {
   handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    // Its own calendars in the Hollo calendar
+    const cal = calendarRequest(p, request);
+    if (cal && 'error' in cal) return { ok: false, error: cal.error };
+    if (cal?.op === 'list') return { ok: true, data: appCalendarList(p.id) };
+    if (cal?.op === 'remove') return removeAppCalendar(p.id, cal.name);
+    if (cal?.op === 'set') return setAppCalendar(p.id, cal.name, cal.events, cal.color);
     return runCapability(p, request, {
       now: Date.now(),
       notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),
@@ -766,7 +832,7 @@ function registerIpcHandlers(): void {
     return { ok: true, json: JSON.stringify(manifest, null, 2) };
   });
   // Install (from the wizard, a file, or the catalog), or save an edit of one you added (replace)
-  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean } = {}) => {
+  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean; fromGallery?: string } = {}) => {
     let raw: unknown;
     try {
       raw = JSON.parse(String(json || ''));
@@ -776,16 +842,42 @@ function registerIpcHandlers(): void {
     const res = installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
     // Apps says where each app came from: one added from a file someone shared isn't "Built by you"
     const id = res.ok ? res.id : undefined;
-    if (id && !opts.replace) {
+    if (id && (!opts.replace || opts.fromGallery)) {
       getStore().updateState((d) => {
         const from = new Set(d.pluginsFromFile || []);
-        if (opts.fromFile) from.add(id);
+        if (opts.fromFile && !opts.fromGallery) from.add(id);
         else from.delete(id);
         d.pluginsFromFile = [...from];
+        // From the Gallery: which version, so an update can be offered
+        const gallery = { ...(d.pluginsFromGallery || {}) };
+        if (opts.fromGallery) gallery[id] = opts.fromGallery;
+        else if (!opts.replace) delete gallery[id];
+        d.pluginsFromGallery = gallery;
       });
       broadcastState();
     }
     return res;
+  });
+  // The Gallery: the signed list of community apps, and one app's file for the review before Add
+  handleIpc('orion:galleryList', async (_e, force?: boolean) => {
+    const res = await loadGallery(Boolean(force));
+    if ('error' in res && !res.registry) return { ok: false, error: res.error };
+    const reg = res.registry!;
+    const st = getStore().getState();
+    return { ok: true, apps: reg.apps, generated: reg.generated, fetchedAt: res.fetchedAt, installed: st.pluginsFromGallery || {}, error: 'error' in res ? res.error : undefined };
+  });
+  handleIpc('orion:galleryGet', async (_e, id: string) => {
+    const res = await loadGallery(false);
+    const app_ = res.registry?.apps.find((a) => a.id === id);
+    if (!app_) return { ok: false, error: 'That app is not in the Gallery any more.' };
+    try {
+      const r = await fetch(new URL(app_.file, GALLERY_URL).toString(), { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return { ok: false, error: `The Gallery answered ${r.status}. Try again later.` };
+      const checked = checkAppFile(Buffer.from(await r.arrayBuffer()), app_);
+      return 'error' in checked ? { ok: false, error: checked.error } : { ok: true, text: checked.text, version: app_.version };
+    } catch {
+      return { ok: false, error: 'Could not reach the Gallery. Check the internet connection.' };
+    }
   });
   // Share an app you built: its manifest and its screen in one file anyone can add (Apps → Gallery →
   // Add from a file). Its records and keys stay here.
@@ -848,6 +940,8 @@ function registerIpcHandlers(): void {
     await shell.trashItem(target);
     // Its reminders stop with it
     for (const r of (getStore().getState().reminders || []).filter((x) => x.pluginId === id && x.status === 'scheduled')) cancelReminder(r.id);
+    // and so do its calendars (and their copies in your accounts)
+    await removeAppCalendar(id).catch(() => undefined);
     if (deleteData) {
       const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
       if (stored) fs.rmSync(stored, { force: true });
@@ -857,6 +951,7 @@ function registerIpcHandlers(): void {
       getStore().updateState((d) => {
         if (d.plugins) delete d.plugins[id];
         d.pluginsFromFile = (d.pluginsFromFile || []).filter((x) => x !== id);
+        if (d.pluginsFromGallery?.[id]) { const g = { ...d.pluginsFromGallery }; delete g[id]; d.pluginsFromGallery = g; }
         delete d.connectorConfigs[cid];
         delete d.connectorEnabled[cid];
       });
@@ -1039,6 +1134,20 @@ function registerIpcHandlers(): void {
     return getStore().getState().capabilities || {};
   });
 
+  // The Hollo calendar (calendarHub.ts): what is shown in a window of days, your own events, its settings
+  const dayIso = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  handleIpc('orion:calendarView', async (_e, from: unknown, to: unknown, refresh?: unknown) => {
+    const f = dayIso(from), t = dayIso(to);
+    if (!f || !t || t < f) throw new Error('A window of days is needed.');
+    // At most about four months at once
+    if (new Date(`${t}T00:00:00`).getTime() - new Date(`${f}T00:00:00`).getTime() > 125 * 86_400_000) throw new Error('That window is too long.');
+    return calendarView(f, t, refresh === true);
+  });
+  handleIpc('orion:calendarAdd', (_e, input: unknown) => addEvent((input || {}) as Parameters<typeof addEvent>[0]));
+  handleIpc('orion:calendarUpdate', (_e, id: unknown, patch: unknown) => updateEvent(String(id || ''), (patch || {}) as Parameters<typeof updateEvent>[1]));
+  handleIpc('orion:calendarDelete', (_e, id: unknown) => deleteEvent(String(id || '')));
+  handleIpc('orion:calendarSettings', (_e, patch: unknown) => updateCalendarSettings((patch || {}) as Parameters<typeof updateCalendarSettings>[0]));
+
   // Settings → Suggestions and the "…" menu on a suggestion (engine/suggestions.ts). The phone may use it too.
   handleIpc('orion:updateSuggestions', (_e, next: { prefs?: unknown; stats?: unknown; doneIds?: unknown }) => {
     getStore().updateState((d) => {
@@ -1123,7 +1232,12 @@ function registerIpcHandlers(): void {
     broadcastState();
     return { ok, summary: ok ? 'Done' : 'That email is no longer in the list' };
   });
-  handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
+  handleIpc('orion:setPrivateChatMode', async (_e, chatId: unknown, mode: unknown) => {
+    const r = await setPrivateChatMode(chatId, mode);
+    // A chat you stop following stops bringing files that wait (unless it has its own Files setting)
+    if (r?.ok && tidyChatFiles()) broadcastState();
+    return r;
+  });
   handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
   handleIpc('orion:packagesRefresh', async () => {
     await refreshPackages();
@@ -1248,11 +1362,14 @@ function registerIpcHandlers(): void {
     return getStore().getState().persona;
   });
 
-  handleIpc('orion:tts:synthesize', (_e, text: string, opts?: { lang?: SpeechLang }) => {
-    // Cloud voices would receive the text of private WhatsApp/Telegram answers: the renderer falls
-    // back to the computer's built-in voice when synthesis is refused
+  handleIpc('orion:tts:synthesize', async (_e, text: string, opts?: { lang?: SpeechLang }) => {
+    // Cloud voices would receive the text of private WhatsApp/Telegram answers: those are spoken by
+    // this Mac's own voice, as audio the window and the phone both play. Elsewhere the device's own
+    // voice says it (the renderer falls back when synthesis is refused).
     if (Date.now() < privateSpeechUntil) {
-      return { ok: false, lang: opts?.lang || 'en', provider: 'system', error: 'Private reply: spoken with the Mac voice' };
+      const mac = await synthMacVoice(String(text || ''), opts?.lang);
+      if (mac) return mac;
+      return { ok: false, lang: opts?.lang || 'en', provider: 'system', error: 'private' };
     }
     return synthesizeSpeech(getStore().getState(), String(text || ''), { lang: opts?.lang });
   });
@@ -1346,7 +1463,11 @@ function registerIpcHandlers(): void {
     const read = inboxMayRead(getStore().getState().capabilities, true);
     const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active: inboxOn && chatFilesConfig().on, inboxOn, readOff: read.ok ? undefined : `${read.reason} (${read.setting})`, whatsappHere: process.platform === 'darwin' });
     switch (op) {
-      case 'state': return view();
+      case 'state': {
+        // What waits from chats that no longer want files (or was left from before) goes away
+        if (tidyChatFiles()) broadcastState();
+        return view();
+      }
       case 'scan': {
         if (!active) return { ...view(), error: 'Files are off in Inbox.' };
         if (!read.ok) return { ...view(), error: `${read.reason} Change it in ${read.setting}.` };
@@ -1372,6 +1493,7 @@ function registerIpcHandlers(): void {
             d.chatFiles = { ...d.chatFiles, items: d.chatFiles.items.map((i) => (i.chatId === chatId && i.status === 'new' ? { ...i, status: 'skipped' as const, decidedAt: Date.now() } : i)) };
           }
         });
+        tidyChatFiles();
         broadcastState();
         return view();
       }
@@ -1425,6 +1547,7 @@ function registerIpcHandlers(): void {
           for (const k of allowed) if (k in patch) next[k] = patch[k];
           d.connectorConfigs.chat_files = { ...readConfig(next) };
         });
+        tidyChatFiles();
         broadcastState();
         return view();
       }
@@ -3482,6 +3605,8 @@ app.whenReady().then(async () => {
     if (m.pinnedTabs) d.appearance = { ...d.appearance, pinnedTabs: m.pinnedTabs as never };
     d.connectorConfigs.chat_files = m.chatFilesConfig as never;
   });
+  // Files left waiting from chats that no longer want them (the old Chat files looked at every chat)
+  tidyChatFiles();
   getStore().updateState((d) => {
     const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
     if (moved) {

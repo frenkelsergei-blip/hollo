@@ -1,13 +1,13 @@
 /**
  * What a plugin's screen may ask Hollo to do beyond reading: show a notification (`notify`) and keep
- * reminders that come even when the screen is closed (`remind`). A plugin names them in its manifest
+ * reminders that come even when the screen is closed (`remind`), and keep calendars of its own (`calendar`). A plugin names them in its manifest
  * ("capabilities": ["notify", "remind"]), the review before Install says so, and a screen gets only
  * what it named. Its reminders are its own: it lists and cancels those, never yours.
  * Pure apart from the deps, so it is tested.
  */
 import type { Reminder } from '../types';
 
-export const PLUGIN_CAPABILITIES = ['notify', 'remind'] as const;
+export const PLUGIN_CAPABILITIES = ['notify', 'remind', 'calendar'] as const;
 export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
 
 /** Notifications a plugin may show in 10 minutes, and reminders it may keep waiting */
@@ -81,10 +81,33 @@ export function runCapability(plugin: CapabilityPlugin, request: unknown, deps: 
   return { ok: false, error: `Unknown request "${op.slice(0, 30)}".` };
 }
 
+/**
+ * A calendar request from a screen (`hollo.calendar.set(name, events)`, `.list()`, `.remove(name)`):
+ * checked here, run by the Hollo calendar (calendarHub.ts). null when it isn't a calendar request.
+ * The app's calendars are its own: it sees and changes only those, you show, hide and copy them.
+ */
+export type CalendarRequest = { op: 'set'; name: string; events: unknown; color?: string } | { op: 'list' } | { op: 'remove'; name: string };
+export function calendarRequest(plugin: CapabilityPlugin, request: unknown): CalendarRequest | { error: string } | null {
+  const r = request && typeof request === 'object' && !Array.isArray(request) ? (request as Record<string, unknown>) : {};
+  const op = String(r.op || '');
+  if (!op.startsWith('calendar.')) return null;
+  if (!(plugin.capabilities || []).includes('calendar')) return { error: `${plugin.name} didn't ask to keep a calendar ("capabilities": ["calendar"] in its plugin.json).` };
+  if (op === 'calendar.list') return { op: 'list' };
+  const name = clip(r.name, 60);
+  if (!name) return { error: 'The calendar needs a name ("Blazers games").' };
+  if (op === 'calendar.remove') return { op: 'remove', name };
+  if (op === 'calendar.set') {
+    const color = typeof r.color === 'string' && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : undefined;
+    return { op: 'set', name, events: r.events, ...(color ? { color } : {}) };
+  }
+  return { error: `Unknown request "${op.slice(0, 30)}".` };
+}
+
 /** The review line before Install */
 export function capabilityLines(caps: string[] | undefined): string[] {
   const out: string[] = [];
   if (caps?.includes('notify')) out.push(`Its screen may show notifications on this computer (at most ${NOTIFY_PER_10_MIN} in 10 minutes; never on Telegram).`);
   if (caps?.includes('remind')) out.push('Its screen may set reminders that come even when it is closed (a notification, the phone, Telegram when connected). It sees and cancels only its own, and they stop when you uninstall it.');
+  if (caps?.includes('calendar')) out.push('It may keep calendars of its own in your Hollo calendar (like “Blazers games”) and keep them up to date. You choose whether they show and whether they are copied to your accounts; it never reads or changes your other events.');
   return out;
 }
