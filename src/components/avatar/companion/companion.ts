@@ -453,7 +453,9 @@ export class Companion {
     const jointShade = base.clone().offsetHSL(-0.01, 0.12, -0.2);
     const hatY = this.opts.head === 'cap' ? Math.max(this.faceY + 0.3, 0.62 * H) : this.capItem() && this.capIsBig(this.capItem()) ? this.capY0() : 0;
     const smallCap = this.capItem() && !this.capIsBig(this.capItem());
-    const billY = smallCap ? this.smallCapPlace().yF : 0;
+    const capPlace = smallCap ? this.smallCapPlace() : null;
+    const billY = capPlace ? capPlace.yF : 0;
+    const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const phi = Math.atan2(x, z);
@@ -499,10 +501,17 @@ export class Companion {
         const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
         c.lerp(jointShade, 0.6 * under * (z > 0 ? 1 : 0.5));
       }
+      if (capRing) {
+        // where the cap sits, the head is in its shade: a soft ring round its edge, deeper in front
+        const d = Math.hypot(x, z - capRing.z);
+        const near = 1 - THREE.MathUtils.smoothstep(d, capRing.r * 0.92, capRing.r * 1.32);
+        const low = THREE.MathUtils.smoothstep(y, capRing.y - 0.16, capRing.y - 0.02);
+        c.lerp(jointShade, 0.55 * near * low);
+      }
       if (billY) {
         // a small cap's bill shades the brow just under it
-        const under = THREE.MathUtils.smoothstep(y, billY - 0.16, billY - 0.03) * (1 - THREE.MathUtils.smoothstep(y, billY - 0.01, billY + 0.02));
-        c.lerp(jointShade, 0.5 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.35, 0.8)) * (z > 0 ? 1 : 0));
+        const under = THREE.MathUtils.smoothstep(y, billY - 0.26, billY - 0.1) * (1 - THREE.MathUtils.smoothstep(y, billY - 0.01, billY + 0.03));
+        c.lerp(jointShade, 0.8 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.4, 0.9)) * (z > 0 ? 1 : 0));
       }
       for (const side of [-1, 1]) {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
@@ -925,16 +934,17 @@ export class Companion {
   /** Where a small cap sits, worked out the same way for the cap and for its shadow on the head. */
   smallCapPlace() {
     const { H } = this.shape;
-    const rc = THREE.MathUtils.clamp(this.radiusAt(H * 0.9) * 0.95, 0.2, 0.28);
+    // the same cap on every head: one size and shape, so it reads as the same cap on everyone
+    const rc = 0.28;
     let yb = H * 0.99;
-    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.92) yb -= 0.004;
+    while (yb > H * 0.6 && this.radiusAt(yb) < rc * 0.85) yb -= 0.004;
     const tilt = 0.3;
     const pos = new THREE.Vector3(0, yb - rc * 0.1, rc * 0.28);
     // where the crown's front edge meets the head: the bill grows from there
     const fz = pos.z + rc * Math.cos(tilt), fy = pos.y - rc * Math.sin(tilt) + 0.01;
     let yF = fy;
     while (yF < H && this.radiusAt(yF) > fz - 0.01) yF += 0.004;
-    return { rc, hc: rc * 0.86, pos, tilt, yF };
+    return { rc, hc: rc * 1.0, pos, tilt, yF };
   }
   /** Painted crown cloth: twill, panel seams with stitching, and an embroidered print on the front panel. */
   capCloth(item, color, W, Hc, frontV, fitBox, onLater) {
@@ -997,6 +1007,15 @@ export class Companion {
     tex.needsUpdate = true;
     return tex;
   }
+  /** Cap cloth: a matte cotton twill. A soft sheen in its own colour, never a white one, and no rim
+   *  light, so a dark cap stays rich at its edges instead of turning grey. */
+  capMaterial(tex, color) {
+    const m = this.clothMaterial(tex, color, { sheen: 0.3, sheenRoughness: 0.6, roughness: 0.78 });
+    m.sheenColor = new THREE.Color(color).offsetHSL(0, 0.05, 0.18);
+    m.vertexColors = true;
+    m.userData.rim = true;
+    return m;
+  }
   /** Shade a crown: deeper toward its lower edge and the back, lighter on the top front. */
   shadeCrown(geo, y0, y1) {
     const p = geo.attributes.position;
@@ -1019,7 +1038,7 @@ export class Companion {
    * A curved bill that grows out of the head's surface at height yF: rounded at the front, its
    * sides bending down like a worn cap, a darker underside, a piped edge and rows of stitching.
    */
-  buildBill(yF, phiMax, reach, color, trim, off = 0.012, pitch = 0.22) {
+  buildBill(rootAt, phiMax, reach, color, trim, pitch = 0.22) {
     const W = 512, Hc = 256;
     const cv = document.createElement('canvas');
     cv.width = W;
@@ -1041,12 +1060,12 @@ export class Companion {
     const root = new THREE.Vector3();
     const shape = (drop) => (u, v, out) => {
       const phi = (u - 0.5) * 2 * phiMax;
-      this.surface(yF, phi, off, root);
+      rootAt(phi, root);
       const t = (u - 0.5) * 2;
       const across = Math.sqrt(Math.max(0, 1 - t * t));
-      const L = reach * (0.3 + 0.7 * across) * v;
+      const L = reach * Math.pow(across, 0.55) * v; // tapers into the crown at the sides, no corners
       // the bill's curve: flat across the middle, its sides bending down
-      out.set(root.x + Math.sin(phi) * L * 0.55, root.y - pitch * L - 0.09 * Math.pow(Math.abs(t), 1.6) * Math.min(1, v * 1.6) - drop, root.z + Math.cos(phi) * L);
+      out.set(root.x + Math.sin(phi) * L * 0.3, root.y - pitch * L - 0.09 * Math.pow(Math.abs(t), 1.6) * Math.min(1, v * 1.6) - drop, root.z + Math.cos(phi) * L);
     };
     const topGeo = sweep(shape(0), 48, 12);
     // little sheen: seen edge-on, a velvet sheen would wash the bill out to grey
@@ -1055,6 +1074,7 @@ export class Companion {
     top.castShadow = under.castShadow = true;
     // no lit edge: from the front the bill is all edge, and the rim light would turn it grey
     top.material.userData.rim = under.material.userData.rim = true;
+    top.material.sheenColor = new THREE.Color(color).offsetHSL(0, 0.05, 0.15);
     // the bill's edge: a rounded, piped rim joining top and underside
     const rim = [];
     for (let i = 0; i <= 48; i++) rim.push(new THREE.Vector3().fromBufferAttribute(topGeo.attributes.position, i * 13 + 12).add(new THREE.Vector3(0, -0.007, 0)));
@@ -1076,7 +1096,9 @@ export class Companion {
       const n = this.normalAt(Math.min(y, H * 0.9995), 0);
       const k = i / N;
       const puff = 1 + 0.06 * Math.sin(k * Math.PI * 0.85);
-      pts.push(new THREE.Vector2(Math.max(0.0001, (this.radiusAt(y) + n.z * off) * puff), y + n.y * off + 0.05 * Math.pow(k, 1.5)));
+      // never narrower than a round dome, so a pointed head still gets a round cap
+      const dome = (this.radiusAt(y0) + off) * Math.pow(Math.cos((k * Math.PI) / 2), 0.7);
+      pts.push(new THREE.Vector2(Math.max(0.0001, Math.max((this.radiusAt(y) + n.z * off) * puff, dome)), y + n.y * off + 0.05 * Math.pow(k, 1.5)));
     }
     pts.push(new THREE.Vector2(0.0001, H + off + 0.05));
     const crownGeo = new THREE.LatheGeometry(pts, 120, Math.PI, Math.PI * 2); // front at u = 0.5
@@ -1090,8 +1112,7 @@ export class Companion {
     const k = box ? Math.min(1.2, (len * 0.4) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
     const cy = Hc * 0.62 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
     const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
-    const crownMat = this.clothMaterial(tex, color);
-    crownMat.vertexColors = true;
+    const crownMat = this.capMaterial(tex, color);
     const crown = new THREE.Mesh(crownGeo, crownMat);
     const button = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), this.clothMaterial(null, item.trim || color));
     button.position.y = H + off + 0.055;
@@ -1100,7 +1121,7 @@ export class Companion {
     const band = new THREE.Mesh(new THREE.TorusGeometry(r0 - 0.002, 0.016, 10, 96), this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -0.07).getStyle()));
     band.rotation.x = Math.PI / 2;
     band.position.y = y0 + 0.004;
-    const bill = this.buildBill(y0 + 0.012, 1.0, 0.3, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle(), off - 0.004, 0.36);
+    const bill = this.buildBill((phi, out) => this.surface(y0 + 0.012, phi, off - 0.004, out), 1.0, 0.3, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle(), 0.36);
     this.acc.add(crown, button, band, bill);
   }
   buildSmallCap(item) {
@@ -1112,8 +1133,9 @@ export class Companion {
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       const a = (t * Math.PI) / 2;
-      const r = rc * Math.pow(Math.cos(a), 0.55) * (1 + 0.05 * Math.sin(t * Math.PI));
-      pts.push(new THREE.Vector2(Math.max(0.0001, r), hc * Math.pow(Math.sin(a), 1.15)));
+      // a soft dome: straight-ish sides low down, round over the top
+      const r = rc * Math.pow(Math.cos(a), 0.8) * (1 + 0.04 * Math.sin(t * Math.PI));
+      pts.push(new THREE.Vector2(Math.max(0.0001, r), hc * Math.pow(Math.sin(a), 0.95)));
     }
     const crownGeo = new THREE.LatheGeometry(pts, 96, Math.PI, Math.PI * 2); // front at u = 0.5
     // a structured front: the front panels stand taller and rounder than the back
@@ -1135,8 +1157,7 @@ export class Companion {
     const k = box ? Math.min(1.25, (hc * 0.6) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
     const cy = Hc * 0.6 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
     const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
-    const crownMat = this.clothMaterial(tex, color);
-    crownMat.vertexColors = true;
+    const crownMat = this.capMaterial(tex, color);
     const crown = new THREE.Mesh(crownGeo, crownMat);
     const button = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), this.clothMaterial(null, item.trim || color));
     button.position.y = hc - 0.004;
@@ -1149,10 +1170,21 @@ export class Companion {
     cap.position.copy(pos);
     cap.rotation.x = tilt;
     this.acc.add(cap);
-    const rF = this.radiusAt(yF);
-    const phiMax = Math.asin(Math.min(0.95, (rc * 0.94) / Math.max(0.01, rF)));
+    // the bill is sewn to the crown's lower edge (pushed just clear of the head where the head
+    // bulges out), so there is never a gap of fur between cap and bill
+    cap.updateMatrix();
+    const p = new THREE.Vector3();
+    const rootAt = (a, out) => {
+      // climb the crown's side until it comes out of the head: that's where the bill is sewn on
+      for (let ly = 0.002; ly < hc * 0.7; ly += 0.002) {
+        const k = 1 - Math.pow(ly / hc, 2) * 0.35;
+        p.set(rc * 0.99 * k * Math.sin(a), ly, rc * 0.99 * k * Math.cos(a)).applyMatrix4(cap.matrix);
+        if (Math.hypot(p.x, p.z) >= this.radiusAt(p.y) + 0.006) break;
+      }
+      return out.copy(p);
+    };
     const brimCol = new THREE.Color(color).offsetHSL(0, 0, -0.02).getStyle();
-    this.acc.add(this.buildBill(yF, phiMax, rc * 1.0, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle()));
+    this.acc.add(this.buildBill(rootAt, 1.2, rc * 1.15, brimCol, item.trim || new THREE.Color(color).offsetHSL(0, 0, -0.08).getStyle()));
   }
   buildAccessories() {
     this.acc.clear();
