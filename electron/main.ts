@@ -116,7 +116,8 @@ import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBr
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
-import { startReminders, stopReminders } from './engine/reminderRunner';
+import { createReminder, startReminders, stopReminders } from './engine/reminderRunner';
+import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
 import { notifyOwner } from './engine/telegramChat';
@@ -1844,6 +1845,43 @@ function registerIpcHandlers(): void {
         return reply;
       }
 
+      // "Remind me half an hour before the game tomorrow at 22:00": read here, not by the model (it once
+      // tried a 1379-minute Mac timer, subtracted the 30 minutes twice, or said "done" without setting it)
+      const reminderIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.reminders !== false
+        ? parseReminderIntent(userMsg.content, new Date()) : null;
+      if (reminderIntent) {
+        const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
+        const params = reminderIntent.eventAt
+          ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id };
+        let content: string;
+        let pendingActions: PendingAction[] | undefined;
+        let reminder: ChatMessage['reminder'];
+        if (e?.remote) {
+          // From the phone, like every other change, it waits for your OK on a card
+          const act = { connector: 'reminders', action: 'remind_at', params };
+          pendingActions = [{ id: `act-reminder-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
+          content = he ? 'לקבוע את התזכורת?' : 'Set this reminder?';
+        } else {
+          const r = createReminder(params, conv.id);
+          if ('error' in r) {
+            content = r.error;
+          } else {
+            content = reminderSetText(r);
+            reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' };
+          }
+        }
+        const reply: ChatMessage = { id: `msg-reminder-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions, reminder };
+        store.updateState((draft) => {
+          const target = draft.conversations.find((item) => item.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
+
       // "Tell me when flights to Rome drop under $300": a watch that keeps checking in the background
       const watchIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.watches !== false &&
         !isParcelQuestion(userMsg.content) ? parseWatchIntent(userMsg.content, state.assistantName) : null;
@@ -2190,7 +2228,7 @@ function registerIpcHandlers(): void {
 
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
       const { cleanText, actions } = extractAndStripActions(result.text);
-      withConversation(actions, conv.id);
+      withConversation(actions, conv.id, userMsg.content);
       let finalReplyText = actions.length > 0 ? cleanText : cleanText || result.text;
 
       // Sending messages / external writes wait for the user's OK (also protects against
@@ -2326,7 +2364,7 @@ function registerIpcHandlers(): void {
             },
             extract: (raw: string) => {
               const out = extractAndStripActions(raw);
-              withConversation(out.actions, conv.id);
+              withConversation(out.actions, conv.id, userMsg.content);
               return out;
             },
             prepare: filterActions,
@@ -2348,6 +2386,15 @@ function registerIpcHandlers(): void {
         } else if (!finalReplyText) {
           finalReplyText = executed.map((r) => `${r.status === 'ok' ? 'Done:' : 'Error:'} ${r.summary}`).join('\n');
         }
+      }
+
+      // "Done, I'll remind you" with no reminder behind it: say so instead of letting it pass
+      const reminderTried = toolTrace.some((t) => t.status === 'ok' && (t.connectorId === 'reminders' || (t.connectorId === 'mac_system' && t.action === 'set_timer'))) ||
+        pendingActions.some((a) => a.connector === 'reminders' || a.action === 'set_timer');
+      if (!reminderSet && !reminderTried && /remind|תזכיר|תזכורת|הזכר/i.test(userMsg.content) && claimsReminderSet(finalReplyText)) {
+        finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content)
+          ? 'לא קבעתי את התזכורת עדיין. תגיד לי מתי, למשל "תזכיר לי בעוד 10 דקות…" או "תזכיר לי מחר ב-21:30…".'
+          : 'I haven’t set that reminder yet. Tell me when, like "remind me in 10 minutes to…" or "remind me tomorrow at 21:30 to…".';
       }
 
       const assistantMsg: ChatMessage = {
@@ -3049,11 +3096,13 @@ function chatsLine(watch: Watch, he: boolean): string {
 }
 
 /** Reminders come back in the chat they were set in: the action carries that chat's id. */
-function withConversation(actions: ParsedOrionAction[], conversationId: string): ParsedOrionAction[] {
+function withConversation(actions: ParsedOrionAction[], conversationId: string, userText = ''): ParsedOrionAction[] {
   for (const a of actions) {
     if (a.connector === 'reminders' || (a.connector === 'mac_system' && a.action === 'set_timer')) {
       a.params = { ...(a.params || {}), conversationId };
     }
+    // The model sometimes takes the "30 minutes before" off itself and passes it as well
+    if (a.connector === 'reminders' && a.action === 'remind_at') a.params = fixDoubleOffset(a.params, userText, new Date());
   }
   return actions;
 }
