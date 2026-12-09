@@ -539,6 +539,8 @@ export interface AppearanceSettings {
   canvas?: string;
   /** How the companion is drawn: soft 3D, 3D with an ink outline (hybrid), or flat 2D */
   companionStyle?: 'soft' | 'hybrid' | 'flat';
+  /** Weather around the companion: a minute of it then calm (default), always moving, only still traces, or off */
+  weather?: 'moments' | 'always' | 'still' | 'off';
 }
 
 /** Hollo's soft 3D companion: body shape, colours and accessories (see Settings → Appearance → Avatar). */

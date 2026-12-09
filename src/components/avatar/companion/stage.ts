@@ -446,12 +446,26 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   };
   // Lantern mode follows the companion layout's night palette (<div class="cmp-app" data-night>)
   const shell = host.closest('.cmp-app');
+  // Rain, snow and storms bring a cool sky of their own: the contact shadow turns slate instead of warm
+  // brown (a red shadow on a blue-grey floor looked wrong), and the floor bounce cools with it.
+  const warmBlob = (blob.material as THREE.MeshBasicMaterial).map;
+  let coolBlob: THREE.CanvasTexture | null = null;
+  const applyWeather = () => {
+    const cool = Boolean(shell?.hasAttribute('data-wx')) && !night;
+    const mat = blob.material as THREE.MeshBasicMaterial;
+    if (cool) coolBlob ??= blobTexture('44,52,78');
+    const map = cool ? coolBlob : warmBlob;
+    if (mat.map !== map) { mat.map = map; mat.needsUpdate = true; }
+    if (!night) fill.groundColor.set(cool ? '#9aa8c4' : dayBounce);
+  };
   const nightObserver = shell ? new MutationObserver(() => {
+    const wasNight = night;
     applyNight(shell.hasAttribute('data-night'));
-    resize();
+    applyWeather();
+    if (night !== wasNight) resize(); // the weather alone never refits the camera (the figure would jump)
     if (!running) render(0);
   }) : null;
-  nightObserver?.observe(shell!, { attributes: true, attributeFilter: ['data-night'] });
+  nightObserver?.observe(shell!, { attributes: true, attributeFilter: ['data-night', 'data-wx'] });
   const attachLantern = () => {
     const arm = buddy.arms?.[1];
     if (!arm) return;
@@ -466,6 +480,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   scene.add(buddy.root);
   attachLantern();
   applyNight(Boolean(shell?.hasAttribute('data-night')));
+  applyWeather();
 
   // Character style follows <html data-companion-style> (set by applyAppearanceToDocument)
   const styler = makeStyler();
