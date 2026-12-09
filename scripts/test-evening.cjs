@@ -64,9 +64,13 @@ test('facts: tomorrow, what is open, who waits (names only), reminders', () => {
 });
 
 test('with no model: a plain summary that ends on the question', () => {
-  const he = plainSummary(true, 'סרגיי', ['מחר היומן שלך פנוי.']);
+  const night = new Date(2026, 11, 9, 21, 0);
+  const he = plainSummary(true, 'סרגיי', ['מחר היומן שלך פנוי.'], night);
   assert.match(he, /^ערב טוב סרגיי\. מחר היומן שלך פנוי\. יש משהו שתרצה שאזכיר לך מחר\?$/);
-  assert.match(plainSummary(false, undefined, []), /^Good evening\. A quiet day/);
+  assert.match(plainSummary(false, undefined, [], night), /^Good evening\. A quiet day/);
+  // asked for in the morning (live test: "Good evening" at 09:18)
+  assert.match(plainSummary(false, undefined, [], new Date(2026, 11, 9, 9, 18)), /^Good morning\./);
+  assert.match(plainSummary(true, undefined, [], new Date(2026, 11, 9, 14, 0)), /^צהריים טובים\./);
 });
 
 test('"summarize my day" asks for the summary; longer requests go to the model', () => {
