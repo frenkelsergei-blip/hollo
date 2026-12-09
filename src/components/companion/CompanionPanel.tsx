@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Blocks, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import { BarChart3, Blocks, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, splitBar } from './tabBar';
 
@@ -24,6 +24,8 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
   { label: 'Usage', view: 'usage', icon: BarChart3 },
+  // Each system names its own: This Mac / This PC (the phone shows the computer it is paired with)
+  { label: typeof window !== 'undefined' && window.hollo?.platform === 'win32' ? 'This PC' : typeof window !== 'undefined' && window.hollo?.platform === 'darwin' ? 'This Mac' : 'Computer', view: 'computer', icon: HardDrive },
   { label: 'Help', view: 'help', icon: LifeBuoy },
   { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
 ];

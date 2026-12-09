@@ -6,6 +6,9 @@
  */
 
 /** Where a button in Help (or in a helper answer) can take you. */
+/** The computer's system, in the app (main process) and in the screen that shows Help (renderer) */
+const HOST_OS: string = (typeof process !== 'undefined' && process.platform) || (globalThis as { hollo?: { platform?: string } }).hollo?.platform || '';
+
 export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   today: { label: 'Open Today', view: 'dashboard' },
   discover: { label: 'Open Discover', view: 'discover' },
@@ -15,6 +18,7 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   plugins: { label: 'Open Plugins', view: 'plugins' },
   spaces: { label: 'Open Spaces', view: 'spaces' },
   usage: { label: 'Open Usage', view: 'usage' },
+  computer: { label: HOST_OS === 'win32' ? 'Open This PC' : HOST_OS === 'darwin' ? 'Open This Mac' : 'Open Computer', view: 'computer' },
   needs: { label: 'Open Needs you', view: 'needs' },
   projects: { label: 'Open Projects', view: 'projects' },
   meetings: { label: 'Open Meetings', view: 'meetings' },
@@ -61,7 +65,7 @@ export interface HelpFeature {
   /** How to get it working, when it needs something */
   howTo?: string;
   needs?: FeatureNeed[];
-  /** process.platform values it works on; all when left out */
+  /** HOST_OS values it works on; all when left out */
   platforms?: string[];
   /** Words that point a question at this feature (any language), and the guide section about it */
   keywords: string[];
@@ -249,6 +253,16 @@ export const HELP_FEATURES: HelpFeature[] = [
     tryIt: ['Find my rental contract', 'Screenshots from today', 'What does the insurance PDF say about the deductible?'],
     howTo: 'Just ask in chat. On a Mac it uses Spotlight, on Windows Windows Search (keep indexing on for your folders in Settings → Search → Searching Windows).',
     keywords: ['file', 'files', 'document', 'pdf', 'find', 'search', 'screenshot', 'contract', 'invoice', 'spotlight', 'קובץ', 'קבצים', 'מסמך', 'חיפוש', 'למצוא', 'איפה שמרתי', 'חוזה', 'קבלה'],
+    guide: '4. Talking to Hollo',
+  },
+  {
+    id: 'computer',
+    title: HOST_OS === 'win32' ? 'Look after this PC' : 'Look after this Mac',
+    summary: 'See how full the disk is, what takes the space, which apps you have (and which you never open), and clear old downloads, installers, caches or the Trash. Nothing is deleted without your OK.',
+    tryIt: ['How much space do I have left?', 'What can I clean up?', 'Which apps haven’t I opened in months?'],
+    place: 'computer',
+    howTo: HOST_OS === 'win32' ? 'More → This PC, or ask in chat. Apps are uninstalled from Windows Settings, which Hollo opens for you.' : 'More → This Mac, or ask in chat. Cleaned files go to the Trash first; only emptying the Trash removes them for good.',
+    keywords: ['disk', 'space', 'storage', 'clean', 'cleanup', 'trash', 'recycle bin', 'apps', 'uninstall', 'big files', 'מקום', 'דיסק', 'אחסון', 'לנקות', 'ניקוי', 'פח', 'אפליקציות', 'להסיר', 'קבצים גדולים'],
     guide: '4. Talking to Hollo',
   },
   {

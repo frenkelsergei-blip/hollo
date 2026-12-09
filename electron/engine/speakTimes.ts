@@ -1,0 +1,205 @@
+// Clock times and dates are written for the eye ("20:00", "2026-12-09"); voices read them digit by
+// digit. Before text is spoken, rewrite them the way a person says them: "8 in the evening",
+// "שמונה בערב", "December 9, 2026". Plain numbers, prices and decimals are left to the voice.
+import type { SpeechLang } from '../types';
+
+// ---------- Hebrew ----------
+
+const HE_UNITS = ['', 'אחת', 'שתיים', 'שלוש', 'ארבע', 'חמש', 'שש', 'שבע', 'שמונה', 'תשע'];
+const HE_TEENS = ['עשר', 'אחת עשרה', 'שתים עשרה', 'שלוש עשרה', 'ארבע עשרה', 'חמש עשרה', 'שש עשרה', 'שבע עשרה', 'שמונה עשרה', 'תשע עשרה'];
+const HE_TENS = ['', '', 'עשרים', 'שלושים', 'ארבעים', 'חמישים'];
+const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+
+/** 1–59 in the feminine form used for hours and minutes. */
+function heNumber(n: number): string {
+  if (n < 10) return HE_UNITS[n];
+  if (n < 20) return HE_TEENS[n - 10];
+  const unit = n % 10;
+  return HE_TENS[Math.floor(n / 10)] + (unit ? ` ו${HE_UNITS[unit]}` : '');
+}
+
+function heHour(h24: number): string {
+  return heNumber(h24 % 12 === 0 ? 12 : h24 % 12);
+}
+
+function hePeriod(h24: number): string {
+  if (h24 < 5) return 'בלילה';
+  if (h24 < 12) return 'בבוקר';
+  if (h24 < 15) return 'בצהריים';
+  if (h24 < 18) return 'אחר הצהריים';
+  if (h24 < 22) return 'בערב';
+  return 'בלילה';
+}
+
+function heMinutes(m: number): string {
+  if (m === 1) return ' ודקה';
+  if (m === 2) return ' ושתי דקות';
+  if (m === 5) return ' וחמישה';
+  if (m === 10) return ' ועשרה';
+  if (m === 15) return ' ורבע';
+  if (m === 20) return ' ועשרים';
+  if (m === 30) return ' וחצי';
+  if (m < 20) return ` ו${heNumber(m)} דקות`;
+  return ` ו${heNumber(m)}`;
+}
+
+/** "שמונה וחצי" / "רבע לתשע" / "חצות", without the part of the day. */
+function heClock(h24: number, m: number): string {
+  if (m === 0 && h24 === 0) return 'חצות';
+  if (m === 45) return `רבע ל${heHour(h24 + 1)}`;
+  if (m === 50) return `עשרה ל${heHour(h24 + 1)}`;
+  if (m === 55) return `חמישה ל${heHour(h24 + 1)}`;
+  return heHour(h24) + (m ? heMinutes(m) : '');
+}
+
+// ---------- English ----------
+
+const EN_ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const EN_TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty'];
+const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function enNumber(n: number): string {
+  if (n < 20) return EN_ONES[n];
+  const unit = n % 10;
+  return EN_TENS[Math.floor(n / 10)] + (unit ? `-${EN_ONES[unit]}` : '');
+}
+
+function enPeriod(h24: number): string {
+  if (h24 < 5) return 'at night';
+  if (h24 < 12) return 'in the morning';
+  if (h24 < 18) return 'in the afternoon';
+  if (h24 < 22) return 'in the evening';
+  return 'at night';
+}
+
+function enClock(h24: number, m: number, withPeriod: boolean): string {
+  if (m === 0 && h24 === 0 && withPeriod) return 'midnight';
+  if (m === 0 && h24 === 12 && withPeriod) return 'noon';
+  // withPeriod here also means a part of the day follows in the text: no "o'clock" before it
+  const hour = enNumber(h24 % 12 === 0 ? 12 : h24 % 12);
+  if (m === 0) return withPeriod ? hour : `${hour} o'clock`;
+  return `${hour} ${m < 10 ? `oh ${EN_ONES[m]}` : enNumber(m)}`;
+}
+
+// ---------- Times ----------
+
+interface ClockTime {
+  h24: number;
+  m: number;
+  /** The text says which part of the day it is (24-hour, a leading zero, or am/pm). */
+  known: boolean;
+}
+
+/** period: add the part of the day when it is known; heard: the listener hears one either way. */
+function say(t: ClockTime, lang: SpeechLang, period: boolean, heard = false): string {
+  const withPeriod = period && t.known;
+  if (lang === 'he') {
+    const clock = heClock(t.h24, t.m);
+    return withPeriod && clock !== 'חצות' ? `${clock} ${hePeriod(t.h24)}` : clock;
+  }
+  const clock = enClock(t.h24, t.m, withPeriod || heard);
+  return withPeriod && clock !== 'noon' && clock !== 'midnight' ? `${clock} ${enPeriod(t.h24)}` : clock;
+}
+
+function parseTime(hh: string, mm: string | undefined, ampm: string | undefined): ClockTime | null {
+  let h = Number(hh);
+  const m = mm ? Number(mm) : 0;
+  if (h > 24 || m > 59) return null;
+  if (h === 24) h = 0;
+  if (ampm) {
+    if (h < 1 || h > 12) return null;
+    const pm = /^p/i.test(ampm);
+    return { h24: (h % 12) + (pm ? 12 : 0), m, known: true };
+  }
+  // "8:00" could be morning or evening; "08:00", "20:00" and "0:30" cannot
+  return { h24: h, m, known: h === 0 || h > 12 || hh.length === 2 };
+}
+
+// After a time: the part of the day is already said, or the number is a duration / a measure
+const HE_PERIOD_AFTER = /^\s*(?:בבוקר|בערב|בלילה|בצהריים|בצהרים|אחר הצהריים|אחה"צ|אחה״צ|לפנות בוקר)/;
+const EN_PERIOD_AFTER = /^\s*(?:in the (?:morning|afternoon|evening)|at night|tonight|this (?:morning|afternoon|evening))\b/i;
+const NOT_A_TIME_AFTER = /^\s*(?:%|₪|\$|€|£|שעות|שעה|דקות|דק'|ש"ח|ש״ח|שקל|אחוז|מעלות|ק"מ|ק״מ|קילו|ליטר|hours?|hrs?|h\b|minutes?|mins?|km|kg|lbs?|miles?|percent|degrees?|dollars?|euros?|shekels?|NIS|USD|EUR|ILS|GB|MB|x\b)/i;
+// A dot between hour and minutes is also how decimals and dates are written: accept it only on
+// round quarters ("20.00", "8.30") or after a word that announces a time
+const HE_TIME_BEFORE = /(?:בשעה|בשעות|השעה|משעה|עד שעה|עד השעה|שעה)\s*$/;
+const EN_TIME_BEFORE = /\b(?:at|from|until|till|by|before|after|around|between)\s*$/i;
+
+// [prefix][hh][sep][mm] [am/pm] [– second time]
+const TIME = new RegExp(
+  String.raw`(?<![\d.,:/\-$₪€£])` +
+    String.raw`(?:([בלמהוש])[-־‑]?)?` +
+    String.raw`(\d{1,2})(?:([:.])(\d{2}))?` +
+    String.raw`(?:\s?((?:[ap])\.?m\.?)(?![a-z]))?` +
+    String.raw`(?:\s?[-–—]\s?(\d{1,2})(?:([:.])(\d{2}))?(?:\s?((?:[ap])\.?m\.?)(?![a-z]))?)?` +
+    String.raw`(?![\d]|[.,:/]\d)`,
+  'giu'
+);
+
+function plausibleSeparator(sep: string | undefined, mm: string | undefined, before: string, lang: SpeechLang): boolean {
+  if (sep === ':') return true;
+  if (sep !== '.' || !mm) return false;
+  if (['00', '15', '30', '45'].includes(mm)) return true;
+  return (lang === 'he' ? HE_TIME_BEFORE : EN_TIME_BEFORE).test(before);
+}
+
+function rewriteTimes(text: string, lang: SpeechLang): string {
+  return text.replace(TIME, (whole, prefix, h1, sep1, m1, ap1, h2, sep2, m2, ap2, offset: number, all: string) => {
+    const before = all.slice(Math.max(0, offset - 16), offset);
+    const after = all.slice(offset + whole.length);
+    if (prefix && lang !== 'he') return whole;
+    // A bare number is a time only with am/pm ("8pm"); "8 - 10" alone is just numbers
+    if (!sep1 && !(ap1 || (h2 && !sep2 && ap2))) return whole;
+    if (sep1 && !plausibleSeparator(sep1, m1, before, lang)) return whole;
+    if (h2 && sep2 && !plausibleSeparator(sep2, m2, before, lang)) return whole;
+    if (h2 && !sep2 && !ap2 && sep1) return whole; // "20:00-5" is not a range of times
+    if (NOT_A_TIME_AFTER.test(after)) return whole;
+    // "8-10pm": the am/pm of the end applies to both
+    const first = parseTime(h1, m1, ap1 || (h2 && !sep1 && !ap1 ? ap2 : undefined));
+    const second = h2 ? parseTime(h2, m2, ap2) : null;
+    if (!first || (h2 && !second)) return whole;
+    const periodSaid = (lang === 'he' ? HE_PERIOD_AFTER : EN_PERIOD_AFTER).test(after);
+    let spoken: string;
+    if (second) {
+      const sameTail = first.known && second.known && hePeriodOrEn(first, lang) === hePeriodOrEn(second, lang);
+      const joiner = lang === 'he' ? 'עד' : 'to';
+      spoken = `${say(first, lang, !sameTail && !periodSaid, true)} ${joiner} ${say(second, lang, !periodSaid, periodSaid)}`;
+    } else {
+      spoken = say(first, lang, !periodSaid, periodSaid);
+    }
+    // Hebrew prefixes join the word: "ב-20:00" → "בשמונה בערב"
+    return (prefix || '') + spoken;
+  });
+}
+
+function hePeriodOrEn(t: ClockTime, lang: SpeechLang): string {
+  return lang === 'he' ? hePeriod(t.h24) : enPeriod(t.h24);
+}
+
+// ---------- Dates ----------
+
+function sayDate(day: number, month: number, year: number | null, lang: SpeechLang): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (lang === 'he') return `${day} ב${HE_MONTHS[month - 1]}${year ? ` ${year}` : ''}`;
+  return `${EN_MONTHS[month - 1]} ${day}${year ? `, ${year}` : ''}`;
+}
+
+function rewriteDates(text: string, lang: SpeechLang): string {
+  // 2026-12-09
+  let out = text.replace(/(?<![\d/.]|\d-)(\d{4})-(\d{2})-(\d{2})(?![\d\-/])/g, (whole, y, mo, d) =>
+    sayDate(Number(d), Number(mo), Number(y), lang) ?? whole
+  );
+  // 9.12.2026 or 9/12/2026: day first, as written in Hebrew and most of the world. English text
+  // with slashes may be American (month first), so it is left to the voice.
+  const dmy = lang === 'he' ? /(?<![\d.,/])(\d{1,2})([./])(\d{1,2})\2(\d{4}|\d{2})(?![\d]|[./]\d)/g : /(?<![\d.,/])(\d{1,2})(\.)(\d{1,2})\.(\d{4})(?![\d]|[./]\d)/g;
+  out = out.replace(dmy, (whole, d, _sep, mo, y) => {
+    const year = y.length === 2 ? 2000 + Number(y) : Number(y);
+    return sayDate(Number(d), Number(mo), year, lang) ?? whole;
+  });
+  return out;
+}
+
+/** Rewrite clock times and full dates in text that is about to be spoken. */
+export function speakableTimes(text: string, lang: SpeechLang): string {
+  if (!/\d/.test(text)) return text;
+  return rewriteTimes(rewriteDates(text, lang), lang);
+}

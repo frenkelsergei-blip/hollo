@@ -882,6 +882,68 @@ export function installMockBridge(): void {
     usageReport: async (opts: { range: 'day' | 'week' | 'month'; offset?: number; weekStart?: number; locale?: string }) =>
       buildUsageReport(new URLSearchParams(location.search).get('usage') === 'empty' ? [] : sampleUsageEvents(), { ...opts, connected: ['lmstudio', 'ollama', 'gemini', 'claude', 'codex', 'openrouter', 'azure'] }),
     usageCsv: async () => usageCsv(sampleUsageEvents()),
+    // Computer care: a made-up Mac (?care=win for a PC)
+    care: async (op: string) => {
+      const win = new URLSearchParams(location.search).get('care') === 'win';
+      const GB = 1e9;
+      const day = 86400000;
+      const now = Date.now();
+      if (op === 'report') {
+        return {
+          platform: win ? 'windows' : 'mac', computer: win ? 'PC' : 'Mac', at: now,
+          disk: { total: 494 * GB, free: 61.4 * GB, used: 432.6 * GB },
+          folders: [
+            { name: win ? 'AppData' : 'Library', path: '/u/Library', bytes: 118 * GB },
+            { name: 'Pictures', path: '/u/Pictures', bytes: 96.2 * GB },
+            { name: 'git repos', path: '/u/git', bytes: 41.7 * GB },
+            { name: 'Downloads', path: '/u/Downloads', bytes: 28.3 * GB },
+            { name: 'Movies', path: '/u/Movies', bytes: 19.9 * GB },
+            { name: 'Documents', path: '/u/Documents', bytes: 9.4 * GB },
+            { name: 'Desktop', path: '/u/Desktop', bytes: 2.1 * GB },
+          ],
+          cleanup: win
+            ? [
+                { id: 'downloads_old', label: 'Old downloads', detail: 'In Downloads, not opened for 90 days.', bytes: 14.2 * GB, count: 212, how: 'trash' },
+                { id: 'temp', label: 'Temporary files', detail: 'Your Temp folder: files apps left behind.', bytes: 6.8 * GB, count: 1430, how: 'trash' },
+                { id: 'installers', label: 'Installers', detail: '.exe and .msi files in Downloads, usually not needed after installing.', bytes: 3.1 * GB, count: 17, how: 'trash' },
+                { id: 'trash', label: 'Recycle Bin', detail: 'Files you already deleted. Emptying it frees the space for good.', bytes: 2.4 * GB, count: 88, how: 'empty' },
+              ]
+            : [
+                { id: 'downloads_old', label: 'Old downloads', detail: 'In Downloads, not opened for 90 days.', bytes: 14.2 * GB, count: 212, how: 'trash' },
+                { id: 'caches', label: 'App caches', detail: 'Temporary files apps keep in Library/Caches. Apps rebuild them when needed.', bytes: 9.6 * GB, count: 164, how: 'trash' },
+                { id: 'installers', label: 'Installers', detail: '.dmg and .pkg files in Downloads, usually not needed after installing.', bytes: 5.3 * GB, count: 11, how: 'trash' },
+                { id: 'trash', label: 'Trash', detail: 'Files you already deleted. Emptying it frees the space for good.', bytes: 2.4 * GB, count: 88, how: 'empty' },
+                { id: 'xcode', label: 'Xcode build files', detail: 'DerivedData: Xcode makes it again on the next build.', bytes: 1.2 * GB, count: 6, how: 'trash' },
+              ],
+        };
+      }
+      if (op === 'apps') {
+        return win
+          ? [
+              { name: 'Microsoft Office', bytes: 3.9 * GB, installed: now - 400 * day, publisher: 'Microsoft Corporation' },
+              { name: 'Adobe Photoshop 2026', bytes: 3.4 * GB, installed: now - 220 * day, publisher: 'Adobe' },
+              { name: 'Steam', bytes: 1.1 * GB, installed: now - 600 * day, publisher: 'Valve' },
+              { name: 'Spotify', bytes: 0.38 * GB, installed: now - 90 * day, publisher: 'Spotify AB' },
+            ]
+          : [
+              { name: 'Xcode', path: '/Applications/Xcode.app', bytes: 12.8 * GB, lastUsed: now - 3 * day },
+              { name: 'Adobe Photoshop 2026', path: '/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app', bytes: 3.4 * GB, lastUsed: now - 240 * day },
+              { name: 'GarageBand', path: '/Applications/GarageBand.app', bytes: 2.1 * GB, lastUsed: now - 700 * day },
+              { name: 'LM Studio', path: '/Applications/LM Studio.app', bytes: 1.4 * GB, lastUsed: now - 0.2 * day },
+              { name: 'Zoom', path: '/Applications/zoom.us.app', bytes: 0.31 * GB, lastUsed: now - 130 * day },
+              { name: 'WhatsApp', path: '/Applications/WhatsApp.app', bytes: 0.29 * GB, lastUsed: now - 0.1 * day },
+            ];
+      }
+      if (op === 'bigFiles') {
+        return [
+          { path: '/u/Movies/Wedding 2024.mov', name: 'Wedding 2024.mov', folder: '~/Movies', bytes: 8.4 * GB, modified: now - 500 * day },
+          { path: '/u/Downloads/ubuntu-24.04.iso', name: 'ubuntu-24.04.iso', folder: '~/Downloads', bytes: 6.1 * GB, modified: now - 300 * day },
+          { path: '/u/git/models/gemma-4-12b.gguf', name: 'gemma-4-12b.gguf', folder: '~/git/models', bytes: 7.2 * GB, modified: now - 20 * day },
+        ];
+      }
+      if (op === 'clean' || op === 'trash_file' || op === 'remove_app') return { ok: true, summary: 'Moved to the Trash (sample)' };
+      return { ok: true };
+    },
     actionLog: async (opts: { from?: number; to?: number }) => {
       const now = Date.now();
       const sample = [

@@ -211,6 +211,8 @@ const holloApi = {
   actionLog: (opts: { from?: number; to?: number }) => ipcRenderer.invoke('orion:actionLog', opts),
   usageReport: (opts: { range: string; offset?: number; weekStart?: number; locale?: string }) => ipcRenderer.invoke('orion:usage:report', opts),
   usageCsv: () => ipcRenderer.invoke('orion:usage:csv'),
+  // Computer care (electron/engine/computerCare.ts)
+  care: (op: string, arg?: unknown) => ipcRenderer.invoke('orion:care', op, arg),
   // Meetings plugin (electron/engine/meetings.ts)
   meetingsList: () => ipcRenderer.invoke('orion:meetings:list'),
   meetingsGet: (id: string) => ipcRenderer.invoke('orion:meetings:get', id),
