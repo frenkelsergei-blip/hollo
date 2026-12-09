@@ -7,6 +7,7 @@
  * Mail text goes to local models only, and is never stored: Hollo keeps the sender, the subject and its
  * own one-line "why".
  */
+import { permissionMode, sourceOn } from './capabilities';
 import type { HolloAppState } from '../types';
 import { getStore } from '../store';
 import { executeConnectorAction } from '../connectors/registry';
@@ -26,7 +27,8 @@ let timer: NodeJS.Timeout | null = null;
 let scanning: Promise<MailItem[]> | null = null;
 
 export function mailInboxOn(state: HolloAppState): boolean {
-  return state.privacy?.mailInbox === true;
+  // Your choice in Connections → Mail, and only while Mail is on and reading it is allowed
+  return state.privacy?.mailInbox === true && sourceOn(state.capabilities, 'mail') && permissionMode(state.capabilities, 'mail.read') !== 'never';
 }
 
 /** Where mail can be read from on this computer, now */

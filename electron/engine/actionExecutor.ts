@@ -17,7 +17,7 @@ import { findMemory } from './memoryTools';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, resolvePermission } from './permissions';
-import { gateAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
+import { gateAction, isAccountAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
 
 /** JSON params line for an MCP tool from its input schema, e.g. {"path":"string","limit":"number?"} */
 function mcpParamsHint(schema?: Record<string, unknown>): string {
@@ -147,7 +147,7 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
   const off = Object.entries(state.connectorEnabled || {}).filter(([, on]) => on === false).map(([id]) => `connector="${id}"`);
   const refused = (line: string) => {
     const m = line.match(/connector="([^"]+)",\s*action="([^"]+)"/) || line.match(/^-\s*([a-z0-9_:-]+)\.([a-z0-9_]+)\s*:/i);
-    return Boolean(m && gateAction(state.capabilities, m[1], m[2], actionPermission(m[1], m[2])).verdict === 'refuse');
+    return Boolean(m && (isAccountAction(m[2]) || gateAction(state.capabilities, m[1], m[2], actionPermission(m[1], m[2])).verdict === 'refuse'));
   };
   const note = refusedForPrompt(state.capabilities);
   return [...lines.filter((l) => !off.some((o) => l.includes(o)) && !refused(l)), ...(note ? [note] : [])].join('\n');
@@ -270,6 +270,10 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
       const gate = gateAction(store.getState().capabilities, act.connector, act.action, actionPermission(act.connector, act.action));
       if (gate.verdict === 'refuse') {
         results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: refusalText(gate), data: { status: 'not_allowed', setting: gate.setting } });
+        continue;
+      }
+      if (isAccountAction(act.action)) {
+        results.push({ connectorId: act.connector, action: act.action, status: 'error', summary: 'Signing out, or letting one service use another one\'s sign-in, is done by you on the Connections screen. Open Connections to do it.', data: { status: 'not_allowed', setting: 'Connections' } });
         continue;
       }
 

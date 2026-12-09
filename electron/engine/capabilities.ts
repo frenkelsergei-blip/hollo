@@ -71,12 +71,16 @@ export const PERMISSIONS: PermissionDef[] = [
   { id: 'code.run', label: 'Run coding agents', detail: 'Start Claude Code, Codex and others on your projects.', group: 'computer', default: 'ask' },
   { id: 'microphone', label: 'Use the microphone', detail: 'Record meetings and calls.', group: 'computer', default: 'ask' },
   // People
-  { id: 'messages.read', label: 'Read your messages', detail: 'WhatsApp, Telegram and email, read on this computer.', group: 'people', default: 'allow' },
-  { id: 'messages.send', label: 'Send messages for you', detail: 'WhatsApp, Telegram and email in your name.', group: 'people', default: 'ask', risky: true },
+  { id: 'messages.read', label: 'Read your messages', detail: 'WhatsApp and Telegram, read on this computer.', group: 'people', default: 'allow' },
+  { id: 'messages.send', label: 'Send messages for you', detail: 'WhatsApp and Telegram in your name.', group: 'people', default: 'ask', risky: true },
+  { id: 'mail.read', label: 'Read your mail', detail: 'When you ask about it. Only local AI sees what is inside.', group: 'people', default: 'allow' },
+  { id: 'mail.draft', label: 'Write email drafts', detail: 'Opens a draft in your mail app; nothing is sent.', group: 'people', default: 'ask' },
+  { id: 'mail.send', label: 'Send email for you', detail: 'Email in your name.', group: 'people', default: 'ask', risky: true },
   { id: 'contacts.read', label: 'Look up your contacts', detail: 'Find a phone number or email by name.', group: 'people', default: 'allow' },
   // Your apps
   { id: 'calendar.read', label: 'See your calendar', detail: 'Apple Calendar, Outlook, Google.', group: 'apps', default: 'allow' },
   { id: 'calendar.write', label: 'Change your calendar', detail: 'Add, move or cancel events.', group: 'apps', default: 'allow' },
+  { id: 'notes.read', label: 'Read your notes and to-dos', detail: 'Search Notes, open Reminders and To Do.', group: 'apps', default: 'allow' },
   { id: 'tasks.write', label: 'Add notes and tasks', detail: 'Notes, Reminders, To Do.', group: 'apps', default: 'allow' },
   { id: 'home.control', label: 'Control your home', detail: 'Lights, scenes and devices in Home Assistant.', group: 'apps', default: 'allow' },
   { id: 'memory.write', label: 'Remember things about you', detail: 'Save, change or forget facts in Memory.', group: 'apps', default: 'allow' },
@@ -86,7 +90,7 @@ export const PERMISSIONS: PermissionDef[] = [
 ];
 
 const FEATURE_BY_ID = new Map(FEATURES.map((f) => [f.id, f]));
-const PERMISSION_BY_ID = new Map(PERMISSIONS.map((p) => [p.id, p]));
+export const PERMISSION_BY_ID = new Map(PERMISSIONS.map((p) => [p.id, p]));
 
 /** connector.action (or connector.*) → permission. Reads that belong to no permission are left out. */
 const ACTION_PERMISSIONS: Record<string, string> = {
@@ -103,7 +107,7 @@ const ACTION_PERMISSIONS: Record<string, string> = {
   'mac_system.play_music': 'apps.control',
   'mac_system.media': 'apps.control',
   'mac_system.set_volume': 'apps.control',
-  'mac_system.draft_email': 'apps.control',
+  'mac_system.draft_email': 'mail.draft',
   'music.*': 'apps.control',
   'spotify.play': 'apps.control',
   'spotify.control': 'apps.control',
@@ -116,14 +120,17 @@ const ACTION_PERMISSIONS: Record<string, string> = {
   'helpers.give_code_task': 'code.run',
   'meetings.start_recording': 'microphone',
   'chat_files.*': 'messages.read',
-  'mac_system.read_mail': 'messages.read',
-  'microsoft365.read_mail': 'messages.read',
-  'google_workspace.search_gmail': 'messages.read',
+  'mac_system.read_mail': 'mail.read',
+  'microsoft365.read_mail': 'mail.read',
+  'google_workspace.search_gmail': 'mail.read',
+  'email.send_email': 'mail.send',
+  'mac_system.search_notes': 'notes.read',
+  'mac_system.list_reminders': 'notes.read',
+  'microsoft365.list_tasks': 'notes.read',
   'telegram.get_updates': 'messages.read',
   'whatsapp.send_message': 'messages.send',
   'whatsapp_self.send_test': 'messages.send',
   'telegram.send_message': 'messages.send',
-  'email.send_email': 'messages.send',
   'messages.follow_chat': 'messages.read',
   'mac_system.find_contact': 'contacts.read',
   'mac_system.calendar_events': 'calendar.read',
@@ -167,6 +174,123 @@ export function featureFor(connector: string): FeatureDef | undefined {
 export interface CapabilitySettings {
   features?: Record<string, FeatureMode>;
   permissions?: Record<string, PermissionMode>;
+  /** Connections → each source (Mail, Calendar…): off, and which way in it uses */
+  sources?: Record<string, SourceSetting>;
+}
+
+/* ---------- Sources: what Hollo reads, each one a connection of its own ---------- */
+
+export interface SourceSetting {
+  /** false = turned off in Connections: no way in may read it */
+  on?: boolean;
+  /** The chosen way in (a SourceMethod id); unset = whichever is set up */
+  method?: string;
+}
+
+export interface SourceMethod {
+  id: string;
+  label: string;
+  /** For the "via …" line on its tile, e.g. "Apple Mail" */
+  short: string;
+  detail: string;
+  /** Only offered on this system */
+  os?: 'mac' | 'win';
+  /** The connector that does the reading */
+  connector: string;
+  /** connector.action pairs that read or change this source through this way in */
+  actions: string[];
+}
+
+export interface SourceDef {
+  id: string;
+  label: string;
+  /** What Hollo uses it for, one line */
+  detail: string;
+  methods: SourceMethod[];
+  /** The permission rows shown in its card (ids from PERMISSIONS) */
+  permissions: string[];
+}
+
+const SYSTEM_MAIL = ['mac_system.read_mail'];
+const SYSTEM_CAL = ['mac_system.calendar_events', 'mac_system.add_event', 'mac_system.move_event', 'mac_system.cancel_event'];
+const SYSTEM_NOTES = ['mac_system.search_notes', 'mac_system.list_reminders', 'mac_system.create_note', 'mac_system.create_reminder', 'mac_system.complete_reminder'];
+
+export const SOURCES: SourceDef[] = [
+  {
+    id: 'mail',
+    label: 'Mail',
+    detail: 'Your inbox, read when you ask.',
+    permissions: ['mail.read', 'mail.draft', 'mail.send'],
+    methods: [
+      { id: 'apple_mail', short: 'Apple Mail', label: 'Apple Mail on this computer', detail: 'Every account added to Mail, Gmail and iCloud included. Nothing leaves the computer.', os: 'mac', connector: 'mac_system', actions: SYSTEM_MAIL },
+      { id: 'outlook_app', short: 'Outlook', label: 'The Outlook app on this PC', detail: 'Every account added to Outlook.', os: 'win', connector: 'mac_system', actions: SYSTEM_MAIL },
+      { id: 'google', short: 'Gmail', label: 'Google directly (Gmail)', detail: 'Works when the computer is off. Needs Google sign-in.', connector: 'google_workspace', actions: ['google_workspace.search_gmail'] },
+      { id: 'm365', short: 'Microsoft 365', label: 'Microsoft 365', detail: 'Outlook.com and work accounts.', connector: 'microsoft365', actions: ['microsoft365.read_mail'] },
+    ],
+  },
+  {
+    id: 'calendar',
+    label: 'Calendar',
+    detail: 'Your events, in Today and in chat.',
+    permissions: ['calendar.read', 'calendar.write'],
+    methods: [
+      { id: 'apple_calendar', short: 'Apple Calendar', label: 'Apple Calendar on this computer', detail: 'Every calendar added there, Google and iCloud included.', os: 'mac', connector: 'mac_system', actions: SYSTEM_CAL },
+      { id: 'outlook_app', short: 'Outlook', label: 'The Outlook app on this PC', detail: 'The calendars in Outlook.', os: 'win', connector: 'mac_system', actions: SYSTEM_CAL },
+      { id: 'google', short: 'Google Calendar', label: 'Google Calendar directly', detail: 'A private calendar link, or Google sign-in to add events.', connector: 'google_workspace', actions: ['google_workspace.upcoming_events', 'google_workspace.create_event'] },
+      { id: 'm365', short: 'Microsoft 365', label: 'Microsoft 365', detail: 'Outlook.com and work calendars.', connector: 'microsoft365', actions: ['microsoft365.calendar_events', 'microsoft365.add_event', 'microsoft365.move_event', 'microsoft365.cancel_event'] },
+    ],
+  },
+  {
+    id: 'contacts',
+    label: 'Contacts',
+    detail: 'Find a phone number or email by name.',
+    permissions: ['contacts.read'],
+    methods: [
+      { id: 'apple_contacts', short: 'Apple Contacts', label: 'Apple Contacts on this computer', detail: 'With the iCloud and Google contacts added there.', os: 'mac', connector: 'mac_system', actions: ['mac_system.find_contact'] },
+      { id: 'outlook_app', short: 'Outlook', label: 'Outlook contacts on this PC', detail: 'The people in Outlook.', os: 'win', connector: 'mac_system', actions: ['mac_system.find_contact'] },
+    ],
+  },
+  {
+    id: 'notes',
+    label: 'Notes & reminders',
+    detail: 'Search your notes, see and add to-dos.',
+    permissions: ['notes.read', 'tasks.write'],
+    methods: [
+      { id: 'apple_notes', short: 'Apple Notes, Reminders', label: 'Apple Notes and Reminders', detail: 'Synced with your iPhone.', os: 'mac', connector: 'mac_system', actions: SYSTEM_NOTES },
+      { id: 'outlook_app', short: 'Outlook', label: 'Outlook tasks on this PC', detail: 'Tasks in the Outlook app.', os: 'win', connector: 'mac_system', actions: SYSTEM_NOTES },
+      { id: 'm365', short: 'Microsoft To Do', label: 'Microsoft To Do', detail: 'Through Microsoft 365.', connector: 'microsoft365', actions: ['microsoft365.list_tasks', 'microsoft365.add_task', 'microsoft365.complete_task'] },
+    ],
+  },
+  {
+    id: 'files',
+    label: 'Files',
+    detail: 'Find your files and read one when you ask.',
+    permissions: ['files.read', 'files.delete'],
+    methods: [{ id: 'home_folder', short: 'your home folder', label: 'Your home folder', detail: 'Documents, Desktop, Downloads and the rest of your home folder.', connector: 'files', actions: ['files.*', 'mac_system.find_files', 'mac_system.read_file'] }],
+  },
+];
+
+const SOURCE_BY_ID = new Map(SOURCES.map((s) => [s.id, s]));
+
+export function sourceOn(settings: CapabilitySettings | undefined, id: string): boolean {
+  return settings?.sources?.[id]?.on !== false;
+}
+
+/** The source and way in an action reads through, if it reads one */
+export function sourceFor(connector: string, action: string): { source: SourceDef; method: SourceMethod } | undefined {
+  for (const source of SOURCES) {
+    for (const method of source.methods) {
+      if (method.actions.includes(`${connector}.${action}`) || method.actions.includes(`${connector}.*`)) return { source, method };
+    }
+  }
+  return undefined;
+}
+
+/** May this way in read the source right now? (source on, and it is the chosen way when one is chosen) */
+export function sourceAllows(settings: CapabilitySettings | undefined, sourceId: string, methodIds: string[]): boolean {
+  if (!sourceOn(settings, sourceId)) return false;
+  const chosen = settings?.sources?.[sourceId]?.method;
+  return !chosen || methodIds.includes(chosen);
 }
 
 export function featureMode(settings: CapabilitySettings | undefined, id: string): FeatureMode {
@@ -175,9 +299,13 @@ export function featureMode(settings: CapabilitySettings | undefined, id: string
   return mode;
 }
 
+/** Mail had no lines of its own before: until it does, it keeps what you chose for messages */
+const INHERITS: Record<string, string> = { 'mail.read': 'messages.read', 'mail.send': 'messages.send' };
+
 export function permissionMode(settings: CapabilitySettings | undefined, id: string): PermissionMode {
   const def = PERMISSION_BY_ID.get(id);
-  return settings?.permissions?.[id] ?? def?.default ?? 'ask';
+  const inherited = INHERITS[id] ? settings?.permissions?.[INHERITS[id]] : undefined;
+  return settings?.permissions?.[id] ?? inherited ?? def?.default ?? 'ask';
 }
 
 export type Gate =
@@ -194,6 +322,16 @@ export function gateAction(settings: CapabilitySettings | undefined, connector: 
   if (feature && featureMode(settings, feature.id) === 'off') {
     return { verdict: 'refuse', reason: `${feature.label} is turned off.`, setting: `Settings → Features → ${feature.label}` };
   }
+  const reads = sourceFor(connector, action);
+  if (reads && !sourceOn(settings, reads.source.id)) {
+    return { verdict: 'refuse', reason: `${reads.source.label} is turned off.`, setting: `Connections → ${reads.source.label}` };
+  }
+  const chosen = reads && settings?.sources?.[reads.source.id]?.method;
+  // Same id on Mac and Windows ("outlook_app" is the system app there), so compare ids
+  if (reads && chosen && !reads.source.methods.some((m) => m.id === chosen && m.actions.includes(`${connector}.${action}`))) {
+    const way = reads.source.methods.find((m) => m.id === chosen)?.label || chosen;
+    return { verdict: 'refuse', reason: `${reads.source.label} goes through ${way}, not ${reads.method.label}.`, setting: `Connections → ${reads.source.label}` };
+  }
   const id = permissionFor(connector, action, level);
   if (!id) return { verdict: 'run' };
   const def = PERMISSION_BY_ID.get(id)!;
@@ -201,6 +339,15 @@ export function gateAction(settings: CapabilitySettings | undefined, connector: 
   if (mode === 'never') return { verdict: 'refuse', reason: `You don't allow Hollo to ${def.label.charAt(0).toLowerCase()}${def.label.slice(1)}.`, setting: `Settings → Permissions → ${def.label}` };
   if (mode === 'ask') return { verdict: 'ask', permission: def };
   return { verdict: 'run' };
+}
+
+/**
+ * Signing out and sharing one service's sign-in with another are the person's own clicks on the
+ * Connections screen: chat, routines and helpers never do them, even when asked to. (Starting a
+ * sign-in from chat is fine: the person finishes it themselves in a window or with a code.)
+ */
+export function isAccountAction(action: string): boolean {
+  return /^(sign_out|use_[a-z_]+_signin|disconnect)$/.test(action);
 }
 
 /** Screens to hide: the user's own list plus every screen of a hidden or switched-off feature */
@@ -264,7 +411,16 @@ export function cleanCapabilities(input: unknown): CapabilitySettings {
   for (const [id, mode] of Object.entries(raw.permissions || {})) {
     if (PERMISSION_BY_ID.has(id) && (mode === 'allow' || mode === 'ask' || mode === 'never')) permissions[id] = mode;
   }
-  return { features, permissions };
+  const sources: Record<string, SourceSetting> = {};
+  for (const [id, v] of Object.entries(raw.sources || {})) {
+    const def = SOURCE_BY_ID.get(id);
+    if (!def || !v || typeof v !== 'object') continue;
+    const out: SourceSetting = {};
+    if (v.on === false) out.on = false;
+    if (typeof v.method === 'string' && def.methods.some((m) => m.id === v.method)) out.method = v.method;
+    if (Object.keys(out).length) sources[id] = out;
+  }
+  return { features, permissions, ...(Object.keys(sources).length ? { sources } : {}) };
 }
 
 /**

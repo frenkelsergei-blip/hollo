@@ -5,7 +5,7 @@
  * sign-in serves both. Playing goes through the player in youtubeMusic.ts.
  */
 import { HolloConnector } from '../types';
-import { isSignedIn, openSignIn, readSignedInPage, SignedInSite } from './signedInPage';
+import { canShareSignIn, isSignedIn, openSignIn, readSignedInPage, shareSignIn, SignedInSite, signOut } from './signedInPage';
 import { playYouTubeMusicList } from './youtubeMusic';
 
 export const YT_MUSIC_SITE: SignedInSite = {
@@ -15,6 +15,13 @@ export const YT_MUSIC_SITE: SignedInSite = {
   partition: 'persist:orion-youtube-music',
   signInUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
   cookie: { url: 'https://music.youtube.com', names: ['SAPISID', '__Secure-3PAPISID', 'SID'] },
+  // Signed in to YouTube under News & feeds? Same Google account, offered only as an explicit choice
+  shareFrom: {
+    partition: 'persist:orion-youtube',
+    label: 'YouTube',
+    cookie: { url: 'https://www.youtube.com', names: ['SAPISID', '__Secure-3PAPISID', 'SID'] },
+    domains: /(^|\.)(google\.com|youtube\.com)$/,
+  },
 };
 
 export interface MusicRow {
@@ -84,6 +91,9 @@ export const youtubeMusicAccountConnector: HolloConnector = {
   configSchema: [],
   actions: [
     { name: 'sign_in', permission: 'write', description: 'Open YouTube Music to sign in on this computer' },
+    { name: 'use_youtube_signin', permission: 'write', description: 'Use the Google account you signed in with for YouTube (only when the person chooses it)' },
+    { name: 'sign_out', permission: 'write', description: 'Sign YouTube Music out on this computer (YouTube stays signed in)' },
+    { name: 'sign_in_options', permission: 'read', description: 'Whether YouTube Music is signed in and whether the YouTube sign-in can be used' },
     { name: 'history', permission: 'read', description: 'Songs you played lately (newest first)', paramsSchema: { limit: 'number?' } },
     { name: 'liked', permission: 'read', description: 'Your liked songs', paramsSchema: { limit: 'number?' } },
     { name: 'playlists', permission: 'read', description: 'Your playlists and saved albums, with their ids' },
@@ -100,9 +110,26 @@ export const youtubeMusicAccountConnector: HolloConnector = {
       : { status: 'disconnected', detail: 'Sign in to YouTube Music on this computer' };
   },
   async execute(action, params) {
+    if (action === 'sign_in_options') {
+      const signedIn = await isSignedIn(YT_MUSIC_SITE);
+      const youtube = await canShareSignIn(YT_MUSIC_SITE);
+      return { ok: true, summary: signedIn ? 'YouTube Music is signed in.' : youtube ? 'YouTube is signed in; that sign-in can be used for YouTube Music if you choose.' : 'YouTube Music is not signed in.', data: { signedIn, youtube } };
+    }
     if (action === 'sign_in') {
-      await openSignIn(YT_MUSIC_SITE);
-      return { ok: true, summary: 'Opened YouTube Music. Sign in there, then close the window.' };
+      const r = await openSignIn(YT_MUSIC_SITE);
+      if (r.signedIn) return { ok: true, summary: 'Signed in to YouTube Music.' };
+      return { ok: false, summary: 'Not signed in yet. If Google asks for a passkey, choose “Try another way” and use your password or your phone.' };
+    }
+    if (action === 'use_youtube_signin') {
+      if (!(await canShareSignIn(YT_MUSIC_SITE))) return { ok: false, summary: 'YouTube is not signed in in Hollo, so there is no sign-in to use. Sign in to YouTube Music instead.' };
+      await shareSignIn(YT_MUSIC_SITE);
+      return (await isSignedIn(YT_MUSIC_SITE))
+        ? { ok: true, summary: 'YouTube Music now uses the Google account you signed in with for YouTube. Each keeps its own sign-in: turning one off leaves the other on.' }
+        : { ok: false, summary: 'That sign-in did not work for YouTube Music. Sign in to YouTube Music instead.' };
+    }
+    if (action === 'sign_out') {
+      await signOut(YT_MUSIC_SITE);
+      return { ok: true, summary: 'YouTube Music is signed out on this computer. YouTube is still signed in.' };
     }
     if (!(await isSignedIn(YT_MUSIC_SITE))) return notSignedIn;
     const limit = String(Math.min(100, Math.max(1, Number(params.limit) || 30)));

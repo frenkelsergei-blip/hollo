@@ -371,6 +371,8 @@ export function installMockBridge(): void {
         emit();
         return { ok: true, summary: `Cancelled the reminder: ${r.text}` };
       }
+      // Connections preview: signed in to YouTube (Feeds), YouTube Music not allowed yet
+      if (connectorId === 'youtube_music' && action === 'sign_in_options') return { ok: true, summary: '', data: { signedIn: false, youtube: true } };
       if (connectorId === 'projects') return (api.projectsPreview as (c: string, a: string) => Promise<unknown>)(connectorId, action);
       return { ok: false, summary: 'Not in the preview' };
     },

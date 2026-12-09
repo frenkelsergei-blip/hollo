@@ -4,7 +4,7 @@
  * public API, so Hollo reads those pages in a window you signed in to once, on this computer.
  */
 import { HolloConnector } from '../types';
-import { currentUrl, isSignedIn, openSignIn, readSignedInPage, SignedInSite } from './signedInPage';
+import { currentUrl, isSignedIn, openSignIn, readSignedInPage, SignedInSite, signOut } from './signedInPage';
 
 export const NETFLIX_SITE: SignedInSite = {
   title: 'Netflix',
@@ -72,6 +72,7 @@ export const netflixConnector: HolloConnector = {
   configSchema: [],
   actions: [
     { name: 'sign_in', permission: 'write', description: 'Open Netflix to sign in and choose your profile on this computer' },
+    { name: 'sign_out', permission: 'write', description: 'Sign Netflix out in Hollo on this computer' },
     { name: 'history', permission: 'read', description: 'Titles you watched lately, one line per show', paramsSchema: { limit: 'number?' } },
     { name: 'my_list', permission: 'read', description: 'The titles in your My List' },
   ],
@@ -86,8 +87,14 @@ export const netflixConnector: HolloConnector = {
   },
   async execute(action, params) {
     if (action === 'sign_in') {
-      await openSignIn(NETFLIX_SITE);
-      return { ok: true, summary: 'Opened Netflix. Sign in and pick your profile, then close the window.' };
+      const r = await openSignIn(NETFLIX_SITE);
+      return r.signedIn
+        ? { ok: true, summary: 'Signed in to Netflix. If you have several profiles, Hollo reads the one you picked last on this computer.' }
+        : { ok: false, summary: 'Not signed in to Netflix yet. Try again and finish signing in in the window.' };
+    }
+    if (action === 'sign_out') {
+      await signOut(NETFLIX_SITE);
+      return { ok: true, summary: 'Netflix is signed out in Hollo on this computer.' };
     }
     if (!(await isSignedIn(NETFLIX_SITE))) return notSignedIn;
     if (action === 'history') {

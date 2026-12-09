@@ -76,3 +76,45 @@ test('screens hidden in the old Navigation move to Features once', () => {
   // a choice already made in Features wins
   assert.equal(migrateHiddenNavigation({ features: { watches: 'on' } }, ['watches']), null);
 });
+
+test('a source turned off refuses every way in to it', () => {
+  const { gateAction: gate } = require('../dist-electron/engine/capabilities');
+  const off = { sources: { mail: { on: false } } };
+  assert.equal(gate(off, 'mac_system', 'read_mail', 'read').verdict, 'refuse');
+  assert.equal(gate(off, 'google_workspace', 'search_gmail', 'read').verdict, 'refuse');
+  assert.equal(gate(off, 'microsoft365', 'read_mail', 'read').verdict, 'refuse');
+  assert.match(gate(off, 'mac_system', 'read_mail', 'read').setting, /Connections → Mail/);
+  // calendar still works
+  assert.equal(gate(off, 'mac_system', 'calendar_events', 'read').verdict, 'run');
+});
+
+test('a chosen way in is the only one used', () => {
+  const { gateAction: gate } = require('../dist-electron/engine/capabilities');
+  const viaApple = { sources: { mail: { method: 'apple_mail' } } };
+  assert.equal(gate(viaApple, 'mac_system', 'read_mail', 'read').verdict, 'run');
+  assert.equal(gate(viaApple, 'google_workspace', 'search_gmail', 'read').verdict, 'refuse');
+});
+
+test('mail has its own permissions; send keeps what you chose for messages until set', () => {
+  const { permissionMode: mode, gateAction: gate } = require('../dist-electron/engine/capabilities');
+  assert.equal(mode(undefined, 'mail.read'), 'allow');
+  assert.equal(mode(undefined, 'mail.send'), 'ask');
+  assert.equal(mode({ permissions: { 'messages.send': 'never' } }, 'mail.send'), 'never');
+  assert.equal(mode({ permissions: { 'messages.send': 'never', 'mail.send': 'ask' } }, 'mail.send'), 'ask');
+  assert.equal(gate({ permissions: { 'mail.read': 'never' } }, 'mac_system', 'read_mail', 'read').verdict, 'refuse');
+});
+
+test('signing out or sharing a sign-in is never done from chat', () => {
+  const { isAccountAction } = require('../dist-electron/engine/capabilities');
+  assert.equal(isAccountAction('use_youtube_signin'), true);
+  assert.equal(isAccountAction('sign_out'), true);
+  assert.equal(isAccountAction('sign_in'), false);
+  assert.equal(isAccountAction('read_mail'), false);
+});
+
+test('source settings are cleaned', () => {
+  assert.deepEqual(
+    cleanCapabilities({ sources: { mail: { on: false, method: 'apple_mail' }, calendar: { on: true, method: 'nope' }, bogus: { on: false } } }).sources,
+    { mail: { on: false, method: 'apple_mail' } },
+  );
+});

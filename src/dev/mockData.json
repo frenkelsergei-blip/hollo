@@ -854,7 +854,8 @@
         }
       ],
       "config": {
-        "allowAppleScript": true
+        "allowAppleScript": true,
+        "calendarInToday": true
       },
       "isCustom": false
     },
@@ -882,9 +883,9 @@
       "name": "YouTube Music",
       "category": "media",
       "description": "Your YouTube Music account: what you listened to lately, liked songs and playlists.",
-      "enabled": true,
-      "status": "online",
-      "statusDetail": "Signed in · history, likes and playlists",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Sign in to YouTube Music on this computer",
       "actions": [
         {
           "name": "sign_in",
@@ -1044,7 +1045,11 @@
       "statusDetail": "3 sources",
       "actions": [],
       "configSchema": [],
-      "config": {},
+      "config": {
+        "useSignedInYouTube": true,
+        "useSignedInX": true,
+        "rssFeeds": "https://feeds.example.com/pod"
+      },
       "tier": "official"
     },
     {
@@ -1052,9 +1057,9 @@
       "name": "Google Workspace",
       "category": "productivity",
       "description": "Read upcoming Google Calendar events, create events, and search Gmail.",
-      "enabled": true,
-      "status": "online",
-      "statusDetail": "Connected · Google Calendar",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Not connected",
       "actions": [],
       "configSchema": [],
       "config": {},
@@ -1068,6 +1073,38 @@
       "enabled": false,
       "status": "disconnected",
       "statusDetail": "Add your Home Assistant URL and token",
+      "actions": [],
+      "configSchema": [],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "microsoft365",
+      "name": "Microsoft 365",
+      "category": "productivity",
+      "description": "Your Microsoft 365 calendar, To Do and Outlook mail.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "Sign in",
+      "actions": [],
+      "configSchema": [
+        {
+          "key": "clientId",
+          "label": "Application (client) ID",
+          "type": "text"
+        }
+      ],
+      "config": {},
+      "tier": "official"
+    },
+    {
+      "id": "whatsapp_self",
+      "name": "WhatsApp: chat with Hollo",
+      "category": "messaging",
+      "description": "Talk to Hollo in your own Message-yourself chat.",
+      "enabled": false,
+      "status": "disconnected",
+      "statusDetail": "",
       "actions": [],
       "configSchema": [],
       "config": {},
