@@ -11,7 +11,7 @@ import { APP_HOME, isMac, isWindows } from './platform';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
-import { readConfig, shouldScan, summaryText } from './engine/chatFiles';
+import { chatFilesContextBlock, itemsForAsk, parseChatFilesAsk, pending as pendingChatFiles, readConfig, shouldScan, summaryText } from './engine/chatFiles';
 import { chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
@@ -656,6 +656,12 @@ function registerIpcHandlers(): void {
       d.pluginsAdded = [...added];
       // Installed again, it starts on, like on a new install
       if (installed) d.plugins = { ...(d.plugins || {}), [id]: true };
+      // Its screens join your tabs when there is room (a plugin you remove leaves them)
+      const views = (BUILTIN_PLUGINS.find((p) => p.id === id)?.nav || []).map((n) => n.view);
+      const pins = d.appearance?.pinnedTabs;
+      if (views.length && Array.isArray(pins)) {
+        d.appearance.pinnedTabs = installed ? [...pins, ...views.filter((v) => !pins.includes(v))].slice(0, Math.max(pins.length, 5)) : pins.filter((v) => !views.includes(v));
+      }
     });
     broadcastState();
     return getStore().getState();
@@ -2395,6 +2401,19 @@ function registerIpcHandlers(): void {
             contextBlocks.push(`Reading the file failed: ${res.summary}. Tell the user exactly that; do not guess what the file says and do not search the web for it.`);
           }
         }
+      }
+
+      // "What files did I get on WhatsApp?": the Chat files list, read here before the model (when the
+      // plugin is installed and on). A small model once read the chats instead and found nothing.
+      const chatFilesAsk = parseChatFilesAsk(userMsg.content);
+      const chatFilesPlugin = BUILTIN_PLUGINS.find((p) => p.id === 'chat-files');
+      if (chatFilesAsk && chatFilesPlugin && pluginStatuses(store.getState(), [chatFilesPlugin])[0]?.active) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        const st = chatFilesState();
+        const items = itemsForAsk(pendingChatFiles(st), chatFilesAsk);
+        contextBlocks.push(chatFilesContextBlock(items, chatFilesAsk, he, st.lastScan));
+        toolTrace.push({ connectorId: 'chat_files', action: 'list', status: 'ok', summary: items.length ? `${items.length} waiting: ${summaryText(items)}` : 'Nothing waiting' });
+        readFileContext = true;
       }
 
       // Live ecosystem enrichment based on detected connectors

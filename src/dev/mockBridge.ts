@@ -493,6 +493,10 @@ export function installMockBridge(): void {
       const added = new Set(state.pluginsAdded || []);
       if (installed) added.add(id); else added.delete(id);
       state.pluginsAdded = [...added];
+      if (id === 'chat-files' && Array.isArray(state.appearance?.pinnedTabs)) {
+        const pins = state.appearance.pinnedTabs as string[];
+        state.appearance.pinnedTabs = installed ? [...pins, 'chatfiles'].filter((v, i, a) => a.indexOf(v) === i).slice(0, Math.max(pins.length, 5)) : pins.filter((v) => v !== 'chatfiles');
+      }
       if (installed) state.plugins = { ...(state.plugins || {}), [id]: true };
       changed();
       return state;
