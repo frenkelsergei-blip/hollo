@@ -192,3 +192,148 @@ export function findReminder(list: Reminder[] | undefined, key: string): Reminde
   const up = upcomingReminders(list);
   return (list || []).find((r) => r.id === key.trim()) || up.find((r) => r.text.toLowerCase().includes(k));
 }
+
+// ---------- "Remind me …" read in code (the model got the arithmetic and the tool wrong) ----------
+
+const NUM_WORDS: Record<string, number> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty-five': 45,
+  'אחת': 1, 'אחד': 1, 'שתי': 2, 'שני': 2, 'שתיים': 2, 'שלוש': 3, 'שלושה': 3, 'ארבע': 4, 'חמש': 5, 'עשר': 10, 'עשרה': 10, 'רבע': 15, 'עשרים': 20, 'שלושים': 30,
+};
+
+/** "half an hour", "an hour and a half", "20 minutes", "2 hours", "חצי שעה", "שעתיים", "רבע שעה", "10 דקות" → minutes */
+const DURATION = String.raw`(?:half an hour|an hour and a half|(?:a |one )?quarter of an hour|(?:\d+(?:[.,]\d+)?|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|forty|forty-five)\s*(?:minutes?|mins?|hours?|hrs?|h)\b|חצי שעה|שעה וחצי|רבע שעה|שעתיים|שעה|(?:\d+|אחת|אחד|שתי|שני|שלוש|שלושה|ארבע|חמש|עשר|עשרה|עשרים|שלושים)\s*(?:דקות|דקה|דק'|שעות))`;
+
+export function durationMinutes(s: string): number | null {
+  const t = s.trim().toLowerCase();
+  if (/^half an hour$|^חצי שעה$/.test(t)) return 30;
+  if (/^an hour and a half$|^שעה וחצי$/.test(t)) return 90;
+  if (/quarter of an hour$|^רבע שעה$/.test(t)) return 15;
+  if (t === 'שעתיים') return 120;
+  if (t === 'שעה') return 60;
+  const m = t.match(/^(\S+)\s*(minutes?|mins?|hours?|hrs?|h|דקות|דקה|דק'|שעות)$/);
+  if (!m) return null;
+  const n = /^\d/.test(m[1]) ? Number(m[1].replace(',', '.')) : NUM_WORDS[m[1]];
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return /^(h|hours?|hrs?|שעות)$/.test(m[2]) ? Math.round(n * 60) : Math.round(n);
+}
+
+const REMIND = /^(?:(?:hey|hi|ok|okay)\s+)?(?:[\p{L}]+[,،]\s*)?(?:please\s+|can you\s+|could you\s+|בבקשה\s+)?(?:remind me|set (?:a|me a) reminder|תזכיר לי|תזכירי לי|תזכירו לי|הזכר לי)(?=[\s,:]|$)[\s,:]*/iu;
+
+/**
+ * A reminder request that code can read on its own, or null (then the model handles it):
+ *   "remind me in 2 minutes to test"                       → in 2 min, "test"
+ *   "remind me at 05:39" / "remind me to call mom tomorrow at 9am"
+ *   "remind me half an hour before Arsenal vs Real Madrid (tomorrow at 22:00)" → 21:30, event 22:00
+ *   "תזכיר לי חצי שעה לפני המשחק מחר ב-22:00" / "תזכיר לי בעוד 10 דקות להוציא כביסה"
+ * Repeating ones ("every day…") are routines, not reminders: null.
+ */
+export function parseReminderIntent(input: string, now: Date): ReminderRequest | null {
+  const message = input.replace(/\s+/g, ' ').trim();
+  const head = message.match(REMIND);
+  if (!head) return null;
+  let rest = ` ${message.slice(head[0].length)} `;
+  if (/\b(every|each|daily|weekly|weekdays?)\b|כל (?:יום|בוקר|ערב|שבוע|שעה)|בכל /i.test(rest)) return null;
+  const he = HE.test(message);
+
+  // which day
+  let dayOffset: number | null = null;
+  rest = rest.replace(/[\s(](?:tomorrow(?: (?:morning|evening|night))?|מחר(?: ב?(?:בוקר|ערב|לילה))?)(?=[\s,.)!?]|$)/i, () => { dayOffset = 1; return ' '; });
+  rest = rest.replace(/[\s(](?:today|tonight|this (?:morning|afternoon|evening)|היום|הערב|הלילה)(?=[\s,.)!?]|$)/i, () => { dayOffset ??= 0; return ' '; });
+
+  // "in 20 minutes" / "בעוד 20 דקות"
+  let inMinutes: number | null = null;
+  rest = rest.replace(new RegExp(String.raw`\s(?:in|after|בעוד|עוד)\s+(${DURATION})(?=[\s,.)!?]|$)`, 'iu'), (_m, d: string) => { inMinutes = durationMinutes(d); return ' '; });
+
+  // "half an hour before" / "חצי שעה לפני"
+  let before = 0;
+  rest = rest.replace(new RegExp(String.raw`\s(${DURATION})\s+(?:before|ahead of|prior to|לפני)(?=\s)`, 'iu'), (_m, d: string) => { before = durationMinutes(d) || 0; return ' '; });
+
+  // the clock time: "at 22:00", "at 9pm", "ב-22:00", "בשעה 9", a bare "22:00"
+  let clock: { h: number; m: number } | null = null;
+  const take = (h: number, m: number, ampm?: string) => {
+    const hour = to24(h, ampm);
+    if (hour === null || m > 59) return false;
+    clock = { h: hour, m };
+    return true;
+  };
+  const patterns: RegExp[] = [
+    /\s(?:at|@|by)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?(?=[\s,.)!?]|$)/i,
+    /\s(?:בשעה|ב[-־]?|עד)\s*(\d{1,2})(?:[:.](\d{2}))?(?=[\s,.)!?]|$)/,
+    /\s\(?(\d{1,2})[:.](\d{2})\s*(am|pm)?\)?(?=[\s,.)!?]|$)/i,
+    /\s(\d{1,2})\s*(am|pm)(?=[\s,.)!?]|$)/i,
+  ];
+  for (const re of patterns) {
+    const m = rest.match(re);
+    if (!m) continue;
+    const ok = re === patterns[3] ? take(Number(m[1]), 0, m[2]) : take(Number(m[1]), Number(m[2] ?? 0), m[3]);
+    if (ok) {
+      rest = rest.replace(m[0], ' ');
+      break;
+    }
+  }
+
+  let at: number;
+  let eventAt: number | undefined;
+  if (inMinutes) {
+    if (clock || before) return null; // "in 10 minutes at 22:00": unclear, the model can ask
+    at = now.getTime() + (inMinutes as number) * 60_000;
+  } else if (clock) {
+    const { h, m } = clock as { h: number; m: number };
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (dayOffset ?? 0), h, m, 0, 0);
+    // "at 9" with no day, and 9:00 has passed today: the next 9:00
+    if (dayOffset === null && day.getTime() <= now.getTime() - before * 60_000) day.setDate(day.getDate() + 1);
+    eventAt = before ? day.getTime() : undefined;
+    at = day.getTime() - before * 60_000;
+  } else {
+    return null;
+  }
+  if (at <= now.getTime() - 60_000) return null;
+
+  const text = rest
+    .replace(/[()[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:(?:to|about|that|of|for|on)\s+)+/i, '')
+    .replace(/^(?:על|ש|כי)\s+/, '')
+    .replace(/^(?:the)\s+/i, '')
+    .replace(/[\s,.:;!?-]+$/, '')
+    .replace(/^[\s,.:;!?-]+/, '')
+    .slice(0, 200);
+  return { text: text || (he ? 'תזכורת' : 'Reminder'), at, eventAt };
+}
+
+/** Clock times written in a message ("22:00", "9:30", "at 9pm") as minutes after midnight */
+function clocksIn(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/(\d{1,2})[:.](\d{2})\s*(am|pm)?/gi)) {
+    const h = to24(Number(m[1]), m[3]);
+    if (h !== null && Number(m[2]) <= 59) out.push(h * 60 + Number(m[2]));
+  }
+  for (const m of text.matchAll(/(?:at|ב[-־]?|בשעה)\s*(\d{1,2})\s*(am|pm)?(?![\d:.])/gi)) {
+    const h = to24(Number(m[1]), m[2]);
+    if (h !== null) out.push(h * 60);
+  }
+  return out;
+}
+
+/**
+ * The model sometimes subtracts "30 minutes before" itself and passes minutesBefore too (21:30 → 21:00).
+ * If the user wrote the event's time and `at` is already that time minus minutesBefore, drop the offset.
+ */
+export function fixDoubleOffset(params: Record<string, unknown>, userText: string, now: Date): Record<string, unknown> {
+  const before = Number(params.minutesBefore);
+  if (!(before > 0) || params.at === undefined) return params;
+  const at = parseClock(params.at, now);
+  if (at === null) return params;
+  const clocks = clocksIn(userText);
+  const minuteOf = (t: number) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+  if (!clocks.includes(minuteOf(at)) && clocks.includes(minuteOf(at + before * 60_000))) {
+    return { ...params, at: at + before * 60_000 };
+  }
+  return params;
+}
+
+/** A reply that says a reminder was set, when no reminder was (the model claimed it without the tool) */
+export function claimsReminderSet(reply: string): boolean {
+  return /\b(?:I'?ll remind you|I will remind you|reminder (?:is )?set|set (?:a|the|your) reminder|you'?ll get a (?:reminder|notification))\b|אזכיר לך|קבעתי (?:לך )?תזכורת|התזכורת נקבעה|תקבל תזכורת|תקבל התראה/i.test(reply);
+}
