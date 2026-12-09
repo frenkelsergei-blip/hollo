@@ -5,6 +5,7 @@
  * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
  */
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
@@ -305,8 +306,9 @@ function frameOutline(style, r, side) {
     } else if (style === 'heart') {
       const hx = 16 * Math.pow(Math.sin(t), 3);
       const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
-      x = hx / 14;
-      y = hy / 14;
+      // a little bigger than the round lens, so both lobes take in the eye
+      x = hx / 12.4;
+      y = hy / 12.4;
     } else if (style === 'aviator') {
       // a teardrop: a straight-ish brow, the bottom hanging lower towards the nose
       y = y > 0 ? y * 0.72 : y * (1.05 + 0.25 * Math.max(0, -x * side));
@@ -320,7 +322,7 @@ function frameOutline(style, r, side) {
     x0 = Math.min(x0, px); x1 = Math.max(x1, px);
     y0 = Math.min(y0, py); y1 = Math.max(y1, py);
   }
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (style === 'heart' ? r * 0.06 : 0);
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (style === 'heart' ? r * 0.2 : 0);
   return out.map(([px, py]) => [px - mx, py - my]);
 }
 /** A flat lens filling an outline, with UVs across its box (for the lens's glint texture) */
@@ -344,8 +346,8 @@ const MATERIALS = {
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
   // hand-made and matte: no gloss at all, the dents and thumb marks of the clay show
   clay: { roughness: 0.9, sheen: 0, sheenRoughness: 0.8, clearcoat: 0, clearcoatRoughness: 0.6, bump: 'clay', bumpScale: 1.2, env: 0.5 },
-  // a glossy designer toy: smooth, a hard lacquer with crisp highlights and a clear reflection
-  vinyl: { roughness: 0.34, sheen: 0, sheenRoughness: 0.6, clearcoat: 1, clearcoatRoughness: 0.2, bump: null, bumpScale: 0, env: 0.75 },
+  // a designer toy: smooth satin lacquer, one soft highlight rather than a mirror
+  vinyl: { roughness: 0.42, sheen: 0, sheenRoughness: 0.6, clearcoat: 0.65, clearcoatRoughness: 0.34, bump: null, bumpScale: 0, env: 0.6 },
 };
 
 /** A fan-triangulated patch projected onto the body (mouth, tongue, cheeks). Fixed vertex count, updated in place. */
@@ -425,7 +427,7 @@ const hash = (i) => {
   return s - Math.floor(s);
 };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', shirt: 'none', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', shirt: 'none', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '' };
 
 export class Companion {
   constructor() {
@@ -570,7 +572,14 @@ export class Companion {
     const light = base.clone().offsetHSL(0, -0.08, 0).lerp(new THREE.Color('#fff3e4'), 0.38);
     const cream = base.clone().lerp(new THREE.Color('#fff8ee'), 0.6); // two-tone and the heart
     const mkKind = mk.replace(/-light$/, '');
-    const mkCol = mk.endsWith('-light') ? light : accent;
+    // spots and stripes take any shade, from near-black ash (0) through the dark default (35) and the light one (70) to palest cream (100)
+    const ms = Number.parseFloat(this.opts.markShade);
+    const shadeT = THREE.MathUtils.clamp(Number.isFinite(ms) ? ms / 100 : mk.endsWith('-light') ? 0.7 : 0.35, 0, 1);
+    const ash = base.clone().multiplyScalar(0.24).lerp(new THREE.Color('#2b2522'), 0.45);
+    const pale = base.clone().lerp(new THREE.Color('#fff8ee'), 0.7);
+    const mkCol = shadeT < 0.35 ? ash.clone().lerp(accent, shadeT / 0.35) : shadeT < 0.7 ? accent.clone().lerp(light, (shadeT - 0.35) / 0.35) : light.clone().lerp(pale, (shadeT - 0.7) / 0.3);
+    this.markCol = mkCol;
+    this.markDark = (mkKind === 'spots' || mkKind === 'stripes') && shadeT < 0.5;
 
     // ---- body colors: gentle top light, soft shaded base, belly and markings ----
     const pos = this.body.geometry.attributes.position;
@@ -611,7 +620,7 @@ export class Companion {
           let dphi = Math.abs(phi - s.phi);
           if (dphi > Math.PI) dphi = 2 * Math.PI - dphi;
           const d = Math.hypot(y - s.y, dphi * rr);
-          if (d < s.r) c.lerp(mkCol, 1 - THREE.MathUtils.smoothstep(d, s.r * 0.68, s.r));
+          if (d < s.r) c.lerp(mkCol, 1 - THREE.MathUtils.smoothstep(d, s.r * 0.5, s.r));
         }
       } else if (mkKind === 'stripes') {
         const sideWrap = THREE.MathUtils.smoothstep(Math.abs(phi), 0.38, 0.82);
@@ -687,7 +696,7 @@ export class Companion {
     }
     this.limbMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // same tone as the body; only the joints are shaded // the hands sit a shade deeper than the body
     this.earMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // ears match the fur, so they read as one figure
-    this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : mk.endsWith('-light') || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
+    this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
     this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
     this.irisMat.needsUpdate = true;
 
@@ -745,7 +754,9 @@ export class Companion {
       const pv = new THREE.Group();
       // ensure the arm clears any wider lower curve (e.g. peanut/pear) so it's always visible in idle
       const shoulderR = Math.max(this.radiusAt(sy), this.radiusAt(Math.max(0.1 * H, sy - 0.18)) * 0.94);
-      pv.position.set(side * (shoulderR - 0.05), sy, this.shape.armZ || 0.06);
+      // a scarf adds a layer at the shoulders: the arms sit just outside it
+      const over = this.opts.neck === 'scarf' ? 0.045 : 0;
+      pv.position.set(side * (shoulderR - 0.05 + over), sy, this.shape.armZ || 0.06);
       const m = new THREE.Mesh(armGeo, armMat);
       m.position.set(side * 0.065, -0.14, 0.03);
       m.rotation.set(-0.14, 0, side * 0.38); // hugs the body a little, as in the concept
@@ -773,14 +784,15 @@ export class Companion {
     }
     footGeo.setAttribute('color', new THREE.BufferAttribute(footCol, 3));
     // spots and stripes (dark or light) and two-tone colour the feet too, like socks
-    const socks = /^(spots|stripes)$/.test(this.opts.markings);
+    const socks = !!this.markDark;
     const footMat = withRim(socks ? this.accentMat.clone() : this.limbMat.clone(), 1.2, 0.5);
     footMat.vertexColors = true;
-    if (!socks) footMat.color = this.base.clone().offsetHSL(0, 0.06, -0.045);
+    footMat.color = socks ? this.markCol.clone() : this.base.clone().offsetHSL(0, 0.06, -0.045);
     for (const side of [-1, 1]) {
       const m = new THREE.Mesh(footGeo, footMat);
       m.scale.set(1.24, 0.68, 1.34);
-      m.position.set(side * 0.36 * R, 0.063, 0.5 * R);
+      // set a little apart and forward, so they still show from the side and not only from the front
+      m.position.set(side * 0.4 * R, 0.063, 0.56 * R);
       m.rotation.y = side * 0.22;
       m.castShadow = true;
       m.receiveShadow = true;
@@ -1774,7 +1786,9 @@ export class Companion {
         const phi = u * TAU;
         const fold = 1 + 0.22 * Math.sin(phi * 5 + phase) + 0.08 * Math.sin(phi * 9 + phase * 2);
         const hh = hh0 * (1 + 0.12 * Math.sin(phi * 4 + phase));
-        const t = t0 * fold;
+        // tight under the arms, so the arms rest over the knit instead of sinking into it
+        const side = THREE.MathUtils.smoothstep(Math.abs(Math.sin(phi)), 0.72, 0.97);
+        const t = t0 * fold * (1 - 0.72 * side);
         const yc = yc0 - dip * Math.cos(phi) - tilt * Math.sin(phi);
         const a = -v * TAU;
         const dy = hh * Math.sin(a) * (0.85 + 0.15 * Math.abs(Math.cos(a)));
@@ -1894,7 +1908,8 @@ export class Companion {
       const tmp = new THREE.Vector3();
       // a flat shape (x across, y down from y0) laid onto the body, painted by colourAt
       const laid = (shape, off, depth, colourAt) => {
-        const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.006, bevelSegments: 3, curveSegments: 6 });
+        // split into small triangles first, so the flat cloth can bend round the tummy instead of the tummy poking through it
+        const g = new TessellateModifier(0.012, 10).modify(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.006, bevelSegments: 3, curveSegments: 6 }));
         const p = g.attributes.position;
         const col = new Float32Array(p.count * 3);
         for (let i = 0; i < p.count; i++) {

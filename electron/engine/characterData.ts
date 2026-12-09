@@ -171,7 +171,7 @@ export function cleanWardrobeItem(input: unknown, fallbackId?: string): Wardrobe
   return item;
 }
 
-export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'shirt', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt'] as const;
+export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'shirt', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
 
 /** A character from a file or a model, cleaned (the renderer drops part names it doesn't know). */
 export function cleanCharacter(input: unknown, fallbackId?: string): UserCharacter | null {

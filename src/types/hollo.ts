@@ -568,6 +568,8 @@ export interface CompanionLook {
   shirtText?: string;
   /** Where your words go: under the print on the front, or across the back */
   shirtTextAt?: 'front' | 'back';
+  /** How dark or light spots and stripes are: "0" (ash) to "100" (palest cream); unset = the marking's own shade */
+  markShade?: string;
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */

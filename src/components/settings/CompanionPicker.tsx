@@ -217,11 +217,37 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                   <Pills
                     options={g.key === 'head' ? [...COMPANION_OPTIONS.head, ...yourCaps.map((w) => [`w:${w.id}`, w.name] as const)] : COMPANION_OPTIONS[g.key]}
                     value={look[g.key]}
-                    onPick={(v) => set({ [g.key]: v } as Partial<CompanionLook>)}
+                    onPick={(v) => set(g.key === 'markings' ? { markings: v, markShade: undefined } : ({ [g.key]: v } as Partial<CompanionLook>))}
                     swatch={g.swatch ? (id) => (g.key === 'iris' ? IRIS_SWATCH[id] : id) : undefined}
                   />
                 </div>
               </div>
+              {g.key === 'markings' && /^(spots|stripes)/.test(look.markings || '') && (
+                <div className="st-row st-row--wide">
+                  <div className="st-row__copy">
+                    <strong>Shade</strong>
+                    <span>From dark ash to soft cream.</span>
+                  </div>
+                  <div className="st-row__end">
+                    <div className="st-range-field st-shade">
+                      <input
+                        type="range"
+                        className="st-range"
+                        aria-label="Shade of the markings"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={Number(look.markShade ?? (look.markings?.endsWith('-light') ? 70 : 35))}
+                        onChange={(e) => set({ markShade: e.target.value })}
+                      />
+                      <span className="st-range-field__ends" aria-hidden>
+                        <span>Dark</span>
+                        <span>Light</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
               {g.key === 'face' && (look.face === 'glasses' || look.face === 'shades') && (
                 <div className="st-row st-row--wide">
                   <div className="st-row__copy">

@@ -499,6 +499,7 @@ export interface CompanionLook {
   shirtText?: string;
   /** Where your words go: under the print on the front, or across the back */
   shirtTextAt?: 'front' | 'back';
+  markShade?: string;
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */

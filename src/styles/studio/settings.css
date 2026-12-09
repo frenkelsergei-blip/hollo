@@ -915,3 +915,6 @@ html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own,
   .st-dress__tabs { width: 100%; justify-content: space-between; }
   .st-dress__tabs > button { padding: 5px 8px; font-size: 0.78rem; }
 }
+/* the markings' Shade slider: one fixed width, labels at its two ends */
+.st-shade { width: min(260px, 100%); justify-self: start; }
+.st-shade .st-range { width: 100%; }
