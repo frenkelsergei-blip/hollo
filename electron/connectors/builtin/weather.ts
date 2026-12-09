@@ -278,7 +278,7 @@ export const weatherConnector: HolloConnector = {
       const unitSym = units === 'fahrenheit' ? '°F' : '°C';
       const loc = await resolveLocation(city);
 
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=${units}&timezone=${encodeURIComponent(
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,precipitation,snowfall,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=${units}&timezone=${encodeURIComponent(
         loc.timezone
       )}&forecast_days=3`;
 
@@ -294,6 +294,10 @@ export const weatherConnector: HolloConnector = {
           relative_humidity_2m?: number;
           weather_code?: number;
           wind_speed_10m?: number;
+          /** what fell in the last 15 minutes (mm of water / cm of snow): is it raining right now */
+          precipitation?: number;
+          snowfall?: number;
+          is_day?: number;
         };
         daily?: {
           time?: string[];
@@ -340,7 +344,13 @@ export const weatherConnector: HolloConnector = {
             humidity: cur.relative_humidity_2m,
             windKmh: cur.wind_speed_10m,
             condition: curCond,
+            // for the weather around the companion: only what is falling now counts, not the day's forecast
+            code: cur.weather_code,
+            precipMm: cur.precipitation,
+            snowCm: cur.snowfall,
+            isDay: cur.is_day == null ? undefined : cur.is_day === 1,
           },
+          latitude: loc.latitude,
           daily: (daily.time || []).map((date, idx) => ({
             date,
             condition: WMO_CODES[daily.weather_code?.[idx] ?? -1] || 'Clear',
