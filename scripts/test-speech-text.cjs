@@ -38,3 +38,16 @@ test('list lines end with a stop when read in one go', () => {
   assert.equal(said, 'משימות. להתקשר לגל, לדבר עם יעל');
   assert.equal(speak('שורה אחת\nשורה שתיים'), 'שורה אחת. שורה שתיים');
 });
+
+test('Hebrew abbreviations are said in full', () => {
+  assert.equal(speak('ד"ר כהן ועו״ד לוי'), 'דוקטור כהן ועורך דין לוי');
+  assert.equal(speak('רוח 15 קמ"ש, 45 ק"מ, עיכוב של 20 דק\'.'), 'רוח 15 קילומטר לשעה, 45 קילומטר, עיכוב של 20 דקות.');
+  assert.equal(speak('להביא ת.ז. ורישיון'), 'להביא תעודת זהות ורישיון');
+  assert.equal(speak('הטמפ\' עכשיו 21'), 'הטמפרטורה עכשיו 21');
+  assert.equal(speak('מנכ"ל וצה"ל'), 'מנכ״ל וצה״ל', 'words read as a word stay');
+});
+
+test('days of the week written as letters', () => {
+  assert.equal(speak('עד יום ה׳ בערב'), 'עד יום חמישי בערב');
+  assert.equal(speak('פתוח א׳-ה׳ 9:00-17:00, ו׳ 9:00-13:00'), 'פתוח ראשון עד חמישי 9:00-17:00, שישי 9:00-13:00');
+});

@@ -25,6 +25,38 @@ export function repairMixedScript(text: string): string {
   );
 }
 
+// Written Hebrew abbreviations a voice cannot know how to say (gershayim ״ or a plain ", geresh ׳ or ')
+const G2 = '["״”]';
+const G1 = "['׳’]";
+const HE_ABBREVIATIONS: Array<[string, string]> = [
+  [`ד${G2}ר`, 'דוקטור'], [`עו${G2}ד`, 'עורך דין'], [`רו${G2}ח`, 'רואה חשבון'], [`יו${G2}ר`, 'יושב ראש'],
+  [`ת${G2}א`, 'תל אביב'], [`ב${G2}ש`, 'באר שבע'], [`פ${G2}ת`, 'פתח תקווה'], [`ראשל${G2}צ`, 'ראשון לציון'],
+  [`קמ${G2}ש`, 'קילומטר לשעה'], [`ק${G2}מ`, 'קילומטר'], [`ק${G2}ג`, 'קילו'], [`ס${G2}מ`, 'סנטימטר'], [`מ${G2}מ`, 'מילימטר'],
+  [`ש${G2}ח`, 'שקלים'], [`אחה${G2}צ`, 'אחר הצהריים'], [`לפנה${G2}צ`, 'לפני הצהריים'], [`בי${G2}ס`, 'בית ספר'], [`בי${G2}ח`, 'בית חולים'],
+  [`ע${G2}י`, 'על ידי'], [`ז${G2}א`, 'זאת אומרת'], [`סה${G2}כ`, 'סך הכל'], [`בסה${G2}כ`, 'בסך הכל'], [`בע${G2}מ`, 'בערבון מוגבל'],
+  ['ת\\.ז\\.?', 'תעודת זהות'],
+  [`דק${G1}`, 'דקות'], [`רח${G1}`, 'רחוב'], [`מס${G1}`, 'מספר'], [`וכו${G1}`, 'וכולי'], [`וכד${G1}`, 'וכדומה'], [`טמפ${G1}`, 'טמפרטורה'],
+  [`שע${G1}`, 'שעות'], [`גב${G1}`, 'גברת'],
+];
+const HE_ABBREVIATION_RE = HE_ABBREVIATIONS.map(([pattern, spoken]) => ({
+  re: new RegExp(`(?<![${HEB}])([בלמהוש]?)${pattern}(?![${HEB}])`, 'g'),
+  spoken,
+}));
+const HE_DAYS: Record<string, string> = { א: 'ראשון', ב: 'שני', ג: 'שלישי', ד: 'רביעי', ה: 'חמישי', ו: 'שישי', ש: 'שבת' };
+
+/** "ד"ר" → "דוקטור", "יום ה׳" → "יום חמישי", "א׳-ה׳" → "ראשון עד חמישי", "דק'" → "דקות". */
+export function expandHebrewAbbreviations(text: string): string {
+  let t = text;
+  for (const { re, spoken } of HE_ABBREVIATION_RE) t = t.replace(re, (_m, prefix: string) => prefix + spoken);
+  // Days of the week written as a letter with a geresh
+  t = t.replace(new RegExp(`(?<![${HEB}])([אבגדהוש])${G1}\\s*[-–]\\s*([אבגדהוש])${G1}(?![${HEB}])`, 'g'),
+    (_m, a: string, b: string) => `${HE_DAYS[a]} עד ${HE_DAYS[b]}`);
+  t = t.replace(new RegExp(`(יום|ימי|ביום|מיום|עד יום)\\s+([אבגדהוש])${G1}(?![${HEB}])`, 'g'),
+    (_m, word: string, d: string) => `${word} ${HE_DAYS[d]}`);
+  t = t.replace(new RegExp(`(?<![${HEB}\\w])([אבגדהוש])${G1}(?=\\s+\\d{1,2}[:.]\\d{2})`, 'g'), (_m, d: string) => HE_DAYS[d]);
+  return t;
+}
+
 /**
  * The last step before a piece of text is spoken: no symbol may be read out as a word, and lists,
  * headings and asides get the pauses a person would make. Hebrew voices read ":" at the end of a
@@ -36,7 +68,7 @@ export function normalizeSpeechPunctuation(text: string): string {
     .replace(/\[[ \t]*\d+(?:[ \t]*[,–-][ \t]*\d+)*[ \t]*\]|\[\^[^\]\r\n]+\]/g, ' ')
     .replace(/([-־])[([{【][ \t]*/g, '$1');
   if (he) {
-    t = repairMixedScript(t)
+    t = expandHebrewAbbreviations(repairMixedScript(t))
       // An English aside in a Hebrew sentence ("(Overdue)") is a label for the eye, not for the ear
       .replace(new RegExp(`[ \\t]*\\((?=[^()]*[A-Za-z])[^()${HEB}]*\\)`, 'g'), '')
       // Acronyms keep their gershayim (לו"ז, צה"ל) so the voice reads them as one word

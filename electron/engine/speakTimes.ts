@@ -195,11 +195,44 @@ function rewriteDates(text: string, lang: SpeechLang): string {
     const year = y.length === 2 ? 2000 + Number(y) : Number(y);
     return sayDate(Number(d), Number(mo), year, lang) ?? whole;
   });
+  // Hebrew day.month without a year ("ה-12.12", "עד 15/12"): only where a date is expected, since
+  // "1.5" is usually a number
+  if (lang === 'he') {
+    const weekday = '(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)';
+    const dm = new RegExp(
+      String.raw`(?<![\d.,/])((?:ה|עד ה?|מה|לה|בה)[-־]?\s?|עד\s|${weekday},?\s|([בלמ])[-־]?)(\d{1,2})([./])(\d{1,2})(?![\d]|[./]\d)`,
+      'g'
+    );
+    out = out.replace(dm, (whole, lead: string, bare: string | undefined, d: string, _sep, mo: string, offset: number, all: string) => {
+      if (bare && mo.length < 2) return whole; // "ב-1.5" is a number more often than the 1st of May
+      if (NOT_A_TIME_AFTER.test(all.slice(offset + whole.length))) return whole;
+      const said = sayDate(Number(d), Number(mo), null, lang);
+      return said ? lead + said : whole;
+    });
+  } else {
+    // English day/month or month/day without a year, only when the order is certain
+    out = out.replace(/(?<![\d.,/])(\d{1,2})\/(\d{1,2})(?![\d]|[./]\d)/g, (whole, a: string, b: string) => {
+      const x = Number(a);
+      const y = Number(b);
+      if (x > 12 && y <= 12) return sayDate(x, y, null, lang) ?? whole;
+      if (y > 12 && x <= 12) return sayDate(y, x, null, lang) ?? whole;
+      return whole;
+    });
+  }
   return out;
+}
+
+// "18°-24°" → "18 עד 24 מעלות" / "18 to 24 degrees"; "21°C" → "21 מעלות"
+function rewriteDegrees(text: string, lang: SpeechLang): string {
+  const unit = lang === 'he' ? 'מעלות' : 'degrees';
+  const to = lang === 'he' ? 'עד' : 'to';
+  return text
+    .replace(/(-?\d+(?:\.\d+)?)°?\s?[-–—]\s?(-?\d+(?:\.\d+)?)\s?°\s?[CF]?(?![A-Za-z])/g, `$1 ${to} $2 ${unit}`)
+    .replace(/(-?\d+(?:\.\d+)?)\s?°\s?[CF]?(?![A-Za-z])(?!\s*(?:מעלות|degrees))/g, `$1 ${unit}`);
 }
 
 /** Rewrite clock times and full dates in text that is about to be spoken. */
 export function speakableTimes(text: string, lang: SpeechLang): string {
   if (!/\d/.test(text)) return text;
-  return rewriteTimes(rewriteDates(text, lang), lang);
+  return rewriteTimes(rewriteDegrees(rewriteDates(text, lang), lang), lang);
 }

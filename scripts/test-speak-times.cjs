@@ -78,3 +78,19 @@ test('dates', () => {
 test('text without numbers is untouched', () => {
   assert.equal(say('שלום, מה שלומך?', 'he'), 'שלום, מה שלומך?');
 });
+
+test('dates without a year, only where a date is meant', () => {
+  assert.equal(say('עד יום חמישי ה-12.12', 'he'), 'עד יום חמישי ה-12 בדצמבר');
+  assert.equal(say('לתשלום עד 15/12', 'he'), 'לתשלום עד 15 בדצמבר');
+  assert.equal(say('נקבע ל-10.12', 'he'), 'נקבע ל-10 בדצמבר');
+  assert.equal(say('ירד ל-1.5 אחוז', 'he'), 'ירד ל-1.5 אחוז');
+  assert.equal(say('ב-1/2 מהמקרים', 'he'), 'ב-1/2 מהמקרים');
+  assert.equal(say('due 15/12', 'en'), 'due December 15');
+  assert.equal(say('1/2 cup', 'en'), '1/2 cup');
+});
+
+test('degrees and ranges of degrees', () => {
+  assert.equal(say('בחיפה 18°-24°', 'he'), 'בחיפה 18 עד 24 מעלות');
+  assert.equal(say('18°–24°C today', 'en'), '18 to 24 degrees today');
+  assert.equal(say('עכשיו 21°', 'he'), 'עכשיו 21 מעלות');
+});
