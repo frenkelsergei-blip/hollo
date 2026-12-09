@@ -33,3 +33,7 @@ src/personal/
 
 # Your own plugins (npm run build:personal); never published
 /personal/
+
+# Security audit reports: private until the findings are fixed
+*audit-report*.html
+*counter-report*.html
