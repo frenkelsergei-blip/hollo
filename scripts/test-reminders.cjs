@@ -134,6 +134,12 @@ test('a past clock time on a repeat moves on instead of failing; until stops it;
   assert.equal(firstAt({ every: 'week', days: [3] }, at(9, 8, 0), NOW.getTime()), at(9, 8, 0), 'Wednesday fits as is');
 });
 
+test('the model is told the time zone and offset', () => {
+  const { localZoneText } = (() => { try { return require('../dist-electron/engine/modelRouter'); } catch { return {}; } })();
+  if (!localZoneText) return; // needs Electron in this environment
+  assert.match(localZoneText(new Date(2026, 11, 9, 12)), /^time zone .+, UTC[+-]\d{2}:\d{2}$/);
+});
+
 test('reminder requests are read in code: the live-test cases', () => {
   const { parseReminderIntent } = require('../dist-electron/engine/reminders');
   const p = (s) => parseReminderIntent(s, NOW);

@@ -358,7 +358,7 @@ export async function routeAndExecute(
 
   const systemPrompt = options?.activityInstructions || [
     buildPersonaPrompt(state, { voiceMode: Boolean(options?.voiceMode) }),
-    `Current local date & time: ${nowStr}.`,
+    `Current local date & time: ${nowStr} (${localZoneText()}).`,
     [
       'Capabilities & grounding:',
       '- Hollo gives you live tools: web search, live weather, your calendar when one is connected, computer telemetry, memory, and connected MCP servers.',
@@ -777,4 +777,13 @@ export async function planWebSearch(state: HolloAppState, message: string, hint?
   } catch {
     return null;
   }
+}
+
+/** "time zone Asia/Jerusalem, UTC+02:00": the model must never guess the offset */
+export function localZoneText(now = new Date()): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+  const off = -now.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const abs = Math.abs(off);
+  return `time zone ${zone}, UTC${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
