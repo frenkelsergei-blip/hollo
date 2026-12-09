@@ -35,7 +35,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'executeConnector',
   // Plugins: open their screens (GET actions and their own small store only), and make and install
   // one from the phone; the build runs on the computer and you review it before installing
-  'pluginScreen', 'runPluginAction', 'pluginStorage', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
+  'pluginScreen', 'runPluginAction', 'pluginStorage', 'pluginCapability', 'reloadPlugins', 'draftPlugin', 'buildPlugin', 'pluginBuildResults', 'installPlugin',
   // Turning an automation on or off (making, changing or running one is Mac-only)
   'toggleAutomation',
   // Event subscriptions

@@ -78,7 +78,7 @@ import { continueThread, leaveThread, restoreNoise, setThreadDone, startChatThre
 import { threadContextBlock } from './engine/chatThreads';
 import { getAllProviderHealth, getRoutingProviderHealth, planRoute, planWebSearch, quickComplete, routeAndExecute } from './engine/modelRouter';
 import { extractManifest, PLUGIN_WIZARD_SYSTEM, pluginWizardUser } from './engine/pluginWizard';
-import { parseUserPlugin, pluginConnectorId } from './engine/userPluginManifest';
+import { parseUserPlugin, pluginConnectorId, pluginScreenView } from './engine/userPluginManifest';
 import { isLocalProvider, isModelRoutingMode, modelModeReply, parseModelModeCommand } from './engine/modelMode';
 import { answerAboutImages, cleanImages, type ChatImageInput } from './engine/vision';
 import { cleanFiles, filesContext, readFiles, type ReadFile } from './engine/attachments';
@@ -116,7 +116,8 @@ import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBr
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
-import { createReminder, startReminders, stopReminders } from './engine/reminderRunner';
+import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
+import { runCapability } from './engine/pluginCapabilities';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
@@ -659,6 +660,18 @@ function registerIpcHandlers(): void {
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
     return pluginStorageOp(PLUGIN_DATA_DIR, id, request);
   });
+  // What a screen may ask beyond reading, if its plugin.json named it: notifications and its own reminders
+  handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
+    const p = loadUserPlugins().plugins.find((x) => x.id === id);
+    if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    return runCapability(p, request, {
+      now: Date.now(),
+      notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),
+      createReminder: (params) => createReminder(params, undefined, { plugin: { id: p.id, name: p.name } }),
+      reminders: () => getStore().getState().reminders || [],
+      cancelReminder,
+    });
+  });
   // A Space's records (hollo.data in its screen): list, add, change, delete; only while the plugin is on
   handleIpc('orion:pluginRecords', (_e, id: string, request: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
@@ -725,6 +738,8 @@ function registerIpcHandlers(): void {
     if (!p) return { ok: false, error: 'Only plugins you installed can be uninstalled; built-in ones can be turned off.' };
     const target = path.basename(p.file) === 'plugin.json' ? path.dirname(p.file) : p.file;
     await shell.trashItem(target);
+    // Its reminders stop with it
+    for (const r of (getStore().getState().reminders || []).filter((x) => x.pluginId === id && x.status === 'scheduled')) cancelReminder(r.id);
     if (deleteData) {
       const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
       if (stored) fs.rmSync(stored, { force: true });
@@ -3032,7 +3047,7 @@ app.whenReady().then(async () => {
     onDue: (reminder, text) => {
       deliver({
         kind: 'reminder',
-        title: reminder.lang === 'he' ? 'תזכורת' : 'Reminder',
+        title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),
         from: assistantNameOf(getStore().getState()),
         body: text.replace(/^[^:]+: /, '').slice(0, 220),
         telegram: `⏰ ${text}`,

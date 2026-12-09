@@ -292,7 +292,7 @@ export function repeatText(r: ReminderRepeat, at: number, he: boolean): string {
   }
 }
 
-export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string; unlessReply?: Reminder['unlessReply'] } = {}): Reminder {
+export function newReminder(req: ReminderRequest, opts: { conversationId?: string; now?: number; id?: string; unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string } } = {}): Reminder {
   const createdAt = opts.now ?? Date.now();
   return {
     id: opts.id ?? `rem-${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -301,6 +301,7 @@ export function newReminder(req: ReminderRequest, opts: { conversationId?: strin
     eventAt: req.eventAt,
     ...(req.repeat ? { repeat: req.repeat } : {}),
     ...(opts.unlessReply ? { unlessReply: opts.unlessReply } : {}),
+    ...(opts.plugin ? { pluginId: opts.plugin.id, pluginName: opts.plugin.name } : {}),
     createdAt,
     conversationId: opts.conversationId,
     lang: HE.test(req.text) ? 'he' : 'en',
