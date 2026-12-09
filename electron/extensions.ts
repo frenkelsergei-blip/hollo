@@ -330,6 +330,12 @@ function calendarFromSystem(state: HolloAppState): boolean {
   return sourceAllows(state.capabilities, 'calendar', ['apple_calendar', 'outlook_app']) && permissionMode(state.capabilities, 'calendar.read') !== 'never';
 }
 
+async function holloDay(state: HolloAppState): Promise<DayAgenda | null> {
+  const [{ holloWeek }, { userWritesHebrew }] = await Promise.all([import('./calendarHub'), import('./engine/recommendations')]);
+  const week = holloWeek(state, userWritesHebrew());
+  return week.events.length ? { source: 'Hollo calendar', live: true, events: week.events, tasks: [], view: 'calendar' } : null;
+}
+
 /** Your day from the first extension that has one (null when no calendar source is connected). */
 export async function myDay(state: HolloAppState, refresh: boolean): Promise<DayAgenda | null> {
   // Every calendar together: each extension that brings one (e.g. a family hub) and Apple Calendar
@@ -341,6 +347,8 @@ export async function myDay(state: HolloAppState, refresh: boolean): Promise<Day
     calendarFromSystem(state)
       ? computerCalendarDay(state.connectorEnabled?.mac_system === false ? undefined : state.connectorConfigs?.mac_system, refresh).catch(() => null)
       : Promise.resolve(null),
+    // Your own Hollo events and the holidays you follow (calendarHub.ts)
+    holloDay(state).catch(() => null),
   ])).filter((d): d is DayAgenda => Boolean(d));
   if (!days.length) return null;
   if (days.length === 1) return days[0];

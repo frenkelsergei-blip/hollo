@@ -6,12 +6,40 @@ interface CalendarEvent {
   start: string;
   end?: string;
   location?: string;
+  allDay?: boolean;
+  id?: string;
+}
+
+/** Events between two moments from the primary Google Calendar (OAuth) or its secret iCal link, for the Hollo Calendar screen */
+export async function googleEventsBetween(config: Record<string, unknown>, from: number, to: number): Promise<CalendarEvent[] | null> {
+  const ics = String(config.calendarIcsUrl || '').trim();
+  if (config.clientId && config.clientSecret && config.refreshToken) {
+    const token = await getGoogleAccessToken(config);
+    const res = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date(from).toISOString())}&timeMax=${encodeURIComponent(new Date(to).toISOString())}&maxResults=250`,
+      { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) }
+    );
+    if (!res.ok) throw new Error(`Google Calendar HTTP ${res.status}`);
+    const json = (await res.json()) as { items?: Array<{ id?: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; location?: string }> };
+    return (json.items || []).filter((e) => e.start?.dateTime || e.start?.date).map((e) => {
+      const allDay = !e.start?.dateTime;
+      const at = (v?: { dateTime?: string; date?: string }) => (v?.dateTime ? new Date(v.dateTime).toISOString() : v?.date ? new Date(`${v.date}T00:00:00`).toISOString() : undefined);
+      return { id: e.id, title: e.summary || 'Untitled', start: at(e.start)!, end: at(e.end), location: e.location, ...(allDay ? { allDay } : {}) };
+    });
+  }
+  if (!ics) return null;
+  const res = await fetch(ics, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`Calendar iCal HTTP ${res.status}`);
+  return parseIcsBetween(await res.text(), from, to);
 }
 
 /** Parse basic VEVENT blocks from a Google Calendar private iCal (.ics) URL — zero OAuth setup required. */
 function parseIcsEvents(ics: string, daysAhead = 7): CalendarEvent[] {
-  const now = Date.now();
-  const limit = now + daysAhead * 86400_000;
+  return parseIcsBetween(ics, Date.now() - 3600_000, Date.now() + daysAhead * 86400_000).slice(0, 20);
+}
+
+/** VEVENT blocks that start between two moments (repeating events: only their first time) */
+function parseIcsBetween(ics: string, from: number, limit: number): CalendarEvent[] {
   const blocks = ics.split('BEGIN:VEVENT').slice(1);
   const out: CalendarEvent[] = [];
 
@@ -33,16 +61,17 @@ function parseIcsEvents(ics: string, daysAhead = 7): CalendarEvent[] {
     const startDate = parseIcsDate(dtStart);
     if (!startDate || Number.isNaN(startDate.getTime())) continue;
     const ts = startDate.getTime();
-    if (ts >= now - 3600_000 && ts <= limit) {
+    if (ts >= from && ts <= limit) {
       out.push({
         title: summary.replace(/\\,/g, ',').replace(/\\n/g, ' '),
         start: startDate.toISOString(),
         end: dtEnd ? parseIcsDate(dtEnd)?.toISOString() : undefined,
         location: location?.replace(/\\,/g, ','),
+        ...(/^\d{8}$/.test(dtStart.replace(/^.*:/, '')) ? { allDay: true } : {}),
       });
     }
   }
-  return out.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 20);
+  return out.sort((a, b) => a.start.localeCompare(b.start));
 }
 
 async function getGoogleAccessToken(config: Record<string, unknown>): Promise<string> {
@@ -83,14 +112,16 @@ export const googleWorkspaceConnector: HolloConnector = {
   actions: [
     { name: 'upcoming_events', permission: 'read', description: 'List upcoming Google Calendar events for the next 7 days', paramsSchema: { days: 'number?' } },
     { name: 'search_gmail', permission: 'read', description: 'Search Gmail messages (e.g. flight confirmations, receipts, threads)', paramsSchema: { query: 'string', max: 'number?' } },
-    { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth)', paramsSchema: { title: 'string', start: 'string (local "YYYY-MM-DD HH:mm")', end: 'string?', durationMinutes: 'number?', location: 'string?' } },
+    { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth; a date alone = all day)', paramsSchema: { title: 'string', start: 'string (local "YYYY-MM-DD HH:mm")', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?' } },
+    { name: 'update_event', permission: 'send', description: 'Change a Google Calendar event by its id (used for copies of Hollo events)', paramsSchema: { id: 'string', title: 'string', start: 'string', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?' } },
+    { name: 'delete_event', permission: 'destructive', description: 'Delete a Google Calendar event by its id (used for copies of Hollo events)', paramsSchema: { id: 'string' } },
   ],
   promptInstructions: (config) => {
     const lines = ['- connector="google_workspace", action="upcoming_events", params={"days":7} — Check upcoming Google Calendar events.'];
     if (config.refreshToken) {
       lines.push(
         '- connector="google_workspace", action="search_gmail", params={"query":"flight OR confirmation"} — Search the user’s Gmail.',
-        '- connector="google_workspace", action="create_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60} — Create a Google Calendar event ("start" is the user\'s LOCAL time; no Z, no UTC).'
+        '- connector="google_workspace", action="create_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60} — Create an event straight in Google Calendar, only when the user names Google ("start" is LOCAL time; no Z, no UTC). Otherwise use calendar.add_event.'
       );
     }
     return lines;
@@ -180,30 +211,64 @@ export const googleWorkspaceConnector: HolloConnector = {
         };
       }
 
-      if (action === 'create_event') {
+      if (action === 'create_event' || action === 'update_event') {
         const title = String(params.title || '').trim();
-        // Local time ("2026-12-10 14:00") is read as this computer's time; a time with a zone is kept
-        const startMs = parseClock(params.start, new Date());
-        if (!title || startMs === null) return { ok: false, summary: 'A title and a start time ("YYYY-MM-DD HH:mm", local) are needed.' };
-        const minutes = Number(params.durationMinutes) > 0 ? Number(params.durationMinutes) : 60;
-        const endMs = params.end ? parseClock(params.end, new Date(startMs)) : startMs + minutes * 60_000;
-        if (endMs === null || endMs <= startMs) return { ok: false, summary: 'The end time must be after the start.' };
+        const id = String(params.id || '').trim();
+        if (action === 'update_event' && !/^[A-Za-z0-9_-]{1,1024}$/.test(id)) return { ok: false, summary: 'Which Google event? Its id is needed.' };
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        // A date alone ("2026-12-10") is an all-day event
+        const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(params.start || '').trim());
+        const allDay = Boolean(params.allDay) || dateOnly;
+        let start: Record<string, string>, end: Record<string, string>, startMs: number;
+        if (allDay) {
+          const day = String(params.start || '').trim().slice(0, 10);
+          if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, summary: 'A title and a day ("YYYY-MM-DD") are needed.' };
+          const last = /^\d{4}-\d{2}-\d{2}/.test(String(params.end || '')) ? String(params.end).slice(0, 10) : day;
+          const after = new Date(`${last}T12:00:00`); after.setDate(after.getDate() + 1);
+          const pad = (n: number) => String(n).padStart(2, '0');
+          start = { date: day };
+          end = { date: `${after.getFullYear()}-${pad(after.getMonth() + 1)}-${pad(after.getDate())}` };
+          startMs = new Date(`${day}T00:00:00`).getTime();
+        } else {
+          // Local time ("2026-12-10 14:00") is read as this computer's time; a time with a zone is kept
+          const s0 = parseClock(params.start, new Date());
+          if (!title || s0 === null) return { ok: false, summary: 'A title and a start time ("YYYY-MM-DD HH:mm", local) are needed.' };
+          const minutes = Number(params.durationMinutes) > 0 ? Number(params.durationMinutes) : 60;
+          const endMs = params.end ? parseClock(params.end, new Date(s0)) : s0 + minutes * 60_000;
+          if (endMs === null || endMs <= s0) return { ok: false, summary: 'The end time must be after the start.' };
+          start = { dateTime: new Date(s0).toISOString(), timeZone };
+          end = { dateTime: new Date(endMs).toISOString(), timeZone };
+          startMs = s0;
+        }
         const token = await getGoogleAccessToken(config);
-        const start = new Date(startMs).toISOString();
-        const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
-          method: 'POST',
+        const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events${action === 'update_event' ? `/${id}` : ''}`, {
+          method: action === 'update_event' ? 'PATCH' : 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             summary: title,
             location: params.location ? String(params.location) : undefined,
-            start: { dateTime: start, timeZone },
-            end: { dateTime: new Date(endMs).toISOString(), timeZone },
+            description: params.notes ? String(params.notes).slice(0, 4000) : undefined,
+            start,
+            end,
           }),
           signal: AbortSignal.timeout(7000),
         });
-        if (!res.ok) throw new Error(`Create event HTTP ${res.status}`);
-        return { ok: true, summary: `Created Google Calendar event “${title}” on ${new Date(startMs).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` };
+        if (!res.ok) throw new Error(`${action === 'update_event' ? 'Update' : 'Create'} event HTTP ${res.status}`);
+        const made = (await res.json().catch(() => ({}))) as { id?: string };
+        const when = new Date(startMs).toLocaleString('en-GB', allDay ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        return { ok: true, summary: `${action === 'update_event' ? 'Updated' : 'Created'} Google Calendar event “${title}” on ${when}`, data: { id: made.id || id } };
+      }
+
+      if (action === 'delete_event') {
+        const id = String(params.id || '').trim();
+        if (!/^[A-Za-z0-9_-]{1,1024}$/.test(id)) return { ok: false, summary: 'Which Google event? Its id is needed.' };
+        const token = await getGoogleAccessToken(config);
+        const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${id}`, {
+          method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(7000),
+        });
+        // Already gone counts as done
+        if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error(`Delete event HTTP ${res.status}`);
+        return { ok: true, summary: 'Removed the event from Google Calendar' };
       }
 
       return { ok: false, summary: `Unknown Google Workspace action: ${action}` };

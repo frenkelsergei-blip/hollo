@@ -18,6 +18,7 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   plugins: { label: 'Open Plugins', view: 'plugins' },
   spaces: { label: 'Open Spaces', view: 'spaces' },
   usage: { label: 'Open Usage', view: 'usage' },
+  calendar: { label: 'Open Calendar', view: 'calendar' },
   computer: { label: HOST_OS === 'win32' ? 'Open This PC' : HOST_OS === 'darwin' ? 'Open This Mac' : 'Open Computer', view: 'computer' },
   needs: { label: 'Open Inbox', view: 'needs' },
   projects: { label: 'Open Projects', view: 'projects' },
@@ -173,7 +174,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     place: 'today',
     howTo: 'Open Today and press Customize to add, resize and reorder cards.',
     keywords: ['today', 'dashboard', 'cards', 'widget', 'calendar', 'weather', 'brief', 'morning', 'היום', 'דשבורד', 'כרטיס', 'יומן', 'מזג', 'בוקר'],
-    guide: '7. Today, Discover and Routines',
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'discover',
@@ -184,7 +185,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Follow topics by asking, in Discover → Follow a topic, or in Settings → Profile. Add YouTube channels, X accounts and podcasts in Connections → Feeds.',
     needs: [{ connector: 'feeds' }],
     keywords: ['discover', 'news', 'follow', 'youtube', 'podcast', 'feed', 'topic', 'twitter', 'חדשות', 'לעקוב', 'יוטיוב', 'פודקאסט', 'נושא', 'פיד'],
-    guide: '7. Today, Discover and Routines',
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'routines',
@@ -194,7 +195,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     place: 'routines',
     howTo: 'Open Routines → New rule: pick when it runs, what it may read and which model answers.',
     keywords: ['routine', 'automation', 'schedule', 'every day', 'cron', 'recurring', 'אוטומציה', 'שגרה', 'כל יום', 'מתוזמן', 'קבוע'],
-    guide: '7. Today, Discover and Routines',
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'watches',
@@ -204,7 +205,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     place: 'watches',
     howTo: 'Start a sentence with “tell me when…”, “let me know if…” or “keep an eye on…”. Open Routines → Watches to see each watch, its last checks, and to pause, change or delete it.',
     keywords: ['watch', 'track', 'monitor', 'alert', 'notify', 'price', 'drop', 'release', 'background', 'מעקב', 'לעקוב', 'תעדכן', 'תגיד לי כש', 'התראה', 'מחיר', 'משימת רקע'],
-    guide: '7. Today, Discover and Routines',
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'helpers',
@@ -214,7 +215,7 @@ export const HELP_FEATURES: HelpFeature[] = [
     place: 'helpers',
     howTo: 'Ask in chat, or open Routines → Helpers → New helper: give it a job, pick how often it checks, how it reports, which model it uses and what it may read. Make its own dresses a character just for it.',
     keywords: ['helper', 'helpers', 'agent', 'agents', 'sub-assistant', 'zip', 'hunt', 'עוזר', 'עוזרים', 'סוכן', 'סוכנים', 'זיפ'],
-    guide: '7. Today, Discover and Routines',
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'spaces',
@@ -352,6 +353,16 @@ export const HELP_FEATURES: HelpFeature[] = [
     howTo: 'Plugins are ready-made: More → Plugins has Installed (open or pin a plugin’s screen) and Store (install one, or add one from a file). What you make yourself is a Space: More → Spaces → Make a Space (three questions; the AI here or a coding agent builds it, and you review it first). Settings → Plugins turns each one on or off.',
     keywords: ['plugin', 'extension', 'mcp', 'install', 'connect', 'add', 'integration', 'api', 'פלאגין', 'תוסף', 'להתקין', 'לחבר', 'חיבור', 'אינטגרציה'],
     guide: '8. Plugins and Spaces',
+  },
+  {
+    id: 'calendar',
+    title: 'Keep one calendar, with holidays',
+    summary: 'Calendar is one place for your own events (kept in Hollo, copied to Google, Microsoft 365 or this computer’s calendar if you choose), every connected calendar and app, and the holidays you follow, in English and Hebrew.',
+    tryIt: ['Add dinner with Dana on Friday at 20:00', 'When is Hanukkah?', 'More → Calendar → Choose holidays…'],
+    place: 'calendar',
+    howTo: 'More → Calendar. + Event adds one (or ask in chat). A calendar’s ··· sets its name, colour and Also copy to. Tick a calendar to show or hide it. Choose holidays… picks the traditions you follow and the chat notes the day before and on the day.',
+    keywords: ['calendar', 'event', 'events', 'holiday', 'holidays', 'schedule', 'google calendar', 'outlook', 'יומן', 'לוח שנה', 'אירוע', 'חג', 'חגים', 'לוח'],
+    guide: '7. Today, Calendar, Discover and Routines',
   },
   {
     id: 'usage',

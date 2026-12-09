@@ -152,6 +152,7 @@ export const LEARN_YES = 4;
 export const CORE_KINDS: SuggestionKindSpec[] = [
   { id: 'brief', label: 'Morning & evening brief', detail: 'When it is ready to hear', importance: 'high', words: ['brief', 'briefing', 'morning', 'evening', 'summary', 'סיכום', 'בוקר', 'ערב', 'תדריך'] },
   { id: 'coming-up', label: 'Coming up', detail: 'The next thing on your calendar, with a reminder', importance: 'high', words: ['calendar', 'event', 'events', 'meeting', 'meetings', 'coming up', 'יומן', 'אירוע', 'אירועים', 'פגישה', 'פגישות'] },
+  { id: 'holidays', label: 'Holidays', detail: 'A note the day before a holiday you follow, and on the day', importance: 'normal', words: ['holiday', 'holidays', 'festival', 'חג', 'חגים', 'מועד'] },
   { id: 'games', label: 'Games of your teams', detail: 'When a team you follow plays', importance: 'normal', words: ['game', 'games', 'match', 'matches', 'sport', 'sports', 'team', 'משחק', 'משחקים', 'ספורט', 'קבוצה'] },
 ];
 

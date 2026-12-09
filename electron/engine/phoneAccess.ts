@@ -35,6 +35,8 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'beginEnglishPractice', 'englishPracticeTurn', 'finishEnglishPractice', 'saveEnglishNotes',
   // Spaces on the phone: a plugin's own records, and the event that redraws its screen
   'pluginRecords', 'onPluginDataChanged',
+  // The Hollo calendar: look, and change your own events and what is shown
+  'calendarView', 'calendarAdd', 'calendarUpdate', 'calendarDelete', 'calendarSettings',
   // Connector actions: only those phoneMayRun() allows
   'executeConnector',
   // Plugins: open their screens (GET actions and their own small store only), and sketch one from the

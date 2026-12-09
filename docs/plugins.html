@@ -61,7 +61,7 @@
   <aside class="toc" aria-label="On this page">
     <div class="toc-in">
       <b>On this page</b>
-      <ol><li><a href="#1-plugin-manifests"><span>1</span>Plugin manifests</a></li><li><a href="#2-make-a-space"><span>2</span>Make a Space</a></li><li><a href="#3-mcp-servers"><span>3</span>MCP servers</a></li><li><a href="#4-extensions-for-your-own-build"><span>4</span>Extensions for your own build</a></li><li><a href="#5-how-plugins-appear-and-hide"><span>5</span>How plugins appear and hide</a></li><li><a href="#6-built-in-connectors"><span>6</span>Built-in connectors</a></li><li><a href="#7-remote-access-for-plugins-tailscale"><span>7</span>Remote access for plugins (Tailscale)</a></li><li><a href="#8-idea-character-plugins"><span>8</span>Idea: character plugins</a></li></ol>
+      <ol><li><a href="#1-plugin-manifests"><span>1</span>Plugin manifests</a></li><li><a href="#2-make-a-space"><span>2</span>Make a Space</a></li><li><a href="#3-mcp-servers"><span>3</span>MCP servers</a></li><li><a href="#4-extensions-for-your-own-build"><span>4</span>Extensions for your own build</a></li><li><a href="#5-how-plugins-appear-and-hide"><span>5</span>How plugins appear and hide</a></li><li><a href="#6-built-in-connectors"><span>6</span>Built-in connectors</a></li><li><a href="#7-remote-access-for-plugins-tailscale"><span>7</span>Remote access for plugins (Tailscale)</a></li><li><a href="#8-characters-and-clothes-as-files"><span>8</span>Characters and clothes as files</a></li></ol>
     </div>
   </aside>
   <article class="prose">
@@ -208,25 +208,18 @@ renderer.css     optional styles for its screens</code></pre>
 <h2 id="7-remote-access-for-plugins-tailscale"><a class="anchor" href="#7-remote-access-for-plugins-tailscale" aria-hidden="true">#</a><span class="num">7</span>Remote access for plugins (Tailscale)</h2>
 <p>Everything a plugin adds works from a paired phone too, through Hollo's own phone server, over home Wi-Fi or anywhere with <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a> (see the <a href="guide.html#10-hollo-on-your-phone">user guide</a>). A few points for authors:</p>
 <ul><li>The phone calls the same handlers as the desktop, but only those on the phone allowlist (<code>electron/engine/phoneAccess.ts</code>). A built-in plugin adds its own with <code>phoneMethods</code>; an extension with <code>phone</code>.</li><li>From the phone, every write waits for your OK, and keys are never sent.</li><li>A plugin whose service runs on your home network can use its local address in <code>baseUrl</code>, since the request is made by the computer, not the phone. For a service on another machine in your tailnet, use its Tailscale name (<code>http://nas.&lt;tailnet&gt;.ts.net:8080</code>).</li><li>Features that only work on the computer should be hidden on the phone (the interface knows it is on a phone through the bridge).</li></ul>
-<h2 id="8-idea-character-plugins"><a class="anchor" href="#8-idea-character-plugins" aria-hidden="true">#</a><span class="num">8</span>Idea: character plugins</h2>
-<p><em>A proposal, not built yet.</em> Characters could become plugins too, so anyone can add a companion:</p>
-<pre data-lang="json"><code>{
-  &quot;apiVersion&quot;: 2,
-  &quot;id&quot;: &quot;fox-companion&quot;,
-  &quot;name&quot;: &quot;Fox&quot;,
-  &quot;character&quot;: {
-    &quot;base&quot;: &quot;egg&quot;,
-    &quot;color&quot;: &quot;#e8823a&quot;,
-    &quot;ears&quot;: &quot;fox&quot;,
-    &quot;markings&quot;: &quot;belly&quot;,
-    &quot;accessories&quot;: [&quot;scarf&quot;],
-    &quot;portrait&quot;: &quot;portrait.png&quot;,
-    &quot;voice&quot;: { &quot;en&quot;: &quot;en-US-AvaNeural&quot;, &quot;he&quot;: &quot;he-IL-HilaNeural&quot; },
-    &quot;greetings&quot;: [&quot;Hey you!&quot;, &quot;Back again?&quot;],
-    &quot;personality&quot;: &quot;Curious and a little mischievous.&quot;
-  }
-}</code></pre>
-<ul><li><strong>Without code</strong>: a look built from the parts the 3D companion already has (shapes, colours, ears, materials, markings, eyes, hats and neckwear), plus a portrait, a default voice, greetings and a personality line.</li><li><strong>With a model</strong>: an optional glTF file with the same named animations (idle, listening, thinking, speaking) for a character that isn't built from the shared parts.</li><li>They would appear in Settings → Appearance next to the built-in seven, and could be shared as a file like any plugin.</li></ul>
+<h2 id="8-characters-and-clothes-as-files"><a class="anchor" href="#8-characters-and-clothes-as-files" aria-hidden="true">#</a><span class="num">8</span>Characters and clothes as files</h2>
+<p>Characters and things to wear are not plugins: they are plain JSON files the app reads at start, so they work in the installed app with no code. The character maker (Settings → Character → New) writes them; you can also write or share them by hand.</p>
+<ul><li><code>~/.hollo/characters/&lt;id&gt;.json</code>: a character, a look built from the 3D companion's parts.</li></ul>
+<pre data-lang="json"><code>{ &quot;name&quot;: &quot;Juniper&quot;, &quot;personality&quot;: &quot;Calm and a little dreamy.&quot;,
+  &quot;look&quot;: { &quot;shape&quot;: &quot;drop&quot;, &quot;color&quot;: &quot;#4d9e8e&quot;, &quot;ears&quot;: &quot;cat&quot;, &quot;material&quot;: &quot;clay&quot;, &quot;markings&quot;: &quot;spots&quot;,
+            &quot;iris&quot;: &quot;amber&quot;, &quot;head&quot;: &quot;none&quot;, &quot;face&quot;: &quot;none&quot;, &quot;neck&quot;: &quot;scarf&quot;, &quot;shirt&quot;: &quot;w:rocket-tee&quot; } }</code></pre>
+<ul><li><code>~/.hollo/characters/wardrobe/&lt;id&gt;.json</code>: a shirt (<code>tee</code>, <code>jersey</code>) or a <code>baseball</code> cap. A look wears it as <code>&quot;shirt&quot;: &quot;w:&lt;id&gt;&quot;</code> or <code>&quot;head&quot;: &quot;w:&lt;id&gt;&quot;</code>.</li></ul>
+<pre data-lang="json"><code>{ &quot;name&quot;: &quot;Turtles jersey&quot;, &quot;style&quot;: &quot;jersey&quot;, &quot;color&quot;: &quot;#1f6b4f&quot;, &quot;trim&quot;: &quot;#f7f1e8&quot;,
+  &quot;print&quot;: [ { &quot;type&quot;: &quot;text&quot;, &quot;value&quot;: &quot;TURTLES&quot;, &quot;y&quot;: 0.04, &quot;size&quot;: 0.08, &quot;font&quot;: &quot;block&quot;, &quot;arc&quot;: 0.35 },
+             { &quot;type&quot;: &quot;number&quot;, &quot;value&quot;: &quot;7&quot;, &quot;y&quot;: -0.14, &quot;size&quot;: 0.22 } ],
+  &quot;back&quot;:  [ { &quot;type&quot;: &quot;number&quot;, &quot;value&quot;: &quot;7&quot;, &quot;size&quot;: 0.32 } ] }</code></pre>
+<p>Print layers are <code>logo</code>, <code>text</code> or <code>number</code>, placed in body units from the middle of the chest (<code>x</code> right, <code>y</code> up, <code>size</code> is the height). A logo is <code>mark:&lt;name&gt;</code> (hollo, comet, moon, star, heart, bolt, paw, leaf, sun, wave, crown, note), <code>emoji:&lt;emoji&gt;</code>, <code>path:&lt;SVG path in a 48×48 box&gt;</code> or <code>image:&lt;PNG/JPEG/WebP data URL&gt;</code> (up to about 300 KB). Fonts: <code>block</code>, <code>serif</code>, <code>rounded</code>, <code>script</code>. The rules are in <code>electron/engine/characterData.ts</code>.</p>
     <nav class="next">
       <a href="guide.html"><small>Next</small><b>User guide</b><span>Everything from the first launch to your phone, plugins and settings.</span></a>
       <a href="./"><small>Back to</small><b>The home page</b><span>Meet the cast, a day with your companion, and what's new.</span></a>
