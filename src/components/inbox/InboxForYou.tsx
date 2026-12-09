@@ -4,7 +4,7 @@ import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, pendingInbox, shortAgo, splitByAge, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds } from '../MailNeeds';
 import { assistantNameOf } from '../../utils/assistantName';
-import { Avatar, SectionLabel, SourceTag } from './InboxBits';
+import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
 import { type ChatFilesApi, FilesForYou } from './InboxFiles';
 
 /**
@@ -20,8 +20,9 @@ const Row: React.FC<{ item: InboxItem; busy: boolean; error?: string; act: (i: I
       {item.kind === 'reply_nudge' ? <Check size={16} /> : <X size={16} />}
     </button>
   );
+  const swipe = (row: React.ReactNode) => <Swipe label={item.kind === 'reply_nudge' ? 'Done' : 'Remove'} disabled={busy} onSwipe={() => act(item, 'dismiss')}>{row}</Swipe>;
   if (item.kind === 'reply_nudge') {
-    return (
+    return swipe(
       <div className="ib-row">
         <Avatar name={item.chatName} />
         <div className="ib-row__body">
@@ -38,7 +39,7 @@ const Row: React.FC<{ item: InboxItem; busy: boolean; error?: string; act: (i: I
   }
   const Glyph = item.kind === 'pick' ? Tag : item.event ? CalendarPlus : Megaphone;
   const when = item.event ? inboxEventWhen(item.event) : '';
-  return (
+  return swipe(
     <div className="ib-row">
       <span className="ib-ico"><Glyph size={17} /></span>
       <div className="ib-row__body">

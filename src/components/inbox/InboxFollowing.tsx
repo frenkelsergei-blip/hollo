@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, Loader2, MessageCircle, RefreshCw, Search, ShoppingBag } from 'lucide-react';
+import { CalendarDays, ChevronDown, Image as ImageIcon, Loader2, MessageCircle, RefreshCw, Search, ShoppingBag, Users } from 'lucide-react';
 import type { HolloAppState, MessagePreferences, PrivacySettings, PrivateChatInfo, PrivateChatMode } from '../../types/hollo';
 import type { ChatFilesMode } from '../../../electron/engine/chatFiles';
 import { assistantNameOf } from '../../utils/assistantName';
 import { type ChatFilesApi, onPhone, useFilesModeOf } from './InboxFiles';
-import { Avatar, SourceTag } from './InboxBits';
+import { Avatar, SectionLabel, SourceTag } from './InboxBits';
 
 /**
  * Inbox → Following: every chat in one list, with what Hollo follows it for and what happens to its
@@ -107,8 +107,10 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
   return (
     <div className="ib-follow">
       {filesOn && (
+        <section className="ib-section">
+        <SectionLabel icon={<ImageIcon size={15} />} label="Files from chats you don’t follow" />
         <div className="ib-default">
-          <p><b>Chats you don’t follow:</b> bring up only files that look important to you (forms, tickets, receipts). Never ads, stickers or memes.</p>
+          <p>Only files that look important to you come up from them: a form, a ticket, a receipt. Never ads, stickers or memes. Nothing is saved without you.</p>
           <label className="ib-pill-select">
             <select aria-label="Files from chats you don’t follow" value={cfg?.others || 'important'} disabled={phone} onChange={(e) => void files.run('cfg', 'setConfig', { others: e.target.value })}>
               <option value="important">Only important</option>
@@ -117,8 +119,11 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
             <ChevronDown size={14} aria-hidden="true" />
           </label>
         </div>
+        </section>
       )}
 
+      <section className="ib-section">
+      <SectionLabel icon={<Users size={15} />} label="Your chats" note={`${count('following')} followed`} />
       <div className="ib-filters">
         {filters.filter(([f]) => f === 'following' || f === 'all' || count(f) > 0).map(([f, label]) => (
           <button key={f} type="button" className="ib-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -137,6 +142,7 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
           {checking ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}<span className="ib-hide-sm">Check now</span>
         </button>
       </div>
+      </section>
       {error && <p className="ib-error" role="alert">{error}</p>}
 
       <div className="ib-table" data-files={filesOn ? '' : undefined}>

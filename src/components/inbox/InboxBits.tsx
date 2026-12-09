@@ -28,3 +28,52 @@ export const SectionLabel: React.FC<{ icon: React.ReactNode; label: string; note
     {action}
   </div>
 );
+
+/**
+ * Swipe left to remove (phone and touch screens): the row slides, a coloured strip says what will
+ * happen, and past a third of the width it goes. A mouse never starts it, so clicks stay clicks.
+ */
+export const Swipe: React.FC<{ label: string; onSwipe: () => void; disabled?: boolean; children: React.ReactNode }> = ({ label, onSwipe, disabled, children }) => {
+  const [dx, setDx] = React.useState(0);
+  const [gone, setGone] = React.useState(false);
+  const start = React.useRef<{ x: number; y: number; id: number; locked?: 'x' | 'y'; w: number } | null>(null);
+  const reset = () => { start.current = null; setDx(0); };
+  return (
+    <div className="ib-swipe" data-moving={dx ? '' : undefined} data-gone={gone ? '' : undefined}>
+      <div className="ib-swipe__under" aria-hidden="true" style={{ opacity: Math.min(1, -dx / 80) }}>{label}</div>
+      <div
+        className="ib-swipe__top"
+        style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        onPointerDown={(e) => {
+          if (disabled || e.pointerType === 'mouse') return;
+          start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth };
+        }}
+        onPointerMove={(e) => {
+          const s = start.current;
+          if (!s || s.id !== e.pointerId) return;
+          const mx = e.clientX - s.x;
+          const my = e.clientY - s.y;
+          if (!s.locked && (Math.abs(mx) > 8 || Math.abs(my) > 8)) {
+            s.locked = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+            if (s.locked === 'x') e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          if (s.locked === 'x') setDx(Math.min(0, mx));
+        }}
+        onPointerUp={() => {
+          const s = start.current;
+          if (s?.locked === 'x' && -dx > s.w / 3) {
+            setGone(true);
+            setDx(-s.w);
+            window.setTimeout(onSwipe, 180);
+            start.current = null;
+            return;
+          }
+          reset();
+        }}
+        onPointerCancel={reset}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};

@@ -13,7 +13,7 @@ import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
 import { chatFilesContextBlock, itemsForAsk, parseChatFilesAsk, pending as pendingChatFiles, readConfig, shouldScan, summaryText } from './engine/chatFiles';
-import { autoSavedSince, chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles } from './private/chatFilesRunner';
+import { autoSavedSince, chatFilesConfig, chatFilesFolder, chatFilesState, scanChatFiles, tidyChatFiles } from './private/chatFilesRunner';
 import { INBOX_PLUGIN_ID, INBOX_PRIVATE_CONNECTORS, inboxMayRead, inboxRefusalForPrompt, migrateChatFilesPlugin } from './engine/inboxAccess';
 import { allPlugins, installUserPlugin, loadUserPlugins, LOCAL_PLUGINS_DIR, onPluginDataChanged, onPluginInstalled, PLUGIN_DATA_DIR, reloadUserPlugins, runPluginRecords } from './connectors/localPlugins';
 import { pluginRecordsFile } from './engine/pluginRecordsStore';
@@ -1208,7 +1208,12 @@ function registerIpcHandlers(): void {
     broadcastState();
     return { ok, summary: ok ? 'Done' : 'That email is no longer in the list' };
   });
-  handleIpc('orion:setPrivateChatMode', (_e, chatId: unknown, mode: unknown) => setPrivateChatMode(chatId, mode));
+  handleIpc('orion:setPrivateChatMode', async (_e, chatId: unknown, mode: unknown) => {
+    const r = await setPrivateChatMode(chatId, mode);
+    // A chat you stop following stops bringing files that wait (unless it has its own Files setting)
+    if (r?.ok && tidyChatFiles()) broadcastState();
+    return r;
+  });
   handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
   handleIpc('orion:packagesRefresh', async () => {
     await refreshPackages();
@@ -1431,7 +1436,11 @@ function registerIpcHandlers(): void {
     const read = inboxMayRead(getStore().getState().capabilities, true);
     const view = () => ({ ...chatFilesState(), folder: chatFilesFolder().replace(os.homedir(), '~'), config: chatFilesConfig(), active: inboxOn && chatFilesConfig().on, inboxOn, readOff: read.ok ? undefined : `${read.reason} (${read.setting})`, whatsappHere: process.platform === 'darwin' });
     switch (op) {
-      case 'state': return view();
+      case 'state': {
+        // What waits from chats that no longer want files (or was left from before) goes away
+        if (tidyChatFiles()) broadcastState();
+        return view();
+      }
       case 'scan': {
         if (!active) return { ...view(), error: 'Files are off in Inbox.' };
         if (!read.ok) return { ...view(), error: `${read.reason} Change it in ${read.setting}.` };
@@ -1457,6 +1466,7 @@ function registerIpcHandlers(): void {
             d.chatFiles = { ...d.chatFiles, items: d.chatFiles.items.map((i) => (i.chatId === chatId && i.status === 'new' ? { ...i, status: 'skipped' as const, decidedAt: Date.now() } : i)) };
           }
         });
+        tidyChatFiles();
         broadcastState();
         return view();
       }
@@ -1510,6 +1520,7 @@ function registerIpcHandlers(): void {
           for (const k of allowed) if (k in patch) next[k] = patch[k];
           d.connectorConfigs.chat_files = { ...readConfig(next) };
         });
+        tidyChatFiles();
         broadcastState();
         return view();
       }
@@ -3567,6 +3578,8 @@ app.whenReady().then(async () => {
     if (m.pinnedTabs) d.appearance = { ...d.appearance, pinnedTabs: m.pinnedTabs as never };
     d.connectorConfigs.chat_files = m.chatFilesConfig as never;
   });
+  // Files left waiting from chats that no longer want them (the old Chat files looked at every chat)
+  tidyChatFiles();
   getStore().updateState((d) => {
     const moved = migrateHiddenNavigation(d.capabilities, d.appearance.hiddenNavigation);
     if (moved) {
