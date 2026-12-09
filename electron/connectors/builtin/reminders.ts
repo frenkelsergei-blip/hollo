@@ -1,7 +1,7 @@
 import { HolloConnector } from '../types';
 import { getStore } from '../../store';
 import { cancelReminder, createReminder } from '../../engine/reminderRunner';
-import { findReminder, listText, setText, upcomingReminders } from '../../engine/reminders';
+import { findReminder, listText, repeatText, setText, upcomingReminders } from '../../engine/reminders';
 
 /**
  * Reminders at a clock time: "remind me at 21:30", "half an hour before the game tomorrow at 22:00".
@@ -13,15 +13,15 @@ export const remindersConnector: HolloConnector = {
   name: 'Reminders',
   category: 'productivity',
   tier: 'core',
-  description: 'Reminders at a set time: a notification on this computer and the phone (and Telegram when connected), plus a message in the chat. Kept across restarts.',
+  description: 'Reminders at a set time, once or repeating: a notification on this computer and the phone (and Telegram when connected), plus a message in the chat. Kept across restarts.',
   configSchema: [],
   actions: [
     { name: 'list_reminders', permission: 'read', description: 'List upcoming reminders' },
     {
       name: 'remind_at',
       permission: 'write',
-      description: 'Remind the user at a date and time (local time). For "N minutes before <event at time>", give the event time in at and minutesBefore.',
-      paramsSchema: { text: 'string', at: 'string? (local "YYYY-MM-DD HH:mm")', minutesBefore: 'number?', inMinutes: 'number?' },
+      description: 'Remind the user at a date and time (local time), once or on a repeat (every day, chosen weekdays, every month or year, every N hours). For "N minutes before <event at time>", give the event time in at and minutesBefore.',
+      paramsSchema: { text: 'string', at: 'string? (local "YYYY-MM-DD HH:mm")', minutesBefore: 'number?', inMinutes: 'number?', repeat: 'string? (daily|weekdays|weekly|monthly|yearly|hourly|"every 3 hours")', days: 'string[]? (sun..sat, for weekly)', everyMinutes: 'number?', until: 'string? (YYYY-MM-DD)' },
     },
     { name: 'cancel_reminder', permission: 'write', description: 'Cancel an upcoming reminder', paramsSchema: { id: 'string (id or words of its text)' } },
   ],
@@ -29,8 +29,9 @@ export const remindersConnector: HolloConnector = {
     const up = upcomingReminders(getStore().getState().reminders).slice(0, 10);
     return [
       '- connector="reminders", action="remind_at", params={"text":"Arsenal vs Real Madrid","at":"2026-12-09 22:00","minutesBefore":30} — Remind the user at a clock time ("remind me at 21:30…", "remind me tomorrow…", "remind me half an hour before the game", "תזכיר לי…"). "at" is LOCAL time "YYYY-MM-DD HH:mm" (use the current date above for today/tomorrow); for "N minutes before X", give X\'s time in "at" and N in "minutesBefore" — do not compute it yourself. Use {"text":"...","inMinutes":90} for "in 90 minutes". It is a notification on the computer and phone and a message in this chat, and survives restarts. Use THIS for any reminder at a time — not mac_system.set_timer, and not Apple Reminders (create_reminder has no due time).',
-      '- connector="reminders", action="list_reminders" | "cancel_reminder", params={"id":"..."} — See or cancel reminders.',
-      up.length ? `The user's upcoming reminders: ${up.map((r) => `${r.id} "${r.text}" at ${new Date(r.at).toLocaleString('en-GB')}`).join('; ')}.` : '',
+      '- Repeating reminders use the same action with "repeat": {"text":"Put the bins out","at":"20:00","repeat":"weekly","days":["sun"]} for "every Sunday at 8pm"; "repeat":"daily" for "every morning at 7:30" (at "07:30"); "repeat":"weekdays" for work days (Sun–Thu in Hebrew, Mon–Fri in English); "repeat":"monthly" / "yearly" take the day from "at" ("every month on the 1st" → at "2027-01-01 09:00"); "repeat":"every 3 hours" (or "hourly") for intervals, which skip quiet hours; "until":"YYYY-MM-DD" to stop. "תזכיר לי כל יום ראשון…", "כל בוקר", "כל חודש" are repeating reminders — never a watch, routine or timer.',
+      '- connector="reminders", action="list_reminders" | "cancel_reminder", params={"id":"..."} — See or cancel reminders (cancelling a repeating one stops all of it).',
+      up.length ? `The user's upcoming reminders: ${up.map((r) => `${r.id} "${r.text}" at ${new Date(r.at).toLocaleString('en-GB')}${r.repeat ? ` (${repeatText(r.repeat, r.at, false)})` : ''}`).join('; ')}.` : '',
     ].filter(Boolean);
   },
   async healthCheck() {
@@ -43,18 +44,18 @@ export const remindersConnector: HolloConnector = {
       case 'list_reminders': {
         const all = reminders();
         const he = upcomingReminders(all).some((r) => r.lang === 'he');
-        return { ok: true, summary: listText(all, he), data: upcomingReminders(all).map(({ id, text, at, eventAt }) => ({ id, text, at: new Date(at).toLocaleString('en-GB'), eventAt })) };
+        return { ok: true, summary: listText(all, he), data: upcomingReminders(all).map(({ id, text, at, eventAt, repeat }) => ({ id, text, at: new Date(at).toLocaleString('en-GB'), eventAt, repeat: repeat ? repeatText(repeat, at, false) : undefined })) };
       }
       case 'remind_at': {
         const r = createReminder(params, String(params.conversationId ?? '').trim() || undefined);
         if ('error' in r) return { ok: false, summary: r.error };
-        return { ok: true, summary: setText(r), data: { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' } };
+        return { ok: true, summary: setText(r), data: { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' } };
       }
       case 'cancel_reminder': {
         const target = findReminder(reminders(), String(params.id ?? params.text ?? ''));
         const done = target ? cancelReminder(target.id) : null;
         if (!done) return { ok: false, summary: 'No upcoming reminder like that.' };
-        return { ok: true, summary: done.lang === 'he' ? `ביטלתי את התזכורת: ${done.text}` : `Cancelled the reminder: ${done.text}` };
+        return { ok: true, summary: done.lang === 'he' ? `ביטלתי את התזכורת${done.repeat ? ' החוזרת' : ''}: ${done.text}` : `Cancelled the ${done.repeat ? 'repeating ' : ''}reminder: ${done.text}` };
       }
       default:
         return { ok: false, summary: `Unknown reminders action: ${action}` };

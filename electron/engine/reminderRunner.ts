@@ -1,6 +1,6 @@
 import type { ChatMessage, HolloAppState, Reminder } from '../types';
 import { getStore } from '../store';
-import { dueReminders, dueText, newReminder, pruneReminders, readReminderParams } from './reminders';
+import { dueReminders, dueText, newReminder, nextAt, pruneReminders, readReminderParams } from './reminders';
 
 /**
  * Keeps reminders and delivers them: a message in the chat it was set in (with a card), and through
@@ -58,10 +58,21 @@ export function deliverDue(now = Date.now()): Reminder[] {
     for (const item of due) {
       const r = (d.reminders || []).find((x) => x.id === item.id);
       if (!r || r.status !== 'scheduled') continue;
-      r.status = 'done';
-      r.firedAt = now;
       const text = dueText(r, now);
       delivered.push({ r: { ...r }, text });
+      const firedFor = { at: r.at, eventAt: r.eventAt };
+      r.firedAt = now;
+      if (r.repeat) {
+        // Comes back: once for all the times missed while the app was closed, then the next one
+        const next = nextAt(r.repeat, r.at, now, r.repeat.every === 'minutes' ? { from: d.privacy?.quietFrom, to: d.privacy?.quietTo } : undefined);
+        if (next === null) r.status = 'done';
+        else {
+          if (r.eventAt !== undefined) r.eventAt = next + (r.eventAt - r.at);
+          r.at = next;
+        }
+      } else {
+        r.status = 'done';
+      }
       const conv = targetConversation(d, r);
       if (!conv) continue;
       const msg: ChatMessage = {
@@ -70,7 +81,7 @@ export function deliverDue(now = Date.now()): Reminder[] {
         timestamp: now,
         // The card shows what and when; the message says it's time (and why it's late, if it is)
         content: [r.lang === 'he' ? 'הגיע הזמן ⏰' : 'It’s time ⏰', ...text.split('\n').slice(1)].join('\n'),
-        reminder: { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'due' },
+        reminder: { id: r.id, text: r.text, at: firedFor.at, eventAt: firedFor.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'due' },
       };
       conv.messages.push(msg);
       conv.updatedAt = now;

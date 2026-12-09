@@ -23,7 +23,7 @@ import { AutomationRule, AutomationSettings, HolloAppState } from '../../types/h
 import { Page, PageHeader, Button, Field, TextInput, TextArea } from '../ui';
 import { automationTimeText, MIN_LLM_INTERVAL_MINUTES, minIntervalMinutes, missedSlot, nextRun, validAutomationSchedule } from '../../../electron/engine/automationSchedule';
 import { assistantNameOf } from '../../utils/assistantName';
-import { upcomingReminders, whenText } from '../../../electron/engine/reminders';
+import { repeatText, upcomingReminders, whenText } from '../../../electron/engine/reminders';
 
 interface AutomationsViewProps {
   state: HolloAppState;
@@ -356,7 +356,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                     <span className="auto-row__copy">
                       <strong dir="auto">{r.text}</strong>
                       <span>
-                        {whenText(r.at, false)}
+                        {r.repeat ? `${repeatText(r.repeat, r.at, false)} · next ${whenText(r.at, false)}` : whenText(r.at, false)}
                         {r.eventAt && <> · {Math.round((r.eventAt - r.at) / 60000)} min before {whenText(r.eventAt, false).replace(/^.* at /, '')}</>}
                       </span>
                     </span>
