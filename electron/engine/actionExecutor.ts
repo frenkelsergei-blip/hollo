@@ -8,6 +8,7 @@ import { mcpBridge } from '../connectors/builtin/mcpBridge';
 import { checkParams, paramsPreview } from './toolParams';
 import { classifyRecipient, recipientNote } from './recipients';
 import { readReminderParams, repeatText, whenText } from './reminders';
+import { describeEventAction } from './calendarWrite';
 import { getStore } from '../store';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, permissionNeedsConfirmation, resolvePermission } from './permissions';
@@ -85,7 +86,11 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
       '- connector="mac_system", action="list_reminders", params={"list":"optional"} — Read open Apple Reminders.',
       '- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.',
       '- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in Apple Contacts (phones, emails, birthday).',
-      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).'
+      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).',
+      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows). Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event. Use it for "תקבע לי פגישה", "תכניס ליומן", "add to my calendar".',
+      '- connector="mac_system", action="move_event", params={"event":"words of its title","on":"YYYY-MM-DD (its current day, optional)","newStart":"YYYY-MM-DD HH:mm or HH:mm"} — Move an event ("תזיז את הפגישה עם דני ל-15:00"). The length stays unless newEnd or durationMinutes is given.',
+      '- connector="mac_system", action="cancel_event", params={"event":"words of its title","on":"YYYY-MM-DD optional"} — Delete an event ("תבטל את הפגישה מחר"). Repeating events are not changed here: say to change them in the calendar app.',
+      '- Calendar rule: an event at a time goes in the calendar (add_event); "remind me" at a time is reminders.remind_at. If the user says both, do both. Never move or delete an event the user did not name.'
     );
   }
 
@@ -342,6 +347,10 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       if (req.repeat) return { label: he ? `תזכורת ${repeatText(req.repeat, req.at, true)}` : `Remind you ${repeatText(req.repeat, req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
     }
+    case 'mac_system.add_event':
+    case 'mac_system.move_event':
+    case 'mac_system.cancel_event':
+      return describeEventAction(act.action, p, new Date());
     case 'helpers.create_helper':
       return { label: p.name ? `Make a helper: ${str(p.name)}` : 'Make a helper', preview: [str(p.job), 'It keeps checking in the background and reports to you.'].join('\n') };
     case 'helpers.give_code_task':
