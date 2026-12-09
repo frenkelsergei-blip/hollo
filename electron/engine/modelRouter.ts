@@ -1,3 +1,4 @@
+import { BEST_LOCAL, bestLocalChatModel } from './localPick';
 import { limits as deadlineLimits, withDeadline } from './deadline';
 import {
   ModelConfig,
@@ -115,7 +116,8 @@ function ollamaModelNames(state: HolloAppState, health: HealthMap, requiresLocal
 
 function discoveredOrProviderModel(model: ModelConfig, health?: HealthMap): boolean {
   const names = health?.[model.provider]?.discoveredModels;
-  if (!isLocalProvider(model.provider) || !names?.length || model.modelName === 'local-model') return true;
+  if (model.modelName === BEST_LOCAL) return !names || bestLocalChatModel(names) !== null;
+  if (!isLocalProvider(model.provider) || !names?.length) return true;
   return names.includes(model.modelName) ||
     (model.provider === 'ollama' && names.some((name) => name.split(':')[0] === model.modelName.split(':')[0]));
 }

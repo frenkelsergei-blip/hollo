@@ -1229,3 +1229,12 @@ test('plugins: "suggest in chat" is on by default, off when you say so, and neve
   assert.equal(st.suggestOn, false);
   assert.ok(st.suggests);
 });
+
+test('"best local model" routes are skipped when the runner has no chat model', () => {
+  const best = { id: 'ollama:local', modelName: 'local-model', provider: 'ollama', tier: 'local', enabled: true };
+  const s = state('auto', [best, haiku]);
+  s.routingRules = [{ category: 'quick_chat', primaryModelId: best.id, fallbackModelIds: [haiku.id], allowCloud: true }];
+  const health = (names) => ({ ollama: { provider: 'ollama', status: 'online', discoveredModels: names }, claude: { provider: 'claude', status: 'online' } });
+  assert.equal(planRoute('hi there', s, health(['gemma3:12b'])).selectedModel?.id, best.id);
+  assert.equal(planRoute('hi there', s, health(['nomic-embed-text:latest'])).selectedModel?.id, haiku.id);
+});
