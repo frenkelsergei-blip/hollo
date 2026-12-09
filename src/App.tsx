@@ -67,6 +67,8 @@ import { CompanionPanel, panelTabs, pinnedScreens, PIN_LIMIT, PLUGIN_ICONS, type
 import { PluginsView, RunsOnItsOwnTabs, SpacesView } from './components/views/PluginsView';
 import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
+import { useWeatherScene, WeatherSky } from './components/companion/weather/WeatherFx';
+import { skyVars } from './components/companion/weather/scene';
 
 const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -212,6 +214,8 @@ export const App: React.FC = () => {
     setPanelSizeState(size);
     try { localStorage.setItem('hollo.panelSize', size === 'full' ? 'half' : size); } catch { /* private mode */ }
   }, []);
+  // The weather around the companion (Settings → Appearance → Weather): rain, snow and storms bring their own sky
+  const weatherScene = useWeatherScene(state);
   const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 760px)');
@@ -1000,8 +1004,11 @@ export const App: React.FC = () => {
       <AssistantNameContext.Provider value={assistantName}>
         <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined}
           data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined} data-night={nightMode ? 'true' : undefined}
-          style={paletteStyle(state.appearance.canvas, nightMode)}>
+          data-wx={weatherScene.sky || undefined}
+          style={{ ...paletteStyle(state.appearance.canvas, nightMode), ...(weatherScene.sky ? skyVars(weatherScene.sky, nightMode) : {}) } as React.CSSProperties}>
+          <WeatherSky sky={weatherScene.sky} night={nightMode} />
           <CompanionChat
+            weather={weatherScene}
             state={state}
             sheetNames={panelTabs(hiddenNavigation, pinned).slice(0, 3).map((t) => t.label).join(' · ')}
             name={assistantName}
