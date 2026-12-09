@@ -246,8 +246,10 @@ async function runScreen(plugin, page, call) {
     }
     if (d.hollo === 'cap') {
       const op = d.request && d.request.op;
-      const need = op === 'notify' ? 'notify' : 'remind';
+      const need = op === 'notify' ? 'notify' : String(op || '').startsWith('calendar.') ? 'calendar' : 'remind';
       if (!(plugin.capabilities || []).includes(need)) return { ok: false, error: `Not allowed: add "${need}" to "capabilities"` };
+      if (op === 'calendar.list') return { ok: true, data: [] };
+      if (op === 'calendar.set') return { ok: true, data: { calendar: String(d.request.name || ''), added: (d.request.events || []).length, changed: 0, removed: 0 } };
       return { ok: true, data: op === 'reminders' ? [] : { id: 'check' } };
     }
     return { ok: false, error: 'Unknown request' };

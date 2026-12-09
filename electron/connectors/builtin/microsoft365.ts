@@ -125,6 +125,12 @@ async function findEvent(params: Record<string, unknown>) {
   return { event: picked.event } as const;
 }
 
+/** Events between two moments, for the Hollo Calendar screen (null when not signed in) */
+export async function m365EventsBetween(from: number, to: number): Promise<Array<{ id: string; title: string; start: string; end: string; allDay: boolean; location?: string }> | null> {
+  if (!String(cfg().refreshToken || '').trim() || !String(cfg().clientId || '').trim()) return null;
+  return parseEvents(await graph('GET', calendarViewPath(from, to))).map((e) => ({ id: e.id, title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), allDay: e.allDay, ...(e.location ? { location: e.location } : {}) }));
+}
+
 async function run(action: string, params: Record<string, unknown>): Promise<ConnectorActionResult> {
   switch (action) {
     case 'sign_in':
@@ -214,7 +220,7 @@ export const microsoft365Connector: HolloConnector = {
     const signedIn = Boolean(String(cfg().refreshToken || '').trim());
     if (!signedIn) return ['- connector="microsoft365", action="sign_in", params={} — Connect the user\'s Microsoft 365 account when they ask ("connect my Outlook / Microsoft calendar"). Give them the code it returns.'];
     return [
-      '- Microsoft 365 is connected: for the calendar, tasks and mail use connector="microsoft365" (it is the user\'s main calendar), with the same params as the computer calendar: calendar_events {"day":"today"}, add_event {"title","start":"YYYY-MM-DD HH:mm","durationMinutes"}, move_event {"event","on","newStart"}, cancel_event {"event","on"}, list_tasks, add_task {"title","due"}, complete_task {"title"}, read_mail {"count","unreadOnly"} (private: answered by a local model only).',
+      '- Microsoft 365 is connected: for tasks and mail use connector="microsoft365"; new events go through calendar.add_event (Hollo copies them here when chosen), and the Microsoft 365 actions are for its own events, with the same params as the computer calendar: calendar_events {"day":"today"}, add_event {"title","start":"YYYY-MM-DD HH:mm","durationMinutes"}, move_event {"event","on","newStart"}, cancel_event {"event","on"}, list_tasks, add_task {"title","due"}, complete_task {"title"}, read_mail {"count","unreadOnly"} (private: answered by a local model only).',
     ];
   },
   async healthCheck(config) {

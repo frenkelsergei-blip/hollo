@@ -1154,6 +1154,8 @@ export interface HolloAppState {
   /** Background watches you set in chat ("tell me when…") */
   watches?: Watch[];
   /** Reminders at a clock time ("remind me at 21:30…") */
+  /** The Hollo calendar (engine/calendar.ts): your own calendars and events, which accounts and apps are shown, holidays you follow */
+  calendar?: import('./engine/calendar').CalendarState;
   reminders?: Reminder[];
   /** What Hollo did that changed something, last 30 days (engine/actionLog.ts) */
   actionLog?: ActionLogEntry[];

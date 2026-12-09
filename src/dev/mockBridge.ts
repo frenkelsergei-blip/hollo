@@ -16,6 +16,7 @@ import type { AutomationRule, AutomationSettings, ChatThread, HolloAppState } fr
  */
 import publicMock from './mockData.json';
 import { sampleUsageEvents } from './sampleUsage';
+import { sampleCalendar, sampleCalendarBridge } from './sampleCalendar';
 import { buildUsageReport, usageCsv } from '../../electron/engine/usageStats';
 
 // This build's own sample data, when a personal folder is here
@@ -67,6 +68,7 @@ const mockWake = { chunks: 0, listeners: new Set<(ev: { phrase: string }) => voi
 export function installMockBridge(): void {
   if ((window as unknown as { hollo?: unknown }).hollo) return;
   let state = structuredClone(mock.state) as Record<string, any>;
+  state.calendar ??= sampleCalendar();
   state.modelRoutingMode ??= 'auto';
   state.remote = state.remote || { enabled: true, port: 4321, openAtLogin: true };
   const mockRemote = () => ({
@@ -624,6 +626,7 @@ export function installMockBridge(): void {
       }
       return { summary: state.eveningSummary };
     },
+    ...sampleCalendarBridge(() => state.calendar, (c) => { state = { ...state, calendar: c }; emit(); }),
     updateSuggestions: async (next: { prefs?: HolloAppState['suggestionPrefs']; stats?: HolloAppState['suggestionStats']; doneIds?: string[] }) => {
       state = { ...state,
         suggestionPrefs: next.prefs ?? state.suggestionPrefs,

@@ -2,6 +2,8 @@ import { extensionCalendarEvents, extensionPlugins } from '../extensions';
 import { BUILTIN_PLUGINS, pluginSuggests } from '../../electron/engine/plugins';
 import type { InboxItem, HolloAppState } from '../types/hollo';
 import { importanceScore } from '../../electron/engine/suggestions';
+import { cleanCalendarState, HOLIDAYS, holloEntries } from '../../electron/engine/calendar';
+import { dayOfHoliday, holidaysBetween } from '../../electron/engine/holidays';
 import { pendingInbox } from '../components/PrivateInboxCard';
 
 /**
@@ -39,6 +41,8 @@ export interface Nudge {
   /** A suggestion a plugin sent (state.pluginSuggestionInbox): its id, to clear it once done */
   pluginSuggestionId?: string;
   rtl?: boolean;
+  /** A holiday's own icon instead of the kind's */
+  holiday?: { icon: string; hue: string };
 }
 
 export interface SportsNext { team: string; title: string; when: string; league?: string }
@@ -203,8 +207,44 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
     });
   }
 
+  // Holidays you follow (Calendar → Holidays): a note the day before (from midday) and on the day
+  const cal = cleanCalendarState(state.calendar, he ? 'he' : (typeof navigator !== 'undefined' ? navigator.language : 'en'));
+  if (cal.calendars.find((c) => c.id === HOLIDAYS)?.shown !== false) {
+    const dayIso = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const tomorrow = dayIso(now + 86_400_000);
+    for (const h of holidaysBetween(ymd, tomorrow, cal.holidays)) {
+      const name = he ? h.name.he : h.name.en;
+      const n = dayOfHoliday(h, ymd);
+      const about = { label: he ? 'ספר לי עליו' : 'Tell me about it', kind: 'ask' as const, primary: true, prompt: he ? `ספר לי בקצרה על ${h.name.he}: מה חוגגים ואיך.` : `Tell me briefly about ${h.name.en}: what it marks and how people celebrate.` };
+      if (n === 0 && h.date === tomorrow && cal.holidayNotes?.dayBefore !== false && today.getHours() >= 12) {
+        out.push({
+          key: `holiday:${h.id}:${h.date}:before`, kind: 'hollo:holidays', source: name, eyebrow: he ? 'חג' : 'Holiday', icon: 'calendar', holiday: { icon: h.icon, hue: h.hue }, weight: 50, rtl: he,
+          text: he ? (h.eve ? `${name} מתחיל הערב.` : `מחר ${name}.`) : (h.eve ? `${name} begins this evening.` : `Tomorrow is ${name}.`),
+          card: { title: name, sub: [h.days > 1 ? (he ? `${h.days} ימים` : `${h.days} days`) : '', h.expected ? (he ? 'תאריך משוער' : 'expected date') : ''].filter(Boolean).join(' · ') || undefined },
+          chip: name, chipSub: h.eve ? (he ? 'מתחיל הערב' : 'begins this evening') : (he ? 'מחר' : 'tomorrow'),
+          actions: [about, { label: he ? 'תודה' : 'Thanks', kind: 'dismiss' }],
+        });
+      } else if (n > 0 && cal.holidayNotes?.onDay !== false && (n === 1 || h.id === 'hanukkah')) {
+        const candle = h.id === 'hanukkah' && n < 8 ? (he ? ` הערב מדליקים ${n + 1} נרות.` : ` ${n + 1} candles tonight.`) : '';
+        out.push({
+          key: `holiday:${h.id}:${h.date}:day${n}`, kind: 'hollo:holidays', source: name, eyebrow: he ? 'חג' : 'Holiday', icon: 'calendar', holiday: { icon: h.icon, hue: h.hue }, weight: 55, rtl: he,
+          text: (h.days > 1 ? (he ? `${name}, יום ${n} מתוך ${h.days}.` : `${name}, day ${n} of ${h.days}.`) : (he ? `היום ${name}. חג שמח!` : `Today is ${name}. Happy ${h.name.en}!`)) + candle,
+          card: { title: name, sub: h.expected ? (he ? 'תאריך משוער' : 'expected date') : undefined },
+          chip: name, chipSub: he ? 'היום' : 'today',
+          actions: [about, { label: he ? 'תודה' : 'Thanks', kind: 'dismiss' }],
+        });
+      }
+    }
+  }
+
+  // Your own events (the Hollo calendar) next to the apps' ones
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const holloToday = holloEntries(cal, dayStart, dayStart + 86_400_000)
+    .filter((e) => e.date === ymd && e.time)
+    .map((e) => ({ id: e.id, title: e.title, date: e.date, time: e.time, location: e.location, plugin: undefined as string | undefined }));
+
   // What's next on the calendar, within the next three hours
-  for (const e of extensionCalendarEvents(state)) {
+  for (const e of [...holloToday, ...extensionCalendarEvents(state)]) {
     if (!e.time || (e.date && e.date !== ymd) || !suggestsFrom(state, e.plugin)) continue;
     const [h, m] = e.time.split(':').map(Number);
     if (Number.isNaN(h)) continue;

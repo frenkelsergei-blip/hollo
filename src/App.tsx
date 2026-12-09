@@ -54,6 +54,7 @@ import { HelpView } from './components/views/HelpView';
 import { AutomationsView } from './components/views/AutomationsView';
 import { HelpersView } from './components/views/HelpersView';
 import { UsageView } from './components/views/UsageView';
+import { CalendarView } from './components/views/CalendarView';
 import { ComputerView } from './components/views/ComputerView';
 import { BrainHub } from './components/views/BrainHub';
 import { KnowledgeView } from './components/views/KnowledgeView';
@@ -968,6 +969,7 @@ export const App: React.FC = () => {
             <AppsView state={state} phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} screens={visibleScreens} pinned={pinned.map((x) => x.view)} needsCount={needsCount} onOpen={navigate}
               onPin={(next) => void window.hollo?.updateAppearance({ pinnedTabs: next })} />
           )}
+          {activeView === 'calendar' && <CalendarView state={state} phone={isPhone} />}
           {activeView === 'usage' && <UsageView />}
           {activeView === 'computer' && <ComputerView />}
           {activeView === 'help' && (

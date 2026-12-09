@@ -129,7 +129,7 @@ import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
 import { createWatch, startWatches, stopWatches } from './engine/watchRunner';
 import { cancelReminder, createReminder, startReminders, stopReminders } from './engine/reminderRunner';
-import { runCapability } from './engine/pluginCapabilities';
+import { calendarRequest, runCapability } from './engine/pluginCapabilities';
 import { netFetcher, pluginImage } from './engine/pluginImages';
 import { logBetween } from './engine/actionLog';
 import { setMemoryHooks } from './connectors/builtin/memory';
@@ -160,6 +160,7 @@ import { connectAzureSpeechViaCli, synthesizeSpeech, synthMacVoice, testTtsProvi
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
+import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
 import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
@@ -358,6 +359,7 @@ function changeModelRoutingMode(mode: ModelRoutingMode, publish = true): ModelRo
   return mode;
 }
 setSkillsBroadcaster(() => broadcastState());
+setCalendarBroadcaster(() => broadcastState());
 // Profile edits (from Settings or chat) show up in the brain's About me page right away
 setProfileChangeHook(() => scheduleMarkdownSync());
 
@@ -785,6 +787,12 @@ function registerIpcHandlers(): void {
   handleIpc('orion:pluginCapability', (_e, id: string, request: unknown) => {
     const p = loadUserPlugins().plugins.find((x) => x.id === id);
     if (!p || !p.screen || !pluginStatuses(getStore().getState(), [p])[0]?.active) return { ok: false, error: 'This plugin is off.' };
+    // Its own calendars in the Hollo calendar
+    const cal = calendarRequest(p, request);
+    if (cal && 'error' in cal) return { ok: false, error: cal.error };
+    if (cal?.op === 'list') return { ok: true, data: appCalendarList(p.id) };
+    if (cal?.op === 'remove') return removeAppCalendar(p.id, cal.name);
+    if (cal?.op === 'set') return setAppCalendar(p.id, cal.name, cal.events, cal.color);
     return runCapability(p, request, {
       now: Date.now(),
       notify: (title, body) => deliver({ kind: 'plugin', title, body, from: p.name, telegram: null, open: pluginScreenView(p.id) }),
@@ -932,6 +940,8 @@ function registerIpcHandlers(): void {
     await shell.trashItem(target);
     // Its reminders stop with it
     for (const r of (getStore().getState().reminders || []).filter((x) => x.pluginId === id && x.status === 'scheduled')) cancelReminder(r.id);
+    // and so do its calendars (and their copies in your accounts)
+    await removeAppCalendar(id).catch(() => undefined);
     if (deleteData) {
       const stored = pluginStorageFile(PLUGIN_DATA_DIR, id);
       if (stored) fs.rmSync(stored, { force: true });
@@ -1123,6 +1133,20 @@ function registerIpcHandlers(): void {
     broadcastState();
     return getStore().getState().capabilities || {};
   });
+
+  // The Hollo calendar (calendarHub.ts): what is shown in a window of days, your own events, its settings
+  const dayIso = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  handleIpc('orion:calendarView', async (_e, from: unknown, to: unknown, refresh?: unknown) => {
+    const f = dayIso(from), t = dayIso(to);
+    if (!f || !t || t < f) throw new Error('A window of days is needed.');
+    // At most about four months at once
+    if (new Date(`${t}T00:00:00`).getTime() - new Date(`${f}T00:00:00`).getTime() > 125 * 86_400_000) throw new Error('That window is too long.');
+    return calendarView(f, t, refresh === true);
+  });
+  handleIpc('orion:calendarAdd', (_e, input: unknown) => addEvent((input || {}) as Parameters<typeof addEvent>[0]));
+  handleIpc('orion:calendarUpdate', (_e, id: unknown, patch: unknown) => updateEvent(String(id || ''), (patch || {}) as Parameters<typeof updateEvent>[1]));
+  handleIpc('orion:calendarDelete', (_e, id: unknown) => deleteEvent(String(id || '')));
+  handleIpc('orion:calendarSettings', (_e, patch: unknown) => updateCalendarSettings((patch || {}) as Parameters<typeof updateCalendarSettings>[0]));
 
   // Settings → Suggestions and the "…" menu on a suggestion (engine/suggestions.ts). The phone may use it too.
   handleIpc('orion:updateSuggestions', (_e, next: { prefs?: unknown; stats?: unknown; doneIds?: unknown }) => {
