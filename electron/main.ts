@@ -293,7 +293,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
