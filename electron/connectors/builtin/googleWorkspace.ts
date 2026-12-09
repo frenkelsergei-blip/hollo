@@ -1,3 +1,4 @@
+import { parseClock } from '../../engine/reminders';
 import { HolloConnector } from '../types';
 
 interface CalendarEvent {
@@ -82,14 +83,14 @@ export const googleWorkspaceConnector: HolloConnector = {
   actions: [
     { name: 'upcoming_events', permission: 'read', description: 'List upcoming Google Calendar events for the next 7 days', paramsSchema: { days: 'number?' } },
     { name: 'search_gmail', permission: 'read', description: 'Search Gmail messages (e.g. flight confirmations, receipts, threads)', paramsSchema: { query: 'string' } },
-    { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth)', paramsSchema: { title: 'string', start: 'ISO datetime', end: 'ISO datetime?', location: 'string?' } },
+    { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth)', paramsSchema: { title: 'string', start: 'string (local "YYYY-MM-DD HH:mm")', end: 'string?', durationMinutes: 'number?', location: 'string?' } },
   ],
   promptInstructions: (config) => {
     const lines = ['- connector="google_workspace", action="upcoming_events", params={"days":7} — Check upcoming Google Calendar events.'];
     if (config.refreshToken) {
       lines.push(
         '- connector="google_workspace", action="search_gmail", params={"query":"flight OR confirmation"} — Search the user’s Gmail.',
-        '- connector="google_workspace", action="create_event", params={"title":"...","start":"YYYY-MM-DDTHH:MM:00Z"} — Create a Google Calendar event.'
+        '- connector="google_workspace", action="create_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60} — Create a Google Calendar event ("start" is the user\'s LOCAL time; no Z, no UTC).'
       );
     }
     return lines;
@@ -179,23 +180,28 @@ export const googleWorkspaceConnector: HolloConnector = {
 
       if (action === 'create_event') {
         const title = String(params.title || '').trim();
-        const start = String(params.start || '').trim();
-        if (!title || !start) return { ok: false, summary: 'title and start ISO datetime are required.' };
+        // Local time ("2026-12-10 14:00") is read as this computer's time; a time with a zone is kept
+        const startMs = parseClock(params.start, new Date());
+        if (!title || startMs === null) return { ok: false, summary: 'A title and a start time ("YYYY-MM-DD HH:mm", local) are needed.' };
+        const minutes = Number(params.durationMinutes) > 0 ? Number(params.durationMinutes) : 60;
+        const endMs = params.end ? parseClock(params.end, new Date(startMs)) : startMs + minutes * 60_000;
+        if (endMs === null || endMs <= startMs) return { ok: false, summary: 'The end time must be after the start.' };
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
         const token = await getGoogleAccessToken(config);
-        const end = String(params.end || new Date(new Date(start).getTime() + 3600_000).toISOString());
+        const start = new Date(startMs).toISOString();
         const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             summary: title,
             location: params.location ? String(params.location) : undefined,
-            start: { dateTime: start },
-            end: { dateTime: end },
+            start: { dateTime: start, timeZone },
+            end: { dateTime: new Date(endMs).toISOString(), timeZone },
           }),
           signal: AbortSignal.timeout(7000),
         });
         if (!res.ok) throw new Error(`Create event HTTP ${res.status}`);
-        return { ok: true, summary: `Created Google Calendar event “${title}” at ${start}` };
+        return { ok: true, summary: `Created Google Calendar event “${title}” on ${new Date(startMs).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` };
       }
 
       return { ok: false, summary: `Unknown Google Workspace action: ${action}` };
