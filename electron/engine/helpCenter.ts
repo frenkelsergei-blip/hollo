@@ -243,6 +243,15 @@ export const HELP_FEATURES: HelpFeature[] = [
     guide: '4. Talking to Hollo',
   },
   {
+    id: 'files',
+    title: 'Find your files',
+    summary: 'Ask for a document, PDF, sheet or screenshot by its name or by words inside it. Hollo finds it on this computer, reads it with a local model, opens it or shows where it is.',
+    tryIt: ['Find my rental contract', 'Screenshots from today', 'What does the insurance PDF say about the deductible?'],
+    howTo: 'Just ask in chat. On a Mac it uses Spotlight, on Windows Windows Search (keep indexing on for your folders in Settings → Search → Searching Windows).',
+    keywords: ['file', 'files', 'document', 'pdf', 'find', 'search', 'screenshot', 'contract', 'invoice', 'spotlight', 'קובץ', 'קבצים', 'מסמך', 'חיפוש', 'למצוא', 'איפה שמרתי', 'חוזה', 'קבלה'],
+    guide: '4. Talking to Hollo',
+  },
+  {
     id: 'needs',
     title: 'Never miss a reply',
     summary: 'Needs you shows who is waiting for your answer on WhatsApp or Telegram and what came up in the groups you follow, read on this computer by local models only.',

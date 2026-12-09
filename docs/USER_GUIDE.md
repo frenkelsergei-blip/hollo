@@ -167,6 +167,12 @@ Type or talk. Some things it can do in chat:
   answered the same way, local first. The answer says where it was read ("Picture read on this
   computer" or "sent to the cloud") and by which model, and you can ask follow-up questions about
   the same picture or file. On the phone, the paperclip offers the camera and the photo library.
+- **Your files**: "find the rental contract", "the PDF from the bank last month", "my screenshots
+  from today", "איפה שמרתי את הקבלה של הביטוח?". Hollo searches your home folder by file name and
+  by the words inside documents (Spotlight on a Mac, Windows Search on Windows), newest first, and
+  shows the name, folder and date of each. Then "read it" (PDF, Word, Excel/CSV, text: read on this
+  computer and answered by a local model only), "open it", or "show it in Finder / File Explorer".
+  Hidden folders, app data and code dependencies are never searched or read.
 
 **Suggestions** appear as chips above the input: what came up in your chats, events to add to the
 calendar, replies you owe. Each chip says what, when and where it came from; tap it to see the full
