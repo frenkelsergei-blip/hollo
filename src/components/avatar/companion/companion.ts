@@ -1190,8 +1190,8 @@ export class Companion {
     const sx = W / (Math.PI * 2 * rc), sy = Hc / len;
     const box = printBox(item.print);
     const panelW = ((Math.PI * 2 * rc) / 6) * 0.95;
-    const k = box ? Math.min(1.3, (hc * 0.62) / Math.max(0.01, box.top - box.bottom), panelW / Math.max(0.01, box.right - box.left)) : 1;
-    const cy = Hc * 0.62 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
+    const k = box ? Math.min(1.4, (hc * 0.82) / Math.max(0.01, box.top - box.bottom), (panelW * 1.3) / Math.max(0.01, box.right - box.left)) : 1;
+    const cy = Hc * 0.6 + (box ? (k * (box.top + box.bottom) * sy) / 2 : 0);
     const tex = this.capCloth(item, color, W, Hc, cy, { sx: sx * k, sy: sy * k });
     const crown = new THREE.Mesh(crownGeo, this.capMaterial(tex, color));
     const button = new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), this.capMaterial(null, color));

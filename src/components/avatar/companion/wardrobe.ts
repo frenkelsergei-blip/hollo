@@ -234,7 +234,19 @@ export function paintPrint(
           const d = v.startsWith('path:') ? v.slice(5) : MARK_PATHS[v.slice(5)];
           if (d) {
             try {
-              ctx.fill(new Path2D(d), 'nonzero');
+              const shape = new Path2D(d);
+              if (l.outline) {
+                // a gap round the shape in another colour (usually the cloth's): lets one letter
+                // cross over another, as in an interlocked monogram
+                ctx.save();
+                ctx.shadowColor = 'transparent';
+                ctx.strokeStyle = l.outline;
+                ctx.lineWidth = 2.2;
+                ctx.lineJoin = 'miter';
+                ctx.stroke(shape);
+                ctx.restore();
+              }
+              ctx.fill(shape, 'nonzero');
             } catch {
               /* a path the browser can't read draws nothing */
             }
