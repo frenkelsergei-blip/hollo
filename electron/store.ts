@@ -41,6 +41,20 @@ export const DEFAULT_MODELS: ModelConfig[] = [
     strengths: ['coding', 'quick_chat', 'automation'],
   },
   {
+    // Picked over Gemma 4 12B as the local default in a Dec 2026 test of 29 everyday he/en requests:
+    // right tool 19/29 (Gemma 14/29), about 2 s a request with no stalls (Gemma stalled past 90 s on
+    // 1 in 4), cleaner Hebrew. Needs ~12 GB: on a Mac that cannot load it, Gemma answers instead.
+    id: 'lmstudio:gpt-oss-20b',
+    provider: 'lmstudio',
+    modelName: 'openai/gpt-oss-20b',
+    displayName: 'gpt-oss 20B (LM Studio)',
+    tier: 'local',
+    enabled: true,
+    contextWindow: 32768,
+    costPer1kTokens: 0,
+    strengths: ['quick_chat', 'home_family', 'messaging', 'automation', 'research'],
+  },
+  {
     id: 'lmstudio:gemma-4-12b',
     provider: 'lmstudio',
     modelName: 'google/gemma-4-12b',
@@ -152,8 +166,8 @@ export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
   {
     category: 'quick_chat',
     label: 'Quick Chat & Voice',
-    primaryModelId: 'lmstudio:gemma-4-12b',
-    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
+    primaryModelId: 'lmstudio:gpt-oss-20b',
+    fallbackModelIds: ['lmstudio:gemma-4-12b', 'claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
     allowCloud: true,
   },
   {
@@ -180,8 +194,8 @@ export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
   {
     category: 'home_family',
     label: 'Calendar, Home & Family',
-    primaryModelId: 'lmstudio:gemma-4-12b',
-    fallbackModelIds: ['claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
+    primaryModelId: 'lmstudio:gpt-oss-20b',
+    fallbackModelIds: ['lmstudio:gemma-4-12b', 'claude:haiku', 'openrouter:free', 'gemini:flash', 'lmstudio:local', 'claude:sonnet'],
     allowCloud: true,
   },
   {
@@ -261,7 +275,7 @@ const INITIAL_CONVERSATION: Conversation = {
 
 const INITIAL_MISSIONS: Mission[] = [];
 
-export const STATE_SCHEMA_VERSION = 18;
+export const STATE_SCHEMA_VERSION = 19;
 
 export const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -550,6 +564,19 @@ function migrateState(state: HolloAppState): HolloAppState {
     // v18: installs from before the rename kept "Orion"; the assistant is called Hollo now.
     // A name the user chose themselves (anything but the old default) stays.
     state.assistantName = 'Hollo';
+  }
+  if (version < 19) {
+    // v19: gpt-oss 20B becomes the local model for chat, voice and home (see DEFAULT_MODELS). Only
+    // routes still on the old default move; Gemma stays right behind it for Macs that can't load it.
+    if (!state.models.some((m) => m.id === 'lmstudio:gpt-oss-20b')) {
+      const oss = DEFAULT_MODELS.find((m) => m.id === 'lmstudio:gpt-oss-20b');
+      if (oss) state.models = [...state.models, { ...oss }];
+    }
+    state.routingRules = state.routingRules.map((r) =>
+      (r.category === 'quick_chat' || r.category === 'home_family') && r.primaryModelId === 'lmstudio:gemma-4-12b'
+        ? { ...r, primaryModelId: 'lmstudio:gpt-oss-20b', fallbackModelIds: ['lmstudio:gemma-4-12b', ...r.fallbackModelIds.filter((id) => id !== 'lmstudio:gemma-4-12b' && id !== 'lmstudio:gpt-oss-20b')] }
+        : r
+    );
   }
   // Watches, Reminders, Helpers, Spaces, Activity, Memory, Files and Computer care are part of Hollo (core): always on, never a switch in Connections
   for (const id of ['watches', 'reminders', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;

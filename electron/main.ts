@@ -239,6 +239,9 @@ function visibleStreamText(raw: string): string {
   if (openAction >= 0) t = t.slice(0, openAction);
   const openThink = t.toLowerCase().indexOf('<think>');
   if (openThink >= 0) t = t.slice(0, openThink);
+  // gpt-oss tool calls in its own form (<|channel|>…): they become actions once the reply is done
+  const openHarmony = t.indexOf('<|');
+  if (openHarmony >= 0) t = t.slice(0, openHarmony);
   return t.replace(/\n{3,}/g, '\n\n').trimStart();
 }
 
