@@ -241,6 +241,13 @@ function makePatch(n, material) {
 }
 
 /** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
+/** Length of a lathe profile (rim to top), so a print on it keeps its proportions */
+function profileLength(pts) {
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]);
+  return L;
+}
+
 function sweep(fn, nu, nv, closedU = false, color = null) {
   const pos = [];
   const uv = [];
@@ -1129,7 +1136,7 @@ export class Companion {
     const crownGeo = new THREE.LatheGeometry(pts, 120, Math.PI, Math.PI * 2); // front at u = 0.5
     this.shadeCrown(crownGeo, y0, H + 0.08);
     const r0 = this.radiusAt(y0) + off;
-    const len = (H + off + 0.05 - y0) * 1.35;
+    const len = profileLength(pts); // the crown's real profile, so prints keep their shape
     const W = 1024, Hc = 512;
     const sx = W / (Math.PI * 2 * r0), sy = Hc / len;
     const box = printBox(item.print);
@@ -1186,7 +1193,7 @@ export class Companion {
     }
 
     const W = 1024, Hc = 512;
-    const len = hc * 1.5;
+    const len = profileLength(pts) * 1.06; // the front panels stand a little taller
     const sx = W / (Math.PI * 2 * rc), sy = Hc / len;
     const box = printBox(item.print);
     const panelW = ((Math.PI * 2 * rc) / 6) * 0.95;

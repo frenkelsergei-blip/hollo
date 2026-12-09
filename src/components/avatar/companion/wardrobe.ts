@@ -241,7 +241,7 @@ export function paintPrint(
                 ctx.save();
                 ctx.shadowColor = 'transparent';
                 ctx.strokeStyle = l.outline;
-                ctx.lineWidth = 2.2;
+                ctx.lineWidth = 1.8;
                 ctx.lineJoin = 'miter';
                 ctx.stroke(shape);
                 ctx.restore();
