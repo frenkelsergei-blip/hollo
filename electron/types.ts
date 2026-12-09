@@ -491,6 +491,15 @@ export interface CompanionLook {
   headColor?: string;
   /** A cap's size: small and perched on top, or big over the whole top of the head */
   capFit?: 'small' | 'big';
+  /** Glasses' frame shape: round, square, cat-eye, heart or aviator */
+  faceStyle?: string;
+  /** Glasses' frame colour, when you changed it */
+  faceColor?: string;
+  /** Your own words printed on the shirt (up to 16 letters) */
+  shirtText?: string;
+  /** Where your words go: under the print on the front, or across the back */
+  shirtTextAt?: 'front' | 'back';
+  markShade?: string;
 }
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */

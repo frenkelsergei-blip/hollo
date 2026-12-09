@@ -4,7 +4,7 @@
  * AI model picks the parts or draws the print, then you tweak it and save it to your Hollo folder.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FolderOpen, ImagePlus, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { ArrowLeft, FolderOpen, ImagePlus, LocateFixed, RotateCcw, RotateCw, Sparkles, Trash2, Wand2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CompanionLook, HolloAppState, OrbStatus, PrintLayer, UserCharacter, WardrobeItem } from '../../types/hollo';
 import { Character } from '../Character';
 import { CompanionPicker, type PickerGroup } from './CompanionPicker';
@@ -38,10 +38,20 @@ const Stage: React.FC<{ look: CompanionLook; caption?: React.ReactNode }> = ({ l
     }, 80);
     return () => window.clearInterval(id);
   }, [status]);
+  const box = useRef<HTMLDivElement | null>(null);
+  // turn and zoom the figure (stage.ts listens on [data-orbit]); dragging and the wheel do the same
+  const view = (detail: { turn?: number; zoom?: number; reset?: boolean }) => box.current?.dispatchEvent(new CustomEvent('hollo-view', { detail }));
   return (
-    <div className="st-charstage">
+    <div className="st-charstage" data-orbit ref={box}>
       <Character status={status} audioLevel={level} companion={look} className="st-charstage__avatar" />
       {caption && <div className="st-charstage__caption">{caption}</div>}
+      <div className="st-charstage__view" role="group" aria-label="Turn and zoom">
+        <button type="button" title="Turn left" aria-label="Turn left" onClick={() => view({ turn: -Math.PI / 4 })}><RotateCcw strokeWidth={1.8} /></button>
+        <button type="button" title="Turn right" aria-label="Turn right" onClick={() => view({ turn: Math.PI / 4 })}><RotateCw strokeWidth={1.8} /></button>
+        <button type="button" title="Closer" aria-label="Zoom in" onClick={() => view({ zoom: 1.35 })}><ZoomIn strokeWidth={1.8} /></button>
+        <button type="button" title="Further" aria-label="Zoom out" onClick={() => view({ zoom: 1 / 1.35 })}><ZoomOut strokeWidth={1.8} /></button>
+        <button type="button" title="Front view" aria-label="Front view" onClick={() => view({ reset: true })}><LocateFixed strokeWidth={1.8} /></button>
+      </div>
       <div className="st-seg st-charstage__states" role="radiogroup" aria-label="Preview a state">
         {STATES.map((p) => (
           <button key={p.id} type="button" role="radio" aria-checked={status === p.id} onClick={() => setStatus(p.id)}>

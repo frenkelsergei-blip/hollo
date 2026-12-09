@@ -171,7 +171,7 @@ export function cleanWardrobeItem(input: unknown, fallbackId?: string): Wardrobe
   return item;
 }
 
-export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'shirt', 'shirtColor', 'headColor'] as const;
+export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'shirt', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
 
 /** A character from a file or a model, cleaned (the renderer drops part names it doesn't know). */
 export function cleanCharacter(input: unknown, fallbackId?: string): UserCharacter | null {
@@ -184,6 +184,9 @@ export function cleanCharacter(input: unknown, fallbackId?: string): UserCharact
     const v = (o.look as Record<string, unknown>)[k];
     if (typeof v === 'string' && v.length <= 60 && /^[#a-z0-9:-]+$/i.test(v)) look[k] = v;
   }
+  // your own words on the shirt: any letters, kept short
+  const words = text((o.look as Record<string, unknown>).shirtText, 16).trim();
+  if (words) look.shirtText = words;
   if (!look.shape || !look.color) return null;
   const id = typeof o.id === 'string' && ID.test(o.id) ? o.id : fallbackId && ID.test(fallbackId) ? fallbackId : slugId(name);
   const out: UserCharacter = { id, name, look };
@@ -226,7 +229,7 @@ export function designSystem(kind: 'character' | 'wear', parts: PartsCatalog): s
   if (kind === 'character') {
     return `${common}
 Make a character. JSON shape:
-{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb"}}
+{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb", "faceStyle": "round"|"square"|"cat"|"heart"|"aviator", "faceColor": "#rrggbb", "shirtText": "a word"}}
 Pick each part ONLY from these ids:
 shape: ${parts.shape.join(', ')}
 ears: ${parts.ears.join(', ')}
@@ -237,7 +240,7 @@ head: ${parts.head.join(', ')}
 face: ${parts.face.join(', ')}
 neck: ${parts.neck.join(', ')}
 shirt: ${parts.shirt.join(', ')}
-Any colour works; warm, soft colours suit best (some we like: ${parts.colors.join(', ')}). Leave out shirtColor/headColor unless asked. Give a short friendly name if none is given.`;
+Any colour works; warm, soft colours suit best (some we like: ${parts.colors.join(', ')}). Leave out shirtColor/headColor/faceStyle/faceColor/shirtText unless asked (faceStyle and faceColor are for glasses: face glasses or shades). Give a short friendly name if none is given.`;
   }
   return `${common}
 Make something to wear. JSON shape:

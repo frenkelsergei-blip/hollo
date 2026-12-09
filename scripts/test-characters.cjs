@@ -67,3 +67,16 @@ test('saved to and read back from the characters folder; broken files are skippe
   assert.strictEqual(lib.deleteLibraryFile(dir, 'wear', '../x').ok, false);
   assert.strictEqual(lib.listCharacterLibrary(dir).wardrobe.length, 0);
 });
+
+test('a character keeps its glasses, cap size and own words on the shirt', () => {
+  const c = data.cleanCharacter({
+    name: 'Pip',
+    look: { shape: 'egg', color: '#5b8ec9', face: 'glasses', faceStyle: 'cat', faceColor: '#e0483c', capFit: 'big', shirt: 'hollo-tee', shirtText: '  Hey there, Pip!\n too long for a shirt', shirtTextAt: 'back', markings: 'spots', markShade: '15' },
+  });
+  assert.strictEqual(c.look.markShade, '15', 'the shade of spots is kept');
+  assert.strictEqual(c.look.faceStyle, 'cat');
+  assert.strictEqual(c.look.faceColor, '#e0483c');
+  assert.strictEqual(c.look.capFit, 'big');
+  assert.strictEqual(c.look.shirtTextAt, 'back');
+  assert.strictEqual(c.look.shirtText, 'Hey there, Pip!', 'kept to 16 letters, spaces and punctuation allowed');
+});

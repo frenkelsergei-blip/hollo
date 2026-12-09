@@ -843,6 +843,13 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; width: max-content; flex-wrap: nowrap; z-index: 1; background: var(--surface, var(--bg-panel)); }
 .st-charstage__states > button { min-height: 28px; padding: 4px 9px; font-size: 0.76rem; }
 .st-charstage__caption { position: absolute; left: 10px; top: 10px; z-index: 1; }
+/* turn and zoom: small round buttons down the right of the stage */
+.st-charstage__view { position: absolute; right: 8px; top: 8px; z-index: 1; display: grid; gap: 4px; }
+.st-charstage__view > button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 99px; background: var(--surface, var(--bg-panel)); color: var(--muted, var(--text-secondary)); cursor: pointer; box-shadow: 0 1px 3px #00000012; }
+.st-charstage__view > button:hover { color: var(--ink, var(--text-primary)); }
+.st-charstage__view svg { width: 15px; height: 15px; }
+.st-words { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.st-words__input { width: 170px; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 99px; background: var(--pill-bg, var(--paper)); color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.88rem; outline: none; }
 .st-character__back { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px 4px 8px; border: 0; border-radius: 99px; background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); font-size: 0.8rem; font-weight: 650; cursor: pointer; }
 .st-character__back svg { width: 15px; height: 15px; }
 .st-character__folder { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border: 0; background: none; color: var(--muted, var(--text-muted)); font-size: 0.76rem; cursor: pointer; }
@@ -897,6 +904,9 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 
 @media (max-width: 760px) {
   .st-charstage { height: 200px; }
+  .st-charstage__view { top: 6px; right: 6px; gap: 3px; }
+  .st-charstage__view > button { width: 26px; height: 26px; }
+  .st-charstage__view svg { width: 13px; height: 13px; }
   .st-maker__fields { grid-template-columns: 1fr; }
   .st-dress .st-presets { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
 }
@@ -905,3 +915,6 @@ html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own,
   .st-dress__tabs { width: 100%; justify-content: space-between; }
   .st-dress__tabs > button { padding: 5px 8px; font-size: 0.78rem; }
 }
+/* the markings' Shade slider: one fixed width, labels at its two ends */
+.st-shade { width: min(260px, 100%); justify-self: start; }
+.st-shade .st-range { width: 100%; }
