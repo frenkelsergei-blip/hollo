@@ -144,6 +144,7 @@ import {
   extractAndStripActions,
   needsConfirmation,
   prepareActions,
+  resetRecipientLookups,
   runParsedActions,
   type ExecutedActionRecord,
   type ParsedOrionAction,
@@ -2198,6 +2199,7 @@ function registerIpcHandlers(): void {
       // the connectors an extension marks private-safe may be touched, and those only after your OK
       const privateSafe = ['profile', 'messages', ...extensions().flatMap((x) => x.privateSafeConnectors || [])];
       const privateNeedsOk = (a: ParsedOrionAction) => isPrivate && !['profile', 'messages'].includes(a.connector) && !/^(get|list|read)/.test(a.action);
+      resetRecipientLookups();
       const { ready: preparedActions, notes: actionNotes } = prepareActions(
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );

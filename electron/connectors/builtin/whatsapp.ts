@@ -16,7 +16,7 @@ export const whatsappConnector: HolloConnector = {
     {
       name: 'send_message', permission: 'send',
       description: 'Send a WhatsApp message',
-      paramsSchema: { to: 'string?', text: 'string' },
+      paramsSchema: { to: 'string (phone number with country code, or "me")', toName: 'string?', text: 'string' },
     },
   ],
   async healthCheck(config) {
@@ -36,11 +36,12 @@ export const whatsappConnector: HolloConnector = {
     }
     const apiUrl = String(config.apiUrl || '').trim();
     const token = String(config.apiToken || '').trim();
-    const to = String(params.to || config.defaultRecipient || '').trim();
+    // Always the number the message was approved for: never a default one in its place
+    const to = String(params.to || '').trim();
     const text = String(params.text || '').trim();
 
     if (!apiUrl || !to || !text) {
-      return { ok: false, summary: 'Configure API URL and provide recipient & message text' };
+      return { ok: false, summary: !apiUrl ? 'Set the WhatsApp API address in Connections first.' : !to ? 'Who should it go to? A phone number is needed.' : 'The message is empty.' };
     }
 
     try {
