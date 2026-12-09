@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PLUGINS, pluginHiddenWidgets } from '../../electron/engine/plugins';
+import { DndButton } from './DndButton';
 import { isBriefRequest, isEveningNow, localDay, playTodayBrief, todaysBrief } from '../utils/brief';
 import { DEFAULT_QUICK, parseQuickActions } from '../utils/quickActions';
 import {
@@ -1117,6 +1118,7 @@ const DayBanner: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
           <Button size="sm" variant="ghost" onClick={() => void onSendPrompt('What should I focus on next?', { voiceMode: true })}>
             What’s next?
           </Button>
+          <DndButton state={state} />
         </div>
       </div>
       {day && (
@@ -1193,6 +1195,7 @@ const TodayHead: React.FC<{ state: HolloAppState; onSendPrompt: SendPrompt; weat
           <Button size="sm" variant="ghost" onClick={() => void onSendPrompt('What should I focus on next?', { voiceMode: true })}>
             What’s next?
           </Button>
+          <DndButton state={state} />
         </div>
         {open && todayBrief?.text && <p className="today-head__brief" dir="auto">{todayBrief.text}</p>}
       </header>

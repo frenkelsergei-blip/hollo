@@ -20,7 +20,7 @@ export const PHONE_METHODS: ReadonlySet<string> = new Set([
   'createConversation', 'renameConversation', 'selectConversation', 'chatsContinue', 'chatsLeave', 'chatsSetDone', 'chatsToggleItem', 'chatsRestore', 'chatsTend', 'deleteConversation', 'sendMessage', 'cancelMessage', 'resolveAction',
   'setModelRoutingMode', 'toggleModel', 'simulateRoute', 'setPrivateChatMode',
   // Morning brief, Needs you, packages, Discover
-  'morningBrief', 'markBriefSpoken', 'eveningSummary', 'markEveningSpoken', 'mailScan', 'mailAction', 'inboxScan', 'inboxAction', 'updateMessagePreferences', 'packagesRefresh', 'packageAdd', 'packageRemove', 'unfollowSource',
+  'morningBrief', 'markBriefSpoken', 'eveningSummary', 'markEveningSpoken', 'mailScan', 'mailAction', 'setDnd', 'inboxScan', 'inboxAction', 'updateMessagePreferences', 'packagesRefresh', 'packageAdd', 'packageRemove', 'unfollowSource',
   // Brain: read it, and your own notes
   'brainPage', 'brainGraph', 'brainPortrait', 'brainTend', 'brainSync', 'brainSaveFacts', 'updateMemory', 'addMemory', 'togglePinMemory', 'deleteMemory',
   // Usage: the report and its CSV (read-only)

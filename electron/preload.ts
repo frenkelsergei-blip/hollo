@@ -79,6 +79,7 @@ const holloApi = {
   markBriefSpoken: () => ipcRenderer.invoke('orion:markBriefSpoken'),
   eveningSummary: (opts?: { force?: boolean }) => ipcRenderer.invoke('orion:eveningSummary', opts),
   mailScan: () => ipcRenderer.invoke('orion:mailScan'),
+  setDnd: (opts: { minutes?: number; until?: number; off?: boolean }) => ipcRenderer.invoke('orion:setDnd', opts),
   mailAction: (id: string, action: 'done' | 'dismiss') => ipcRenderer.invoke('orion:mailAction', id, action),
   markEveningSpoken: () => ipcRenderer.invoke('orion:markEveningSpoken'),
   updatePrivacy: (patch: Partial<PrivacySettings>) => ipcRenderer.invoke('orion:updatePrivacy', patch),
