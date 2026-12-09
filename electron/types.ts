@@ -938,6 +938,8 @@ export interface Reminder {
   /** Set by a plugin's screen (hollo.remind): it comes in the plugin's name, and the plugin sees only its own */
   pluginId?: string;
   pluginName?: string;
+  /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
+  timer?: { minutes: number };
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */
@@ -1088,6 +1090,8 @@ export interface TrackedPackage {
 export interface HolloAppState {
   /** process.platform of the computer the app runs on (set at every start, not a preference) */
   hostPlatform?: string;
+  /** Name of the running app in macOS privacy lists (Hollo, or Electron from source) */
+  hostAppName?: string;
   englishTracker?: EnglishTracker;
   userName: string;
   /** What the user calls the assistant (absent = "Hollo"; the app itself stays "Hollo"). */

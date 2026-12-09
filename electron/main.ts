@@ -293,7 +293,7 @@ function bootBackground(): string {
 }
 
 /** Tool results that are private: the answer written from them uses local models only */
-const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail']);
+const PRIVATE_TOOL_ACTIONS = new Set(['mac_system.read_mail', 'microsoft365.read_mail', 'mac_system.read_file']);
 
 function createMainWindow(): BrowserWindow {
   const work = screen.getPrimaryDisplay().workAreaSize;
@@ -1091,8 +1091,8 @@ function registerIpcHandlers(): void {
   });
   handleIpc('orion:openFullDiskAccess', async () => {
     await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
-    // Also show the app that needs the permission (Hollo runs as "Electron"), so it can be dragged
-    // into the list — it's buried in node_modules and easy to confuse with WhatsApp itself
+    // Also show the app that needs the permission (Hollo.app, or Electron.app when run from source),
+    // so it can be dragged into the list — easy to confuse with WhatsApp itself
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
@@ -3061,6 +3061,11 @@ app.whenReady().then(async () => {
     onChange: broadcastState,
     checkReply: (r) => (r.unlessReply ? chatRepliedSince(r.unlessReply.chatId, r.createdAt) : Promise.resolve(null)),
     onDue: (reminder, text) => {
+      if (reminder.timer) {
+        const body = `${reminder.text} (${reminder.timer.minutes} min) is up!`;
+        deliver({ kind: 'timer', title: 'Timer', body, from: assistantNameOf(getStore().getState()), open: 'home', notice: { title: `⏲ ${reminder.text}`, body } });
+        return;
+      }
       deliver({
         kind: 'reminder',
         title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),
