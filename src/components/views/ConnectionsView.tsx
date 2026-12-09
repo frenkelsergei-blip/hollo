@@ -32,13 +32,21 @@ import {
   Tv,
   Clapperboard,
   Briefcase,
+  Users,
+  ListChecks,
+  LogOut,
 } from 'lucide-react';
 import { Button, Field, Page, PageHeader, SelectInput, Switch, TextArea, TextInput } from '../ui';
 import { parseKeyValueLines } from '../../../electron/engine/mcpProtocol';
 import { ConnectorSummary, McpServerConfig, NavView, HolloAppState } from '../../types/hollo';
 import { assistantNameOf } from '../../utils/assistantName';
 import { extensionConnectorLooks } from '../../extensions';
-import { CONNECTION_GROUPS, GROUPED_IDS } from '../../utils/connectionGroups';
+import { CONNECTION_GROUPS, GROUPED_IDS, PART_KEYS, PART_TEST, Part, SOURCE_TILES, TILES, TILE_GROUPS, Tile, TileGroup, partIsSet } from '../../utils/connectionGroups';
+import { SOURCES, featureMode } from '../../../electron/engine/capabilities';
+import { methodsHere, methodsInUse, sourceStatus, viaLine, type SourceContext } from '../../utils/sources';
+import { useCapabilities } from '../settings/CapabilitySettings';
+import { MessagesPanel, SourcePanel } from './SourcePanel';
+type FeedPart = Part;
 
 // ---------- Small Studio primitives shared with screens that extensions add ----------
 
@@ -187,11 +195,13 @@ const OFFICIAL_ORDER = GROUPED_IDS;
 type Filter = 'all' | 'connected' | string;
 /** Opens a sign-in window or the browser for accounts that have no API key to paste */
 const SIGN_IN: Record<string, { label: string; text: string }> = {
-  youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens. The same sign-in lets Hollo play music and read your history, likes and playlists.' },
-  netflix: { label: 'Sign in to Netflix', text: 'Sign in once and pick your profile in the window that opens. Hollo reads your viewing activity and My List on this computer only.' },
+  youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens; it closes by itself when you’re in. If Google asks for a passkey, choose “Try another way” and use your password or your phone: passkeys only work in a full browser.' },
+  netflix: { label: 'Sign in to Netflix', text: 'Sign in once in the window that opens; it closes by itself when you’re in. Hollo reads your viewing activity and My List on this computer only.' },
   spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
 };
 const MCP_ROW = '__mcp';
+/** Sites read in their own signed-in window: Disconnect also signs them out */
+const SIGNED_IN_SITES = ['youtube_music', 'netflix'];
 
 /**
  * One word for each row: Off (turned off), On (a part of Hollo that works on this computer), Connected
@@ -275,7 +285,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       return;
     }
     setArmedTest(null);
-    setActionResult(`Running ${c.id}.${actionName}...`);
+    if (actionName !== 'sign_in') setActionResult(`Running ${c.id}.${actionName}...`);
     const res = await window.hollo?.executeConnector(c.id, actionName, {});
     setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}${res.error ? ` (${res.error})` : ''}` : 'Done');
     onRefreshConnectors();
@@ -427,27 +437,191 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     </div>
   );
 
-  // ----- sections: one per group, then Built in, From your plugins, For developers -----
-  const isOn = (c: ConnectorSummary) => c.enabled;
-  const customList = optionalList.filter((c) => c.isCustom);
-  const pluginList = optionalList.filter((c) => !c.isCustom);
-  const sectionsFor = (only: (c: ConnectorSummary) => boolean, mcpToo: boolean) => [
-    ...CONNECTION_GROUPS.map((g) => ({ key: g.key, title: g.title, hint: g.hint, list: (g.ids.map(byId).filter(Boolean) as ConnectorSummary[]).filter(only) })),
-    { key: 'builtin', title: 'Built into Hollo', hint: 'Come with Hollo, nothing to install. On means it’s working.', list: coreList.filter(only) },
-    { key: 'plugins', title: 'From your plugins and Spaces', hint: 'The accounts and sites your plugins and Spaces reach. Add or remove them in Plugins and Spaces.', list: pluginList.filter(only) },
-    { key: 'developers', title: 'For developers', hint: 'MCP servers and your own endpoints.', list: customList.filter(only), extra: mcpToo ? [mcpRow] : [] },
-  ]
-    .map((sec) => ({ ...sec, rows: [...sec.list.map(renderConnector), ...(('extra' in sec && sec.extra) || [])] }))
-    .filter((sec) => sec.rows.length > 0);
-  const allSections = sectionsFor(() => true, true);
-  const onSections = sectionsFor(isOn, mcpConnected > 0);
-  const onCount = connectors.filter((c) => c.enabled && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id)).length + (mcpConnected ? 1 : 0);
-  const filters: Array<{ key: Filter; label: string; count?: number }> = [
-    { key: 'all', label: 'All' },
-    { key: 'connected', label: 'On', count: onCount },
-    ...allSections.map((sec) => ({ key: sec.key, label: sec.title })),
+  // ----- tiles: Connected on top, then Add more in three groups, then Advanced (folded) -----
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const winHost = state.hostPlatform === 'win32';
+  const titleOf = (t: Tile, c: ConnectorSummary) =>
+    t.key === 'mac_system' ? (onMac ? 'This Mac' : winHost ? 'This PC' : t.title!) : t.title || c.name;
+  const tiles = TILES.map((t) => ({ t, c: byId(t.connectorId) })).filter((x): x is { t: Tile; c: ConnectorSummary } => Boolean(x.c));
+
+  // ----- sources (Mail, Calendar…) and your own chats: one tile each, with how they are reached -----
+  const { caps, save: saveCaps, error: capsError } = useCapabilities(state);
+  const srcCtx: SourceContext = { platform: state.hostPlatform, connectors: Object.fromEntries(connectors.map((c) => [c.id, { enabled: c.enabled, status: c.status }])) };
+  type SrcTile = { key: string; group: TileGroup; title: string; text: string; on: boolean; label: string; icon: React.ReactNode; tone: CxTone };
+  const SRC_LOOK: Record<string, { icon: React.ReactNode; tone: CxTone }> = {
+    mail: { icon: <Mail {...ICON} />, tone: 'lilac' },
+    calendar: { icon: <Calendar {...ICON} />, tone: 'rose' },
+    contacts: { icon: <Users {...ICON} />, tone: 'sand' },
+    notes: { icon: <ListChecks {...ICON} />, tone: 'sage' },
+    files: { icon: <FolderOpen {...ICON} />, tone: 'sand' },
+    whatsapp: { icon: <MessageCircle {...ICON} />, tone: 'sage' },
+    telegram: { icon: <Send {...ICON} />, tone: 'lilac' },
+  };
+  const srcTiles: SrcTile[] = SOURCE_TILES.flatMap(({ key, group }): SrcTile[] => {
+    const [kind, id] = key.split(':');
+    if (kind === 'msg') {
+      const on = id === 'whatsapp' ? Boolean(state.privacy?.whatsappEnabled) : Boolean(state.privacy?.telegramEnabled);
+      if (id === 'whatsapp' && !onMac && !winHost) return [];
+      const title = id === 'whatsapp' ? 'WhatsApp' : 'Telegram';
+      return [{ key, group, title, on, text: on ? (id === 'whatsapp' ? 'read on this computer · chats you pick' : 'your account · read-only') : id === 'whatsapp' ? 'Your chats, read on this computer.' : 'Your own chats and channels.', label: on ? '' : '+ Turn on', ...SRC_LOOK[id] }];
+    }
+    const def = SOURCES.find((x) => x.id === id);
+    if (!def || !methodsHere(def, state.hostPlatform).length) return [];
+    let status = sourceStatus(def, caps, srcCtx);
+    if (id === 'files' && featureMode(caps, 'files') === 'off') status = 'off';
+    const on = status === 'on';
+    return [{ key, group, title: def.label, on, text: on ? viaLine(def, caps, srcCtx) : status === 'off' ? `Turned off · ${def.detail}` : def.detail, label: on ? '' : status === 'off' ? 'Turned off' : '+ Set up', ...SRC_LOOK[id] }];
+  });
+  const srcMatches = (x: SrcTile) => !q || `${x.title} ${x.text}`.toLowerCase().includes(q);
+  const connectedSrc = srcTiles.filter((x) => x.on && srcMatches(x));
+
+  // ----- one Google sign-in, several services: each one is allowed (or not) on its own -----
+  const [ytOpts, setYtOpts] = useState<{ signedIn: boolean; youtube: boolean }>({ signedIn: false, youtube: false });
+  const ytmStatus = byId('youtube_music')?.status;
+  useEffect(() => {
+    let live = true;
+    void window.hollo?.executeConnector('youtube_music', 'sign_in_options', {}).then((r) => {
+      const d = r?.data as { signedIn?: boolean; youtube?: boolean } | undefined;
+      if (live && d) setYtOpts({ signedIn: Boolean(d.signedIn), youtube: Boolean(d.youtube) });
+    }).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [ytmStatus, connectors.length]);
+  const googleWs = byId('google_workspace');
+  const googleOnline = Boolean(googleWs?.enabled && (googleWs.status === 'online' || googleWs.status === 'configured'));
+  const feedsConn = byId('feeds');
+  const ytAllowed = Boolean(feedsConn?.enabled && feedsConn.config?.useSignedInYouTube);
+  const viaGoogle = (id: string) => {
+    const def = SOURCES.find((x) => x.id === id);
+    return Boolean(def && methodsInUse(def, caps, srcCtx).some((m) => m.id === 'google'));
+  };
+  const allowYtMusic = async () => {
+    setActionResult('Using your YouTube sign-in for YouTube Music…');
+    await window.hollo?.updateConnector('youtube_music', true, byId('youtube_music')?.config || {});
+    const res = await window.hollo?.executeConnector('youtube_music', 'use_youtube_signin', {});
+    setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}` : 'Done');
+    onRefreshConnectors();
+  };
+  const googleRows: Array<{ key: string; name: string; state: string; on: boolean; action: React.ReactNode }> = [
+    {
+      key: 'youtube',
+      name: 'YouTube',
+      on: ytOpts.youtube && ytAllowed,
+      state: ytOpts.youtube ? (ytAllowed ? 'Allowed · your subscriptions' : 'Signed in · not used') : 'Not signed in',
+      action: <button type="button" className="cx-quiet" onClick={() => openManage('feeds:youtube')}>Manage</button>,
+    },
+    {
+      key: 'youtube_music',
+      name: 'YouTube Music',
+      on: ytOpts.signedIn,
+      state: ytOpts.signedIn ? 'Allowed · history, likes, playlists' : ytOpts.youtube ? 'Not allowed yet' : 'Not signed in',
+      action: ytOpts.signedIn || !ytOpts.youtube
+        ? <button type="button" className="cx-quiet" onClick={() => openManage('youtube_music')}>{ytOpts.signedIn ? 'Manage' : 'Sign in'}</button>
+        : <button type="button" className="cx-quiet cx-quiet--go" onClick={() => void allowYtMusic()}>Allow</button>,
+    },
+    {
+      key: 'gmail',
+      name: 'Gmail',
+      on: viaGoogle('mail'),
+      state: viaGoogle('mail') ? 'Used for Mail' : `Not used${sourceStatus(SOURCES[0], caps, srcCtx) === 'on' ? ` · ${viaLine(SOURCES[0], caps, srcCtx)}` : ''}`,
+      action: <button type="button" className="cx-quiet" onClick={() => openManage('source:mail')}>Manage</button>,
+    },
+    {
+      key: 'gcal',
+      name: 'Google Calendar',
+      on: viaGoogle('calendar'),
+      state: viaGoogle('calendar') ? 'Used for Calendar' : `Not used${sourceStatus(SOURCES[1], caps, srcCtx) === 'on' ? ` · ${viaLine(SOURCES[1], caps, srcCtx)}` : ''}`,
+      action: <button type="button" className="cx-quiet" onClick={() => openManage('source:calendar')}>Manage</button>,
+    },
   ];
-  const shownSections = filter === 'all' ? allSections : filter === 'connected' ? onSections : allSections.filter((sec) => sec.key === filter);
+  const showGoogle = (ytOpts.youtube || ytOpts.signedIn || googleOnline) && (!q || /google|youtube|gmail|calendar/.test(q));
+  const googleCard = showGoogle ? (
+    <section className="cx-sec">
+      <h3 className="cx-sec__title">
+        Accounts <small>sign in once; each service still needs its own OK</small>
+      </h3>
+      <div className="cx-acct">
+        <div className="cx-acct__head">
+          <CxGlyph tone="sand">
+            <span className="cx-g">G</span>
+          </CxGlyph>
+          <span className="cx-copy">
+            <strong>Google</strong>
+            <span className="cx-desc">Signing one service in or out doesn’t change the others.</span>
+          </span>
+        </div>
+        <div className="cx-acct__svcs">
+          {googleRows.map((r) => (
+            <div key={r.key} className="cx-svc" data-on={r.on || undefined}>
+              <span className="cx-svc__copy">
+                <strong>{r.name}</strong>
+                <small dir="auto">{r.state}</small>
+              </span>
+              {r.action}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  ) : null;
+  const addSrc = srcTiles.filter((x) => !x.on && srcMatches(x));
+  const renderSrcTile = (x: SrcTile) => (
+    <button key={x.key} type="button" className="cx-tile" data-on={x.on || undefined} onClick={() => openManage(x.key)}>
+      {x.on && <i className="cx-tile__dot" data-ok aria-label="Connected" />}
+      <span className="cx-tile__head">
+        <CxGlyph tone={x.tone}>{x.icon}</CxGlyph>
+        <strong dir="auto">{x.title}</strong>
+      </span>
+      <span className={`cx-tile__text${x.on ? ' cx-tile__via' : ''}`} dir="auto">
+        {x.text}
+      </span>
+      {!x.on && <span className="cx-tile__add" data-off={x.label === 'Turned off' || undefined}>{x.label}</span>}
+    </button>
+  );
+  const isOnTile = ({ t, c }: { t: Tile; c: ConnectorSummary }) => c.enabled && (!t.part || partIsSet(t.part, c.config || {}));
+  const matches = ({ t, c }: { t: Tile; c: ConnectorSummary }) => !q || `${titleOf(t, c)} ${t.short || ''} ${c.description}`.toLowerCase().includes(q);
+  const connectedTiles = tiles.filter((x) => isOnTile(x) && !x.t.basic && matches(x));
+  const addTiles = tiles.filter((x) => (!isOnTile(x) || x.t.basic) && matches(x));
+  const onCount = tiles.filter((x) => isOnTile(x) && !x.t.basic).length + srcTiles.filter((x) => x.on).length + (mcpConnected ? 1 : 0);
+  const tileIds = new Set(TILES.map((t) => t.connectorId));
+  const advancedList = connectors.filter((c) => !tileIds.has(c.id) && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id)).filter((c) => !q || `${c.name} ${c.description}`.toLowerCase().includes(q));
+  const advancedOn = advancedList.filter((c) => c.enabled).length + (mcpConnected ? 1 : 0);
+
+  const addLabel = (t: Tile, c: ConnectorSummary) =>
+    SIGN_IN[c.id] ? '+ Sign in' : t.part ? '+ Add' : c.configSchema.some((f) => f.type === 'password' || f.type === 'url' || f.type === 'text') ? '+ Set up' : '+ Turn on';
+  const renderTile = ({ t, c }: { t: Tile; c: ConnectorSummary }) => {
+    const on = isOnTile({ t, c });
+    const healthy = c.status === 'online' || c.status === 'configured';
+    const look = t.part === 'youtube' ? { icon: <Play {...ICON} />, tone: 'rose' as CxTone } : t.part === 'x' ? { icon: <span className="cx-x">𝕏</span>, tone: '' as CxTone } : lookOf(c);
+    const attention = on && !t.part ? attentionOf(c) : '';
+    return (
+      <button key={t.key} type="button" className="cx-tile" data-on={on || undefined} onClick={() => openManage(t.key)}>
+        {on && !t.basic && <i className="cx-tile__dot" data-ok={healthy || undefined} aria-label={healthy ? 'Connected' : 'Needs attention'} />}
+        <span className="cx-tile__head">
+          <CxGlyph tone={look.tone}>{look.icon}</CxGlyph>
+          <strong dir="auto">{titleOf(t, c)}</strong>
+        </span>
+        <span className={`cx-tile__text${attention ? ' cx-warn' : ''}`} dir="auto">
+          {attention || t.short || c.description}
+        </span>
+        {!on || t.basic ? <span className="cx-tile__add" data-basic={t.basic || undefined}>{t.basic ? (c.enabled ? 'On' : 'Off') : addLabel(t, c)}</span> : null}
+      </button>
+    );
+  };
+  const socialTile = (
+    <div key="social" className="cx-tile cx-tile--later">
+      <span className="cx-tile__head">
+        <CxGlyph>
+          <Globe {...ICON} />
+        </CxGlyph>
+        <strong>Instagram, TikTok, Facebook, LinkedIn</strong>
+      </span>
+      <span className="cx-tile__text">Your own feed can’t be read yet. Paste a link to a post in chat and {assistant} reads it.</span>
+      <span className="cx-tile__add">Not yet</span>
+    </div>
+  );
 
   const panel = (title: string, rows: React.ReactNode[], hint?: string) => (
     <section className="cx-panel" key={title}>
@@ -501,14 +675,18 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     { group: 'For developers', key: 'custom', label: 'Webhook / REST', hint: 'Your own endpoint', icon: <Webhook size={17} strokeWidth={1.6} />, onClick: () => setAddStep('custom') },
   ];
 
-  const managed = manageId && manageId !== MCP_ROW ? connectors.find((c) => c.id === manageId) : undefined;
+  const [managedId, managedPart] = (manageId || '').split(':') as [string, FeedPart | undefined];
+  const managed = manageId && manageId !== MCP_ROW ? connectors.find((c) => c.id === managedId) : undefined;
+  const managedSource = managedId === 'source' ? SOURCES.find((x) => x.id === (managedPart as string)) : undefined;
+  const managedChat = managedId === 'msg' ? (managedPart as string as 'whatsapp' | 'telegram') : undefined;
 
   const dialogNote = actionResult && (
     <CxNote onDismiss={() => setActionResult(null)}>{actionResult}</CxNote>
   );
 
-  const renderManage = (c: ConnectorSummary) => {
+  const renderManage = (c: ConnectorSummary, part?: FeedPart) => {
     const draft = getDraft(c);
+    const tile = part ? TILES.find((t) => t.key === `${c.id}:${part}`) : undefined;
     const st = statusOf(c, outside(c));
     const hasFields = c.configSchema.length > 0;
     const isFeeds = c.id === 'feeds';
@@ -563,8 +741,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       : isGoogle
         ? new Set(['clientId', 'clientSecret', 'refreshToken'])
         : new Set<string>();
-    const primaryFields = c.configSchema.filter((f) => !advancedKeys.has(f.key));
-    const advancedFields = c.configSchema.filter((f) => advancedKeys.has(f.key));
+    const partKeys = part ? PART_KEYS[part] : undefined;
+    const primaryFields = partKeys ? c.configSchema.filter((f) => partKeys.includes(f.key)) : c.configSchema.filter((f) => !advancedKeys.has(f.key));
+    const advancedFields = partKeys ? [] : c.configSchema.filter((f) => advancedKeys.has(f.key));
 
     const renderField = (field: ConnectorSummary['configSchema'][number]) => (
       <Field key={field.key} label={field.label} className={field.type === 'boolean' ? 'cx-span' : undefined}>
@@ -595,9 +774,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       : isMusic
         ? new Set(['open_player'])
         : SIGN_IN[c.id]
-          ? new Set(['sign_in'])
+          ? new Set(['sign_in', 'sign_out', 'use_youtube_signin', 'sign_in_options'])
           : new Set<string>();
-    const visibleTests = c.actions.filter((a) => !hiddenTestActions.has(a.name));
+    const visibleTests = c.actions.filter((a) => (part ? PART_TEST[part] === a.name : !hiddenTestActions.has(a.name)));
 
     const currentFeedsList = String(draft.rssFeeds || '')
       .split(/[\n,]/)
@@ -657,10 +836,10 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     };
 
     return (
-      <StudioDialog key={c.id} title={c.name} onClose={() => setManageId(null)} wide={hasFields} focusField={false}>
+      <StudioDialog key={manageId || c.id} title={tile?.title || c.name} onClose={() => setManageId(null)} wide={hasFields} focusField={false}>
         <div className="cx-dialog-stack">
           <p className="cx-lead" dir="auto">
-            {c.description}
+            {tile?.lead || c.description}
           </p>
           <div className="cx-status-line">
             <CxChip tone={st.tone}>{st.label}</CxChip>
@@ -669,23 +848,34 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
           {isFeeds && (
             <div className="cx-quickbox">
-              <strong>Account connections</strong>
-              <p>Sign in here to see YouTube Subscriptions and X Following alongside the sources you add directly in Hollo.</p>
+              {part !== 'podcasts' && (
+              <>
+              <strong>{part === 'youtube' ? 'Your YouTube account' : part === 'x' ? 'Your X account' : 'Account connections'}</strong>
+              <p>{part === 'youtube' ? 'Sign in to see your subscriptions, or just add channels below.' : part === 'x' ? 'Sign in to see who you follow, or add a List below.' : 'Sign in here to see YouTube Subscriptions and X Following alongside the sources you add directly in Hollo.'}</p>
               <div className="cx-actions">
-                <Button variant="primary" size="sm" onClick={() => void signInFeed('youtube')}>
-                  {draft.useSignedInYouTube ? 'Open YouTube (connected)' : 'Sign in to YouTube'}
-                </Button>
-                <Button variant="primary" size="sm" onClick={() => void signInFeed('x')}>
-                  {draft.useSignedInX ? 'Open X (connected)' : 'Sign in to X'}
-                </Button>
+                {part !== 'x' && (
+                  <Button variant="primary" size="sm" onClick={() => void signInFeed('youtube')}>
+                    {draft.useSignedInYouTube ? 'Open YouTube (connected)' : 'Sign in to YouTube'}
+                  </Button>
+                )}
+                {part !== 'youtube' && (
+                  <Button variant="primary" size="sm" onClick={() => void signInFeed('x')}>
+                    {draft.useSignedInX ? 'Open X (connected)' : 'Sign in to X'}
+                  </Button>
+                )}
               </div>
+              </>
+              )}
 
+              {!part && (
               <div className="cx-where">
                 <strong>Choose your sources</strong>
                 <span>In chat, say “Follow @handle on YouTube” or “Follow @handle on X”. Pick a schedule for X watches in chat or Automations. Add YouTube channels or an X List in the fields below.</span>
               </div>
+              )}
 
-              <div className="cx-where">
+              {(!part || part === 'podcasts') && (
+              <div className={part ? undefined : 'cx-where'}>
                 <strong>Follow podcasts</strong>
                 <span>{onMac ? 'Connect the Apple Podcasts library on this Mac, or add a show by name or Apple Podcasts link.' : 'Add a show by name or Apple Podcasts link.'}</span>
                 <div className="cx-pod-bar">
@@ -731,6 +921,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                 )}
               </div>
 
+              )}
+
+              {!part && (
               <div className="cx-where">
                 <strong>3. Where your picks appear</strong>
                 <span>Dashboard → “YouTube, X &amp; Podcasts” card, Home → “For you today”, and Chat (ask “What’s new on YouTube, X or my podcasts?”).</span>
@@ -740,6 +933,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   </Button>
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -789,12 +983,26 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   onClick={async () => {
                     // Save first, so a Client ID typed just now is used, and turn the connection on
                     if (hasFields || !c.enabled) await window.hollo?.updateConnector(c.id, true, getDraft(c));
+                    setActionResult(c.id === 'spotify' ? 'Opening Spotify in your browser…' : `Waiting for you to sign in to ${c.name} in the window…`);
                     await runAction(c, 'sign_in');
                   }}
                 >
                   {c.status === 'online' ? 'Sign in again' : SIGN_IN[c.id].label}
                 </Button>
+                {c.id === 'youtube_music' && ytOpts.youtube && !ytOpts.signedIn && (
+                  <Button variant="ghost" size="sm" onClick={() => void allowYtMusic()} title="Copies the YouTube sign-in to YouTube Music only. Each keeps its own from then on.">
+                    Use my YouTube sign-in
+                  </Button>
+                )}
+                {SIGNED_IN_SITES.includes(c.id) && c.status === 'online' && (
+                  <Button variant="ghost" size="sm" icon={<LogOut className="w-4 h-4" strokeWidth={1.7} />} onClick={() => void runAction(c, 'sign_out')}>
+                    Sign out
+                  </Button>
+                )}
               </div>
+              {c.id === 'youtube_music' && ytOpts.youtube && !ytOpts.signedIn && (
+                <p className="cx-hint">You’re signed in to YouTube in {assistant}. You can let YouTube Music use the same Google account; it’s still its own connection, and signing one out leaves the other.</p>
+              )}
             </div>
           )}
 
@@ -839,11 +1047,14 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   variant="ghost"
                   icon={<Power className="w-4 h-4" strokeWidth={1.7} />}
                   onClick={async () => {
+                    // A real Disconnect: a signed-in site forgets its sign-in too, so turning it on again means signing in again
+                    if (SIGNED_IN_SITES.includes(c.id) && c.status === 'online') await window.hollo?.executeConnector(c.id, 'sign_out', {});
                     await saveConnector(c, false);
                     setManageId(null);
                   }}
                 >
-                  Disconnect
+                  {/* Only something that is really connected can be disconnected; otherwise it's just on */}
+                  {c.status === 'online' ? 'Disconnect' : 'Turn off'}
                 </Button>
               </>
             ) : (
@@ -965,7 +1176,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     <Page wide className="cx-page">
       <PageHeader
         title="Connections"
-        subtitle={`Choose what ${assistant} can reach from this computer.`}
+        subtitle={`Everything ${assistant} can read or use, and how. Nothing is read that isn’t listed here.`}
         actions={
           <>
             <Button variant="ghost" className="cx-refresh" title="Refresh status" aria-label="Refresh status" icon={<RefreshCw className="w-4 h-4" strokeWidth={1.6} />} onClick={onRefreshConnectors} />
@@ -995,21 +1206,102 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
 
       {actionResult && !dialogOpen && <CxNote onDismiss={() => setActionResult(null)}>{actionResult}</CxNote>}
 
-      <div className="cx-filters" role="tablist" aria-label="Show connections">
-        {filters.map((f) => (
-          <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} className="cx-filter" onClick={() => setFilter(f.key)}>
-            {f.label}
-            {f.count !== undefined && <small>{f.count}</small>}
+      <div className="cx-toolbar">
+        <input className="cx-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search connections…" aria-label="Search connections" dir="auto" />
+        <div className="cx-seg" role="tablist" aria-label="Show connections">
+          <button type="button" role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')}>
+            All
           </button>
-        ))}
+          <button type="button" role="tab" aria-selected={filter === 'connected'} onClick={() => setFilter('connected')}>
+            Connected <small>{onCount}</small>
+          </button>
+        </div>
       </div>
 
-      <div className="cx-groups">
-        {shownSections.map((sec) => panel(sec.title, sec.rows, sec.hint))}
-        {shownSections.length === 0 && panel(filter === 'connected' ? 'Nothing connected yet' : 'Nothing here', [], undefined)}
-      </div>
+      <section className="cx-sec">
+        <h3 className="cx-sec__title">
+          Connected <small>{connectedSrc.length + connectedTiles.length ? 'each says how it’s reached · tap one to see what it may do' : q ? 'nothing matches' : 'nothing yet: pick something below'}</small>
+        </h3>
+        {connectedSrc.length + connectedTiles.length > 0 && (
+          <div className="cx-tiles">
+            {connectedSrc.map(renderSrcTile)}
+            {connectedTiles.map(renderTile)}
+          </div>
+        )}
+      </section>
 
-      {managed && renderManage(managed)}
+      {googleCard}
+
+      {filter === 'all' &&
+        TILE_GROUPS.map((g) => {
+          const list = addTiles.filter((x) => x.t.group === g.key);
+          const srcList = addSrc.filter((x) => x.group === g.key);
+          const social = g.key === 'media' && (!q || /insta|tiktok|face|linked|social/.test(q));
+          if (!list.length && !srcList.length && !social) return null;
+          return (
+            <section className="cx-sec" key={g.key}>
+              <h3 className="cx-sec__title">{g.title}</h3>
+              <div className="cx-tiles">
+                {srcList.map(renderSrcTile)}
+                {list.map(renderTile)}
+                {social && socialTile}
+              </div>
+            </section>
+          );
+        })}
+
+      {(filter === 'all' || advancedOn > 0) && (
+        <details className="cx-adv" open={Boolean(q) && (advancedList.length > 0 || /mcp|webhook|rest/.test(q)) ? true : undefined}>
+          <summary>
+            <span>
+              <strong>Advanced</strong> MCP servers, webhooks, and the connections your plugins and Spaces use
+            </span>
+            {advancedOn > 0 && <CxChip tone="sage">{advancedOn} on</CxChip>}
+          </summary>
+          <div className="cx-list">
+            {mcpRow}
+            {advancedList.map(renderConnector)}
+          </div>
+        </details>
+      )}
+
+      {managed && renderManage(managed, managedPart)}
+      {managedSource && (
+        <StudioDialog key={manageId!} title={managedSource.label} onClose={() => setManageId(null)} wide focusField={false}>
+          <SourcePanel
+            source={managedSource}
+            state={state}
+            ctx={srcCtx}
+            caps={caps}
+            save={(patch) => void saveCaps(patch)}
+            assistant={assistant}
+            note={
+              <>
+                {capsError && <p className="cx-warn">Couldn’t save that. Try again.</p>}
+                {dialogNote}
+              </>
+            }
+            onSetUp={(id) => openManage(id)}
+            onTry={async (connector, action) => {
+              setActionResult('Checking…');
+              const res = await window.hollo?.executeConnector(connector, action, {});
+              setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}` : 'Done');
+            }}
+          />
+        </StudioDialog>
+      )}
+      {managedChat && (
+        <StudioDialog key={manageId!} title={managedChat === 'whatsapp' ? 'WhatsApp' : 'Telegram'} onClose={() => setManageId(null)} wide focusField={false}>
+          <MessagesPanel
+            app={managedChat}
+            state={state}
+            caps={caps}
+            save={(patch) => void saveCaps(patch)}
+            assistant={assistant}
+            onOpenPrivacy={onNavigate ? () => onNavigate('messages_settings') : undefined}
+          />
+        </StudioDialog>
+      )}
       {manageId === MCP_ROW && mcpDialog}
 
       {addStep && (

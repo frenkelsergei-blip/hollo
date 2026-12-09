@@ -19,13 +19,17 @@ import { Note, Panel, Row, Rows, Segmented } from './SettingsKit';
 
 const ON_PHONE = Boolean((window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 
-function useCapabilities(state: HolloAppState) {
+/** Shared with Connections (each source's own rows): one list, saved the same way */
+export function useCapabilities(state: HolloAppState) {
   const [caps, setCaps] = useState<CapabilitySettings>(state.capabilities || {});
   const [error, setError] = useState(false);
   async function save(patch: CapabilitySettings) {
+    const sources = { ...caps.sources };
+    for (const [id, s] of Object.entries(patch.sources || {})) sources[id] = { ...sources[id], ...s };
     const next: CapabilitySettings = {
       features: { ...caps.features, ...patch.features },
       permissions: { ...caps.permissions, ...patch.permissions },
+      sources,
     };
     setCaps(next);
     setError(false);

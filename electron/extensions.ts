@@ -7,6 +7,7 @@
  * Declarative plugins (~/.hollo/plugins, docs/PLUGINS.md) are the way for everyone else to extend
  * the app; extensions are for features that ship inside a particular build.
  */
+import { permissionMode, sourceAllows } from './engine/capabilities';
 import type { ConnectorActionResult, HolloConnector } from './connectors/types';
 import type { PluginManifest } from './engine/plugins';
 import type { Mission, HolloAppState, TaskCategory, ToolTraceEntry } from './types';
@@ -325,6 +326,10 @@ export function extensionStateDefaults(): Record<string, unknown> {
   return Object.assign({}, ...extensions().map((x) => x.stateDefaults || {}));
 }
 
+function calendarFromSystem(state: HolloAppState): boolean {
+  return sourceAllows(state.capabilities, 'calendar', ['apple_calendar', 'outlook_app']) && permissionMode(state.capabilities, 'calendar.read') !== 'never';
+}
+
 /** Your day from the first extension that has one (null when no calendar source is connected). */
 export async function myDay(state: HolloAppState, refresh: boolean): Promise<DayAgenda | null> {
   // Every calendar together: each extension that brings one (e.g. a family hub) and Apple Calendar
@@ -332,7 +337,10 @@ export async function myDay(state: HolloAppState, refresh: boolean): Promise<Day
   const { computerCalendarDay } = await import('./connectors/builtin/macSystem');
   const days = (await Promise.all([
     ...extensions().filter((x) => x.myDay).map((x) => x.myDay!(state, refresh).catch(() => null)),
-    computerCalendarDay(state.connectorEnabled?.mac_system === false ? undefined : state.connectorConfigs?.mac_system, refresh).catch(() => null),
+    // Only while Calendar is on in Connections, through the system app (or no way chosen), and reading is allowed
+    calendarFromSystem(state)
+      ? computerCalendarDay(state.connectorEnabled?.mac_system === false ? undefined : state.connectorConfigs?.mac_system, refresh).catch(() => null)
+      : Promise.resolve(null),
   ])).filter((d): d is DayAgenda => Boolean(d));
   if (!days.length) return null;
   if (days.length === 1) return days[0];
