@@ -28,7 +28,7 @@ type Tab = 'features' | 'plugins' | 'build';
 type Section = { heading: string; doc: string; text: string };
 type Turn = HelpTurn & { actions?: HelpAction[]; sections?: Section[]; error?: boolean };
 
-const SUGGESTIONS = ['How do I add a plugin?', 'Connect my Google Calendar', 'Use Hollo from my phone', 'Make Hollo talk in Hebrew'];
+const SUGGESTIONS = ['How do I add an app?', 'Connect my Google Calendar', 'Use Hollo from my phone', 'Make Hollo talk in Hebrew'];
 
 const allBuiltin = () => [...BUILTIN_PLUGINS, ...extensionPlugins()];
 
@@ -120,8 +120,8 @@ export const HelpView: React.FC<{
           label="Help sections"
           options={[
             { id: 'features', label: 'What it can do' },
-            { id: 'plugins', label: 'Plugins & connections' },
-            { id: 'build', label: 'Make a Space' },
+            { id: 'plugins', label: 'Apps & connections' },
+            { id: 'build', label: 'Make an app' },
           ]}
         />
         {tab !== 'build' && (
@@ -150,11 +150,11 @@ export const HelpView: React.FC<{
               <PluginEditor editor={editor} onClose={() => setEditor(null)} onInstalled={(msg) => { setEditor(null); setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
             </div>
           )}
-          <Panel title="Plugins" description="Built-in plugins and the ones you added. A plugin shows only when it is on and what it needs is connected.">
+          <Panel title="Apps" description="The apps that came with Hollo and the ones you added. An app shows only when it is on and what it needs is connected.">
             <Rows>
               {plugins.filter((p) => match(p.name, p.description)).map((p) => (
                 <Row key={p.id} icon={p.source === 'user' ? <Package {...IC} /> : <Puzzle {...IC} />} tone={p.active ? 'sage' : p.enabled ? 'sand' : 'plain'}
-                  title={<>{p.name} <span className="pm-meta">{p.source === 'user' ? 'Installed' : p.source === 'personal' ? 'Personal' : 'Built-in'}</span></>}
+                  title={<>{p.name} <span className="pm-meta">{p.source === 'user' ? (p.personal ? 'Yours' : 'From the Gallery') : p.source === 'personal' ? 'From a file' : 'Came with Hollo'}</span></>}
                   hint={<>{p.description}{p.enabled && !p.available ? <><br /><em className="help-how">How to connect: {p.note}</em></> : null}</>}>
                   {pluginChip(p)}
                   {p.enabled && !p.available && (
@@ -166,11 +166,11 @@ export const HelpView: React.FC<{
             </Rows>
           </Panel>
           {available.length > 0 && (
-            <Panel title="Ready to install" description="Plugins that come with Hollo. Install shows what each one adds and which site it may call first; it starts turned off.">
+            <Panel title="In the Gallery" description="Apps from the Hollo team. Add shows what each one adds and which site it may call first.">
               <Rows>
                 {available.filter((e) => match(String(e.manifest.name), String(e.manifest.description))).map((e) => (
                   <Row key={String(e.manifest.id)} icon={<Package {...IC} />} title={String(e.manifest.name)} hint={String(e.manifest.description)}>
-                    {phone ? <Chip>On your computer</Chip> : <Button size="sm" variant="ghost" onClick={() => installFromCatalog(String(e.manifest.id))}>Install</Button>}
+                    {phone ? <Chip>On your computer</Chip> : <Button size="sm" variant="ghost" onClick={() => installFromCatalog(String(e.manifest.id))}>Add</Button>}
                   </Row>
                 ))}
               </Rows>
@@ -193,11 +193,11 @@ export const HelpView: React.FC<{
               <Row icon={<Server {...IC} />} title="An MCP server" hint="Tools from the Model Context Protocol ecosystem: GitHub, files, databases, browsers. Connections → Add MCP server, then Discover tools.">
                 <Button size="sm" variant="ghost" onClick={() => onNavigate('connections')}>Add one</Button>
               </Row>
-              <Row icon={<Wand2 {...IC} />} title="Describe it, or have an agent build it" hint="Say what you want in a sentence. Hollo writes a plugin, or a coding agent builds one with code.">
-                <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Make a Space</Button>
+              <Row icon={<Wand2 {...IC} />} title="Describe it, or have an agent build it" hint="Say what you want in a sentence. Hollo makes the app, or a coding agent builds one with code.">
+                <Button size="sm" variant="ghost" onClick={() => startBuild('')}>Make an app</Button>
               </Row>
-              <Row icon={<BookOpen {...IC} />} title="A plugin file someone shared" hint="Plugins → Make your own → From a file shows the same review first.">
-                <Button size="sm" variant="ghost" onClick={() => openPluginsPage(onNavigate, 'own')}>Open Plugins</Button>
+              <Row icon={<BookOpen {...IC} />} title="An app file someone shared" hint="Apps → Gallery → Add from a file shows the same review first.">
+                <Button size="sm" variant="ghost" onClick={() => openPluginsPage(onNavigate, 'store')}>Open the Gallery</Button>
               </Row>
             </Rows>
           </Panel>
@@ -205,7 +205,7 @@ export const HelpView: React.FC<{
       )}
 
       {tab === 'build' && (
-        <Panel title="Make your own plugin" description="Answer three questions and Hollo makes it. The same as Plugins → Make your own.">
+        <Panel title="Make an app" description="Answer three questions and Hollo makes it. The same as Apps → Make an app.">
           <PluginWizard state={state} phone={phone} initial={buildText} onNavigate={onNavigate}
             onInstalled={(msg) => { setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
         </Panel>

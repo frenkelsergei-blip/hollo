@@ -1,22 +1,25 @@
 # Extending Hollo
 
-Hollo is a small core plus plugins. The core is what everyone uses: the companion and chat, the
-Brain, voice, model routing, Settings and the connector layer. Everything else is a plugin you
-turn on, and a plugin whose source isn't connected stays out of sight.
+Hollo is a small core plus apps. The core is what everyone uses: the companion and chat, the
+Brain, voice, model routing, Settings and the connector layer. Everything else is an app: one you
+add from the Gallery, one you make yourself, or one someone sent you. In the app they all live in
+one place, **More → Apps**, with two tabs: **My apps** (everything you have) and **Gallery** (apps you
+can add). Under the hood an app is a plugin, so the files and folders below still say plugin, and
+an app whose source isn't connected stays out of sight.
 
 There are four ways to add to Hollo, from the lightest to the most powerful:
 
 | Way | You write | Good for | Runs code? |
 |---|---|---|---|
-| [A plugin manifest](#1-plugin-manifests) | One `plugin.json` (and an optional `screen.html`) | Discover topics; actions on web APIs; records of its own (a Space); a screen of its own | No (a screen runs sandboxed) |
-| [Make a Space](#2-make-a-space) | Three answers | The same, written for you; a coding agent builds the ones that need a screen or code | No, or an MCP server it builds |
+| [A plugin manifest](#1-plugin-manifests) | One `plugin.json` (and an optional `screen.html`) | Discover topics; actions on web APIs; records of its own; a screen of its own | No (a screen runs sandboxed) |
+| [Make an app](#2-make-an-app) | Three answers | The same, written for you; a coding agent builds the ones that need a screen or code | No, or an MCP server it builds |
 | [An MCP server](#3-mcp-servers) | Nothing (use an existing server) or a server in any language | Tools from the MCP ecosystem: GitHub, files, databases, browsers | Yes, as its own process |
 | [An extension](#4-extensions-for-your-own-build) | TypeScript and React inside your fork | Screens, dashboard cards, background work, your own connector | Yes, inside the app |
 
 **Contents**
 
 1. [Plugin manifests](#1-plugin-manifests)
-2. [Make a Space](#2-make-a-space)
+2. [Make an app](#2-make-an-app)
 3. [MCP servers](#3-mcp-servers)
 4. [Extensions for your own build](#4-extensions-for-your-own-build)
 5. [How plugins appear and hide](#5-how-plugins-appear-and-hide)
@@ -37,7 +40,7 @@ A plugin you add is a folder in `~/.hollo/plugins` with a `plugin.json` inside:
 ```
 
 (`%USERPROFILE%\.hollo\plugins` on Windows.) The folder is outside the app, so updates never touch
-it. Settings → Plugins → **Open folder** opens it, and **Reload** reads it again.
+it. an app's settings (··· → **On or off, and settings**) → **Open folder** opens it, and **Reload** reads it again.
 
 ### A complete example
 
@@ -83,7 +86,7 @@ mkdir -p ~/.hollo/plugins
 cp -R docs/examples/plugins/hacker-news ~/.hollo/plugins/
 ```
 
-Then Settings → Plugins → **Reload**, and turn **Hacker News** on. Ask "what's on the Hacker News
+Then, in an app's settings, **Reload**, and turn **Hacker News** on. Ask "what's on the Hacker News
 front page?". Hollo shows the call it wants to make and waits for your OK.
 
 ### Fields
@@ -98,15 +101,15 @@ front page?". Hollo shows the call it wants to make and waits for your OK.
 | `icon` | | Its icon, one of the names in `electron/engine/pluginIcons.ts` (`"leaf"`, `"music"`, `"trophy"`…). Users can pick another after installing. |
 | `discoverTopics` | one of these | Up to 12 topics for Discover: a known topic name (`"Startups"`, `"Tech"`) or `{ "label", "query", "terms" }` with a search of its own. `terms` are words that mark a story as on-topic. |
 | `http` | one of these | Actions on a web API (below): one main site, and up to 3 more if it needs them |
-| `data` | one of these | Records of its own, which makes the plugin a **Space** (below) |
-| `screen` | one of these | A ready-made screen for a Space (`"template": "tracker"`, below), or a screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` and keeps its own settings (up to 64 KB, deleted on uninstall) with `await hollo.storage.get(key)`, `hollo.storage.set(key, value)`, `hollo.storage.remove(key)` and `hollo.storage.keys()`; `localStorage` doesn't work in the sandbox. Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
+| `data` | one of these | Records of its own, an app that keeps your own records (below) |
+| `screen` | one of these | A ready-made screen for an app with records (`"template": "tracker"`, below), or a screen of its own: `{ "label": "League", "file": "screen.html" }`, an HTML page next to `plugin.json`. It runs in a sandbox with no network; it gets data with `await hollo.call("<GET action>", params)` and keeps its own settings (up to 64 KB, deleted on uninstall) with `await hollo.storage.get(key)`, `hollo.storage.set(key, value)`, `hollo.storage.remove(key)` and `hollo.storage.keys()`; `localStorage` doesn't work in the sandbox. Hollo's design kit is in every page: its fonts, `--hollo-*` colours for day and night, and ready classes (`.h-page`, `.h-title`, `.h-card`, `.h-hero`, `.h-grid`, `.h-stat`, `.h-list`, `.h-row`, `.h-button`, `.h-chip`, `.h-muted`…; all listed in `src/components/views/pluginScreenKit.ts`). |
 | `capabilities` | no | What its screen may ask beyond reading: `"notify"` lets it show a notification with `await hollo.notify(title, body)` (at most 6 in 10 minutes, never on Telegram); `"remind"` lets it set reminders that come even when the screen is closed, with `await hollo.remind({ text, at: "YYYY-MM-DD HH:mm", repeat, days, until })` (the same options as a reminder in chat), and see or cancel its own with `hollo.reminders.list()` and `hollo.reminders.cancel(id)`. They come in the plugin's name, and they stop when it is uninstalled. |
 
-### Spaces: records of its own
+### Apps that keep your own records
 
-A Space is a plugin that keeps your own records: a half-marathon tracker, a reading list, a
+An app can keep your own records: a half-marathon tracker, a reading list, a
 shopping list. Ask in chat ("build me a tracker for my half-marathon training") and Hollo makes one
-in a few seconds, turns it on and opens it; or choose **My own records** in Spaces → Make a Space.
+in a few seconds, turns it on and opens it; or choose **My own records** in Apps → **Make an app**.
 After that you can just tell Hollo ("I ran 8 km today in 46 minutes") and it adds the entry, or ask
 ("how far did I run this month?") and it answers from the records. The records stay in
 `<app home>/plugin-data/<id>.records.json` on your computer.
@@ -136,15 +139,15 @@ After that you can just tell Hollo ("I ran 8 km today in 46 minutes") and it add
 | `screen.template` | `"tracker"`: Hollo draws the screen from `views`, so no HTML and no coding agent |
 | `screen.views[]` | Up to 12. `stat`: one number (`agg` sum, count, avg, max, min or last; `goal` adds a progress bar; `period` week or month). `chart`: bars by `day`, `week` or `month`. `table`: the entries, newest first, with a form to add one. `checklist`: a collection with a text and a bool field, ticked off in place. Left out: a table for each collection. |
 
-In chat, a Space brings the actions `list_entries` (read), `add_entry` and `update_entry` (ordinary
+In chat, an app with records brings the actions `list_entries` (read), `add_entry` and `update_entry` (ordinary
 writes: from the phone they wait for your OK) and `delete_entry` (always waits for your OK). It calls
-nothing on the internet, so a Space made from chat is installed turned on.
+nothing on the internet, so an app with records made from chat is installed turned on.
 
 A screen of your own (`"file": "screen.html"`) can use the records too: `await
 hollo.data.list("runs", { from, to, limit })` returns `{ entries, total, stats }`, and
 `hollo.data.add(collection, values)`, `hollo.data.update(collection, id, values)` and
 `hollo.data.remove(collection, id)` change them. `hollo.onChange(fn)` calls `fn` when they change
-from chat or another device. Space screens also open on the phone.
+from chat or another device. Their screens also open on the phone.
 
 ### HTTP actions
 
@@ -182,28 +185,39 @@ The core supports the current plugin API and the one before it, so a plugin writ
 working while Hollo moves on. The older connector-only format (`id`, `name`, `baseUrl`, `actions`,
 no `apiVersion`) still loads.
 
-### Sharing a plugin
+### Sharing an app
 
-Send the `plugin.json`, or use **Share as plugin** on a Space (one file with its screen). The receiver uses Plugins → Store → **Add a plugin from a file**, which
-shows the same review as the wizard. Ready-made plugins can also go in the plugin store
-(`electron/engine/pluginCatalog.ts`, with `suggestFor` topics or connectors for suggestions): open a pull request.
+See [Share an app in the Gallery](#share-an-app-in-the-gallery) below.
 
-## 2. Make a Space
+### Share an app in the Gallery
 
-More → Spaces → **Make a Space** (or Help → Make a Space). Anything you make is a Space; share it as a plugin when it's ready for others:
+Only apps you built can be shared: open **My apps**, press **···** on the app and choose **Share…**.
+
+1. **Send it as a file.** Hollo saves one `.hollo` file with the app and its screen, without your
+   records. The person you send it to opens **Apps → Gallery → Add from a file someone shared**, sees
+   the same review as the wizard, and the app joins their My apps (its line says *From a file*).
+2. **Put it in the Gallery.** For now the Gallery lists the apps in
+   `electron/engine/pluginCatalog.ts`: open a pull request that adds yours (with `suggestFor` topics
+   or connectors if Hollo should suggest it). Apps are checked before they are listed, and every app
+   in the Gallery is free. A separate Gallery repository, where sharing is a pull request and Hollo
+   downloads signed apps without an app update, is on the way.
+
+## 2. Make an app
+
+More → Apps → **Make an app** (or Help → Make an app). Anything you make shows in My apps with a purple **Built by you** line; only those can be edited and shared:
 
 1. Answer three questions: what it should do ("show Premier League results", "look up words in the
    Free Dictionary API"), what it connects to (a site or API, or nothing), and whether it gets a
-   screen of its own and how that looks. **My own records** makes a Space instead (below).
+   screen of its own and how that looks. **My own records** makes an app that keeps your records (above).
 2. The AI on your computer (a local model first; a cloud model only if your routing allows it)
    writes the manifest.
 3. A review shows what the plugin adds, which site it may call with which actions, and the file
    itself, which you can edit. The review updates as you type.
-4. Nothing is installed until you press **Install**, and the plugin starts off.
+4. Nothing is installed until you press **Install**.
 
-The **Plugins** page (More → Plugins) has the wizard's tab next to **Yours** (the screens your
-plugins add, which you can open or pin as tabs) and **Store** (ready-made plugins you haven't
-installed). On the phone, Make a Space works too: the build runs on the computer.
+The **Apps** page (More → Apps) has **My apps** (everything you have; open one, pin it as a tab, or
+use its ··· menu to share it or turn it off) and **Gallery** (apps you can add, and **Add from a
+file someone shared**). On the phone, Make an app works too: the build runs on the computer.
 
 ### Built by a coding agent
 
@@ -217,7 +231,7 @@ added under Connections → MCP servers, run by the Node.js inside Hollo (so not
 installing, on macOS or Windows). Keys it needs are filled in there.
 
 You don't have to wait on the page. When the job ends, Hollo shows a notification, and the job's
-card (in the chat and on Spaces) shows what the plugin adds and which sites it calls, with
+card (in the chat and on Apps) shows what the plugin adds and which sites it calls, with
 **Install and open**: it installs the plugin, turns it on and opens its screen.
 
 ## 3. MCP servers
@@ -295,8 +309,8 @@ The released app has no `personal` folders, but it loads the same extensions fro
 computer: `~/.hollo/extensions/<id>/`. App updates never touch that folder. (A computer that ran the
 app before it was renamed had `~/.orion`; Hollo moves it to `~/.hollo` once and leaves a link.)
 
-You don't copy anything there by hand. In **Plugins → Store**, choose **Add a plugin file someone
-shared** for a packed file, or **or a plugin folder** for a folder with `extension.json`. To pack a
+You don't copy anything there by hand. In **Apps → Gallery**, choose **Add from a file someone
+shared** for a packed file, or **or a folder** for a folder with `extension.json`. To pack a
 folder into one file you can send to someone:
 
 ```

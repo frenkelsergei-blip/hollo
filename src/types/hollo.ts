@@ -47,7 +47,7 @@ import type { UsageRange, UsageReport } from '../../electron/engine/usageStats';
 
 export type NavView =
   | 'home'
-  /** Spaces: everything you made for yourself (records, trackers, your own screens) */
+  /** Apps you made for yourself (records, trackers, your own screens) */
   | 'spaces'
   /** "Needs you": the private inbox as its own screen */
   | 'needs'
@@ -1267,10 +1267,12 @@ export interface HolloAppState {
   pluginSuggestions?: Record<string, boolean>;
   /** Icons you picked for plugins (Settings → Plugins), by plugin id */
   pluginIcons?: Record<string, string>;
-  /** Plugins that come with Hollo which you removed (they wait in the plugin store) */
+  /** Plugins that come with Hollo which you removed (they wait in the Gallery) */
   pluginsRemoved?: string[];
   /** Plugins that come with Hollo but start in the store, which you added */
   pluginsAdded?: string[];
+  /** Apps you added from a file someone shared (not built by you); their tiles say so */
+  pluginsFromFile?: string[];
   /** The Discover topic packs were carried over into topics you follow */
   topicPacksRetired?: boolean;
   mcpServers: McpServerConfig[];
@@ -1385,7 +1387,7 @@ export interface HolloBridge {
   reloadPlugins: () => Promise<boolean>;
   openPluginsFolder: () => Promise<string>;
   draftPlugin: (description: string) => Promise<{ ok: boolean; json?: string; error?: string }>;
-  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  installPlugin: (json: string, opts?: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   pluginFile: (id: string) => Promise<string | null>;
   /** Save a Space as a plugin file to share (asks where) */
   sharePlugin?: (id: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;

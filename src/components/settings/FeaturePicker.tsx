@@ -46,8 +46,8 @@ export function FeaturePicker({ state }: { state: HolloAppState }) {
       ))}
       <p className="fp-note">
         {phone
-          ? 'Switch these on your computer, in Settings → Plugins. They show here as they are.'
-          : 'More in Settings → Plugins: the plugin store, or make your own.'}
+          ? 'Switch these on your computer, in More → Apps. They show here as they are.'
+          : 'More in More → Apps: add one from the Gallery, or make your own.'}
       </p>
     </div>
   );

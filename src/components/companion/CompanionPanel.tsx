@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BarChart3, Blocks, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
+import { BarChart3, HardDrive, Brain, CalendarDays, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, offeredScreens, splitBar } from './tabBar';
 
-/** The tabs always on top of the panel, and the screens each one shows. Plugins never add tabs on
- *  their own: you pin the ones you use (Plugins screen), so the bar stays short however many you add. */
+/** The tabs always on top of the panel, and the screens each one shows. Apps never add tabs on
+ *  their own: you pin the ones you use (Apps screen), so the bar stays short however many you add. */
 export const PANEL_TABS: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
   { label: 'Today', view: 'dashboard', icon: CalendarDays },
   { label: 'Discover', view: 'discover', icon: Compass },
@@ -16,10 +16,10 @@ export const PIN_LIMIT = 5;
 /** Pins the phone's bar shows by default (5 items: 3 fixed tabs, 1 pin, More) */
 export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 
-/** The More menu: always this short list. Every plugin screen lives under Plugins. */
+/** The More menu: always this short list. Every app's screen lives under Apps (the view is still
+ *  called 'plugins'; 'spaces' is an old name for the same page). */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
-  { label: 'Spaces', view: 'spaces', icon: Blocks },
-  { label: 'Plugins', view: 'plugins', icon: LayoutGrid },
+  { label: 'Apps', view: 'plugins', icon: LayoutGrid, also: ['spaces'] },
   { label: 'Chats', view: 'conversations', icon: MessageSquare },
   { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
   { label: 'Connections', view: 'connections', icon: Plug },
@@ -30,8 +30,11 @@ export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType
   { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
 ];
 
-/** A plugin's screen: opened from the Plugins grid or pinned as a tab. */
-export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean; /** One you made yourself (a Space), not a plugin you installed */ space?: boolean }
+/** Where an app came from: with Hollo, the Gallery, built by you in Hollo, or added from a file */
+export type AppOrigin = 'hollo' | 'gallery' | 'mine' | 'file';
+
+/** An app's screen: opened from Apps or pinned as a tab. */
+export interface PluginScreen { view: NavView; label: string; icon: React.ElementType; description?: string; defaultTab?: boolean; /** Where it came from (its tile says so) */ origin?: AppOrigin }
 
 /** Icons for the built-in plugins' screens (extension screens bring their own). */
 export const PLUGIN_ICONS: Record<string, React.ElementType> = { needs: Inbox, projects: FolderGit2, meetings: Mic, chatfiles: FolderDown };
@@ -99,7 +102,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
     ...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })),
     ...MORE.filter((m) => !hidden.includes(m.view)),
   ];
-  // A plugin screen that isn't pinned shows as "Plugins" being open
+  // An app's screen that isn't pinned shows as "Apps" being open
   const onTab = tabs.find((t) => t.view === view || t.also?.includes(view));
   const inMore = onTab ? undefined : more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')))
     ?? (view === 'needs' || view === 'projects' || view.startsWith('ext:') ? MORE.find((m) => m.view === 'plugins') : undefined);
