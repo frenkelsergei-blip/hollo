@@ -174,21 +174,9 @@ export function extractAndStripActions(text: string): {
   actions: ParsedOrionAction[];
 } {
   const actions: ParsedOrionAction[] = [];
-  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
-  let out = '';
-  let cursor = 0;
-  let m: RegExpExecArray | null;
-  while ((m = marker.exec(text))) {
-    const objStart = m.index + m[0].length;
-    const obj = readJsonObject(text, objStart);
-    if (!obj) continue;
-    out += text.slice(cursor, m.index);
-    let end = obj.end;
-    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
-    cursor = end;
-    marker.lastIndex = end;
+  const take = (json: string) => {
     try {
-      const parsed = JSON.parse(obj.json) as { connector?: string; action?: string; params?: Record<string, unknown> };
+      const parsed = JSON.parse(json) as { connector?: string; action?: string; params?: Record<string, unknown> };
       if (parsed.connector && parsed.action) {
         let connector = String(parsed.connector).trim();
         let action = String(parsed.action).trim();
@@ -203,10 +191,63 @@ export function extractAndStripActions(text: string): {
     } catch {
       // malformed JSON — drop the tag from the visible text anyway
     }
+  };
+  const marker = /\[\[\s*ORION_ACTION\s*:\s*/g;
+  let out = '';
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  while ((m = marker.exec(text))) {
+    let pos = m.index + m[0].length;
+    // A model sometimes puts several in one tag: {..},{..} or [{..},{..}]
+    if (text[pos] === '[') pos = skipSpace(text, pos + 1);
+    const obj = readJsonObject(text, pos);
+    if (!obj) continue;
+    out += text.slice(cursor, m.index);
+    take(obj.json);
+    let end = obj.end;
+    for (;;) {
+      const next = skipSpace(text, end);
+      if (text[next] !== ',') break;
+      const more = readJsonObject(text, skipSpace(text, next + 1));
+      if (!more) break;
+      take(more.json);
+      end = more.end;
+    }
+    while (end < text.length && /[\s\]]/.test(text[end]) && text[end] !== '\n') end++;
+    cursor = end;
+    marker.lastIndex = end;
   }
   out += text.slice(cursor);
-  const cleanText = out.replace(/\n{3,}/g, '\n\n').trim();
+  const cleanText = stripStrayActionJson(out).replace(/\n{3,}/g, '\n\n').trim();
   return { cleanText, actions };
+}
+
+function skipSpace(text: string, i: number): number {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+/**
+ * Action JSON a model wrote outside a tag (or a broken tag's leftovers: `,{"connector":…}]]`) is never
+ * run, but it mustn't show in the reply either.
+ */
+export function stripStrayActionJson(text: string): string {
+  let out = '';
+  let i = 0;
+  const re = /[,\[]?\s*\{\s*"(?:connector|action)"\s*:/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const brace = text.indexOf('{', m.index);
+    const obj = readJsonObject(text, brace);
+    if (!obj) continue;
+    let end = obj.end;
+    while (end < text.length && /[\s\],]/.test(text[end]) && text[end] !== '\n') end++;
+    out += text.slice(i, m.index);
+    i = end;
+    re.lastIndex = end;
+  }
+  out += text.slice(i);
+  return out.replace(/\[\[\s*ORION_ACTION\s*:?\s*(?:\]\])?/g, '').replace(/[ \t]{2,}/g, ' ');
 }
 
 export async function runParsedActions(actions: ParsedOrionAction[]): Promise<ExecutedActionRecord[]> {
