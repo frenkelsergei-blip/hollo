@@ -10,6 +10,7 @@ import { app } from 'electron';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { HolloAppState, SpeechLang, TtsProviderId, TtsResult } from '../types';
 import { detectSpeechLang } from '../engine/persona';
+import { speakableTimes } from '../engine/speakTimes';
 import { elevenBase, pcmToWav, toneInstruction, voiceStudioBase } from './ttsFormats';
 import { characterVoice, kokoroInstalled, synthKokoro, warmUpKokoro } from './kokoro';
 
@@ -310,8 +311,10 @@ export async function runProvider(state: HolloAppState, provider: ConcreteProvid
  * built-in macOS voice as a last resort.
  */
 export async function synthesizeSpeech(state: HolloAppState, rawText: string, opts: SynthOptions = {}): Promise<TtsResult> {
-  const text = rawText.trim().slice(0, 1500);
-  const lang = opts.lang || detectSpeechLang(text);
+  const written = rawText.trim().slice(0, 1500);
+  const lang = opts.lang || detectSpeechLang(written);
+  // "20:00" is said "eight in the evening", not read digit by digit
+  const text = speakableTimes(written, lang);
   if (!text) return { ok: false, lang, error: 'Nothing to say' };
 
   const preferred = opts.provider === 'kokoro' && lang === 'he' ? resolveTtsProvider(state, lang) : opts.provider || resolveTtsProvider(state, lang);
