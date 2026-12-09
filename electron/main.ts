@@ -8,6 +8,7 @@ import { checkForUpdates, downloadUpdate, getUpdateStatus, installUpdate, markLa
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { APP_HOME, isMac, isWindows } from './platform';
+import { checkAppFile, GALLERY_REFRESH_MS, GALLERY_URL, parseRegistry, verifyRegistry, type GalleryRegistry } from './engine/gallery';
 import { execFile, execFileSync } from 'child_process';
 import os from 'os';
 import { BUILTIN_PLUGINS, pluginDiscoverTopics, pluginStatuses, pluginSuggests } from './engine/plugins';
@@ -257,6 +258,63 @@ function announceHeld(held: import('./engine/dnd').HeldItem[]): void {
   const he = userWritesHebrew();
   const sum = heldSummary(held, he);
   deliver({ kind: 'brief', title: sum.title, from: assistantNameOf(getStore().getState()), body: sum.body, telegram: null, open: 'home', notice: { ruleId: 'dnd', name: sum.title, output: `${sum.title}. ${sum.body.replace(/\n/g, '. ')}`, isBrief: false } });
+}
+
+/**
+ * The Gallery's list (engine/gallery.ts): fetched at most once an hour, kept in <app home>/gallery so
+ * the Gallery still shows offline, and used only when its signature matches. An app the Gallery took
+ * out (blocked) is turned off here, once, with a notification that says why.
+ */
+let galleryCache: { registry: GalleryRegistry; fetchedAt: number } | null = null;
+async function loadGallery(force: boolean): Promise<{ registry?: GalleryRegistry; fetchedAt?: number; error?: string }> {
+  const dir = path.join(APP_HOME, 'gallery');
+  const read = (bytes: Buffer, sig: string): GalleryRegistry | { error: string } => {
+    if (!verifyRegistry(bytes, sig)) return { error: 'The Gallery list is not signed by the Gallery, so Hollo did not use it.' };
+    try {
+      return parseRegistry(JSON.parse(bytes.toString('utf-8')));
+    } catch {
+      return { error: 'The Gallery list is not readable.' };
+    }
+  };
+  if (!galleryCache) {
+    try {
+      const bytes = fs.readFileSync(path.join(dir, 'registry.json'));
+      const reg = read(bytes, fs.readFileSync(path.join(dir, 'registry.sig'), 'utf-8'));
+      if (!('error' in reg)) galleryCache = { registry: reg, fetchedAt: fs.statSync(path.join(dir, 'registry.json')).mtimeMs };
+    } catch {
+      // nothing kept yet
+    }
+  }
+  if (galleryCache && !force && Date.now() - galleryCache.fetchedAt < GALLERY_REFRESH_MS) return galleryCache;
+  try {
+    const get = async (name: string) => {
+      const r = await fetch(new URL(name, GALLERY_URL).toString(), { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      return Buffer.from(await r.arrayBuffer());
+    };
+    const [bytes, sig] = await Promise.all([get('registry.json'), get('registry.sig')]);
+    const reg = read(bytes, sig.toString('utf-8'));
+    if ('error' in reg) return { ...(galleryCache || {}), error: reg.error };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'registry.json'), bytes);
+    fs.writeFileSync(path.join(dir, 'registry.sig'), sig);
+    galleryCache = { registry: reg, fetchedAt: Date.now() };
+    turnOffBlockedGalleryApps(reg);
+    return galleryCache;
+  } catch {
+    return { ...(galleryCache || {}), error: 'Could not reach the Gallery. Showing what was there last time.' };
+  }
+}
+function turnOffBlockedGalleryApps(reg: GalleryRegistry): void {
+  const st = getStore().getState();
+  const hit = reg.blocked.filter((b) => st.pluginsFromGallery?.[b.id] && st.plugins?.[b.id] !== false && !(st.galleryBlockedSeen || []).includes(b.id));
+  if (!hit.length) return;
+  getStore().updateState((d) => {
+    for (const b of hit) d.plugins = { ...(d.plugins || {}), [b.id]: false };
+    d.galleryBlockedSeen = [...new Set([...(d.galleryBlockedSeen || []), ...hit.map((b) => b.id)])];
+  });
+  broadcastState();
+  for (const b of hit) holloNotification({ title: 'An app was turned off', body: `“${b.id}” was taken out of the Gallery${b.reason ? `: ${b.reason}` : ''}. It is off; you can remove it in Apps.`, onClick: () => openMainWindow('plugins') });
 }
 
 function broadcastState(): void {
@@ -766,7 +824,7 @@ function registerIpcHandlers(): void {
     return { ok: true, json: JSON.stringify(manifest, null, 2) };
   });
   // Install (from the wizard, a file, or the catalog), or save an edit of one you added (replace)
-  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean } = {}) => {
+  handleIpc('orion:installPlugin', (_e, json: string, opts: { enable?: boolean; replace?: boolean; screenHtml?: string; fromFile?: boolean; fromGallery?: string } = {}) => {
     let raw: unknown;
     try {
       raw = JSON.parse(String(json || ''));
@@ -776,16 +834,42 @@ function registerIpcHandlers(): void {
     const res = installUserPlugin(raw, { enable: opts.enable, replace: opts.replace, screenHtml: opts.screenHtml });
     // Apps says where each app came from: one added from a file someone shared isn't "Built by you"
     const id = res.ok ? res.id : undefined;
-    if (id && !opts.replace) {
+    if (id && (!opts.replace || opts.fromGallery)) {
       getStore().updateState((d) => {
         const from = new Set(d.pluginsFromFile || []);
-        if (opts.fromFile) from.add(id);
+        if (opts.fromFile && !opts.fromGallery) from.add(id);
         else from.delete(id);
         d.pluginsFromFile = [...from];
+        // From the Gallery: which version, so an update can be offered
+        const gallery = { ...(d.pluginsFromGallery || {}) };
+        if (opts.fromGallery) gallery[id] = opts.fromGallery;
+        else if (!opts.replace) delete gallery[id];
+        d.pluginsFromGallery = gallery;
       });
       broadcastState();
     }
     return res;
+  });
+  // The Gallery: the signed list of community apps, and one app's file for the review before Add
+  handleIpc('orion:galleryList', async (_e, force?: boolean) => {
+    const res = await loadGallery(Boolean(force));
+    if ('error' in res && !res.registry) return { ok: false, error: res.error };
+    const reg = res.registry!;
+    const st = getStore().getState();
+    return { ok: true, apps: reg.apps, generated: reg.generated, fetchedAt: res.fetchedAt, installed: st.pluginsFromGallery || {}, error: 'error' in res ? res.error : undefined };
+  });
+  handleIpc('orion:galleryGet', async (_e, id: string) => {
+    const res = await loadGallery(false);
+    const app_ = res.registry?.apps.find((a) => a.id === id);
+    if (!app_) return { ok: false, error: 'That app is not in the Gallery any more.' };
+    try {
+      const r = await fetch(new URL(app_.file, GALLERY_URL).toString(), { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return { ok: false, error: `The Gallery answered ${r.status}. Try again later.` };
+      const checked = checkAppFile(Buffer.from(await r.arrayBuffer()), app_);
+      return 'error' in checked ? { ok: false, error: checked.error } : { ok: true, text: checked.text, version: app_.version };
+    } catch {
+      return { ok: false, error: 'Could not reach the Gallery. Check the internet connection.' };
+    }
   });
   // Share an app you built: its manifest and its screen in one file anyone can add (Apps → Gallery →
   // Add from a file). Its records and keys stay here.
@@ -857,6 +941,7 @@ function registerIpcHandlers(): void {
       getStore().updateState((d) => {
         if (d.plugins) delete d.plugins[id];
         d.pluginsFromFile = (d.pluginsFromFile || []).filter((x) => x !== id);
+        if (d.pluginsFromGallery?.[id]) { const g = { ...d.pluginsFromGallery }; delete g[id]; d.pluginsFromGallery = g; }
         delete d.connectorConfigs[cid];
         delete d.connectorEnabled[cid];
       });

@@ -193,14 +193,40 @@ See [Share an app in the Gallery](#share-an-app-in-the-gallery) below.
 
 Only apps you built can be shared: open **My apps**, press **···** on the app and choose **Share…**.
 
-1. **Send it as a file.** Hollo saves one `.hollo` file with the app and its screen, without your
-   records. The person you send it to opens **Apps → Gallery → Add from a file someone shared**, sees
-   the same review as the wizard, and the app joins their My apps (its line says *From a file*).
-2. **Put it in the Gallery.** For now the Gallery lists the apps in
-   `electron/engine/pluginCatalog.ts`: open a pull request that adds yours (with `suggestFor` topics
-   or connectors if Hollo should suggest it). Apps are checked before they are listed, and every app
-   in the Gallery is free. A separate Gallery repository, where sharing is a pull request and Hollo
-   downloads signed apps without an app update, is on the way.
+1. **Send it as a file.** Hollo saves one `<id>.hollo-plugin.json` file with the app and its screen,
+   without your records. The person you send it to opens **Apps → Gallery → Add from a file someone
+   shared**, sees the same review as the wizard, and the app joins their My apps (*From a file*).
+2. **Put it in the Gallery.** The Gallery is its own public repository,
+   [hollo-gallery](https://github.com/frenkelsergei-blip/hollo-gallery). Anyone can add an app with a
+   pull request from their fork; its [CONTRIBUTING.md](https://github.com/frenkelsergei-blip/hollo-gallery/blob/main/CONTRIBUTING.md)
+   has the steps and the rules. In short:
+   - `node scripts/add-from-file.mjs <the shared file> <your GitHub name> <category>` there turns the
+     file into `apps/<id>/` (`plugin.json`, `screen.html`, `listing.json`, `README.md`). Or write the
+     folder by hand; `schema/plugin.schema.json` and `schema/listing.schema.json` help your editor.
+   - **Checks run on every pull request**, with Hollo's own checker (`npm run check:app` here):
+     only those files, no keys or passwords, Hollo installs it, its sites answer, and its screen runs
+     without errors in the same sandboxed page Hollo uses, day and night, phone and computer size
+     (pictures come with the run). An update must raise `version`.
+   - **A maintainer reviews and merges.** Only maintainers merge, and `main` is protected.
+   - **On merge** the Gallery's list (`registry.json`) is rebuilt and **signed**. Hollo reads it from
+     `https://frenkelsergei-blip.github.io/hollo-gallery/`, uses it only when the signature matches
+     the key built into Hollo (`electron/engine/gallery.ts`), and adds an app only when its file
+     matches the list. It shows under **Gallery → From the community**; a newer version shows under
+     **Updates**. An app taken out of the Gallery (`blocked.json` there) is turned off where it was
+     added, with the reason.
+
+   The Gallery takes apps without code of their own (a manifest and a page). An extension with its
+   own code (section 4) runs with Hollo's full access, so share it as a file with people who trust you.
+
+### Check an app
+
+```
+npm run check:app -- path/to/app-folder            # files, keys, installs, screen runs (offline)
+npm run check:app -- path/to/app-folder --live     # also calls its sites
+npm run check:app -- path/to/app-folder --gallery --live --shots shots   # what the Gallery runs
+```
+
+The screen check needs Playwright (`npm i --no-save playwright && npx playwright install chromium`).
 
 ## 2. Make an app
 

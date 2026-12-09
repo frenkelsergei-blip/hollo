@@ -329,6 +329,15 @@ export function installMockBridge(): void {
       onStatus: (cb: (s: unknown) => void) => { updListeners.add(cb); return () => updListeners.delete(cb); },
     },
     // Settings → Plugins: no list from disk here (the page falls back to the plugins it knows), and the topics Discover follows
+    // The community Gallery (?gallery=1 lists a sample app someone shared; ?gallery=update offers an update)
+    galleryList: async () => {
+      const q = new URLSearchParams(location.search);
+      if (!q.get('gallery')) return { ok: true, apps: [], installed: {} };
+      const tide = { id: 'tide-times', name: 'Tide times', description: 'High and low tide for your beach this week, and a nudge before the afternoon low tide.', icon: 'sun', version: '1.1.0', author: 'sea-lover', category: 'Travel', sites: ['api.tides.example'], capabilities: ['notify'], screen: true, records: false };
+      const books = { id: 'reading-log', name: 'Reading log', description: 'The books you read, with pages per day and a yearly goal.', icon: 'book', version: '2.0.0', author: 'pagecount', category: 'Learning', sites: [], capabilities: [], screen: true, records: true };
+      return { ok: true, apps: [tide, books], installed: q.get('gallery') === 'update' ? { 'reading-log': '1.4.0' } : {} };
+    },
+    galleryGet: async (id: string) => ({ ok: true, version: '1.1.0', text: JSON.stringify({ holloPlugin: 1, plugin: { apiVersion: 1, id, name: 'Tide times', version: '1.1.0', description: 'High and low tide for your beach this week.', icon: 'sun', screen: { label: 'Tides' }, http: { baseUrl: 'https://api.tides.example', actions: [{ name: 'week', description: 'Tides this week', method: 'GET', path: '/week' }] } }, screen: '<h1 class="h-title">Tides</h1>' }) }),
     listPlugins: async () => {
       const which = new URLSearchParams(location.search).get('sample');
       const samples = which === 'plugin' ? [samplePlugin()] : which === 'space' ? [sampleSpace()] : which === 'spaces' ? [samplePlugin(), sampleSpace()] : [];

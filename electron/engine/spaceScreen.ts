@@ -103,8 +103,8 @@ const SCRIPT = `
 (function(){
 var S=SPEC,store={},root=document.getElementById('space'),showAll={},sure=null,editing={};
 var HE=/[\u0590-\u05FF]/.test(S.name+' '+S.collections.map(function(c){return c.label+' '+c.fields.map(function(f){return f.label;}).join(' ');}).join(' '));
-var T=HE?{week:' · השבוע',month:' · החודש',of:'% מתוך ',add:'הוספה',save:'שמירה',cancel:'ביטול',sure:'למחוק?',del:'מחיקה',edit:'לחצו על שורה כדי לערוך אותה',empty:function(a){return 'עוד אין כאן כלום. הוסיפו למעלה, או ספרו ל'+a+' בצ׳אט.';},all:function(n){return 'הצג את כל '+n;},none:'הרשימה עוד ריקה.',space:'Space',broken:'לא הצלחתי לפתוח את הרשומות: '}
- :{week:' · this week',month:' · this month',of:'% of ',add:'Add',save:'Save',cancel:'Cancel',sure:'Delete?',del:'Delete',edit:'Tap an entry to change it',empty:function(a){return 'Nothing here yet. Add the first one above, or tell '+a+' in the chat.';},all:function(n){return 'Show all '+n;},none:'Nothing on the list yet.',space:'Space',broken:'Couldn’t open the records: '};
+var T=HE?{week:' · השבוע',month:' · החודש',of:'% מתוך ',add:'הוספה',save:'שמירה',cancel:'ביטול',sure:'למחוק?',del:'מחיקה',edit:'לחצו על שורה כדי לערוך אותה',empty:function(a){return 'עוד אין כאן כלום. הוסיפו למעלה, או ספרו ל'+a+' בצ׳אט.';},all:function(n){return 'הצג את כל '+n;},none:'הרשימה עוד ריקה.',space:'אפליקציה שלך',broken:'לא הצלחתי לפתוח את הרשומות: '}
+ :{week:' · this week',month:' · this month',of:'% of ',add:'Add',save:'Save',cancel:'Cancel',sure:'Delete?',del:'Delete',edit:'Tap an entry to change it',empty:function(a){return 'Nothing here yet. Add the first one above, or tell '+a+' in the chat.';},all:function(n){return 'Show all '+n;},none:'Nothing on the list yet.',space:'Your app',broken:'Couldn’t open the records: '};
 if(HE){document.documentElement.dir='rtl';document.documentElement.lang='he';}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined&&x!==null)e.textContent=String(x);return e;}
 function col(n){for(var i=0;i<S.collections.length;i++)if(S.collections[i].name===n)return S.collections[i];return null;}
