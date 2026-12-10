@@ -111,7 +111,7 @@ export const COMPANION_OPTIONS = {
     ['pearls', 'Beads'],
     ['cape', 'Cape'],
   ],
-  footwear: [['none', 'Bare feet'], ['shearling', 'Shearling boots'], ['varsity', 'Varsity sneakers'], ['rain', 'Rain boots'], ['sandals', 'Summer sandals']],
+  footwear: [['none', 'Bare feet'], ['slippers', 'House slippers'], ['shearling', 'Shearling boots'], ['varsity', 'Varsity sneakers'], ['rain', 'Rain boots'], ['sandals', 'Summer sandals']],
   lantern: [['classic', 'Brass lantern'], ['moon', 'Moon orb'], ['fireflies', 'Firefly jar'], ['paper', 'Paper lantern'], ['fanous', 'Ramadan fanous']],
   shirt: [['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const)],
 } as const satisfies Record<keyof Omit<CompanionLook, Exclude<Extra, 'shirt' | 'footwear' | 'lantern'>>, ReadonlyArray<readonly [string, string]>>;
@@ -151,8 +151,9 @@ export const CLOTH_COLORS: ReadonlyArray<readonly [string, string]> = [
   ['#9ccbe8', 'Sky'],
 ];
 
-/** Colours for footwear (rain boots, sneakers, shearling boots, sandals) */
+/** Colours for footwear */
 export const FOOTWEAR_DEFAULT_COLORS: Record<string, string> = {
+  slippers: '#ad7548',
   shearling: '#874e2e',
   varsity: '#30466a',
   rain: '#7551a5',

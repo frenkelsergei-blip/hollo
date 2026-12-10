@@ -119,6 +119,90 @@ function glowTexture(inner: string, outer: string): THREE.CanvasTexture {
   return t;
 }
 
+/** Small screen-facing props that stay readable even when the companion has no grasping hands. */
+function makeStateCue(kind: 'working' | 'sleeping') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = kind === 'working' ? 144 : 192;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.userData.owned = true;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture, transparent: true, depthWrite: false, toneMapped: false,
+  }));
+  let lastFrame = -1;
+  const drawWork = (row: number, progress: number) => {
+    const step = Math.round(progress * 20);
+    const frame = row * 21 + step;
+    if (frame === lastFrame) return;
+    lastFrame = frame;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.beginPath();
+    ctx.roundRect(5, 5, 182, 134, 18);
+    const glass = ctx.createLinearGradient(0, 0, 184, 144);
+    glass.addColorStop(0, 'rgba(117,78,55,.88)');
+    glass.addColorStop(1, 'rgba(57,36,34,.9)');
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.strokeStyle = '#ecccad';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const y = 31 + i * 29;
+      if (i === row) {
+        ctx.beginPath();
+        ctx.roundRect(17, y - 11, 158, 22, 8);
+        ctx.fillStyle = 'rgba(255,205,132,.17)';
+        ctx.fill();
+      }
+      ctx.fillStyle = i <= row ? '#ffdc9f' : '#d9bba6';
+      ctx.beginPath();
+      ctx.arc(32, y, i === row ? 4 : 3, 0, Math.PI * 2);
+      ctx.fill();
+      const width = 113 - 11 * i;
+      ctx.fillStyle = '#aa8771';
+      ctx.beginPath();
+      ctx.roundRect(46, y - 2.5, width, 5, 2.5);
+      ctx.fill();
+      const fraction = i < row ? 1 : i === row ? step / 20 : 0;
+      if (fraction > 0) {
+        const filled = Math.max(5, width * fraction);
+        ctx.beginPath();
+        ctx.roundRect(46, y - 2.5, filled, 5, 2.5);
+        ctx.fillStyle = i === row ? '#ffe3a8' : '#dfae80';
+        ctx.fill();
+        if (i === row) {
+          ctx.beginPath();
+          ctx.arc(46 + filled - 2, y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.beginPath();
+    ctx.roundRect(19, 117, 154, 5, 2.5);
+    ctx.fillStyle = '#73534b';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(19, 117, Math.max(5, 154 * (row + step / 20) / 3), 5, 2.5);
+    ctx.fillStyle = '#e8b38a';
+    ctx.fill();
+    texture.needsUpdate = true;
+  };
+  if (kind === 'sleeping') {
+    ctx.font = '700 142px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = '#4b3548';
+    ctx.strokeText('z', 96, 86);
+    ctx.fillStyle = '#ffdecb';
+    ctx.fillText('z', 96, 86);
+    texture.needsUpdate = true;
+  }
+  return { sprite, drawWork };
+}
+
 function buildFanous(brass: THREE.Material, darkMetal: THREE.Material, amber: THREE.Texture) {
   const fanous = new THREE.Group();
   const gold = new THREE.MeshStandardMaterial({ color: '#ce9349', metalness: .64, roughness: .31 });
@@ -293,9 +377,11 @@ function buildLantern() {
       metalness: 0.14, clearcoat: 0.48, clearcoatRoughness: 0.35,
     }));
   orb.position.y = -0.233;
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.033, 24, 16), silver);
-  finial.scale.y = 0.48;
-  finial.position.y = -0.365;
+  const moonBase = new THREE.Mesh(new THREE.LatheGeometry([
+    [0, -.387], [.062, -.387], [.073, -.382], [.073, -.373], [.065, -.367],
+    [.049, -.359], [.039, -.348], [0, -.345],
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 32),
+  new THREE.MeshStandardMaterial({ color: '#7d789c', metalness: .46, roughness: .38 }));
   const rimBand = new THREE.Mesh(new THREE.TorusGeometry(0.117, 0.0038, 12, 48), silver);
   rimBand.rotation.x = Math.PI / 2;
   rimBand.position.y = -0.304;
@@ -321,7 +407,7 @@ function buildLantern() {
     core.rotation.y = side < 0 ? Math.PI : 0;
     moon.add(core);
   }
-  moon.add(loop, clasp, orb, finial, rimBand);
+  moon.add(loop, clasp, orb, moonBase, rimBand);
   const fireflies = new THREE.Group();
   const jarBail = new THREE.Mesh(new THREE.TorusGeometry(.091, .006, 12, 40, Math.PI), brass);
   jarBail.position.set(0, -.096, 0);
@@ -659,6 +745,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     },
   };
   type LanternStyle = keyof typeof lanternLooks;
+  const lanternBase = new Map(Object.values(lanternLooks).map(({ group }) => [group, new THREE.Box3().setFromObject(group).min.y]));
   let lanternStyle: LanternStyle = 'classic';
   const styleLantern = (look: CompanionLook) => {
     const chosen = look.lantern;
@@ -678,7 +765,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   // the lantern's own soft shadow on the floor, thrown a little forward by the low key light
   const lanternShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(0.42, 0.24),
-    new THREE.MeshBasicMaterial({ map: blobTexture(), color: '#3a1a0a', transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ map: blobTexture('8,3,12'), transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })
   );
   lanternShadow.rotation.x = -Math.PI / 2;
   lanternShadow.visible = false;
@@ -688,6 +775,11 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   let hanukkiahShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
   let hanukkiahGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
   const lanternAt = new THREE.Vector3();
+  const lanternRest = new THREE.Vector3();
+  const lanternRotation = new THREE.Quaternion();
+  const lanternScale = new THREE.Vector3();
+  const restingScale = new THREE.Vector3(1.4, 1.4, 1.4);
+  const lanternTransform = new THREE.Matrix4();
   // The chat, rail, and phone all use differently sized transparent canvases.
   // Feather the lighting at their boundaries, so only the surrounding light fades.
   const framePixels = { value: new THREE.Vector2() };
@@ -765,6 +857,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     const arm = buddy.arms?.[1];
     if (!arm) return;
     // held in the hand on the viewer's right, as in the concept (the hand sits ~0.3 below the shoulder pivot)
+    lantern.group.matrixAutoUpdate = true;
     lantern.group.position.set(arm.side * 0.155, -0.31, 0.037);
     lantern.group.scale.setScalar(1.40);
     arm.pv.add(lantern.group);
@@ -1014,6 +1107,10 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   let gestureArm = 0;
   let gestureAmt = 0;
   let prevStatus: OrbStatus = 'idle';
+  let statusAt = 0;
+  let workCue: ReturnType<typeof makeStateCue> | undefined;
+  let sleepCue: ReturnType<typeof makeStateCue> | undefined;
+  let dreamLights: THREE.Sprite[] | undefined;
 
   const render = (dt: number) => {
     // Refit only in the first seconds (late-built parts); after that only a new look refits (configure).
@@ -1028,11 +1125,35 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     const t = clock;
     const status = cur.status === 'delegating' ? 'thinking' : cur.status;
     const calm = cur.reduced;
-    if (status === 'listening' && prevStatus !== 'listening' && !calm) hopT = 0; // perk up when you start talking
-    prevStatus = status;
+    const sleeping = status === 'sleeping';
+    const working = status === 'working';
+    if (status !== prevStatus) {
+      statusAt = t;
+      if (status === 'listening' && !calm) hopT = 0; // perk up when you start talking
+      if (sleeping) {
+        hopT = -1;
+        happyUntil = 0;
+      }
+      prevStatus = status;
+    }
+    const elapsed = t - statusAt;
+    const settle = calm ? 1 : THREE.MathUtils.smoothstep(elapsed, .4, 1.65);
+    const yawn = calm ? 0 : Math.sin(Math.PI * THREE.MathUtils.smoothstep(elapsed, .02, 1.35));
+    const sleepTime = Math.max(0, elapsed - 1.65);
+    const breath = calm ? 0 : Math.sin(sleepTime * 1.43);
+    const dreamTime = (sleepTime + 3.6) % 8.8;
+    const dreamSmile = calm ? 0 : Math.sin(Math.PI * THREE.MathUtils.smoothstep(dreamTime, .35, 2.4));
+    const earFlick = calm ? 0
+      : Math.sin(Math.PI * THREE.MathUtils.smoothstep(dreamTime, .48, .72))
+        + .45 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(dreamTime, .72, 1.05));
+    const workTime = calm ? .75 : elapsed % 5.7;
+    const workRow = Math.min(2, Math.floor(workTime / 1.45));
+    const workProgress = THREE.MathUtils.smoothstep(workTime - workRow * 1.45, .10, 1.25);
+    const lookUp = THREE.MathUtils.smoothstep(workTime, 4.34, 4.92) * (1 - THREE.MathUtils.smoothstep(workTime, 5.26, 5.7));
+    let eyeRest = 1;
 
     Object.assign(target, {
-      lean: 0, tilt: Math.sin(t * 0.7) * 0.02, earPerk: 0, earDroop: 0, browRaise: 0.05, browTilt: 0, eyeScale: 1, chin: 0, think: 0,
+      lean: 0, tilt: Math.sin(t * 0.7) * 0.02, earPerk: 0, earDroop: 0, browRaise: 0.05, browTilt: 0, eyeScale: 1, chin: 0, think: 0, sleep: 0,
       mouthShift: 0, mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, armL: 0, armR: 0,
     });
 
@@ -1046,7 +1167,27 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     let gy = followPointer ? pointer.y : calm ? 0 : saccade.y;
     const level = Math.max(0, Math.min(1, cur.audioLevel || 0));
 
-    if (status === 'listening') {
+    if (sleeping) {
+      Object.assign(target, {
+        sleep: settle, lean: .045 * yawn - (.086 + .019 * breath) * settle, tilt: (.043 + .012 * breath + .014 * dreamSmile) * settle,
+        browRaise: .24 * yawn - .28 * settle + .14 * dreamSmile, smile: (.56 + .35 * dreamSmile) * (1 - yawn),
+        mouthWidth: .58 + .18 * yawn + .14 * dreamSmile, mouthOpen: .055 + .035 * breath * settle + .53 * yawn,
+        mouthRound: .72 - .49 * dreamSmile, armL: -.15 * settle,
+      });
+      gx = 0;
+      gy = -.18 - .64 * settle;
+    } else if (working) {
+      const nod = calm ? 0 : Math.sin(Math.PI * THREE.MathUtils.smoothstep(workTime - workRow * 1.45, 1.05, 1.48));
+      Object.assign(target, {
+        lean: .12 + .105 * nod - .12 * lookUp, tilt: -.075 - .045 * workProgress + .1 * lookUp,
+        earPerk: .23 + .38 * lookUp, browRaise: .10 + .25 * (1 - workProgress) + .68 * lookUp,
+        browTilt: -.48 + .45 * workProgress + .08 * lookUp,
+        smile: .04 + .2 * workProgress + .65 * lookUp, mouthWidth: .60 + .36 * lookUp, mouthShift: .029 * (1 - lookUp),
+      });
+      gx = (.71 + .39 * workProgress) * (1 - lookUp);
+      gy = THREE.MathUtils.lerp(-.52 - .18 * workRow - .18 * nod, .06, lookUp);
+      eyeRest = .94 - .16 * workProgress + .24 * lookUp;
+    } else if (status === 'listening') {
       Object.assign(target, { lean: 0.13 + level * 0.06, earPerk: 1, eyeScale: 1.08, browRaise: 0.5, smile: 0.35 });
       target.earTwitch = level * 0.8;
       gx *= 0.35;
@@ -1092,7 +1233,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
 
     if (night) {
       // the lantern arm is held out at chest height; the other one does the talking
-      target.armR = 0.95 + Math.sin(t * 1.1) * 0.03;
+      target.armR = sleeping ? THREE.MathUtils.lerp(.95, .05, settle) : 0.95 + Math.sin(t * 1.1) * 0.03;
       target.chin = 0;
     }
 
@@ -1106,19 +1247,29 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       if (hopT > 0.8) hopT = -1;
     } else {
       target.hop = 0;
-      target.squash = 1;
+      target.squash = sleeping ? 1 - (.116 - .025 * breath) * settle + .025 * yawn : 1;
     }
 
-    if (t > nextBlink && blinkT < 0) blinkT = 0;
-    if (blinkT >= 0) {
+    if (sleeping) {
+      target.eyeOpen = calm ? 0 : 1 - THREE.MathUtils.smoothstep(elapsed, .05, .88);
+      blinkT = -1;
+      nextBlink = t + 1;
+    } else if (t > nextBlink && blinkT < 0) {
+      blinkT = 0;
+    }
+    if (!sleeping && blinkT >= 0) {
       blinkT += dt;
       target.eyeOpen = blinkT < 0.075 ? 0 : 1;
       if (blinkT > 0.14) {
         blinkT = -1;
         nextBlink = t + (Math.random() < 0.2 ? 0.25 : 1.8 + Math.random() * 3.6);
       }
-    } else target.eyeOpen = status === 'thinking' ? 0.85 : 1;
-    if (status !== 'listening') {
+    } else if (!sleeping) target.eyeOpen = status === 'thinking' ? .85 : eyeRest;
+    if (sleeping) {
+      target.earTwitch = 1.1 * earFlick * settle;
+    } else if (working) {
+      target.earTwitch = 0;
+    } else if (status !== 'listening') {
       if (!calm && t > nextTwitch && twitchT < 0) twitchT = 0;
       if (twitchT >= 0) {
         twitchT += dt;
@@ -1132,12 +1283,12 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
 
     target.gazeX = gx;
     target.gazeY = gy;
-    target.faceYaw = gx * 0.15;
-    target.facePitch = gy * 0.045;
-    target.yaw = gx * 0.06;
+    target.faceYaw = gx * (working ? .22 : .15);
+    target.facePitch = gy * (working ? .085 : .045);
+    target.yaw = gx * (working ? .11 : .06);
 
     if (dt > 0) {
-      for (const k of Object.keys(target)) p[k] = damp(p[k], target[k], SPEED[k] || 7, dt);
+      for (const k of Object.keys(target)) p[k] = damp(p[k], target[k], sleeping && k === 'eyeOpen' ? 4 : SPEED[k] || 7, dt);
       if (target.mouthOpen < p.mouthOpen) p.mouthOpen = damp(p.mouthOpen, target.mouthOpen, 40, dt);
     }
 
@@ -1145,7 +1296,8 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     if (night) {
       const arm = buddy.arms?.[1];
       const flicker = calm ? 1 : 1 + Math.sin(t * 9) * 0.035 + Math.sin(t * 5 + 1) * 0.035;
-      lantern.light.intensity = lanternLooks[lanternStyle].strength * flicker;
+      lantern.light.intensity = lanternLooks[lanternStyle].strength * flicker * (1 - .28 * p.sleep);
+      pool.material.opacity = 1 - .28 * p.sleep;
       lantern.halo.scale.setScalar((lanternStyle === 'moon' ? 0.63 : 0.53) * flicker);
       if (lanternStyle === 'fireflies') {
         lantern.bugs.forEach(({ bug, origin }, i) => {
@@ -1158,6 +1310,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       if (arm) {
         // Bring the grip, sleeve and prop forward together, clear of shirts and capes.
         arm.pv.rotation.x -= 0.48;
+        lantern.group.matrixAutoUpdate = true;
         lantern.group.quaternion.copy(arm.pv.quaternion).invert();
       }
     }
@@ -1171,11 +1324,85 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       buddy.root.rotation.y += view.spin;
     }
     if (night && lantern.group.parent) {
-      lantern.group.getWorldPosition(lanternAt);
+      const parent = lantern.group.parent;
+      const rest = p.sleep;
+      if (rest > .001) {
+        // Blend from the grip to an upright floor pose based on the selected lantern's real bottom.
+        lantern.group.updateWorldMatrix(true, false);
+        lantern.group.matrixWorld.decompose(lanternAt, lanternRotation, lanternScale);
+        const bottom = lanternBase.get(lanternLooks[lanternStyle].group) ?? 0;
+        lanternRest.set(buddy.radiusAt(buddy.shape.H * .44) + .29, 0, .56);
+        lanternRest.applyQuaternion(buddy.root.quaternion);
+        lanternRest.y = -bottom * restingScale.y + .003;
+        lanternAt.lerp(lanternRest, rest);
+        lanternRotation.slerp(buddy.root.quaternion, rest);
+        lanternScale.lerp(restingScale, rest);
+        lanternTransform.compose(lanternAt, lanternRotation, lanternScale);
+        lantern.group.matrixAutoUpdate = false;
+        lantern.group.matrix.copy(parent.matrixWorld).invert().multiply(lanternTransform);
+        lantern.group.matrixWorldNeedsUpdate = true;
+      } else {
+        lantern.group.getWorldPosition(lanternAt);
+      }
       pool.position.set(lanternAt.x, 0.001, lanternAt.z);
-      lanternShadow.position.set(lanternAt.x + 0.025, 0.004, lanternAt.z + 0.035);
-      lanternShadow.material.opacity = 0.57 - p.hop * 0.45;
+      lanternShadow.position.set(lanternAt.x + .025 * (1 - rest), .006, lanternAt.z + .035 * (1 - rest));
+      lanternShadow.scale.set(1 + .12 * rest, 1 + .08 * rest, 1);
+      lanternShadow.material.opacity = .57 + .37 * rest - p.hop * .45;
     }
+    if (working && !workCue) {
+      workCue = makeStateCue('working');
+      scene.add(workCue.sprite);
+    }
+    if (workCue) {
+      const { sprite } = workCue;
+      sprite.visible = working;
+      if (working) {
+        workCue.drawWork(workRow, workProgress);
+        sprite.scale.set(.72, .54, 1);
+        sprite.material.rotation = -.09 + .04 * lookUp;
+        sprite.position.set(buddy.radiusAt(buddy.faceY) + .44, buddy.faceY - .38 + .04 * lookUp, .7);
+      }
+    }
+    if (sleeping && !sleepCue) {
+      sleepCue = makeStateCue('sleeping');
+      scene.add(sleepCue.sprite);
+    }
+    if (sleepCue) {
+      const { sprite } = sleepCue;
+      const drift = (sleepTime + 6.1) % 8.8;
+      sprite.visible = sleeping && (calm || (sleepTime > 0 && drift < 2.5));
+      if (sprite.visible) {
+        const rise = calm ? 0 : drift / 2.5;
+        const size = .26 + .18 * rise;
+        sprite.position.set(-buddy.radiusAt(buddy.faceY) - .03 - .21 * rise, buddy.faceY - .11 + .48 * rise, .53);
+        sprite.scale.set(size, size, 1);
+        sprite.material.rotation = .17;
+        sprite.material.opacity = calm ? .82 : .9 * Math.sin(Math.PI * rise) ** .6;
+      }
+    }
+    if (sleeping && !calm && !dreamLights) {
+      dreamLights = [
+        ['rgba(255,225,181,0.98)', 'rgba(255,186,108,0.38)'],
+        ['rgba(232,211,255,0.98)', 'rgba(170,133,255,0.38)'],
+        ['rgba(255,234,215,0.98)', 'rgba(239,167,198,0.38)'],
+      ].map(([core, glow]) => {
+        const map = glowTexture(core, glow);
+        map.userData.owned = true;
+        const light = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
+        scene.add(light);
+        return light;
+      });
+    }
+    dreamLights?.forEach((light, i) => {
+      // Staggered points drift up from the cheek during the sleepy smile.
+      const rise = (dreamTime - .16 - i * .29) / 1.85;
+      light.visible = sleeping && !calm && rise > 0 && rise < 1;
+      if (!light.visible) return;
+      const cheek = buddy.radiusAt(buddy.faceY);
+      light.position.set(-cheek - .03 - rise * (.27 + i * .10), buddy.faceY - .19 + rise * (.7 + i * .08), .62);
+      light.scale.setScalar((.12 + .025 * i) * (1 + rise * .4));
+      light.material.opacity = .9 * Math.sin(rise * Math.PI) ** .75;
+    });
     if (hanukkiah?.group.visible) hanukkiah.animate(t, calm);
     if (style !== 'soft') styler.sync();
     blob.scale.setScalar(blobBase * (1 - p.hop * 0.9));
@@ -1277,6 +1504,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       if (!running) render(0);
     },
     poke() {
+      if (getState().status === 'sleeping' || getState().status === 'working') return;
       hopT = 0;
       happyUntil = clock + 1.4;
     },

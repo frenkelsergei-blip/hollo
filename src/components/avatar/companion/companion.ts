@@ -557,7 +557,7 @@ export class Companion {
     this.root.add(this.pivot);
     this.opts = { ...DEFAULTS };
     this.p = {
-      lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0,
+      lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0, sleep: 0,
       earPerk: 0, earDroop: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
       gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, chin: 0,
       mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
@@ -1025,9 +1025,10 @@ export class Companion {
     footMat.color = socks ? this.markCol.clone() : this.base.clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
     // Keep the companion nestled snugly into every shoe (no floating gap between body and cuffs).
-    this.pivot.position.y = { shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? .048;
+    this.standingHeight = { slippers: .066, shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? .048;
+    this.pivot.position.y = this.standingHeight;
     for (const side of [-1, 1]) {
-      if (['shearling', 'varsity', 'rain', 'sandals'].includes(footwear)) {
+      if (['slippers', 'shearling', 'varsity', 'rain', 'sandals'].includes(footwear)) {
         this.feetGroup.add(this.buildShoe(footwear, R, side));
         continue;
       }
@@ -1078,6 +1079,25 @@ export class Companion {
     };
 
     const custom = /^#[0-9a-f]{6}$/i.test(this.opts.footwearColor || '') ? this.opts.footwearColor : null;
+    if (style === 'slippers') {
+      const suede = new THREE.Color(custom || '#ad7548');
+      const upper = withRim(this.clothMaterial(null, suede, { roughness: .95, sheen: .55, bumpScale: .21 }), .45);
+      const sole = new THREE.MeshStandardMaterial({ color: suede.clone().multiplyScalar(.46), roughness: .92 });
+      const fleece = withRim(this.clothMaterial(null, '#ead1ae', {
+        bumpMap: textileMap('fleece'), bumpScale: .36, roughness: .97, sheen: .5,
+      }), .38);
+      form(sole, [.175, .036, .247], [0, .038, .06]);
+      form(fleece, [.137, .030, .148], [0, .084, -.013]);
+      const toe = form(upper, [.173, .091, .184], [0, .111, .123]);
+      toe.rotation.x = -.13;
+      const seam = new THREE.MeshStandardMaterial({ color: suede.clone().lerp(new THREE.Color('#f4dabc'), .25), roughness: 1 });
+      const toeSeam = Array.from({ length: 25 }, (_, i) => {
+        const angle = (i / 24 - .5) * Math.PI * .95;
+        return new THREE.Vector3(Math.sin(angle) * .154, .14, .123 + Math.cos(angle) * .162);
+      });
+      stitch(seam, toeSeam, .003, .025);
+      return shoe;
+    }
     const upper = new THREE.Color(custom || {
       shearling: '#874e2e', varsity: '#30466a', rain: '#7551a5', sandals: '#d37656',
     }[style]);
@@ -3381,10 +3401,12 @@ export class Companion {
   pose(t) {
     const p = this.p;
     const { H } = this.shape;
-    const breathe = 1 + 0.014 * Math.sin(t * 2.1);
+    const breathe = 1 + 0.014 * (1 - p.sleep) * Math.sin(t * 2.1);
     const sq = p.squash * breathe;
     this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
     this.pivot.rotation.set(p.lean, 0, p.tilt);
+    // Let the body settle into the existing slipper footbeds as it reclines.
+    this.pivot.position.y = this.standingHeight - (this.opts.footwear === 'slippers' ? p.sleep * .018 : 0);
     this.root.rotation.y = p.yaw;
     this.root.position.y = p.hop;
 
@@ -3458,7 +3480,7 @@ export class Companion {
     });
 
     for (const e of this.ears) {
-      const droop = e.side > 0 ? p.earDroop : 0;
+      const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
       const lop = e.type === 'lop' ? -1 : 1;
       e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5;
       e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;

@@ -103,6 +103,42 @@
   .cast figure:hover img { transform: scale(1.06); }
   .cast figcaption { font-family: var(--serif); font-weight: 600; font-size: 1.1rem; color: #3a2116; text-align: center; padding: 4px 0 14px; }
 
+  .wardrobe { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.5fr); gap: clamp(24px, 5vw, 72px); align-items: center;
+    border-top: 1px solid var(--rule); margin-top: clamp(48px, 8vw, 96px); padding-top: clamp(36px, 6vw, 72px); text-align: left; }
+  .wardrobe h3 { font-size: clamp(1.9rem, 3.6vw, 3rem); }
+  .wardrobe .lede, .holiday-vignette .lede { font-size: 1.05rem; max-width: 40ch; margin-inline: 0; }
+  .outfits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 24px); }
+  .outfit { margin: 0; min-width: 0; }
+  .outfit-art { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--radius); box-shadow: var(--shadow); background: var(--card); }
+  .outfit-art img { width: 100%; height: auto; aspect-ratio: 1; }
+  .outfit figcaption { padding-top: 12px; color: var(--ink); font-family: var(--serif); font-size: clamp(.98rem, 2vw, 1.25rem); }
+  .outfit-art--water::after, .outfit-art--glow::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+  .outfit-art--water::after { background: linear-gradient(114deg, transparent 38%, #dcfff735 50%, transparent 62%); mix-blend-mode: screen; }
+  .outfit-art--glow::after { background: radial-gradient(ellipse 32% 34% at var(--light-spot), #ffbe735c, transparent 72%); mix-blend-mode: screen; }
+  .outfit.in .outfit-art--water::after { animation: outfit-glint 1.5s .3s ease-out both; }
+  .outfit.in .outfit-art--glow::after { animation: outfit-warm-light 2.4s .2s ease-in-out 2 both; }
+  @keyframes outfit-glint {
+    from { transform: translateX(-65%); opacity: 0; }
+    35%, 65% { opacity: .64; }
+    to { transform: translateX(65%); opacity: 0; }
+  }
+  @keyframes outfit-warm-light {
+    0%, 100% { opacity: 0; }
+    44%, 71% { opacity: .6; }
+    57% { opacity: .38; }
+  }
+  .holiday-vignette { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .85fr); grid-template-areas: 'art copy';
+    gap: clamp(24px, 5vw, 72px); align-items: center; }
+  .holiday-vignette__copy { grid-area: copy; }
+  .holiday-vignette__art { grid-area: art; }
+  @media (max-width: 760px) {
+    .wardrobe { grid-template-columns: 1fr; }
+    .holiday-vignette { grid-template-columns: 1fr; grid-template-areas: 'copy' 'art'; max-width: 640px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .outfit.in .outfit-art--water::after, .outfit.in .outfit-art--glow::after { animation: none; }
+  }
+
   /* ---------- a day with Hollo: the scroll story ---------- */
   .story-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 64px; margin-top: 64px; }
   .scene-col { position: relative; }
@@ -374,6 +410,15 @@
   .how span { opacity: .88; font-size: .96rem; }
   .asks { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 46px; }
   .asks span { font-family: var(--serif); font-variation-settings: 'SOFT' 100; padding: 9px 16px; border-radius: 999px; background: color-mix(in srgb, currentColor 12%, transparent); border: 1px solid color-mix(in srgb, currentColor 28%, transparent); backdrop-filter: blur(8px); }
+  .helper-outfit { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: clamp(24px, 5vw, 60px);
+    align-items: center; max-width: 900px; margin: clamp(40px, 7vw, 84px) auto 0; padding-top: clamp(24px, 4vw, 48px); border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  .helper-outfit figcaption { color: inherit; }
+  .helper-outfit h3 { font-size: clamp(1.55rem, 3.1vw, 2.35rem); }
+  .helper-outfit .asks { justify-content: flex-start; margin-top: 18px; }
+  @media (max-width: 560px) {
+    .helper-outfit { grid-template-columns: 1fr; }
+    .helper-outfit .outfit { width: min(100%, 208px); }
+  }
 
   /* ---------- four kinds + Spaces ---------- */
   .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 54px; }
@@ -677,7 +722,7 @@
 <div class="showcase plain">
   <div class="wrap">
     <img class="hero-shot" id="hero-shot" src="images/themes/ember/desk-today-light.jpg" alt="Hollo on the desktop: chat with the companion on the left, the Today dashboard on the right">
-    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#apps">Apps</a><a href="#contribute">Build &amp; share</a><a href="#phone">Phone &amp; colours</a><a href="#more">More</a></nav>
+    <nav class="jump rv" aria-label="Jump to"><span>Jump to</span><a href="#cast">Characters</a><a href="#day">A day</a><a href="#features">What it does</a><a href="#why">Why Hollo</a><a href="#helpers">Helpers</a><a href="#apps">Apps</a><a href="#contribute">Build &amp; share</a><a href="#phone">Phone &amp; colours</a><a href="#more">More</a><a href="#holiday-scenes">Holiday looks</a></nav>
   </div>
 </div>
 
@@ -694,6 +739,23 @@
       <figure class="rv" style="--i:4" role="button" tabindex="0" data-preset="Plum" aria-pressed="false"><img src="images/companions/plum.jpg" alt="" loading="lazy"><figcaption>Plum</figcaption></figure>
       <figure class="rv" style="--i:5" role="button" tabindex="0" data-preset="Professor" aria-pressed="false"><img src="images/companions/professor.jpg" alt="" loading="lazy"><figcaption>Professor</figcaption></figure>
       <figure class="rv" style="--i:6" role="button" tabindex="0" data-preset="Zip" aria-pressed="false"><img src="images/companions/zip.jpg" alt="" loading="lazy"><figcaption>Zip</figcaption></figure>
+    </div>
+    <div class="wardrobe" id="wardrobe">
+      <div class="rv">
+        <div class="eyebrow">Character wardrobe</div>
+        <h3>A look of <span class="soft">their own.</span></h3>
+        <p class="lede">In <strong>Settings → Character</strong>, mix shirts, caps, eyewear and shoes. Make a piece of your own with a name, a logo or a design you describe.</p>
+      </div>
+      <div class="outfits" role="group" aria-label="Outfit concepts">
+        <figure class="outfit rv-scale">
+          <div class="outfit-art"><img src="images/companions/wardrobe/ballpark.jpg" width="840" height="840" alt="A lavender bear companion in a red baseball cap, round glasses and a cream Hollo shirt" loading="lazy" decoding="async"></div>
+          <figcaption>Ballpark</figcaption>
+        </figure>
+        <figure class="outfit rv-scale" style="--i:1">
+          <div class="outfit-art outfit-art--water"><img src="images/companions/wardrobe/pool-day.jpg" width="840" height="840" alt="Pixel in a mint dive mask and a cream Hollo tee" loading="lazy" decoding="async"></div>
+          <figcaption>Pool day</figcaption>
+        </figure>
+      </div>
     </div>
   </div>
   <div class="edge bottom"></div>
@@ -797,7 +859,7 @@
       <div class="card rv" style="--i:5">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <h3>Today, Discover, Routines</h3>
-        <p>A dashboard of your day, a feed of news, videos and podcasts on your topics, and reminders and routines that run on their own.</p>
+        <p>Make Today your own with a morning brief, upcoming matches for the teams you follow, and separate cards for news and podcasts. Follow your topics in Discover and put reminders and routines on a schedule.</p>
       </div>
     </div>
   </div>
@@ -888,8 +950,17 @@
         <li class="rv" style="--i:3"><b>Speaks up when it matters</b><span>When it finds something, every time, or quietly in your morning brief. It hops in next to your companion, then reports in the chat.</span></li>
       </ul>
     </div>
-    <div class="asks rv">
-      <span>“Make me a helper that hunts cheap flights to Rome.”</span><span>“Zip, what did you find?”</span><span>“Pixel, fix the failing tests in my-app.”</span>
+    <div class="helper-outfit" id="helper-outfit">
+      <figure class="outfit rv-scale">
+        <div class="outfit-art"><img src="images/companions/wardrobe/moss-varsity.jpg" width="660" height="660" alt="Moss in a rust-coloured Hollo varsity jacket and sneakers, next to a small clipboard" loading="lazy" decoding="async"></div>
+        <figcaption>Moss in varsity gear</figcaption>
+      </figure>
+      <div class="rv">
+        <h3>What would you give your <span class="soft">helpers to do?</span></h3>
+        <div class="asks">
+          <span>“Make me a helper that hunts cheap flights to Rome.”</span><span>“Zip, what did you find?”</span><span>“Pixel, fix the failing tests in my-app.”</span>
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -1156,14 +1227,34 @@
       <div class="card rv" style="--i:0"><h3>“Hey <em class="nm">Hollo</em>”</h3><p>Call your companion by whatever name you gave it. The wake word runs offline and records nothing, and each character has its own natural English voice: the ones you hear when you tap the companion on this page.</p></div>
       <div class="card rv" style="--i:1"><h3>Coding jobs</h3><p>“Add a dark mode toggle in my-app with Claude Code.” Claude Code or Codex works in a separate copy of the project, on a new branch, and you see every step.</p></div>
       <div class="card rv" style="--i:2"><h3>Pictures and files</h3><p>Drop, paste or attach a photo, a PDF or a spreadsheet and ask about it. Read on your computer first; the cloud only if nothing local can.</p><span class="quote">“Total the second column of this sheet.”</span></div>
-      <div class="card rv" style="--i:3"><h3>Panels and tabs your way</h3><p>Open a screen beside the chat, wide, or full; in full, the chat folds into a slim rail. Pin the screens you use every day as tabs on top, the rest one tap away in More.</p></div>
+      <div class="card rv" style="--i:3"><h3>Quick Ask</h3><p>Press <kbd>⌘K</kbd> on Mac or <kbd>Ctrl+K</kbd> on Windows to open a larger composer from the screen you’re already on. Pin your most-used screens as tabs to keep them close.</p></div>
       <div class="card rv" style="--i:4"><h3>Weather around your companion</h3><p>Rain, snow, a gust of leaves or a hot glow, when it is really happening outside. It plays for a minute, then settles down. Or turn it off.</p></div>
-      <div class="card rv" style="--i:5"><h3>Make a character</h3><p>Describe one (“a sleepy teal fox with a warm scarf”) or dress your own: shirts with your words or logo, caps, glasses. It comes with Hollo.</p></div>
+      <div class="card rv" style="--i:5"><h3>Connections in one place</h3><p>See which accounts and services are connected, open their settings and control what Hollo can do with each source.</p></div>
     </div>
   </div>
   
 </div>
   <div class="edge bottom"></div>
+</section>
+
+<section class="plain" id="holiday-scenes" aria-labelledby="holiday-vignette-title">
+  <div class="wrap holiday-vignette">
+    <div class="holiday-vignette__copy">
+      <div class="eyebrow rv">Holiday outfits</div>
+      <h2 class="words" id="holiday-vignette-title">Dressed for the <span class="soft">occasion.</span></h2>
+      <p class="lede rv">Hollo can dress up for the holidays you follow in Calendar. In <strong>Settings → Character</strong>, decide whether it asks before changing outfits or dresses up automatically.</p>
+    </div>
+    <div class="holiday-vignette__art outfits" role="group" aria-label="Holiday outfit concepts">
+      <figure class="outfit rv-scale">
+        <div class="outfit-art outfit-art--glow" style="--light-spot: 12% 42%"><img src="images/companions/wardrobe/christmas.jpg" width="840" height="840" alt="Hollo in a red Santa hat and green knit sweater beside a lit Christmas tree" loading="lazy" decoding="async"></div>
+        <figcaption>Christmas</figcaption>
+      </figure>
+      <figure class="outfit rv-scale" style="--i:1">
+        <div class="outfit-art outfit-art--glow" style="--light-spot: 77% 72%"><img src="images/companions/wardrobe/halloween.jpg" width="840" height="840" alt="Hollo in a purple witch hat and cape beside a glowing jack-o’-lantern" loading="lazy" decoding="async"></div>
+        <figcaption>Halloween</figcaption>
+      </figure>
+    </div>
+  </div>
 </section>
 
 <section id="start" class="start center on-grad">

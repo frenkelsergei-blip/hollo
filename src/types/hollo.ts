@@ -33,7 +33,7 @@ export type TaskCategory =
   | 'creative'
   | 'mission_delegation';
 
-export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delegating';
+export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delegating' | 'working' | 'sleeping';
 
 export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';

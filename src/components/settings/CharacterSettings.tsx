@@ -19,7 +19,9 @@ const STATES: Array<{ id: OrbStatus; label: string }> = [
   { id: 'idle', label: 'Idle' },
   { id: 'listening', label: 'Listening' },
   { id: 'thinking', label: 'Thinking' },
+  { id: 'working', label: 'Working' },
   { id: 'speaking', label: 'Speaking' },
+  { id: 'sleeping', label: 'Sleeping' },
 ];
 
 type PreviewLight = 'day' | 'night';
@@ -58,7 +60,7 @@ const Stage: React.FC<StageProps> = ({ look, caption, light }) => {
     view({ focus: next });
   };
   return (
-    <div className="st-charstage" data-orbit data-preview-light={light} ref={box}>
+    <div className="st-charstage" data-orbit data-preview-light={light ?? (status === 'sleeping' ? 'night' : undefined)} ref={box}>
       <div className="st-charstage__backdrop" aria-hidden />
       <Character status={status} audioLevel={level} companion={look} className="st-charstage__avatar" />
       {caption && <div className="st-charstage__caption">{caption}</div>}

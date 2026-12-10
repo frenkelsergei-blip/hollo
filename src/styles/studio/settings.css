@@ -951,8 +951,9 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-charstage {
   position: relative;
   isolation: isolate;
-  display: grid;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   height: 274px;
   border-radius: 18px;
   border: 1px solid var(--rule, var(--border-subtle));
@@ -982,10 +983,10 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
     radial-gradient(ellipse 68% 26% at 52% 88%, rgba(255, 168, 86, 0.22), transparent 72%),
     linear-gradient(180deg, transparent 64%, rgba(12, 8, 16, 0.45) 100%);
 }
-.st-charstage__avatar { position: relative; z-index: 1; width: min(340px, 100%); height: calc(100% - 46px); margin-top: 2px; }
+.st-charstage__avatar { position: relative; z-index: 1; width: min(340px, 100%); flex: 1; min-height: 0; margin-top: 2px; }
 .st-charstage__caption { position: absolute; left: 10px; top: 10px; z-index: 2; }
 .st-charstage__focus { position: absolute; left: 10px; top: 46px; z-index: 2; }
-.st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; width: max-content; flex-wrap: nowrap; z-index: 2; }
+.st-charstage__states { position: relative; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; margin: 0 0 10px; z-index: 2; }
 /* turn and zoom: small round studio buttons down the right of the stage */
 .st-charstage__view { position: absolute; right: 10px; top: 10px; z-index: 2; display: grid; gap: 5px; }
 .cmp-app .st-charstage__view > button,
@@ -1651,6 +1652,8 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 }
 html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own, so Settings → Character's stage can stay in view */
 @media (max-width: 520px) {
+  .st-charstage { height: 246px; }
+  .st-charstage__avatar { margin-top: 16px; }
   .st-dress__tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; gap: 3px; }
   .st-dress__tabs::-webkit-scrollbar { display: none; }
   .cmp-app .st-dress .st-dress__tabs > button,

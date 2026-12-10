@@ -585,7 +585,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
             <div className="st-char-card__head">
               <div>
                 <h3>Footwear</h3>
-                <p>Boots, sneakers, rain boots and summer sandals.</p>
+                <p>Slippers, boots, sneakers and sandals.</p>
               </div>
             </div>
             <Pills
@@ -596,7 +596,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
             {activeFootwear && (
               <ColorSubRow
                 label="Footwear colour"
-                hint="Pick a colour for the boots, sneakers or sandal straps."
+                hint="Pick a colour for the upper or straps."
                 colors={FOOTWEAR_COLORS}
                 value={look.footwearColor || defaultFootwearHex}
                 canReset={Boolean(look.footwearColor)}
