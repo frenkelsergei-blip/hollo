@@ -85,6 +85,7 @@ export const streamingGuideConnector: HolloConnector = {
   ],
   promptInstructions: () => [
     '- connector="streaming_guide", action="new_on_my_services", params={"kind":"tv|movie","service":"Netflix?"} — What\'s new on the user\'s streaming services.',
+    '- connector="streaming_guide", action="trending", params={} — Trending movies and shows this week.',
     '- connector="streaming_guide", action="where_to_watch", params={"title":"..."} — Which service streams a title in their country.',
     '- connector="streaming_guide", action="like_this", params={"title":"..."} — Recommendations like a title (combine with connector="netflix" history when they ask what to watch).',
   ],

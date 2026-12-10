@@ -41,7 +41,7 @@ export const projectsConnector: HolloConnector = {
     return [
       names.length ? `The user's projects: ${names.join(', ')}.` : '',
       tools.length ? `Coding agents on this computer: ${tools.join(', ')}. To build, fix or change code in a project, use projects.start_job (it asks the user first).` : '',
-      'For questions about a project (what it does, what changed, where something is), use projects.ask_project.',
+      'For questions about a project (what it does, what changed, where something is), use projects.ask_project. Use projects.list_jobs to check recent or running coding jobs.',
     ].filter(Boolean);
   },
   async healthCheck() {

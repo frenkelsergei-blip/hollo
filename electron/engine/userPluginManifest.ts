@@ -180,7 +180,7 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
     }
     if (!Array.isArray(h.actions) || !h.actions.length) return fail('http.actions must list at least one action');
     const actions: PluginHttpAction[] = [];
-    for (const a of h.actions.slice(0, 20) as Array<Record<string, unknown>>) {
+    for (const a of h.actions.slice(0, 32) as Array<Record<string, unknown>>) {
       const an = String(a?.name || '');
       if (!ACTION_NAME.test(an)) return fail(`Action name "${an}" must be lowercase letters, digits and _`);
       const method = String(a.method || 'POST').toUpperCase();

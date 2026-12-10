@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Download, History, RefreshCw, RotateCcw } from 'lucide-react';
+import pkg from '../../../package.json';
 import type { AppUpdateStatus } from '../../types/hollo';
 import { Button } from '../ui';
 import { Chip, Note, Panel, Row, Rows, Segmented, Toggle } from './SettingsKit';
@@ -52,7 +53,13 @@ export const UpdateSettings: React.FC = () => {
 
   if (!api) {
     return (
-      <Panel title="Updates" description="Updates are managed on the computer Hollo runs on." />
+      <div className="st-stack">
+        <Panel
+          title={`Hollo ${pkg.version}`}
+          aside={<Chip tone="sage" dot>Connected</Chip>}
+          description="You are viewing Hollo from another device. Updates are installed on the computer Hollo runs on."
+        />
+      </div>
     );
   }
   if (!s) return null;

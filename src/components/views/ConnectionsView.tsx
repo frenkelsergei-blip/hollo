@@ -247,11 +247,12 @@ const SIGN_IN: Record<string, { label: string; text: string }> = {
   youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens; it closes by itself when you’re in. If Google asks for a passkey, choose “Try another way” and use your password or your phone: passkeys only work in a full browser.' },
   netflix: { label: 'Sign in to Netflix', text: 'Sign in once in the window that opens; it closes by itself when you’re in. Hollo reads your viewing activity and My List on this computer only.' },
   spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
+  google_workspace: { label: 'Sign in with Google', text: 'For full Gmail (read & send) and two-way Google Calendar: create a free Desktop OAuth Client in Google Cloud Console with redirect URI http://127.0.0.1:43822/callback, paste Client ID (and Secret) below, save, then click Sign in with Google.' },
   microsoft365: { label: 'Sign in with Microsoft', text: 'Paste your free Azure / Entra App Client ID below, then click Sign in to open the Microsoft device-login page and grant Calendar, To Do and Mail access.' },
 };
 const MCP_ROW = '__mcp';
-/** Sites read in their own signed-in window: Disconnect also signs them out */
-const SIGNED_IN_SITES = ['youtube_music', 'netflix'];
+/** Sites and OAuth connectors with their own sign-out action: Disconnect also signs them out */
+const SIGNED_IN_SITES = ['youtube_music', 'netflix', 'spotify', 'google_workspace', 'microsoft365'];
 
 /**
  * One word for each row: Off (turned off), On (a part of Hollo that works on this computer), Connected

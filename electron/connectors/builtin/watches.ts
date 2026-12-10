@@ -21,7 +21,7 @@ export const watchesConnector: HolloConnector = {
     { name: 'pause_watch', permission: 'write', description: 'Pause a watch', paramsSchema: { id: 'string' } },
     { name: 'resume_watch', permission: 'write', description: 'Turn a paused or finished watch back on', paramsSchema: { id: 'string' } },
     { name: 'update_watch', permission: 'write', description: 'Change how often a watch checks, or whether it stops after the first alert', paramsSchema: { id: 'string', everyMinutes: 'number?', untilHit: 'boolean?', deep: 'boolean?' } },
-    { name: 'delete_watch', permission: 'write', description: 'Delete a watch', paramsSchema: { id: 'string' } },
+    { name: 'delete_watch', permission: 'destructive', description: 'Delete a watch', paramsSchema: { id: 'string' } },
   ],
   promptInstructions: () => {
     const live = (getStore().getState().watches || []).filter((w) => w.status !== 'done').slice(0, 15);

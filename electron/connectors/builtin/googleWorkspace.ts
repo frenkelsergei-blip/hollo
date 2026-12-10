@@ -1,5 +1,122 @@
+import { createHash, randomBytes } from 'crypto';
+import http from 'http';
+import { shell } from 'electron';
 import { parseClock } from '../../engine/reminders';
+import { getStore } from '../../store';
 import { HolloConnector } from '../types';
+
+const ID = 'google_workspace';
+export const GOOGLE_REDIRECT = 'http://127.0.0.1:43822/callback';
+const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/calendar',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
+];
+
+let waitingOAuth: http.Server | null = null;
+const cfg = () => getStore().getState().connectorConfigs[ID] || {};
+function saveConfig(patch: Record<string, unknown>): void {
+  getStore().updateState((d) => {
+    d.connectorConfigs[ID] = { ...(d.connectorConfigs[ID] || {}), ...patch };
+  });
+}
+
+function googlePkce(): { verifier: string; challenge: string } {
+  const verifier = randomBytes(48).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  return { verifier, challenge };
+}
+
+function startGoogleSignIn(clientId: string, clientSecret: string): Promise<string> {
+  waitingOAuth?.close();
+  const { verifier, challenge } = googlePkce();
+  const state = randomBytes(12).toString('hex');
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url || '/', GOOGLE_REDIRECT);
+      if (url.pathname !== '/callback') {
+        res.writeHead(404).end();
+        return;
+      }
+      const done = (text: string) => {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><meta charset="utf-8"><body style="font:16px system-ui;padding:48px;text-align:center">${text}</body>`);
+        server.close();
+        if (waitingOAuth === server) waitingOAuth = null;
+      };
+      if (url.searchParams.get('state') !== state) return done('This sign-in link is out of date. Start again from Hollo.');
+      const code = url.searchParams.get('code');
+      if (!code) return done(`Google said: ${url.searchParams.get('error') || 'no code'}. You can close this tab.`);
+      try {
+        const body: Record<string, string> = {
+          code,
+          client_id: clientId,
+          redirect_uri: GOOGLE_REDIRECT,
+          grant_type: 'authorization_code',
+          code_verifier: verifier,
+        };
+        if (clientSecret) body.client_secret = clientSecret;
+        const tokRes = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(body),
+          signal: AbortSignal.timeout(10000),
+        });
+        const tokJson = (await tokRes.json().catch(() => ({}))) as { refresh_token?: string; access_token?: string; error_description?: string; error?: string };
+        if (!tokRes.ok || !tokJson.access_token) throw new Error(tokJson.error_description || tokJson.error || `HTTP ${tokRes.status}`);
+        if (tokJson.refresh_token) {
+          saveConfig({ refreshToken: tokJson.refresh_token, signedInAt: Date.now() });
+        } else {
+          saveConfig({ signedInAt: Date.now() });
+        }
+        getStore().updateState((d) => {
+          d.connectorEnabled[ID] = true;
+        });
+        done('Google Calendar & Gmail are connected to Hollo. You can close this tab.');
+      } catch (err) {
+        done(`Google sign-in failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    server.once('error', (err) => {
+      reject(new Error(`Could not open local sign-in callback port 43822: ${err.message}`));
+    });
+    server.listen(43822, '127.0.0.1', () => {
+      setTimeout(() => server.close(), 10 * 60_000).unref?.();
+      waitingOAuth = server;
+      const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      u.search = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: GOOGLE_REDIRECT,
+        response_type: 'code',
+        scope: GOOGLE_SCOPES.join(' '),
+        access_type: 'offline',
+        prompt: 'consent',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        state,
+      }).toString();
+      resolve(u.href);
+    });
+  });
+}
+
+function decodeGmailBody(payload?: { mimeType?: string; body?: { data?: string }; parts?: unknown[] }): string {
+  if (!payload) return '';
+  const decode = (b64: string) => Buffer.from(b64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  if (payload.mimeType === 'text/plain' && payload.body?.data) return decode(payload.body.data).trim();
+  const parts = (payload.parts || []) as Array<{ mimeType?: string; body?: { data?: string }; parts?: unknown[] }>;
+  for (const p of parts) {
+    if (p.mimeType === 'text/plain' && p.body?.data) return decode(p.body.data).trim();
+  }
+  for (const p of parts) {
+    const nested = decodeGmailBody(p);
+    if (nested) return nested;
+  }
+  if (payload.mimeType === 'text/html' && payload.body?.data) {
+    return decode(payload.body.data).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  return '';
+}
 
 interface CalendarEvent {
   title: string;
@@ -13,7 +130,7 @@ interface CalendarEvent {
 /** Events between two moments from the primary Google Calendar (OAuth) or its secret iCal link, for the Hollo Calendar screen */
 export async function googleEventsBetween(config: Record<string, unknown>, from: number, to: number): Promise<CalendarEvent[] | null> {
   const ics = String(config.calendarIcsUrl || '').trim();
-  if (config.clientId && config.clientSecret && config.refreshToken) {
+  if (config.clientId && config.refreshToken) {
     const token = await getGoogleAccessToken(config);
     const res = await fetch(
       `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(new Date(from).toISOString())}&timeMax=${encodeURIComponent(new Date(to).toISOString())}&maxResults=250`,
@@ -38,7 +155,7 @@ function parseIcsEvents(ics: string, daysAhead = 7): CalendarEvent[] {
   return parseIcsBetween(ics, Date.now() - 3600_000, Date.now() + daysAhead * 86400_000).slice(0, 20);
 }
 
-/** VEVENT blocks that start between two moments (repeating events: only their first time) */
+/** VEVENT blocks between two moments, expanding basic DAILY/WEEKLY/MONTHLY/YEARLY RRULE recurrences. */
 function parseIcsBetween(ics: string, from: number, limit: number): CalendarEvent[] {
   const blocks = ics.split('BEGIN:VEVENT').slice(1);
   const out: CalendarEvent[] = [];
@@ -57,18 +174,53 @@ function parseIcsBetween(ics: string, from: number, limit: number): CalendarEven
     const dtStart = block.match(/^DTSTART[^:]*:(.+)$/m)?.[1]?.trim();
     const dtEnd = block.match(/^DTEND[^:]*:(.+)$/m)?.[1]?.trim();
     const location = block.match(/^LOCATION[^:]*:(.+)$/m)?.[1]?.trim();
+    const rrule = block.match(/^RRULE:(.+)$/m)?.[1]?.trim();
     if (!summary || !dtStart) continue;
     const startDate = parseIcsDate(dtStart);
     if (!startDate || Number.isNaN(startDate.getTime())) continue;
-    const ts = startDate.getTime();
-    if (ts >= from && ts <= limit) {
-      out.push({
-        title: summary.replace(/\\,/g, ',').replace(/\\n/g, ' '),
-        start: startDate.toISOString(),
-        end: dtEnd ? parseIcsDate(dtEnd)?.toISOString() : undefined,
-        location: location?.replace(/\\,/g, ','),
-        ...(/^\d{8}$/.test(dtStart.replace(/^.*:/, '')) ? { allDay: true } : {}),
-      });
+    const endDate = dtEnd ? parseIcsDate(dtEnd) : null;
+    const durationMs = endDate && !Number.isNaN(endDate.getTime()) ? Math.max(0, endDate.getTime() - startDate.getTime()) : 0;
+    const allDay = /^\d{8}$/.test(dtStart.replace(/^.*:/, ''));
+    const cleanTitle = summary.replace(/\\,/g, ',').replace(/\\n/g, ' ');
+    const cleanLoc = location?.replace(/\\,/g, ',');
+
+    const pushOccurrence = (d: Date) => {
+      const ts = d.getTime();
+      if (ts >= from && ts <= limit) {
+        out.push({
+          title: cleanTitle,
+          start: d.toISOString(),
+          end: durationMs ? new Date(ts + durationMs).toISOString() : undefined,
+          location: cleanLoc,
+          ...(allDay ? { allDay: true } : {}),
+        });
+      }
+    };
+
+    if (!rrule) {
+      pushOccurrence(startDate);
+      continue;
+    }
+    const freq = rrule.match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/)?.[1];
+    const interval = Math.max(1, Number(rrule.match(/INTERVAL=(\d+)/)?.[1] || 1));
+    const count = Number(rrule.match(/COUNT=(\d+)/)?.[1] || 0);
+    const untilRaw = rrule.match(/UNTIL=([^;]+)/)?.[1];
+    const untilMs = untilRaw ? parseIcsDate(untilRaw)?.getTime() ?? limit : limit;
+    const hardStop = Math.min(limit, untilMs);
+    if (!freq) {
+      pushOccurrence(startDate);
+      continue;
+    }
+    const cur = new Date(startDate.getTime());
+    let seen = 0;
+    const maxSteps = count ? Math.min(count, 400) : 400;
+    while (cur.getTime() <= hardStop && seen < maxSteps) {
+      pushOccurrence(cur);
+      seen += 1;
+      if (freq === 'DAILY') cur.setDate(cur.getDate() + interval);
+      else if (freq === 'WEEKLY') cur.setDate(cur.getDate() + 7 * interval);
+      else if (freq === 'MONTHLY') cur.setMonth(cur.getMonth() + interval);
+      else if (freq === 'YEARLY') cur.setFullYear(cur.getFullYear() + interval);
     }
   }
   return out.sort((a, b) => a.start.localeCompare(b.start));
@@ -78,18 +230,19 @@ async function getGoogleAccessToken(config: Record<string, unknown>): Promise<st
   const clientId = String(config.clientId || '').trim();
   const clientSecret = String(config.clientSecret || '').trim();
   const refreshToken = String(config.refreshToken || '').trim();
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('Google OAuth Client ID, Client Secret, and Refresh Token are required for Gmail/write access.');
+  if (!clientId || !refreshToken) {
+    throw new Error('Sign in with Google first (Connections → Google Calendar & Gmail → Sign in with Google).');
   }
+  const params: Record<string, string> = {
+    client_id: clientId,
+    refresh_token: refreshToken,
+    grant_type: 'refresh_token',
+  };
+  if (clientSecret) params.client_secret = clientSecret;
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
+    body: new URLSearchParams(params),
     signal: AbortSignal.timeout(7000),
   });
   const data = (await res.json()) as { access_token?: string; error_description?: string };
@@ -105,22 +258,27 @@ export const googleWorkspaceConnector: HolloConnector = {
   description: 'Read upcoming Google Calendar events (via private iCal URL or OAuth), create events, and search Gmail for flights, bookings, and threads.',
   configSchema: [
     { key: 'calendarIcsUrl', label: 'Google Calendar Secret iCal URL (instant read-only)', type: 'url', placeholder: 'https://calendar.google.com/calendar/ical/.../basic.ics' },
-    { key: 'clientId', label: 'Google OAuth Client ID (for Gmail & creating events)', type: 'text', placeholder: 'Optional · OAuth 2.0 Client ID' },
-    { key: 'clientSecret', label: 'Google OAuth Client Secret', type: 'password', placeholder: 'Optional' },
-    { key: 'refreshToken', label: 'Google OAuth Refresh Token', type: 'password', placeholder: 'Optional' },
+    { key: 'clientId', label: 'Google OAuth Client ID (for 1-click Gmail & Calendar sign-in)', type: 'text', placeholder: 'Google Cloud → Credentials → Desktop OAuth Client ID' },
+    { key: 'clientSecret', label: 'Google OAuth Client Secret (from Desktop OAuth client)', type: 'password', placeholder: 'Optional if public PKCE client' },
   ],
   actions: [
+    { name: 'sign_in', permission: 'write', description: 'Sign in with Google in your browser (Calendar + Gmail read/send)' },
+    { name: 'sign_out', permission: 'write', description: 'Sign out of Google OAuth on this computer' },
     { name: 'upcoming_events', permission: 'read', description: 'List upcoming Google Calendar events for the next 7 days', paramsSchema: { days: 'number?' } },
     { name: 'search_gmail', permission: 'read', description: 'Search Gmail messages (e.g. flight confirmations, receipts, threads)', paramsSchema: { query: 'string', max: 'number?' } },
+    { name: 'read_gmail', permission: 'read', description: 'Read the full text of a Gmail message by id (from search_gmail)', paramsSchema: { id: 'string' } },
+    { name: 'send_gmail', permission: 'send', description: 'Send an email from your Gmail account (requires OAuth; always asks first)', paramsSchema: { to: 'string', subject: 'string', body: 'string' } },
     { name: 'create_event', permission: 'send', description: 'Create a new Google Calendar event (requires OAuth; a date alone = all day)', paramsSchema: { title: 'string', start: 'string (local "YYYY-MM-DD HH:mm")', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?' } },
     { name: 'update_event', permission: 'send', description: 'Change a Google Calendar event by its id (used for copies of Hollo events)', paramsSchema: { id: 'string', title: 'string', start: 'string', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?' } },
     { name: 'delete_event', permission: 'destructive', description: 'Delete a Google Calendar event by its id (used for copies of Hollo events)', paramsSchema: { id: 'string' } },
   ],
   promptInstructions: (config) => {
-    const lines = ['- connector="google_workspace", action="upcoming_events", params={"days":7} — Check upcoming Google Calendar events.'];
+    const lines = ['- connector="google_workspace", action="upcoming_events", params={"days":7} — Check upcoming Google Calendar events (returns event ids too).'];
     if (config.refreshToken) {
       lines.push(
         '- connector="google_workspace", action="search_gmail", params={"query":"flight OR confirmation"} — Search the user’s Gmail.',
+        '- connector="google_workspace", action="read_gmail", params={"id":"message id from search_gmail"} — Read the full body of a Gmail message.',
+        '- connector="google_workspace", action="send_gmail", params={"to":"name@example.com","subject":"...","body":"..."} — Send an email from the user’s Gmail (always asks first).',
         '- connector="google_workspace", action="create_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60} — Create an event straight in Google Calendar, only when the user names Google ("start" is LOCAL time; no Z, no UTC). Otherwise use calendar.add_event.'
       );
     }
@@ -128,23 +286,38 @@ export const googleWorkspaceConnector: HolloConnector = {
   },
   async healthCheck(config) {
     const ics = String(config.calendarIcsUrl || '').trim();
-    const hasOAuth = Boolean(config.clientId && config.clientSecret && config.refreshToken);
-    if (!ics && !hasOAuth) return { status: 'disconnected', detail: 'Add a Calendar secret iCal URL or Google OAuth credentials' };
+    const hasOAuth = Boolean(config.clientId && config.refreshToken);
+    if (!ics && !hasOAuth) {
+      if (config.clientId) return { status: 'configured', detail: 'Client ID saved · click Sign in with Google' };
+      return { status: 'disconnected', detail: 'Add a Calendar secret iCal URL or sign in with Google' };
+    }
     if (hasOAuth) {
       try {
         await getGoogleAccessToken(config);
-        return { status: 'online', detail: 'Connected · Google Calendar + Gmail OAuth' };
+        return { status: 'online', detail: 'Signed in · Google Calendar + Gmail' };
       } catch (err) {
         return { status: 'error', detail: err instanceof Error ? err.message : 'OAuth error' };
       }
     }
-    return { status: 'online', detail: 'Connected · Google Calendar (iCal read-only — Gmail needs OAuth)' };
+    return { status: 'online', detail: 'Connected · Google Calendar (iCal read-only — Gmail needs Sign in)' };
   },
   async execute(action, params, config) {
     const ics = String(config.calendarIcsUrl || '').trim();
-    const hasOAuth = Boolean(config.clientId && config.clientSecret && config.refreshToken);
+    const hasOAuth = Boolean(config.clientId && config.refreshToken);
 
     try {
+      if (action === 'sign_in') {
+        const clientId = String(config.clientId || cfg().clientId || '').trim();
+        const clientSecret = String(config.clientSecret || cfg().clientSecret || '').trim();
+        if (!clientId) return { ok: false, summary: 'Paste your Google OAuth Client ID first and save, then click Sign in with Google.' };
+        const authUrl = await startGoogleSignIn(clientId, clientSecret);
+        await shell.openExternal(authUrl);
+        return { ok: true, summary: 'Opened Google sign-in in your browser. Allow access there; Hollo finishes connecting Calendar and Gmail automatically.' };
+      }
+      if (action === 'sign_out') {
+        saveConfig({ refreshToken: '', signedInAt: undefined });
+        return { ok: true, summary: 'Signed out of Google OAuth on this computer.' };
+      }
       if (action === 'upcoming_events') {
         const days = Math.max(1, Math.min(30, Number(params.days) || 7));
         if (hasOAuth) {
@@ -156,8 +329,9 @@ export const googleWorkspaceConnector: HolloConnector = {
             { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(7000) }
           );
           if (!res.ok) throw new Error(`Google Calendar HTTP ${res.status}`);
-          const json = (await res.json()) as { items?: Array<{ summary?: string; start?: { dateTime?: string; date?: string }; location?: string }> };
+          const json = (await res.json()) as { items?: Array<{ id?: string; summary?: string; start?: { dateTime?: string; date?: string }; location?: string }> };
           const events = (json.items || []).map((e) => ({
+            id: e.id,
             title: e.summary || 'Untitled',
             start: e.start?.dateTime || e.start?.date || '',
             location: e.location,
@@ -168,7 +342,7 @@ export const googleWorkspaceConnector: HolloConnector = {
             data: events,
           };
         }
-        if (!ics) return { ok: false, summary: 'Configure a Google Calendar secret iCal URL or OAuth credentials first.' };
+        if (!ics) return { ok: false, summary: 'Configure a Google Calendar secret iCal URL or sign in with Google first.' };
         const res = await fetch(ics, { signal: AbortSignal.timeout(8000) });
         if (!res.ok) throw new Error(`Calendar iCal HTTP ${res.status}`);
         const events = parseIcsEvents(await res.text(), days);
@@ -177,6 +351,52 @@ export const googleWorkspaceConnector: HolloConnector = {
           summary: `${events.length} upcoming Google Calendar event(s): ${events.slice(0, 4).map((e) => `${e.title} (${e.start.slice(0, 16)})`).join('; ') || 'none'}`,
           data: events,
         };
+      }
+
+      if (action === 'read_gmail') {
+        const id = String(params.id || '').trim();
+        if (!/^[A-Za-z0-9_-]{4,128}$/.test(id)) return { ok: false, summary: 'A valid Gmail message id (from search_gmail) is required.' };
+        const token = await getGoogleAccessToken(config);
+        const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!r.ok) throw new Error(`Gmail read HTTP ${r.status}`);
+        const d = (await r.json()) as { snippet?: string; payload?: { mimeType?: string; headers?: Array<{ name: string; value: string }>; body?: { data?: string }; parts?: unknown[] } };
+        const hdr = (n: string) => d.payload?.headers?.find((h) => h.name.toLowerCase() === n.toLowerCase())?.value || '';
+        const body = (decodeGmailBody(d.payload) || d.snippet || '').slice(0, 6000);
+        return {
+          ok: true,
+          summary: `Gmail from ${hdr('From')}: ${hdr('Subject')}\n${body.slice(0, 400)}`,
+          data: { id, from: hdr('From'), subject: hdr('Subject'), date: hdr('Date'), body },
+        };
+      }
+
+      if (action === 'send_gmail') {
+        const to = String(params.to || '').trim();
+        const subject = String(params.subject || '').trim();
+        const body = String(params.body || params.text || '').trim();
+        if (!to || !body) return { ok: false, summary: 'Recipient (to) and message body are required.' };
+        const token = await getGoogleAccessToken(config);
+        const encodedSubject = /[^\x20-\x7E]/.test(subject) ? `=?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=` : subject;
+        const mime = [
+          `To: ${to}`,
+          `Subject: ${encodedSubject || '(No subject)'}`,
+          'MIME-Version: 1.0',
+          'Content-Type: text/plain; charset=UTF-8',
+          '',
+          body,
+        ].join('\r\n');
+        const raw = Buffer.from(mime, 'utf8').toString('base64url');
+        const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ raw }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) throw new Error(`Gmail send HTTP ${res.status}`);
+        const sent = (await res.json().catch(() => ({}))) as { id?: string };
+        return { ok: true, summary: `Sent Gmail to ${to}: “${subject || '(No subject)'}”`, data: { id: sent.id } };
       }
 
       if (action === 'search_gmail') {

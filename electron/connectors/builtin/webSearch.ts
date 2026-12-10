@@ -645,6 +645,10 @@ export const webSearchConnector: HolloConnector = {
       description: 'Run a quick live check of your configured search engine (Tavily / Brave / SearXNG / DuckDuckGo)',
     },
   ],
+  promptInstructions: () => [
+    '- connector="web_search", action="search", params={"query":"..."} — Search the live web for current facts, news, or prices.',
+    '- connector="web_search", action="fetch_url", params={"url":"https://..."} — Read the text content of a specific web page URL.',
+  ],
   async healthCheck(config) {
     const active: string[] = [];
     if (String(config.tavilyApiKey || '').trim()) active.push('Tavily');

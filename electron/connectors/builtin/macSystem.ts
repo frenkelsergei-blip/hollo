@@ -178,7 +178,7 @@ export const macSystemConnector: HolloConnector = {
 };
 
 /** What needs macOS (AppleScript, Shortcuts, the Apple apps); hidden elsewhere */
-const MAC_ONLY_ACTIONS = new Set(['create_note', 'create_reminder', 'run_shortcut', 'set_volume', 'calendar_events', 'list_reminders', 'search_notes', 'find_contact', 'read_mail', 'complete_reminder', 'add_event', 'move_event', 'cancel_event']);
+const MAC_ONLY_ACTIONS = new Set(['create_note', 'append_note', 'create_reminder', 'run_shortcut', 'set_volume', 'calendar_events', 'list_reminders', 'search_notes', 'find_contact', 'read_mail', 'complete_reminder', 'add_event', 'move_event', 'cancel_event']);
 
 const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'telemetry', permission: 'read', description: 'Get live CPU, RAM, Disk, Ollama, and Tailscale status' },
@@ -186,6 +186,7 @@ const ALL_ACTIONS: HolloConnector['actions'] = [
     { name: 'open_url', permission: 'write', description: 'Open a web page in the default browser', paramsSchema: { url: 'string' } },
     { name: 'set_timer', permission: 'write', description: 'Set a countdown timer with a notification when done', paramsSchema: { minutes: 'number', label: 'string?' } },
     { name: 'create_note', permission: 'write', description: 'Create a new note in Apple Notes', paramsSchema: { title: 'string', body: 'string' } },
+    { name: 'append_note', permission: 'write', description: 'Append text to an existing Apple Note by title (creates it if not found)', paramsSchema: { title: 'string', text: 'string' } },
     { name: 'create_reminder', permission: 'write', description: 'Add a to-do to Apple Reminders (synced to the iPhone): due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also alerts), list, notes, priority high|medium|low', paramsSchema: { title: 'string', due: 'string?', list: 'string?', notes: 'string?', priority: 'string?' } },
     { name: 'complete_reminder', permission: 'write', description: 'Mark an open Apple Reminders to-do as done: title = words of it, list optional', paramsSchema: { title: 'string', list: 'string?' } },
     { name: 'run_shortcut', permission: 'destructive', description: 'Run a macOS Shortcut by name', paramsSchema: { name: 'string', input: 'string?' } },
@@ -282,10 +283,42 @@ async function execute(action: string, params: Record<string, unknown>, config: 
     if (!body) return { ok: false, summary: 'Note body is required' };
     try {
       const html = `<h1>${title.replace(/</g, '&lt;')}</h1><p>${body.replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`;
-      await osa(`tell application "Notes" to make new note at folder "Notes" with properties {body:${asString(html)}}`);
+      // Use the default account's default folder (works on Hebrew and all localized macOS systems, not hardcoded "Notes")
+      await osa(`tell application "Notes" to make new note at default folder of default account with properties {body:${asString(html)}}`);
       return { ok: true, summary: `Created Apple Note “${title}”` };
     } catch (err) {
       return { ok: false, summary: 'Could not create Apple Note (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (action === 'append_note') {
+    if (config.allowAppleScript === false) return { ok: false, summary: 'macOS AppleScript actions are disabled in settings' };
+    const title = String(params.title || '').trim().slice(0, 140);
+    const text = String(params.text || params.body || '').trim().slice(0, 4000);
+    if (!title || !text) return { ok: false, summary: 'Note title and text to append are required' };
+    try {
+      const addition = `<p>${text.replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`;
+      const script = `
+        const app = Application('Notes');
+        const want = ${JSON.stringify(title.toLowerCase())};
+        const notes = app.notes();
+        const hit = notes.find((n) => String(n.name() || '').toLowerCase() === want) || notes.find((n) => String(n.name() || '').toLowerCase().includes(want));
+        if (hit) {
+          hit.body = String(hit.body() || '') + ${JSON.stringify(addition)};
+          JSON.stringify({ updated: true, name: hit.name() });
+        } else {
+          const folder = app.defaultAccount().defaultFolder();
+          const created = app.Note({ body: ${JSON.stringify(`<h1>${title.replace(/</g, '&lt;')}</h1>${addition}`)} });
+          folder.notes.push(created);
+          JSON.stringify({ updated: false, name: ${JSON.stringify(title)} });
+        }
+      `;
+      const res = JSON.parse(await jxa(script, 20000)) as { updated: boolean; name: string };
+      return {
+        ok: true,
+        summary: res.updated ? `Appended to Apple Note “${res.name}”` : `Created Apple Note “${res.name}” (no existing match found)`,
+      };
+    } catch (err) {
+      return { ok: false, summary: 'Could not update Apple Note (check Automation permissions in macOS Privacy settings)', error: err instanceof Error ? err.message : String(err) };
     }
   }
   if (action === 'run_shortcut') {

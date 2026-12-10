@@ -46,10 +46,14 @@ export const appleMusicConnector: HolloConnector = {
     { name: 'recently_played', permission: 'read', description: 'Songs you played lately', paramsSchema: { limit: 'number?' } },
     { name: 'most_played', permission: 'read', description: 'Your most played songs', paramsSchema: { limit: 'number?' } },
     { name: 'play_playlist', permission: 'write', description: 'Play one of your playlists in the Music app', paramsSchema: { name: 'string' } },
+    { name: 'create_playlist', permission: 'write', description: 'Create a new playlist in the Music app and optionally add matching library songs', paramsSchema: { name: 'string', tracks: 'string[]?' } },
+    { name: 'add_to_playlist', permission: 'write', description: 'Add matching library songs to an existing Apple Music playlist', paramsSchema: { playlist: 'string', tracks: 'string[]' } },
   ],
   promptInstructions: () => [
     '- connector="apple_music", action="recently_played" | "most_played" | "playlists", params={} — The user\'s Apple Music library on this Mac.',
     '- connector="apple_music", action="play_playlist", params={"name":"playlist name"} — Play one of their Apple Music playlists.',
+    '- connector="apple_music", action="create_playlist", params={"name":"Workout","tracks":["Song 1","Song 2"]} — Create a playlist in the Music app and add matching songs from their library.',
+    '- connector="apple_music", action="add_to_playlist", params={"playlist":"Workout","tracks":["Song"]} — Add matching library songs to an Apple Music playlist.',
   ],
   async healthCheck() {
     try {
@@ -95,6 +99,55 @@ export const appleMusicConnector: HolloConnector = {
           music.userPlaylists[i].play();
           return JSON.stringify(names[i]);`, name);
         return played ? { ok: true, summary: `Playing “${played}” in Apple Music.` } : { ok: false, summary: `No playlist called “${name}” in Apple Music.` };
+      }
+      if (action === 'create_playlist' || action === 'add_to_playlist') {
+        const name = String(action === 'create_playlist' ? params.name : params.playlist || params.name || '').trim();
+        if (!name) return { ok: false, summary: 'Which playlist name?' };
+        const tracks = Array.isArray(params.tracks)
+          ? params.tracks.map(String).filter(Boolean).slice(0, 30)
+          : typeof params.tracks === 'string' && params.tracks.trim()
+            ? params.tracks.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).slice(0, 30)
+            : [];
+        const res = await jxa<{ ok: boolean; name?: string; added?: string[]; error?: string }>(`
+          const music = Application('Music');
+          let pl = null;
+          if (input.create) {
+            pl = music.UserPlaylist({ name: input.name }).make();
+          } else {
+            const want = input.name.toLowerCase();
+            const names = music.userPlaylists.name();
+            const idx = names.findIndex((n) => n.toLowerCase() === want);
+            const i = idx >= 0 ? idx : names.findIndex((n) => n.toLowerCase().includes(want));
+            if (i < 0) return JSON.stringify({ ok: false, error: 'No playlist called "' + input.name + '" in Apple Music.' });
+            pl = music.userPlaylists[i];
+          }
+          const added = [];
+          if (input.tracks.length) {
+            const lib = music.libraryPlaylists[0].tracks;
+            const tNames = lib.name(), tArtists = lib.artist();
+            for (const q of input.tracks) {
+              const words = q.toLowerCase().split(/\\s+/).filter(Boolean);
+              const hit = tNames.findIndex((tn, k) => {
+                const hay = (tn + ' ' + (tArtists[k] || '')).toLowerCase();
+                return words.every((w) => hay.includes(w));
+              });
+              if (hit >= 0) {
+                music.duplicate(lib[hit], { to: pl });
+                added.push(tNames[hit] + (tArtists[hit] ? ' — ' + tArtists[hit] : ''));
+              }
+            }
+          }
+          return JSON.stringify({ ok: true, name: pl.name(), added });
+        `, { create: action === 'create_playlist', name, tracks });
+        if (!res.ok) return { ok: false, summary: res.error || 'Could not update Apple Music playlist.' };
+        const added = res.added || [];
+        return {
+          ok: true,
+          summary: action === 'create_playlist'
+            ? `Created Apple Music playlist “${res.name || name}”${added.length ? ` with ${added.length} song(s) from your library` : ''}.`
+            : `Added ${added.length} song(s) to Apple Music playlist “${res.name || name}”.`,
+          data: { name: res.name || name, added },
+        };
       }
       return { ok: false, summary: `Unknown Apple Music action: ${action}` };
     } catch (err) {

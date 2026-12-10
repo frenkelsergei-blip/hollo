@@ -58,12 +58,13 @@ export const homeAssistantConnector: HolloConnector = {
   actions: [
     { name: 'home_summary', permission: 'read', description: 'Check which lights/devices are on and room temperatures' },
     { name: 'list_entities', permission: 'read', description: 'List controllable smart home entities', paramsSchema: { domain: 'light|switch|climate|scene?' } },
-    { name: 'control_device', permission: 'write', description: 'Turn on/off/toggle a device or set brightness/temperature', paramsSchema: { entityId: 'string', command: 'turn_on|turn_off|toggle', brightness: 'number?', temperature: 'number?' } },
+    { name: 'control_device', permission: 'write', description: 'Turn on/off/toggle a device or set brightness, temperature, HVAC mode, or media volume', paramsSchema: { entityId: 'string', command: 'turn_on|turn_off|toggle|open|close|stop|lock|unlock?', brightness: 'number?', temperature: 'number?', hvacMode: 'cool|heat|auto|dry|fan_only|off?', volume: 'number? (0-100)' } },
     { name: 'activate_scene', permission: 'write', description: 'Activate a Home Assistant scene', paramsSchema: { entityId: 'string' } },
   ],
   promptInstructions: () => [
     '- connector="home_assistant", action="home_summary", params={} — Check smart home lights, switches, and climate.',
-    '- connector="home_assistant", action="control_device", params={"entityId":"light.living_room","command":"turn_on|turn_off|toggle","brightness":80,"temperature":22} — Control a Home Assistant device.',
+    '- connector="home_assistant", action="list_entities", params={"domain":"light|switch|climate|scene|cover|lock|media_player?"} — List smart home entity ids.',
+    '- connector="home_assistant", action="control_device", params={"entityId":"light.living_room","command":"turn_on|turn_off|toggle","brightness":80,"temperature":22,"hvacMode":"cool","volume":40} — Control a Home Assistant device.',
     '- connector="home_assistant", action="activate_scene", params={"entityId":"scene.movie_night"} — Trigger a smart home scene.',
   ],
   async healthCheck(config) {
@@ -122,12 +123,35 @@ export const homeAssistantConnector: HolloConnector = {
         if (!entityId || !entityId.includes('.')) return { ok: false, summary: 'Valid entityId is required (e.g. light.living_room)' };
         const domain = controllableDomain(entityId);
         if (!domain || domain === 'scene') return { ok: false, summary: `Hollo controls lights, switches, climate, covers, fans, media players and locks; ${entityId} is not one of them` };
+        if (domain === 'climate' && typeof params.hvacMode === 'string' && params.hvacMode.trim()) {
+          const mode = params.hvacMode.trim().toLowerCase();
+          await haRequest(baseUrl, token, '/api/services/climate/set_hvac_mode', {
+            method: 'POST',
+            body: JSON.stringify({ entity_id: entityId, hvac_mode: mode }),
+          });
+          if (typeof params.temperature === 'number') {
+            await haRequest(baseUrl, token, '/api/services/climate/set_temperature', {
+              method: 'POST',
+              body: JSON.stringify({ entity_id: entityId, temperature: params.temperature }),
+            });
+            return { ok: true, summary: `Set ${entityId} to ${mode} at ${params.temperature}°` };
+          }
+          return { ok: true, summary: `Set ${entityId} mode to ${mode}` };
+        }
         if (domain === 'climate' && typeof params.temperature === 'number') {
           await haRequest(baseUrl, token, '/api/services/climate/set_temperature', {
             method: 'POST',
             body: JSON.stringify({ entity_id: entityId, temperature: params.temperature }),
           });
           return { ok: true, summary: `Set ${entityId} temperature to ${params.temperature}°` };
+        }
+        if (domain === 'media_player' && typeof params.volume === 'number') {
+          const pct = Math.max(0, Math.min(100, params.volume > 1 ? params.volume : Math.round(params.volume * 100)));
+          await haRequest(baseUrl, token, '/api/services/media_player/volume_set', {
+            method: 'POST',
+            body: JSON.stringify({ entity_id: entityId, volume_level: Number((pct / 100).toFixed(2)) }),
+          });
+          return { ok: true, summary: `Set ${entityId} volume to ${pct}%` };
         }
         let service = ['turn_on', 'turn_off', 'toggle'].includes(command) ? command : 'toggle';
         if (domain === 'lock') {

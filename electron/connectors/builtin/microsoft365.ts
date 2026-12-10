@@ -135,6 +135,11 @@ async function run(action: string, params: Record<string, unknown>): Promise<Con
   switch (action) {
     case 'sign_in':
       return startSignIn();
+    case 'sign_out':
+      access = null;
+      signIn = null;
+      saveConfig({ refreshToken: '', signedInAt: undefined });
+      return { ok: true, summary: 'Signed out of Microsoft 365 on this computer.' };
     case 'calendar_events': {
       const win = dayWindow(params);
       const events = parseEvents(await graph('GET', calendarViewPath(win.from.getTime(), win.to.getTime())));
@@ -191,6 +196,22 @@ async function run(action: string, params: Record<string, unknown>): Promise<Con
       const mail = parseMail(await graph('GET', mailPath(count, params.unreadOnly === true || params.unreadOnly === 'true')));
       return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : 'The inbox is empty', data: mail };
     }
+    case 'send_mail': {
+      const to = String(params.to || '').trim();
+      const subject = String(params.subject || '').trim();
+      const body = String(params.body || params.text || '').trim();
+      if (!to || !body) return { ok: false, summary: 'Recipient (to) and message body are required.' };
+      const recipients = to.split(/[,;]/).map((s) => s.trim()).filter(Boolean).map((address) => ({ emailAddress: { address } }));
+      await graph('POST', '/me/sendMail', {
+        message: {
+          subject: subject || '(No subject)',
+          body: { contentType: 'Text', content: body },
+          toRecipients: recipients,
+        },
+        saveToSentItems: true,
+      });
+      return { ok: true, summary: `Sent Outlook email to ${to}: “${subject || '(No subject)'}”` };
+    }
     default:
       return { ok: false, summary: `Unknown Microsoft 365 action: ${action}` };
   }
@@ -207,6 +228,7 @@ export const microsoft365Connector: HolloConnector = {
   ],
   actions: [
     { name: 'sign_in', permission: 'write', description: 'Sign in to Microsoft 365: shows a code to enter at microsoft.com/devicelogin' },
+    { name: 'sign_out', permission: 'write', description: 'Sign out of Microsoft 365 on this computer' },
     { name: 'calendar_events', permission: 'read', description: 'Read Microsoft 365 calendar events: day "today" or "tomorrow", or days ahead', paramsSchema: { day: 'string?', days: 'number?' } },
     { name: 'add_event', permission: 'write', description: 'Add an event to the Microsoft 365 calendar (local "YYYY-MM-DD HH:mm"; a date alone = all day)', paramsSchema: { title: 'string', start: 'string', end: 'string?', durationMinutes: 'number?', allDay: 'boolean?', location: 'string?', notes: 'string?' } },
     { name: 'move_event', permission: 'write', description: 'Move a Microsoft 365 event: event = words of its title, on = its day, newStart', paramsSchema: { event: 'string', on: 'string?', newStart: 'string?', newEnd: 'string?', durationMinutes: 'number?' } },
@@ -215,12 +237,13 @@ export const microsoft365Connector: HolloConnector = {
     { name: 'add_task', permission: 'write', description: 'Add a task to Microsoft To Do: due = "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (a time also alerts)', paramsSchema: { title: 'string', due: 'string?', notes: 'string?', priority: 'string?' } },
     { name: 'complete_task', permission: 'write', description: 'Mark a Microsoft To Do task done: title = words of it', paramsSchema: { title: 'string' } },
     { name: 'read_mail', permission: 'read', description: 'Read the newest Outlook (Microsoft 365) inbox messages. Private: answered by a local model only', paramsSchema: { count: 'number?', unreadOnly: 'boolean?' } },
+    { name: 'send_mail', permission: 'send', description: 'Send an email from your Microsoft 365 / Outlook account (always asks first)', paramsSchema: { to: 'string', subject: 'string', body: 'string' } },
   ],
   promptInstructions: () => {
     const signedIn = Boolean(String(cfg().refreshToken || '').trim());
     if (!signedIn) return ['- connector="microsoft365", action="sign_in", params={} — Connect the user\'s Microsoft 365 account when they ask ("connect my Outlook / Microsoft calendar"). Give them the code it returns.'];
     return [
-      '- Microsoft 365 is connected: for tasks and mail use connector="microsoft365"; new events go through calendar.add_event (Hollo copies them here when chosen), and the Microsoft 365 actions are for its own events, with the same params as the computer calendar: calendar_events {"day":"today"}, add_event {"title","start":"YYYY-MM-DD HH:mm","durationMinutes"}, move_event {"event","on","newStart"}, cancel_event {"event","on"}, list_tasks, add_task {"title","due"}, complete_task {"title"}, read_mail {"count","unreadOnly"} (private: answered by a local model only).',
+      '- Microsoft 365 is connected: for tasks and mail use connector="microsoft365"; new events go through calendar.add_event (Hollo copies them here when chosen), and the Microsoft 365 actions are for its own events, with the same params as the computer calendar: calendar_events {"day":"today"}, add_event {"title","start":"YYYY-MM-DD HH:mm","durationMinutes"}, move_event {"event","on","newStart"}, cancel_event {"event","on"}, list_tasks, add_task {"title","due"}, complete_task {"title"}, read_mail {"count","unreadOnly"} (private: answered by a local model only), send_mail {"to","subject","body"} (always asks first).',
     ];
   },
   async healthCheck(config) {

@@ -41,7 +41,7 @@ export const helpersConnector: HolloConnector = {
     const all = helpersOf().slice(0, 12);
     return [
       '- connector="helpers", action="create_helper", params={"job":"the user\'s words","name":"if they gave one"} — When the user asks for a helper / agent / sub-assistant to keep doing something in the background and report back.',
-      '- connector="helpers", action="ask_helper" | "pause_helper" | "resume_helper" | "delete_helper" | "check_helper", params={"id":"..."} — Talk to or manage a helper.',
+      '- connector="helpers", action="ask_helper" | "update_helper" | "pause_helper" | "resume_helper" | "delete_helper" | "check_helper", params={"id":"..."} — Talk to, update, or manage a helper.',
       all.length ? `The user's helpers: ${all.map((h) => `${h.id} "${h.name}" (${h.role}, ${h.status})${h.lastReport && !readsChats(h) ? ` last report: ${h.lastReport.value || h.lastReport.summary.slice(0, 80)}` : ''}`).join('; ')}.` : '',
     ].filter(Boolean);
   },

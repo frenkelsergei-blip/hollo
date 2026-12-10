@@ -1,11 +1,13 @@
 import nodemailer from 'nodemailer';
 import { HolloConnector } from '../types';
 
+let lastVerify: { key: string; ok: boolean; detail: string; at: number } | null = null;
+
 export const emailConnector: HolloConnector = {
   id: 'email',
-  name: 'Email (SMTP / Mail)',
+  name: 'Send email (SMTP)',
   category: 'messaging',
-  description: 'Send emails, meeting summaries, and notifications via SMTP (Gmail App Password, Fastmail, iCloud, or custom SMTP).',
+  description: 'Send-only email via SMTP (Gmail App Password, Fastmail, iCloud, or custom SMTP). For reading your inbox use Apple Mail, Google, or Microsoft 365.',
   configSchema: [
     { key: 'smtpHost', label: 'SMTP Host', type: 'text', placeholder: 'smtp.gmail.com', required: true },
     { key: 'smtpPort', label: 'SMTP Port', type: 'number', placeholder: '587' },
@@ -23,12 +25,26 @@ export const emailConnector: HolloConnector = {
   ],
   async healthCheck(config) {
     const host = String(config.smtpHost || '').trim();
+    const port = Number(config.smtpPort || 587);
     const user = String(config.smtpUser || '').trim();
     const pass = String(config.smtpPass || '').trim();
     if (!host || !user || !pass) {
       return { status: 'disconnected', detail: 'Configure SMTP host, user, and app password' };
     }
-    return { status: 'configured', detail: `SMTP ready (${user} @ ${host})` };
+    const key = `${host}:${port}:${user}:${pass.length}`;
+    if (lastVerify && lastVerify.key === key && Date.now() - lastVerify.at < 5 * 60_000) {
+      return { status: lastVerify.ok ? 'online' : 'error', detail: lastVerify.detail };
+    }
+    try {
+      const transporter = nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, connectionTimeout: 4500, greetingTimeout: 4500 });
+      await transporter.verify();
+      lastVerify = { key, ok: true, detail: `SMTP verified (${user} @ ${host})`, at: Date.now() };
+      return { status: 'online', detail: lastVerify.detail };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'SMTP verification failed';
+      lastVerify = { key, ok: false, detail: msg, at: Date.now() };
+      return { status: 'error', detail: msg };
+    }
   },
   async execute(action, params, config) {
     const host = String(config.smtpHost || '').trim();
