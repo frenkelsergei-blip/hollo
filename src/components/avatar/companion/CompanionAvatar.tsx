@@ -8,10 +8,11 @@ interface Props {
   status: OrbStatus;
   audioLevel: number;
   reduced: boolean;
+  candles?: number;
 }
 
 /** Hollo's soft 3D companion. Fills its parent; the look can change without remounting. */
-export const CompanionAvatar: React.FC<Props> = ({ look, status, audioLevel, reduced }) => {
+export const CompanionAvatar: React.FC<Props> = ({ look, status, audioLevel, reduced, candles }) => {
   const name = useAssistantName();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<CompanionHandle | null>(null);
@@ -39,12 +40,16 @@ export const CompanionAvatar: React.FC<Props> = ({ look, status, audioLevel, red
     handleRef.current?.configure(lookRef.current);
   }, [lookKey]);
 
+  useEffect(() => {
+    handleRef.current?.setHanukkiah?.(candles);
+  }, [candles]);
+
   return (
     <div
       ref={hostRef}
       className="absolute inset-0"
       role="img"
-      aria-label={name}
+      aria-label={candles ? `${name} with a hanukkiah, ${candles} candles and the shamash` : name}
       onPointerDown={(e) => (downAt.current = { x: e.clientX, y: e.clientY })}
       onPointerUp={(e) => {
         // a tap makes it hop; a drag (turning it round in Settings) doesn't

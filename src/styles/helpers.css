@@ -141,6 +141,9 @@
 .cmp-app--phone .hlp-visitor__tag { right: 30%; bottom: 84%; }
 .cmp-app--phone .hlp-visitor__name { font-size: 18px; margin-right: 16px; }
 .cmp-app--phone .hlp-visitor__arrow { width: 28px; height: 22px; }
+/* The Hanukkah framing shifts Hollo and the hand light to the right of the chat stage. */
+.cmp-talk:has(> [data-scene='hanukkah']) .hlp-visitor__tag { right: 16%; }
+
 @keyframes hlpVisitIn { from { opacity: 0; transform: translateY(30%) scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes hlpVisitOut { to { opacity: 0; transform: translateY(20%) scale(0.8); } }
 @keyframes hlpBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4%); } }

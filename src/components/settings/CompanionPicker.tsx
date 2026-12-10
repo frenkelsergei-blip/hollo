@@ -5,6 +5,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { Color } from 'three';
+import { companionAccent } from '../avatar/companion/companion';
 import type { CompanionLook, UserCharacter } from '../../types/hollo';
 import { CLOTH_COLORS, COMPANION_OPTIONS, COMPANION_PRESETS, FRAME_COLORS, FRAME_STYLES, IRIS_SWATCH, matchingPreset, wornItems } from '../avatar/companion/looks';
 import { getLookPortrait, getPresetPortraits } from '../avatar/companion/portraits';
@@ -37,6 +39,7 @@ const PARTS: Record<Exclude<PickerGroup, 'characters' | 'clothes'>, Array<{ key:
   accessories: [
     { key: 'head', label: 'On the head', hint: 'Hats and headphones. A cap can take any colour.' },
     { key: 'neck', label: 'Round the neck', hint: 'Scarves, ties and capes.' },
+    { key: 'lantern', label: 'Night light', hint: 'Held when the companion is in night mode.' },
   ],
 };
 
@@ -54,13 +57,13 @@ const Likeness: React.FC<{ color: string; ears: string }> = ({ color, ears }) =>
   </span>
 );
 
-const Pills: React.FC<{ options: ReadonlyArray<readonly [string, string]>; value?: string; onPick: (id: string) => void; swatch?: (id: string) => string }> = ({ options, value, onPick, swatch }) => (
-  <div className="st-pills">
+export const Pills: React.FC<{ options: ReadonlyArray<readonly [string, string]>; value?: string; onPick: (id: string) => void; swatch?: (id: string) => string }> = ({ options, value, onPick, swatch }) => (
+  <div className={swatch ? "st-pills" : "st-part-options"}>
     {options.map(([id, label]) =>
       swatch ? (
         <button key={id} type="button" title={label} aria-label={label} aria-pressed={value === id} onClick={() => onPick(id)} className="st-dot" style={{ background: swatch(id) }} />
       ) : (
-        <button key={id} type="button" aria-pressed={value === id} onClick={() => onPick(id)} className="st-pill">
+        <button key={id} type="button" aria-pressed={value === id} onClick={() => onPick(id)} className="st-part-option">
           {label}
         </button>
       )
@@ -123,11 +126,12 @@ interface Props {
   onMake?: (kind: 'character' | 'wear') => void;
   /** Leave out the Characters group (the maker edits one character) */
   partsOnly?: boolean;
+  onPreviewNight?: () => void;
   group?: PickerGroup;
   onGroup?: (g: PickerGroup) => void;
 }
 
-export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, partsOnly, group: controlled, onGroup }) => {
+export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, partsOnly, onPreviewNight, group: controlled, onGroup }) => {
   const [own, setOwn] = useState<PickerGroup>(partsOnly ? 'body' : 'characters');
   const group = controlled || own;
   const pickGroup = (g: PickerGroup) => (onGroup ? onGroup(g) : setOwn(g));
@@ -152,7 +156,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
     [characters.map((c) => JSON.stringify(c.look)).join('|')] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const wearing = (c: UserCharacter) => (Object.keys(c.look) as Array<keyof CompanionLook>).every((k) => (look[k] || '') === (c.look[k] || ''));
-  const groups = partsOnly ? GROUPS.filter((g) => g.id !== 'characters') : GROUPS;
+  const groups = GROUPS.filter((g) => g.id !== 'characters' || !partsOnly);
 
   return (
     <div className="st-dress">
@@ -176,7 +180,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 aria-checked={preset === name}
                 aria-pressed={preset === name}
                 // a new character keeps the clothes you picked
-                onClick={() => onChange({ preset: name, ...p, shirt: look.shirt, shirtColor: look.shirtColor, shirtText: look.shirtText, shirtTextAt: look.shirtTextAt })}
+                onClick={() => onChange({ preset: name, ...p, footwear: look.footwear, lantern: look.lantern, shirt: look.shirt, shirtColor: look.shirtColor, shirtText: look.shirtText, shirtTextAt: look.shirtTextAt })}
                 className="st-preset"
               >
                 <span className="st-preset__art">{portraits[name] ? <img src={portraits[name]} alt="" loading="lazy" /> : <Likeness color={p.color} ears={p.ears} />}</span>
@@ -184,7 +188,14 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
               </button>
             ))}
           </div>
-          <p className="st-dress__label">Yours</p>
+          <div className="st-dress__your-heading">
+            <p className="st-dress__label">Yours</p>
+            {onMake && (
+              <button type="button" className="st-dress__make" onClick={() => onMake('character')}>
+                <Plus strokeWidth={1.8} /> Create a character
+              </button>
+            )}
+          </div>
           <div className="st-presets">
             {characters.map((c) => (
               <button key={c.id} type="button" aria-pressed={wearing(c)} onClick={() => onChange({ ...(c.look as unknown as CompanionLook), preset: undefined })} className="st-preset" title={c.personality}>
@@ -192,14 +203,6 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 <strong>{c.name}</strong>
               </button>
             ))}
-            {onMake && (
-              <button type="button" className="st-preset st-preset--make" onClick={() => onMake('character')}>
-                <span className="st-preset__art">
-                  <Plus strokeWidth={1.8} />
-                </span>
-                <strong>New</strong>
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -216,8 +219,11 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 <div className="st-row__end">
                   <Pills
                     options={g.key === 'head' ? [...COMPANION_OPTIONS.head, ...yourCaps.map((w) => [`w:${w.id}`, w.name] as const)] : COMPANION_OPTIONS[g.key]}
-                    value={look[g.key]}
-                    onPick={(v) => set(g.key === 'markings' ? { markings: v, markShade: undefined } : ({ [g.key]: v } as Partial<CompanionLook>))}
+                    value={look[g.key] ?? (g.key === 'lantern' ? 'classic' : undefined)}
+                    onPick={(v) => {
+                      if (g.key === 'lantern') onPreviewNight?.();
+                      set(g.key === 'markings' ? { markings: v, markShade: undefined } : ({ [g.key]: v } as Partial<CompanionLook>));
+                    }}
                     swatch={g.swatch ? (id) => (g.key === 'iris' ? IRIS_SWATCH[id] : id) : undefined}
                   />
                 </div>
@@ -268,6 +274,14 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                   onPick={(hex) => set({ faceColor: hex })}
                 />
               )}
+              {g.key === 'face' && look.face === 'dive-mask' && (
+                <ColorRow label="Mask colour" hint="The rubber frame around the lens." value={look.faceColor || '#59b7ad'}
+                  onPick={(faceColor) => set({ faceColor })} />
+              )}
+              {g.key === 'neck' && look.neck === 'cape' && (
+                <ColorRow label="Cape colour" hint="The fabric and its matching trim." value={look.capeColor || `#${companionAccent(new Color(look.color)).getHexString()}`}
+                  onPick={(capeColor) => set({ capeColor })} />
+              )}
               {g.key === 'head' && worn.cap && (
                 <>
                   <div className="st-row st-row--wide">
@@ -311,6 +325,12 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 value={look.shirt || 'none'}
                 onPick={(v) => set({ shirt: v, shirtColor: undefined })}
               />
+            </div>
+          </div>
+          <div className="st-row st-row--wide">
+            <div className="st-row__copy"><strong>Footwear</strong></div>
+            <div className="st-row__end">
+              <Pills options={COMPANION_OPTIONS.footwear} value={look.footwear || 'none'} onPick={(v) => set({ footwear: v })} />
             </div>
           </div>
           {worn.shirt && <ColorRow label="Shirt colour" hint="The print changes to stay readable." value={look.shirtColor || worn.shirt.color} onPick={(hex) => set({ shirtColor: hex })} />}

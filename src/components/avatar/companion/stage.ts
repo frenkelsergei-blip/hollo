@@ -7,10 +7,12 @@
  * resource on dispose.
  */
 import * as THREE from 'three';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { CompanionLook, OrbStatus } from '../../../types/hollo';
 import { onWearChange } from './wardrobe';
 import { Companion, RIM, withRim } from './companion';
+import { buildHanukkiah } from './hanukkiahModel';
 import { getSpeechAnalyser } from '../speechTap';
 
 export interface CompanionLiveState {
@@ -21,6 +23,7 @@ export interface CompanionLiveState {
 
 export interface CompanionHandle {
   configure(look: CompanionLook): void;
+  setHanukkiah?(candles?: number): void;
   /** A happy little hop (on tap) */
   poke(): void;
   /** Optional: recolour the day contact shadow and the floor bounce to suit the page behind the stage
@@ -122,7 +125,8 @@ function glowTexture(inner: string, outer: string): THREE.CanvasTexture {
  */
 function buildLantern() {
   const g = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: '#3a2a20', metalness: 0.7, roughness: 0.38 });
+  const enamel = new THREE.MeshPhysicalMaterial({ color: '#e0bd89', metalness: .17, roughness: .39, clearcoat: .51 });
+  const metal = new THREE.MeshStandardMaterial({ color: '#523622', metalness: 0.75, roughness: 0.36 });
   const brass = new THREE.MeshStandardMaterial({ color: '#b98a4a', metalness: 0.85, roughness: 0.3 });
   // amber glass that glows by itself (lit glass washed out to white under tone mapping): deep at
   // the top and bottom, golden round the flame
@@ -137,20 +141,26 @@ function buildLantern() {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   })();
-  const glass = new THREE.MeshBasicMaterial({ map: glassTex, transparent: true, opacity: 0.9, toneMapped: false });
-  const flameMat = new THREE.MeshBasicMaterial({ color: '#ffb23a', toneMapped: false });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#e2a85c', emissive: '#ed9635', emissiveMap: glassTex, emissiveIntensity: .47, roughness: .22, clearcoat: .75, transparent: true, opacity: .49, depthWrite: false });
+  const flameMat = new THREE.MeshBasicMaterial({ color: '#ffd67b', toneMapped: false });
   // hangs from the origin (the hand): bail ring, cap, glass, posts, base
   // a full handle loop: the hand closes round its top
   const bail = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.011, 10, 32), brass);
   bail.position.y = -0.04;
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.07, 20), metal);
-  cap.position.y = -0.1;
+  const capProfile = [[0, 0.068], [0.037, 0.068], [0.050, 0.052], [0.079, 0.029], [0.097, 0.009], [0.095, 0]].map(([r, y]) => new THREE.Vector2(r, y));
+  const cap = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 36), enamel);
+  cap.position.y = -0.134;
   const capRim = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.016, 24), brass);
   capRim.position.y = -0.138;
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.16, 24), glass);
+  const body = new THREE.Mesh(new THREE.LatheGeometry([[0.056, -.080], [0.064, -.070], [0.072, -.040], [0.071, .045], [0.062, .078]].map(([r, y]) => new THREE.Vector2(r, y)), 36), glass);
   body.position.y = -0.225;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.078, 0.03, 24), metal);
-  base.position.y = -0.318;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.083, 0.097, 0.041, 32), enamel);
+  base.position.y = -0.315;
+  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.091, 0.006, 12, 36), brass);
+  baseRing.rotation.x = Math.PI / 2;
+  baseRing.position.y = -0.333;
+  const latch = new THREE.Mesh(new THREE.SphereGeometry(0.011, 14, 10), metal);
+  latch.position.set(0, -0.313, 0.089);
   const posts = new THREE.Group();
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -158,9 +168,18 @@ function buildLantern() {
     post.position.set(Math.cos(a) * 0.072, -0.225, Math.sin(a) * 0.072);
     posts.add(post);
   }
-  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), flameMat);
-  flame.scale.set(0.7, 1.25, 0.7);
-  flame.position.y = -0.225;
+  const flameGeo = new THREE.LatheGeometry([[0, -.031], [.012, -.022], [.019, -.005], [.015, .011], [.006, .032], [0, .047]]
+    .map(([r, y]) => new THREE.Vector2(r, y)), 28);
+  const flame = new THREE.Mesh(flameGeo, flameMat);
+  flame.position.y = -.242;
+  const flameCore = new THREE.Mesh(new THREE.SphereGeometry(.010, 18, 12),
+    new THREE.MeshBasicMaterial({ color: '#fff2bf', toneMapped: false }));
+  flameCore.scale.y = 1.82;
+  flameCore.position.set(0, -.248, .013);
+  const wick = new THREE.Mesh(new THREE.CylinderGeometry(.004, .005, .027, 12), metal);
+  wick.position.y = -.273;
+  const burner = new THREE.Mesh(new THREE.CylinderGeometry(.036, .047, .011, 30), brass);
+  burner.position.y = -.287;
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,122,26,0.42)', 'rgba(255,84,14,0.16)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   halo.scale.setScalar(0.55);
   halo.position.y = -0.225;
@@ -173,9 +192,128 @@ function buildLantern() {
   light.shadow.radius = 6;
   light.shadow.bias = -0.002;
   for (const m of [cap, capRim, base, bail]) m.castShadow = true;
-  g.add(bail, cap, capRim, body, base, posts, flame, halo, light);
+  const classic = new THREE.Group();
+  classic.add(bail, cap, capRim, body, base, baseRing, latch, posts, burner, wick, flame, flameCore);
+  const moon = new THREE.Group();
+  const silver = new THREE.MeshStandardMaterial({ color: '#c2d0e5', metalness: 0.72, roughness: 0.27 });
+  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.012, 12, 32), silver);
+  loop.position.y = -0.044;
+  const clasp = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.047, 0.028, 30), silver);
+  clasp.position.y = -0.098;
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.135, 48, 32),
+    new THREE.MeshPhysicalMaterial({
+      color: '#727eae', emissive: '#596ab1', emissiveIntensity: 0.22, roughness: 0.39,
+      metalness: 0.14, clearcoat: 0.48, clearcoatRoughness: 0.35,
+    }));
+  orb.position.y = -0.233;
+  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.033, 24, 16), silver);
+  finial.scale.y = 0.48;
+  finial.position.y = -0.365;
+  const rimBand = new THREE.Mesh(new THREE.TorusGeometry(0.117, 0.0038, 12, 48), silver);
+  rimBand.rotation.x = Math.PI / 2;
+  rimBand.position.y = -0.304;
+  const crescent = new THREE.Shape();
+  crescent.moveTo(0.017, 0.077);
+  crescent.bezierCurveTo(-0.073, 0.08, -0.103, -0.018, -0.047, -0.063);
+  crescent.bezierCurveTo(0.003, -0.103, 0.073, -0.068, 0.079, -0.015);
+  crescent.bezierCurveTo(0.037, -0.038, -0.022, -0.018, -0.012, 0.032);
+  crescent.quadraticCurveTo(-0.004, 0.062, 0.017, 0.077);
+  const moonFace = new THREE.MeshPhysicalMaterial({ color: '#ffe5a1', emissive: '#ffc878', emissiveIntensity: 0.35, roughness: 0.28 });
+  const flatRelief = new THREE.ShapeGeometry(crescent, 28);
+  const relief = new TessellateModifier(0.017, 5).modify(flatRelief);
+  flatRelief.dispose();
+  const points = relief.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), y = points.getY(i) + 0.023;
+    points.setXYZ(i, x, y, Math.sqrt(Math.max(0.003, 0.135 ** 2 - x * x - y * y)) + 0.003);
+  }
+  relief.computeVertexNormals();
+  for (const side of [-1, 1]) {
+    const core = new THREE.Mesh(relief, moonFace);
+    core.position.y = -0.233;
+    core.rotation.y = side < 0 ? Math.PI : 0;
+    moon.add(core);
+  }
+  moon.add(loop, clasp, orb, finial, rimBand);
+  const fireflies = new THREE.Group();
+  const jarBail = new THREE.Mesh(new THREE.TorusGeometry(.091, .006, 12, 40, Math.PI), brass);
+  jarBail.position.set(0, -.096, 0);
+  const capMaterial = new THREE.MeshStandardMaterial({ color: '#ab814a', metalness: .73, roughness: .32 });
+  const lid = new THREE.Mesh(new THREE.LatheGeometry([[0, .027], [.065, .027], [.082, .022], [.094, .015],
+    [.102, .007], [.102, -.014], [.095, -.021], [.082, -.021]].map(([r, y]) => new THREE.Vector2(r, y)), 40), capMaterial);
+  lid.position.y = -.122;
+  for (const x of [-.093, .093]) {
+    const eyelet = new THREE.Mesh(new THREE.TorusGeometry(.012, .004, 8, 22), brass);
+    eyelet.position.set(x, -.103, 0);
+    fireflies.add(eyelet);
+  }
+  const jarProfile = [[0, -.233], [.084, -.233], [.099, -.228], [.117, -.214], [.124, -.199], [.124, -.066],
+    [.121, -.050], [.109, -.031], [.087, -.020], [.085, 0]];
+  const jarGlass = new THREE.MeshPhysicalMaterial({ color: '#a7ac6b', emissive: '#5a481d', emissiveIntensity: .24,
+    transparent: true, opacity: .41, depthWrite: false, roughness: .16, clearcoat: .92, clearcoatRoughness: .16 });
+  jarGlass.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float glassEdge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+      diffuseColor.a = mix(.18, .74, glassEdge);
+      #include <opaque_fragment>`);
+  };
+  const jar = new THREE.Mesh(new THREE.LatheGeometry(jarProfile.map(([r, y]) => new THREE.Vector2(r, y)), 56), jarGlass);
+  jar.position.y = -.132;
+  const glassEdge = new THREE.MeshPhysicalMaterial({ color: '#87935d', roughness: .25, clearcoat: .7 });
+  for (const [r, y] of [[.092, -.151], [.111, -.356]]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .007, 10, 48), glassEdge);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    fireflies.add(ring);
+  }
+  const bottomGlass = new THREE.Mesh(new THREE.CylinderGeometry(.114, .108, .014, 44), glassEdge);
+  bottomGlass.position.y = -.357;
+  fireflies.add(jarBail, lid, jar, bottomGlass);
+  const bugMaterial = new THREE.MeshBasicMaterial({ color: '#ffeba1', toneMapped: false });
+  const bugGlow = glowTexture('rgba(255,215,107,.70)', 'rgba(255,183,49,.20)');
+  const bugs = [new THREE.Vector3(-.052, -.218, .038), new THREE.Vector3(.052, -.252, .049), new THREE.Vector3(-.013, -.304, .069)]
+    .map((origin) => {
+      const bug = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.SphereGeometry(.012, 14, 10), bugMaterial);
+      const glimmer = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: bugGlow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+      }));
+      glimmer.scale.setScalar(.094);
+      bug.add(core, glimmer);
+      bug.position.copy(origin);
+      fireflies.add(bug);
+      return { bug, origin };
+    });
+
+  const paper = new THREE.Group();
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(.066, .010, 12, 34), brass);
+  handle.position.y = -.064;
+  const paperGeometry = new THREE.SphereGeometry(1, 96, 40);
+  const vertices = paperGeometry.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), z = vertices.getZ(i);
+    const fluting = 1 + .043 * Math.cos(Math.atan2(x, z) * 12);
+    vertices.setXYZ(i, x * .129 * fluting, vertices.getY(i) * .115, z * .129 * fluting);
+  }
+  paperGeometry.computeVertexNormals();
+  const shade = new THREE.Mesh(paperGeometry, new THREE.MeshPhysicalMaterial({
+    color: '#d75c4d', emissive: '#ea5136', emissiveIntensity: .44, roughness: .77, sheen: .54,
+  }));
+  shade.position.y = -.242;
+  paper.add(handle, shade);
+  for (const [r, y] of [[.081, -.139], [.074, -.342]]) {
+    const trim = new THREE.Mesh(new THREE.CylinderGeometry(r, r + .003, .027, 36), brass);
+    trim.position.y = y;
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(r - .002, .006, 10, 42), metal);
+    lip.rotation.x = Math.PI / 2;
+    lip.position.y = y - .014;
+    paper.add(trim, lip);
+  }
+
+  moon.visible = fireflies.visible = paper.visible = false;
+  g.add(classic, moon, fireflies, paper, halo, light);
   g.traverse((n) => { n.userData.styleSkip = true; });
-  return { group: g, light, flame, halo };
+  return { group: g, light, flame, halo, classic, moon, fireflies, paper, bugs, bugGlow, glassTex };
 }
 
 
@@ -310,6 +448,7 @@ interface CompanionRig {
   arms: Array<{ pv: THREE.Group; side: number }>;
   shape: { H: number };
   faceY: number;
+  radiusAt(y: number): number;
   p: Record<string, number>;
   opts: CompanionLook;
   configure(look: Partial<CompanionLook>): void;
@@ -393,9 +532,40 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   const lantern = buildLantern();
   lantern.group.visible = false;
   const pool = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.2, 2.2),
-    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,160,64,0.5)', 'rgba(255,110,30,0.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+    new THREE.PlaneGeometry(2.15, 1.48),
+    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(252,184,79,.60)', 'rgba(230,114,31,.16)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
   );
+  const lanternLooks = {
+    classic: { group: lantern.classic, color: '#ffae62', y: -.24, strength: 1.98, halo: lantern.halo.material.map, pool: pool.material.map },
+    moon: {
+      group: lantern.moon, color: '#a9bcff', y: -.23, strength: 1.85,
+      halo: glowTexture('rgba(167,195,255,.29)', 'rgba(92,132,255,.08)'),
+      pool: glowTexture('rgba(139,173,255,.53)', 'rgba(102,131,255,.13)'),
+    },
+    fireflies: {
+      group: lantern.fireflies, color: '#f3d586', y: -.257, strength: 1.55,
+      halo: glowTexture('rgba(247,218,122,.20)', 'rgba(186,155,69,.07)'),
+      pool: glowTexture('rgba(244,205,111,.41)', 'rgba(161,136,70,.13)'),
+    },
+    paper: {
+      group: lantern.paper, color: '#ff956f', y: -.242, strength: 1.85,
+      halo: glowTexture('rgba(255,114,94,.31)', 'rgba(235,90,111,.10)'),
+      pool: glowTexture('rgba(255,132,105,.46)', 'rgba(205,82,102,.15)'),
+    },
+  };
+  type LanternStyle = keyof typeof lanternLooks;
+  let lanternStyle: LanternStyle = 'classic';
+  const styleLantern = (look: CompanionLook) => {
+    const chosen = look.lantern;
+    lanternStyle = chosen === 'moon' || chosen === 'fireflies' || chosen === 'paper' ? chosen : 'classic';
+    const variant = lanternLooks[lanternStyle];
+    for (const style of Object.values(lanternLooks)) style.group.visible = style === variant;
+    lantern.light.color.set(variant.color);
+    lantern.light.position.y = variant.y;
+    lantern.halo.position.y = variant.y;
+    lantern.halo.material.map = variant.halo;
+    pool.material.map = variant.pool;
+  };
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(0.55, 0.001, 0.2); // under the lantern, not the whole figure
   pool.visible = false;
@@ -408,7 +578,25 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   lanternShadow.rotation.x = -Math.PI / 2;
   lanternShadow.visible = false;
   scene.add(lanternShadow);
+  let hanukkiah: ReturnType<typeof buildHanukkiah> | undefined;
+  let candleAura: THREE.CanvasTexture | undefined;
+  let hanukkiahShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
+  let hanukkiahGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | undefined;
   const lanternAt = new THREE.Vector3();
+  // The chat, rail, and phone all use differently sized transparent canvases.
+  // Feather the lighting at their boundaries, so only the surrounding light fades.
+  const framePixels = { value: new THREE.Vector2() };
+  for (const material of [floorGlow.material, pool.material, lanternShadow.material, blob.material, lantern.halo.material]) {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.holloFramePixels = framePixels;
+      shader.fragmentShader = 'uniform vec2 holloFramePixels;\n' + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        vec2 frameUV = gl_FragCoord.xy / holloFramePixels;
+        vec2 frameEdge = min(frameUV, 1.0 - frameUV);
+        diffuseColor.a *= smoothstep(0.0, 0.13, frameEdge.x) * smoothstep(0.0, 0.12, frameEdge.y);
+        #include <opaque_fragment>`);
+    };
+  }
   const backLight = new THREE.DirectionalLight('#ffb070', 0);
   backLight.position.set(1.5, 2.4, -3);
   scene.add(backLight);
@@ -421,10 +609,6 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     // night is lit warmly (the lantern, a low amber key and a soft fill): the companion glows, it is never a dark silhouette
     // night: a soft warm top light that shapes the body (the cap shades the brow), the lantern on one
     // side, a dim fill and a thin back rim — modelled, not a flat orange glow
-    // the velvet edge light: cream by day, lantern amber at night
-    // day: a warm golden edge; night: the lantern's amber
-    RIM.color.value.set(night ? '#ffb070' : '#ffcf98'); // warm amber-cream edge, never white
-    RIM.strength.value = night ? 0.48 : 0.55;
     key.intensity = night ? 1.5 : 3.2;
     key.color.set(night ? '#ffd6ae' : '#fff1de');
     rim.intensity = night ? 0.9 : 1.9;
@@ -441,11 +625,15 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     blobBase = night ? 1.4 : 1; // at night the figure stands in a bigger, deeper pool of shadow
     scene.environmentIntensity = document.documentElement.dataset.companionStyle === 'flat' ? 0 : night ? 0.16 : 0.34;
     // the floor takes no cast shadow: only the round contact shadow under the feet, as in the concept
-    (ground.material as THREE.ShadowMaterial).opacity = 0;
+    ground.material.opacity = hanukkiah?.group.visible ? 0.14 : 0;
     renderer.toneMappingExposure = night ? 1.06 : 1.02;
   };
   // Lantern mode follows the companion layout's night palette (<div class="cmp-app" data-night>)
   const shell = host.closest('.cmp-app');
+  const preview = host.closest('[data-orbit], [data-preview-light]');
+  const isNight = () => preview?.hasAttribute('data-preview-light')
+    ? preview.getAttribute('data-preview-light') === 'night'
+    : Boolean(shell?.hasAttribute('data-night'));
   // Rain, snow and storms bring a cool sky of their own: the contact shadow turns slate instead of warm
   // brown (a red shadow on a blue-grey floor looked wrong), and the floor bounce cools with it.
   const warmBlob = (blob.material as THREE.MeshBasicMaterial).map;
@@ -458,28 +646,30 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     if (mat.map !== map) { mat.map = map; mat.needsUpdate = true; }
     if (!night) fill.groundColor.set(cool ? '#9aa8c4' : dayBounce);
   };
-  const nightObserver = shell ? new MutationObserver(() => {
+  const nightObserver = shell || preview ? new MutationObserver(() => {
     const wasNight = night;
-    applyNight(shell.hasAttribute('data-night'));
+    applyNight(isNight());
     applyWeather();
     if (night !== wasNight) resize(); // the weather alone never refits the camera (the figure would jump)
     if (!running) render(0);
   }) : null;
-  nightObserver?.observe(shell!, { attributes: true, attributeFilter: ['data-night', 'data-wx'] });
+  if (shell) nightObserver?.observe(shell, { attributes: true, attributeFilter: ['data-night', 'data-wx'] });
+  if (preview) nightObserver?.observe(preview, { attributes: true, attributeFilter: ['data-preview-light'] });
   const attachLantern = () => {
     const arm = buddy.arms?.[1];
     if (!arm) return;
     // held in the hand on the viewer's right, as in the concept (the hand sits ~0.3 below the shoulder pivot)
-    lantern.group.position.set(arm.side * 0.15, -0.27, 0.06);
-    lantern.group.scale.setScalar(1.45);
+    lantern.group.position.set(arm.side * 0.155, -0.31, 0.037);
+    lantern.group.scale.setScalar(1.40);
     arm.pv.add(lantern.group);
   };
 
   const buddy = new Companion() as unknown as CompanionRig;
   buddy.configure(look);
+  styleLantern(look);
   scene.add(buddy.root);
   attachLantern();
-  applyNight(Boolean(shell?.hasAttribute('data-night')));
+  applyNight(isNight());
   applyWeather();
 
   // Character style follows <html data-companion-style> (set by applyAppearanceToDocument)
@@ -505,7 +695,8 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   });
   styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-companion-style'] });
 
-  const tight = !!host.closest('.cmp-buddy');
+  const chatBuddy = host.closest<HTMLElement>('.cmp-buddy');
+  const tight = Boolean(chatBuddy || host.closest('.cmp-rail__buddy'));
   // the creature's bounds at rest (relative to where it stands), so framing never cuts ears, feet or the lantern
   const box = new THREE.Box3();
   const tmpBox = new THREE.Box3();
@@ -523,6 +714,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       tmpBox.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
       box.union(tmpBox);
     });
+    if (hanukkiah?.group.visible) box.expandByObject(hanukkiah.group);
     if (box.isEmpty()) box.set(new THREE.Vector3(-0.8, 0, -0.5), new THREE.Vector3(0.8, buddy.shape.H + 0.4, 0.5));
     buddy.root.position.y = y;
     buddy.root.rotation.y = ry;
@@ -608,19 +800,20 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     const w = host.clientWidth || 300;
     const h = host.clientHeight || 270;
     renderer.setSize(w, h);
+    renderer.getDrawingBufferSize(framePixels.value);
     camera.aspect = w / h;
     // keep the whole creature, with its hat or ears, in frame at any box shape
     // at night the lantern hangs to the left: frame a little to that side so it isn't cut off
     // (the website keeps the body itself centred: <div data-center-body>)
     const cx = night && !host.hasAttribute('data-center-body') ? 0.32 : 0;
-    if (tight) {
+    if (tight || hanukkiah?.group.visible) {
       // Companion layout: frame the creature by its real bounds (ears, hat, antennae, feet, lantern),
       // with headroom for a hop and the ear sway, and room under the feet for the contact shadow.
       const b = measure();
       const top = b.max.y + 0.2;
       const bottom = Math.min(b.min.y, 0) - 0.34;
       const midX = (b.min.x + b.max.x) / 2;
-      const halfW = (b.max.x - b.min.x) / 2 + 0.12;
+      const halfW = (b.max.x - b.min.x) / 2 + (night ? 0.20 : 0.12);
       const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const dist = Math.max((top - bottom) / 2 / half, halfW / half / camera.aspect);
       const cy = (top + bottom) / 2;
@@ -638,6 +831,14 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     baseCam.look.copy(lookAt);
     applyView();
     camera.updateProjectionMatrix();
+    if (chatBuddy) {
+      // Use the rendered silhouette, so a differently framed hat or floor prop does not move the arrow over the face.
+      camera.updateMatrixWorld();
+      const y = buddy.faceY + .08;
+      const tip = new THREE.Vector3(buddy.radiusAt(y) + .095, y, .13).project(camera);
+      chatBuddy.style.setProperty('--buddy-label-x', `${(tip.x + 1) * 50}%`);
+      chatBuddy.style.setProperty('--buddy-label-y', `${(1 - tip.y) * 50}%`);
+    }
   };
   const ro = new ResizeObserver(() => {
     resize();
@@ -755,20 +956,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     if (night) {
       // the lantern arm is held out at chest height; the other one does the talking
       target.armR = 0.95 + Math.sin(t * 1.1) * 0.03;
-      const flicker = 1 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1) * 0.06;
-      lantern.light.intensity = 2.5 * flicker; // a real light source: the near side of the body glows
-      lantern.halo.scale.setScalar(0.55 * (0.96 + (flicker - 1) * 0.8));
-      lantern.flame.scale.y = 1.25 * flicker;
-      // keep the lantern hanging straight down whatever the arm does
-      const arm = buddy.arms?.[1];
-      if (arm) lantern.group.rotation.set(-arm.pv.rotation.x, -arm.pv.rotation.y, -arm.pv.rotation.z);
-      // its light pool and shadow follow it on the floor
-      if (lantern.group.parent) {
-        lantern.group.getWorldPosition(lanternAt);
-        pool.position.set(lanternAt.x, 0.001, lanternAt.z + 0.05);
-        lanternShadow.position.set(lanternAt.x + 0.05, 0.004, lanternAt.z + 0.1);
-        (lanternShadow.material as THREE.MeshBasicMaterial).opacity = 0.75 * flicker;
-      }
+      target.chin = 0;
     }
 
     if (t < happyUntil) Object.assign(target, { armL: 1.2, armR: night ? 0.95 : 1.2, smile: 1 });
@@ -817,6 +1005,25 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     }
 
     buddy.pose(t);
+    if (night) {
+      const arm = buddy.arms?.[1];
+      const flicker = calm ? 1 : 1 + Math.sin(t * 9) * 0.035 + Math.sin(t * 5 + 1) * 0.035;
+      lantern.light.intensity = lanternLooks[lanternStyle].strength * flicker;
+      lantern.halo.scale.setScalar((lanternStyle === 'moon' ? 0.63 : 0.53) * flicker);
+      if (lanternStyle === 'fireflies') {
+        lantern.bugs.forEach(({ bug, origin }, i) => {
+          bug.position.set(origin.x + (calm ? 0 : .013 * Math.sin(t * 1.5 + i * 2)),
+            origin.y + (calm ? 0 : .011 * Math.sin(t * 2.1 + i)), origin.z);
+          bug.scale.setScalar(calm ? 1 : .94 + .16 * Math.sin(t * 3.6 + i * 2));
+        });
+      }
+      lantern.flame.scale.y = 1.25 * flicker;
+      if (arm) {
+        // Bring the grip, sleeve and prop forward together, clear of shirts and capes.
+        arm.pv.rotation.x -= 0.48;
+        lantern.group.quaternion.copy(arm.pv.quaternion).invert();
+      }
+    }
     if (orbitHost) {
       if (dt > 0) {
         view.spin = damp(view.spin, view.spinTo, 12, dt);
@@ -825,9 +1032,19 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       }
       buddy.root.rotation.y += view.spin;
     }
+    if (night && lantern.group.parent) {
+      lantern.group.getWorldPosition(lanternAt);
+      pool.position.set(lanternAt.x, 0.001, lanternAt.z);
+      lanternShadow.position.set(lanternAt.x + 0.025, 0.004, lanternAt.z + 0.035);
+      lanternShadow.material.opacity = 0.57 - p.hop * 0.45;
+    }
+    if (hanukkiah?.group.visible) hanukkiah.animate(t, calm);
     if (style !== 'soft') styler.sync();
     blob.scale.setScalar(blobBase * (1 - p.hop * 0.9));
     (blob.material as THREE.MeshBasicMaterial).opacity = 1 - p.hop * 1.4;
+    // The preview can use different lighting from the chat while both share this shader.
+    RIM.color.value.set(night ? '#ffb070' : '#ffcf98');
+    RIM.strength.value = night ? 0.48 : 0.55;
     renderer.render(scene, camera);
   };
 
@@ -876,6 +1093,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   // your own shirts and caps arrive from the bridge after the first frame: redraw when they change
   const offWear = onWearChange(() => {
     buddy.configure({});
+    attachLantern();
     lastFit = '';
     resize();
     if (!running) render(0);
@@ -884,10 +1102,40 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   return {
     configure(next) {
       buddy.configure(next);
+      styleLantern(next);
       attachLantern();
       restyle();
       lastFit = '';
       resize(); // a new hat, ears or lantern changes the bounds
+      if (!running) render(0);
+    },
+    setHanukkiah(candles) {
+      if (!hanukkiah && candles !== undefined) {
+        candleAura = glowTexture('rgba(255,199,104,.52)', 'rgba(255,130,38,.18)');
+        hanukkiah = buildHanukkiah(candleAura);
+        const placement = new THREE.Vector3(-1.69, 0, .36);
+        hanukkiah.group.position.copy(placement);
+        hanukkiah.group.rotation.y = .035;
+        scene.add(hanukkiah.group);
+        hanukkiahShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.08, .60),
+          new THREE.MeshBasicMaterial({ map: blobTexture(), color: '#25192a', opacity: .66, transparent: true, depthWrite: false }));
+        hanukkiahShadow.position.copy(placement).y = .004;
+        hanukkiahShadow.rotation.x = -Math.PI / 2;
+        hanukkiahGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.64, .81),
+          new THREE.MeshBasicMaterial({ map: glowTexture('rgba(248,185,105,.25)', 'rgba(244,129,46,.09)'),
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        hanukkiahGlow.position.copy(placement).y = .002;
+        hanukkiahGlow.rotation.x = -Math.PI / 2;
+        scene.add(hanukkiahShadow, hanukkiahGlow);
+      }
+      if (!hanukkiah) return;
+      const visible = candles !== undefined;
+      hanukkiah.group.visible = visible;
+      if (hanukkiahShadow) hanukkiahShadow.visible = visible;
+      if (hanukkiahGlow) hanukkiahGlow.visible = visible;
+      ground.material.opacity = visible ? .14 : 0;
+      if (candles !== undefined) hanukkiah.setCandles(candles);
+      resize();
       if (!running) render(0);
     },
     poke() {
@@ -915,12 +1163,21 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       nightObserver?.disconnect();
       styleObserver.disconnect();
       styler.dispose();
+      for (const { pool, halo } of Object.values(lanternLooks)) {
+        pool?.dispose();
+        halo?.dispose();
+      }
       scene.traverse((node) => {
         const n = node as THREE.Mesh;
         n.geometry?.dispose();
         const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
         for (const m of mats) m.dispose();
       });
+      lantern.bugGlow.dispose();
+      lantern.glassTex.dispose();
+      hanukkiahShadow?.material.map?.dispose();
+      hanukkiahGlow?.material.map?.dispose();
+      candleAura?.dispose();
       envRT.dispose();
       pmrem.dispose();
       renderer.renderLists.dispose();

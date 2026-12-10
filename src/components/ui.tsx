@@ -111,17 +111,19 @@ export const Button: React.FC<
   </button>
 );
 
-export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label?: React.ReactNode; hint?: React.ReactNode; disabled?: boolean }> = ({
+export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label?: React.ReactNode; hint?: React.ReactNode; disabled?: boolean; ariaLabel?: string }> = ({
   checked,
   onChange,
   label,
   hint,
   disabled,
+  ariaLabel,
 }) => (
   <label className={`flex items-start gap-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
     <button
       type="button"
       role="switch"
+      aria-label={ariaLabel}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}

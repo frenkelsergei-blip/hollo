@@ -171,7 +171,7 @@ export function cleanWardrobeItem(input: unknown, fallbackId?: string): Wardrobe
   return item;
 }
 
-export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'shirt', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
+export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'capeColor', 'shirt', 'footwear', 'lantern', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
 
 /** A character from a file or a model, cleaned (the renderer drops part names it doesn't know). */
 export function cleanCharacter(input: unknown, fallbackId?: string): UserCharacter | null {
@@ -221,6 +221,8 @@ export interface PartsCatalog {
   face: string[];
   neck: string[];
   shirt: string[];
+  footwear?: string[];
+  lantern?: string[];
   colors: string[];
 }
 
@@ -229,7 +231,7 @@ export function designSystem(kind: 'character' | 'wear', parts: PartsCatalog): s
   if (kind === 'character') {
     return `${common}
 Make a character. JSON shape:
-{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb", "faceStyle": "round"|"square"|"cat"|"heart"|"aviator", "faceColor": "#rrggbb", "shirtText": "a word"}}
+{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "footwear": ..., "lantern": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb", "faceStyle": "round"|"oval"|"square"|"cat"|"heart"|"aviator", "faceColor": "#rrggbb", "shirtText": "a word"}}
 Pick each part ONLY from these ids:
 shape: ${parts.shape.join(', ')}
 ears: ${parts.ears.join(', ')}
@@ -240,6 +242,8 @@ head: ${parts.head.join(', ')}
 face: ${parts.face.join(', ')}
 neck: ${parts.neck.join(', ')}
 shirt: ${parts.shirt.join(', ')}
+footwear: ${parts.footwear?.join(', ') || 'none'}
+lantern (carried at night): ${parts.lantern?.join(', ') || 'classic'}
 Any colour works; warm, soft colours suit best (some we like: ${parts.colors.join(', ')}). Leave out shirtColor/headColor/faceStyle/faceColor/shirtText unless asked (faceStyle and faceColor are for glasses: face glasses or shades). Give a short friendly name if none is given.`;
   }
   return `${common}

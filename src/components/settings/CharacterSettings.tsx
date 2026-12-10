@@ -7,11 +7,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FolderOpen, ImagePlus, LocateFixed, RotateCcw, RotateCw, Sparkles, Trash2, Wand2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CompanionLook, HolloAppState, OrbStatus, PrintLayer, UserCharacter, WardrobeItem } from '../../types/hollo';
 import { Character } from '../Character';
-import { CompanionPicker, type PickerGroup } from './CompanionPicker';
+import { CompanionPicker, Pills, type PickerGroup } from './CompanionPicker';
 import { CLOTH_COLORS, COMPANION_OPTIONS, normalizeCompanion } from '../avatar/companion/looks';
 import { reloadCharacterLibrary, useCharacterLibrary } from '../avatar/companion/library';
 import { MARK_PATHS, setUserWear } from '../avatar/companion/wardrobe';
 import { normalizeAppearance } from '../../utils/themeColors';
+import { holidayOutfitModeOf } from '../avatar/companion/holidayScenes';
 import { assistantNameOf } from '../../utils/assistantName';
 
 const STATES: Array<{ id: OrbStatus; label: string }> = [
@@ -21,8 +22,16 @@ const STATES: Array<{ id: OrbStatus; label: string }> = [
   { id: 'speaking', label: 'Speaking' },
 ];
 
+type PreviewLight = 'day' | 'night';
+
+interface StageProps {
+  look: CompanionLook;
+  caption?: React.ReactNode;
+  light?: PreviewLight;
+}
+
 /** The live figure, kept in view while the parts below scroll */
-const Stage: React.FC<{ look: CompanionLook; caption?: React.ReactNode }> = ({ look, caption }) => {
+const Stage: React.FC<StageProps> = ({ look, caption, light }) => {
   const [status, setStatus] = useState<OrbStatus>('idle');
   const [level, setLevel] = useState(0);
   useEffect(() => {
@@ -42,7 +51,7 @@ const Stage: React.FC<{ look: CompanionLook; caption?: React.ReactNode }> = ({ l
   // turn and zoom the figure (stage.ts listens on [data-orbit]); dragging and the wheel do the same
   const view = (detail: { turn?: number; zoom?: number; reset?: boolean }) => box.current?.dispatchEvent(new CustomEvent('hollo-view', { detail }));
   return (
-    <div className="st-charstage" data-orbit ref={box}>
+    <div className="st-charstage" data-orbit data-preview-light={light} ref={box}>
       <Character status={status} audioLevel={level} companion={look} className="st-charstage__avatar" />
       {caption && <div className="st-charstage__caption">{caption}</div>}
       <div className="st-charstage__view" role="group" aria-label="Turn and zoom">
@@ -73,6 +82,8 @@ const PARTS_CATALOG = () => ({
   face: COMPANION_OPTIONS.face.map(([id]) => id),
   neck: COMPANION_OPTIONS.neck.map(([id]) => id),
   shirt: COMPANION_OPTIONS.shirt.map(([id]) => id),
+  footwear: COMPANION_OPTIONS.footwear.map(([id]) => id),
+  lantern: COMPANION_OPTIONS.lantern.map(([id]) => id),
   colors: COMPANION_OPTIONS.color.map(([id]) => id),
 });
 
@@ -85,7 +96,7 @@ function surprise(): { name: string; look: CompanionLook } {
   const maybe = (k: keyof typeof COMPANION_OPTIONS) => (Math.random() < 0.45 ? one(k) : 'none');
   return {
     name: pick(NAMES),
-    look: normalizeCompanion({ shape: one('shape'), color: one('color'), ears: one('ears'), material: Math.random() < 0.7 ? 'plush' : one('material'), markings: one('markings'), iris: one('iris'), head: maybe('head'), face: Math.random() < 0.25 ? one('face') : 'none', neck: maybe('neck'), shirt: Math.random() < 0.4 ? one('shirt') : 'none' }),
+    look: normalizeCompanion({ shape: one('shape'), color: one('color'), ears: one('ears'), material: Math.random() < 0.7 ? 'plush' : one('material'), markings: one('markings'), iris: one('iris'), head: maybe('head'), face: Math.random() < 0.25 ? one('face') : 'none', neck: maybe('neck'), shirt: maybe('shirt'), footwear: maybe('footwear'), lantern: one('lantern') }),
   };
 }
 
@@ -221,8 +232,9 @@ const Maker: React.FC<{
   base: CompanionLook;
   onKind: (k: 'character' | 'wear') => void;
   onPreview: (look: CompanionLook) => void;
+  onPreviewNight: () => void;
   onDone: (look?: CompanionLook) => void;
-}> = ({ state, kind, base, onKind, onPreview, onDone }) => {
+}> = ({ state, kind, base, onKind, onPreview, onPreviewNight, onDone }) => {
   const assistant = assistantNameOf(state);
   const { characters, wardrobe } = useCharacterLibrary();
   const [text, setText] = useState('');
@@ -368,7 +380,7 @@ const Maker: React.FC<{
                 <input value={personality} maxLength={200} placeholder="Calm and a little dreamy" onChange={(e) => setPersonality(e.target.value)} />
               </label>
             </div>
-            <CompanionPicker look={look} onChange={setLook} partsOnly group={group} onGroup={setGroup} />
+            <CompanionPicker look={look} onChange={setLook} partsOnly group={group} onGroup={setGroup} onPreviewNight={onPreviewNight} />
           </>
         ) : (
           <div className="st-list">
@@ -496,6 +508,8 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
   const [look, setLook] = useState<CompanionLook>(saved);
   const [making, setMaking] = useState<'character' | 'wear' | null>(null);
   const [preview, setPreview] = useState<CompanionLook | null>(null);
+  const [light, setLight] = useState<PreviewLight>();
+  const outfitMode = holidayOutfitModeOf(state.appearance);
   const { folder } = useCharacterLibrary();
   const lastEdit = useRef(0);
   const savedKey = JSON.stringify(state.appearance?.companion ?? null);
@@ -514,12 +528,19 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
       <div className="st-character__stick">
         <Stage
           look={making && preview ? preview : look}
+          light={light}
           caption={
             making ? (
               <button type="button" className="st-character__back" onClick={() => { setMaking(null); setPreview(null); }}>
                 <ArrowLeft strokeWidth={1.8} /> Back to {assistant}
               </button>
-            ) : undefined
+            ) : (
+              <div className="st-seg st-charstage__lighting" aria-label="Character preview lighting" role="group">
+                {([['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']] as const).map(([id, label]) => (
+                  <button key={id} type="button" aria-pressed={(light ?? 'auto') === id} onClick={() => setLight(id === 'auto' ? undefined : id)}>{label}</button>
+                ))}
+              </div>
+            )
           }
         />
       </div>
@@ -530,6 +551,7 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
           base={look}
           onKind={setMaking}
           onPreview={setPreview}
+          onPreviewNight={() => setLight('night')}
           onDone={(next) => {
             if (next) apply(next);
             setMaking(null);
@@ -538,7 +560,12 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
         />
       ) : (
         <section className="st-panel">
-          <CompanionPicker look={look} onChange={apply} onMake={setMaking} />
+          <CompanionPicker look={look} onChange={apply} onMake={setMaking} onPreviewNight={() => setLight('night')} />
+          <div className="st-character__outfits">
+            <div><h3>Holiday outfits</h3><p>Choose when Hollo changes clothes for a holiday.</p></div>
+            <Pills options={[['off', 'Off'], ['ask', 'Ask first'], ['full', 'Automatic']]} value={outfitMode}
+              onPick={(id) => { if (id === 'off' || id === 'ask' || id === 'full') void window.hollo?.updateAppearance({ companionHolidayOutfits: id }); }} />
+          </div>
           {folder && window.hollo?.openCharactersFolder && (
             <button type="button" className="st-character__folder" onClick={() => void window.hollo?.openCharactersFolder?.()}>
               <FolderOpen strokeWidth={1.7} /> Yours are kept in {folder}

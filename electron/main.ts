@@ -995,7 +995,7 @@ function registerIpcHandlers(): void {
     if (text.length < 3) return { ok: false, error: 'Describe it in a few words first.' };
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && /^[#a-z0-9:-]{1,40}$/i.test(x)).slice(0, 40) : []);
     const p = parts && typeof parts === 'object' ? parts : ({} as PartsCatalog);
-    const catalog: PartsCatalog = { shape: list(p.shape), ears: list(p.ears), material: list(p.material), markings: list(p.markings), iris: list(p.iris), head: list(p.head), face: list(p.face), neck: list(p.neck), shirt: list(p.shirt), colors: list(p.colors) };
+    const catalog: PartsCatalog = { shape: list(p.shape), ears: list(p.ears), material: list(p.material), markings: list(p.markings), iris: list(p.iris), head: list(p.head), face: list(p.face), neck: list(p.neck), shirt: list(p.shirt), footwear: list(p.footwear), lantern: list(p.lantern), colors: list(p.colors) };
     const wear = kind === 'wear';
     const answer = await quickComplete(getStore().getState(), designSystem(wear ? 'wear' : 'character', catalog), text, 90_000, 'cloud',
       (t) => Boolean(wear ? cleanWardrobeItem(parseModelJson(t)) : cleanCharacter(parseModelJson(t))), { localTries: 1, internalContext: true });

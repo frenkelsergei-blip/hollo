@@ -28,6 +28,7 @@ const devKind = (): WeatherKind | null => {
 export interface WeatherScene {
   kind: WeatherKind;
   mode: WeatherMode;
+  previewing?: boolean;
   /** rain, storm, snow and fog bring a background of their own */
   sky: ReturnType<typeof skyOf>;
 }
@@ -42,7 +43,7 @@ export function useWeatherScene(state: HolloAppState | null): WeatherScene {
   useEffect(() => { const t = window.setInterval(() => tick((n) => n + 1), 30 * 60_000); return () => window.clearInterval(t); }, []);
   const kind: WeatherKind = pv?.kind ?? devKind() ?? (mode === 'off' ? 'none' : sceneOf(weather));
   const shownMode: WeatherMode = pv ? 'always' : mode === 'off' ? 'moments' : mode;
-  return { kind, mode: shownMode, sky: skyOf(kind) };
+  return { kind, mode: shownMode, sky: skyOf(kind), previewing: Boolean(pv) };
 }
 
 /**

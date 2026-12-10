@@ -1,0 +1,170 @@
+.companion-holiday {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+  background: var(--holiday-base);
+}
+
+.companion-holiday[data-scene='christmas'] { --holiday-base: #173527; --holiday-art: url('../../../assets/holidays/christmas.jpg'); }
+.companion-holiday[data-scene='hanukkah'] { --holiday-base: #172440; --holiday-art: url('../../../assets/holidays/hanukkah.jpg'); }
+.companion-holiday[data-scene='purim'] { --holiday-base: #3f203f; --holiday-art: url('../../../assets/holidays/purim.jpg'); }
+
+.companion-holiday__art {
+  position: absolute;
+  inset: -3%;
+  background: var(--holiday-art) center 55% / cover no-repeat;
+  animation: holiday-camera-drift 24s ease-in-out infinite alternate;
+}
+
+@keyframes holiday-camera-drift {
+  from { transform: scale(1.015) translateX(-0.5%); }
+  to { transform: scale(1.075) translateX(0.6%); }
+}
+
+.companion-holiday__particles { position: absolute; inset: 0; }
+
+.companion-holiday__particles i {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: calc(var(--size) + 1px);
+  height: calc(var(--size) + 1px);
+  border-radius: 50%;
+  background: #fff5e2;
+  box-shadow: 0 0 4px #fff0c8b8;
+  opacity: .55;
+  animation: holiday-flurry var(--time) linear var(--delay) infinite;
+}
+
+@keyframes holiday-flurry {
+  0% { transform: translate(0, -32px) rotate(-24deg); opacity: 0; }
+  20%, 75% { opacity: .68; }
+  100% { transform: translate(var(--drift), 110px) rotate(150deg); opacity: 0; }
+}
+
+[data-scene='purim'] .companion-holiday__particles i {
+  width: calc(2 * var(--size) + 2px);
+  height: calc(3 * var(--size) + 1px);
+  border-radius: 1px;
+  background: linear-gradient(60deg, #e3ae6f, #f4c991 54%, #a55254);
+  box-shadow: 0 1px 2px #2710215e;
+}
+
+[data-scene='purim'] .companion-holiday__particles i:nth-child(3n + 1) { background: linear-gradient(60deg, #8260a7, #dfb0ec 54%, #7f4c9c); }
+[data-scene='purim'] .companion-holiday__particles i:nth-child(3n + 2) { background: linear-gradient(60deg, #b45576, #eda1ad 54%, #a34571); }
+
+.cmp-talk:not(.cmp-rail) > .companion-holiday {
+  position: absolute;
+  z-index: 0;
+  top: auto;
+  bottom: 0;
+  height: min(70%, 620px);
+  mask-image: linear-gradient(to top, #000 7%, #000 46%, transparent 100%);
+  opacity: .45;
+}
+.cmp-app[data-night] .cmp-talk:not(.cmp-rail) > .companion-holiday { opacity: .91; }
+.cmp-talk:not(.cmp-rail) > .companion-holiday .companion-holiday__art { background-position: center 62%; }
+
+.cmp-rail__buddy > .companion-holiday {
+  position: absolute;
+  inset: -14% -16% -5%;
+  z-index: 0;
+  mask-image: radial-gradient(ellipse at 50% 62%, #000 26%, transparent 70%);
+}
+
+.cmp-app--phone .cmp-talk:not(.cmp-rail) > .companion-holiday { height: min(76%, 650px); }
+.cmp-app--phone .cmp-talk:not(.cmp-rail) > .companion-holiday .companion-holiday__art { background-position: center bottom; }
+.cmp-app--phone .cmp-talk:not(.cmp-rail) > [data-scene='night'] .companion-holiday__art { background-position: 64% bottom; }
+
+:root[data-motion='reduced'] :is(.companion-holiday__art, .companion-holiday__particles i) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.companion-holiday__art, .companion-holiday__particles i) { animation: none; }
+}
+
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='christmas'] { --holiday-art: url('../../../assets/holidays/christmas-mobile.jpg'); }
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='hanukkah'] { --holiday-art: url('../../../assets/holidays/hanukkah-mobile.jpg'); }
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='purim'] { --holiday-art: url('../../../assets/holidays/purim-mobile.jpg'); }
+
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='halloween'] { --holiday-art: url('../../../assets/holidays/halloween-mobile.jpg'); }
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='passover'] { --holiday-art: url('../../../assets/holidays/passover-mobile.jpg'); }
+.cmp-app--phone .cmp-talk > .companion-holiday[data-scene='thanksgiving'] { --holiday-art: url('../../../assets/holidays/thanksgiving-mobile.jpg'); }
+
+.companion-holiday[data-scene='halloween'] { --holiday-base: #241938; --holiday-art: url('../../../assets/holidays/halloween.jpg'); }
+.companion-holiday[data-scene='passover'] { --holiday-base: #533e31; --holiday-art: url('../../../assets/holidays/passover.jpg'); }
+.companion-holiday[data-scene='thanksgiving'] { --holiday-base: #492519; --holiday-art: url('../../../assets/holidays/thanksgiving.jpg'); }
+.companion-holiday[data-scene='night'] { --holiday-base: #151727; --holiday-art: url('../../../assets/holidays/night.jpg'); }
+[data-scene='halloween'] .companion-holiday__particles i { background: #f2a450; box-shadow: 0 0 6px #f8aa51; }
+[data-scene='thanksgiving'] .companion-holiday__particles i { background: #c57a39; border-radius: 85% 0 85% 0; width: 7px; height: 4px; box-shadow: none; }
+.cmp-app[data-night] .cmp-talk:not(.cmp-rail) > .companion-holiday[data-scene='night'] { opacity: .72; }
+.cmp-holiday-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 0 5px;
+  font-size: 13px;
+}
+.cmp-holiday-offer button {
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, currentColor 19%, transparent);
+  border-radius: 99px;
+  color: inherit;
+  background: var(--glass);
+  cursor: pointer;
+}
+
+.companion-holiday[data-scene='starfield'] {
+  --holiday-base: #14152b;
+  --holiday-art: radial-gradient(ellipse at 62% 55%, #393464 0%, transparent 63%),
+    radial-gradient(ellipse at 41% 87%, #554377 0%, transparent 62%),
+    linear-gradient(175deg, #111526 12%, #232742 59%, #241d37 100%);
+}
+.companion-holiday[data-scene='starfield'] .companion-holiday__art { background-size: 100% 100%; }
+.companion-holiday__moonlight {
+  position: absolute;
+  top: 18%;
+  left: 66%;
+  width: 10%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe6b869 0%, #f6b86128 36%, transparent 72%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: holiday-moon-glow 19s ease-in-out infinite;
+}
+.cmp-app--phone .companion-holiday__moonlight { left: 72%; }
+@keyframes holiday-moon-glow {
+  0%, 23%, 76%, 100% { opacity: 0; transform: scale(.84); }
+  51% { opacity: .66; transform: scale(1.28); }
+}
+.companion-holiday__particles[data-stars] i {
+  width: var(--size);
+  height: var(--size);
+  box-shadow: 0 0 5px 1px #cfcbff82;
+  animation: holiday-starlight var(--time) ease-in-out var(--delay) infinite alternate;
+  opacity: .5;
+}
+@keyframes holiday-starlight {
+  0%, 100% { opacity: .18; transform: translateY(8px) scale(.78); }
+  39% { opacity: .82; transform: translate(4px, -6px) scale(1.22); }
+  65% { opacity: .39; transform: translate(-3px, 4px) scale(.94); }
+}
+[data-scene='hanukkah'] .companion-holiday__particles i,
+[data-scene='passover'] .companion-holiday__particles i {
+  width: var(--size);
+  height: var(--size);
+  background: #ffe1ad;
+  box-shadow: 0 0 6px #d9a66292;
+  animation: holiday-starlight calc(var(--time) * 1.2) ease-in-out var(--delay) infinite alternate-reverse;
+  opacity: .24;
+}
+[data-scene='hanukkah'] .companion-holiday__particles i:nth-child(even) { display: none; }
+.companion-holiday[data-sample] .companion-holiday__art,
+.companion-holiday[data-sample] .companion-holiday__moonlight,
+.companion-holiday[data-sample] .companion-holiday__particles i,
+:root[data-motion='reduced'] .companion-holiday__moonlight { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .companion-holiday__moonlight { animation: none; }
+}

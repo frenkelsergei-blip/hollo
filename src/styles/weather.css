@@ -11,6 +11,8 @@
 .cmp-app[data-wxfx] .cmp-buddy { z-index: 3; }
 /* traces that lie on the input (puddles, snow, leaves, icicles) sit just above its top edge */
 .wx-cap { z-index: 4; height: 0; }
+.cmp-ask:has(.wx-cap--input) { position: relative; }
+.wx-cap--input { top: -1px; left: -1px; }
 .wx-cap svg { display: block; overflow: visible; }
 .wx-group { position: absolute; inset: 0; transition: opacity 3s ease; }
 .wx-layer[data-calm] .wx-group--extra { opacity: 0; }
@@ -23,11 +25,17 @@
 /* rain */
 .wx-drop { top: 0; width: 1.6px; border-radius: 2px; background: linear-gradient(180deg, transparent, var(--wx-rain)); animation: wx-fall linear infinite; }
 @keyframes wx-fall { from { transform: translate3d(0, -40px, 0) rotate(var(--sl)); opacity: 0 } 8% { opacity: var(--o) } 92% { opacity: var(--o) } to { transform: translate3d(var(--dx), var(--fall), 0) rotate(var(--sl)); opacity: 0 } }
-.wx-puddle { height: var(--ph); overflow: hidden; border-radius: var(--pr);
-  -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent); mask-image: radial-gradient(closest-side, #000 72%, transparent);
-  background: linear-gradient(180deg, var(--wx-pool2) 0%, var(--wx-pool1) 50%, var(--wx-pool3) 100%);
-  box-shadow: inset 0 -1.5px 0 var(--wx-poolrim), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
-.wx-glint { border-radius: 50%; background: radial-gradient(closest-side, var(--wx-glint), transparent); opacity: 0.8; }
+.wx-puddle {
+  height: var(--ph);
+  overflow: hidden;
+  border-radius: var(--pr);
+  background: radial-gradient(ellipse at 33% 31%, var(--wx-pool2) 2%, transparent 63%),
+    linear-gradient(167deg, var(--wx-pool2) 2%, var(--wx-pool1) 42%, var(--wx-pool3) 100%);
+  box-shadow: inset 0 1px 1px #ffffff6b, inset 0 -1.5px 1px var(--wx-poolrim),
+    0 1px 2px #14142654, 0 2px 5px #07081226;
+}
+.wx-glint { border-radius: 50%; background: radial-gradient(closest-side, var(--wx-glint), transparent); opacity: .78; }
+.wx-glint--soft { opacity: .34; }
 .wx-ring { border-radius: 50%; border: 1px solid var(--wx-ring); animation: wx-ring ease-out infinite; opacity: 0; }
 @keyframes wx-ring { 0% { transform: scale(0.15); opacity: 0 } 12% { opacity: 0.9 } 100% { transform: scale(1); opacity: 0 } }
 .wx-splash { width: 3px; height: 3px; border-radius: 50%; background: var(--wx-rain); animation: wx-splash ease-out infinite; opacity: 0; }
@@ -40,7 +48,8 @@
 
 /* snow */
 .wx-flake, .wx-fleaf { top: 0; animation: wx-snow linear infinite; }
-.wx-flake > u { width: var(--fs); height: var(--fs); border-radius: 50%; background: var(--wx-snow); box-shadow: 0 0 6px var(--wx-snowglow); animation: wx-sway ease-in-out infinite alternate; }
+.wx-flake > u { width: var(--fs); height: var(--fs); border-radius: 50%; background: var(--wx-snow); box-shadow: 0 0 3px var(--wx-snowglow); animation: wx-sway ease-in-out infinite alternate; }
+.wx-flake--near > u { filter: blur(.55px); box-shadow: 0 0 6px var(--wx-snowglow); }
 @keyframes wx-snow { from { transform: translate3d(0, -20px, 0); opacity: 0 } 10% { opacity: var(--o) } 88% { opacity: var(--o) } to { transform: translate3d(var(--dx), var(--fall), 0); opacity: 0 } }
 @keyframes wx-sway { from { transform: translateX(-9px) } to { transform: translateX(9px) } }
 

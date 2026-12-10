@@ -537,6 +537,13 @@ export interface AppearanceSettings {
   /** Home-screen avatar: 'orb' (glass orb), 'core' (holographic AI core), 'particles' (voice point cloud) */
   /** The companion character's look */
   companion?: CompanionLook;
+  /** Calendar-driven scenes for the main companion */
+  companionHolidays?: 'off' | 'background' | 'ask' | 'full';
+  companionHolidayChoice?: { occurrence: string; wear: boolean };
+  companionNightSky?: boolean;
+  companionNightStyle?: 'classic' | 'moonlit' | 'starfield';
+  companionHolidayBackgrounds?: boolean;
+  companionHolidayOutfits?: 'off' | 'ask' | 'full';
   /** Companion layout: the day background gradient (see src/components/companion/palettes.ts) */
   canvas?: string;
   /** How the companion is drawn: soft 3D, 3D with an ink outline (hybrid), or flat 2D */
@@ -560,13 +567,16 @@ export interface CompanionLook {
   neck: string;
   /** A shirt: one that comes with Hollo ("hollo-tee") or one of yours ("w:<id>"); "none" or absent for none */
   shirt?: string;
+  footwear?: string;
+  capeColor?: string;
+  lantern?: string;
   /** The shirt's colour, when you changed it */
   shirtColor?: string;
   /** A cap's colour, when you changed it */
   headColor?: string;
   /** A cap's size: small and perched on top, or big over the whole top of the head */
   capFit?: 'small' | 'big';
-  /** Glasses' frame shape: round, square, cat-eye, heart or aviator */
+  /** Glasses' frame shape: round, oval, square, cat-eye, heart or aviator */
   faceStyle?: string;
   /** Glasses' frame colour, when you changed it */
   faceColor?: string;

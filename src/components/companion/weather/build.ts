@@ -36,7 +36,7 @@ const PAL = {
     rain: 'rgba(255,214,170,.55)', ring: 'rgba(255,190,120,.55)', bead: 'rgba(255,200,150,.35)', shine: 'rgba(255,220,180,.7)',
     pool1: 'color-mix(in srgb, var(--wg3, #18100e) 85%, black)', pool2: 'rgba(255,170,90,.28)',
     pool3: 'color-mix(in srgb, var(--wg2, #100908) 80%, black)', poolrim: 'rgba(255,190,120,.25)', glint: 'rgba(255,190,110,.75)',
-    snow: '#fff3e4', snowglow: 'rgba(255,190,120,.7)', capTop: '#fff1e0', capBot: '#d9c2ae', capShade: 'rgba(255,170,90,.35)',
+    snow: '#f2f5ff', snowglow: 'rgba(179,205,255,.65)', capTop: '#fff4e7', capBot: '#a9b7d5', capShade: 'rgba(13,21,48,.58)',
     swoosh: 'rgba(255,214,170,.5)', sun: 'rgba(255,140,60,.3)', beam: 'rgba(255,180,100,.18)', mote: 'rgba(255,190,110,.8)',
     fog: 'rgba(255,215,180,.22)', flash: 'rgba(255,236,210,.6)', ice1: 'rgba(255,236,214,.85)', ice2: 'rgba(255,200,150,.25)',
   },
@@ -73,8 +73,8 @@ function driftSvg(w: number, boxH: number, night: boolean, p: typeof PAL.day, pe
     // fades out a little way down each rounded end
     const ends = Math.min(1, Math.max(0, (Math.min(x, w - x) - r * 0.5) / (r * 0.85)));
     const hump = Math.exp(-Math.pow((u - peakAt) / 0.2, 2));
-    const lump = 1 + 0.16 * Math.sin(u * 31 + ph) + 0.08 * Math.sin(u * 79 + ph * 2);
-    const t = Math.pow(ends, 0.8) * (8 + hump * (peak - 8)) * lump;
+    const lump = 1 + 0.15 * Math.sin(u * 31 + ph) + 0.08 * Math.sin(u * 79 + ph * 2) + 0.028 * Math.sin(u * 172 + ph);
+    const t = Math.pow(ends, 0.8) * (6 + hump * (peak - 6)) * lump;
     under.push([x, base(x) + 1.5]);
     over.push([x, base(x) - t]);
   }
@@ -88,20 +88,23 @@ function driftSvg(w: number, boxH: number, night: boolean, p: typeof PAL.day, pe
   };
   const back = [...under].reverse();
   const d = `M${over[0][0]} ${over[0][1]}${smooth(over)} L${back[0][0]} ${back[0][1]}${smooth(back)} Z`;
-  let spark = '';
-  for (let i = 0; i < Math.round(w / 34); i++) {
-    const k = Math.round(R(0.12, 0.88) * n), [x, y] = over[k], depth = under[k][1] - y;
-    if (depth < 6) continue;
-    spark += `<circle cx="${x.toFixed(1)}" cy="${(y + R(2, Math.min(7, depth - 2))).toFixed(1)}" r="${R(0.6, 1.3).toFixed(2)}" fill="${night ? '#ffe2bd' : '#ffffff'}" opacity="${R(0.55, 1).toFixed(2)}"/>`;
+  let grain = '';
+  for (let i = 0; i < Math.round(w / 2.6); i++) {
+    const x = R(0, w), k = Math.min(n, Math.round(x / w * n));
+    const y = over[k][1], depth = under[k][1] - y;
+    if (depth < 3) continue;
+    const tint = i % 4 === 0 ? '#586e9b' : night ? '#fffbef' : '#ffffff';
+    grain += `<circle cx="${x.toFixed(1)}" cy="${(y + R(0.8, depth)).toFixed(1)}" r="${R(0.25, 0.94).toFixed(2)}" fill="${tint}" opacity="${R(0.19, 0.57).toFixed(2)}"/>`;
   }
   const id = `wxd${night ? 'n' : 'd'}${Math.round(R(0, 1e6))}`;
   const h = top + r;
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>`
         + `<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="0" y1="${top - peak}" x2="0" y2="${top + 2}">`
-    + `<stop offset="0" stop-color="${p.capTop}"/><stop offset=".55" stop-color="${p.capTop}"/><stop offset="1" stop-color="${p.capBot}"/></linearGradient>`
+    + `<stop offset="0" stop-color="${p.capTop}"/><stop offset=".43" stop-color="${night ? '#f5f3f5' : '#f3f7ff'}"/><stop offset=".8" stop-color="${night ? '#d4def6' : '#e9effa'}"/><stop offset="1" stop-color="${p.capBot}"/></linearGradient>`
+    + `<clipPath id="${id}c"><path d="${d}"/></clipPath>`
     + `<filter id="${id}s" x="-5%" y="-40%" width="110%" height="200%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.8" flood-color="${p.capShade}"/></filter></defs>`
     + `<path d="${d}" fill="url(#${id}g)" filter="url(#${id}s)"/>`
-    + `<path d="M${over[0][0]} ${over[0][1]}${smooth(over)}" fill="none" stroke="${night ? 'rgba(255,236,210,.7)' : 'rgba(255,255,255,.95)'}" stroke-width="1.2"/>${spark}</svg>`;
+    + `<path d="M${over[0][0]} ${over[0][1]}${smooth(over)}" fill="none" stroke="${night ? 'rgba(255,236,210,.7)' : 'rgba(255,255,255,.95)'}" stroke-width=".85"/><g clip-path="url(#${id}c)">${grain}</g></svg>`;
 }
 
 export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): WeatherMount | null {
@@ -158,7 +161,8 @@ export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): W
   const pick = () => (n++ % 4 === 0 ? core : extra);
   const lx = (x: number) => x - (cx - W / 2); // row x → layer x
   // what lies on the input's top edge
-  const cap = div('wx-cap', { left: `${ar.left - rr.left}px`, top: `${groundY}px`, width: `${ar.width}px` });
+  const cap = div('wx-cap wx-cap--input', { width: `${ar.width}px` });
+  ask.appendChild(cap);
   if (opts.still) { L.dataset.still = ''; cap.dataset.still = ''; }
 
   // head position for the sweat (the figure is centred a little left of its box, which holds the lantern)
@@ -179,11 +183,12 @@ export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): W
       const w = w0 * Math.max(scale, 0.6);
       const x = cx + f * Math.min(ar.width, 760) - w / 2 - (ar.left - rr.left);
       if (x < 8 || x + w > ar.width - 8) continue;
-      const ph = w * 0.13;
+      const ph = Math.max(8, w * 0.105);
       const r = () => Math.round(R(38, 62));
       const pd = el('wx-puddle', { left: `${x}px`, top: `${-(ph * 0.62)}px`, width: `${w}px`, '--ph': `${ph}px`,
         '--pr': `${r()}% ${r()}% ${r()}% ${r()}% / ${r()}% ${r()}% ${r()}% ${r()}%` }, cap);
-      el('wx-glint', { left: `${w * R(0.15, 0.45)}px`, top: `${ph * 0.12}px`, width: `${w * 0.4}px`, height: `${ph * 0.45}px` }, pd);
+      el('wx-glint', { left: `${w * R(0.15, 0.33)}px`, top: `${ph * 0.10}px`, width: `${w * 0.45}px`, height: `${ph * 0.23}px` }, pd);
+      el('wx-glint wx-glint--soft', { left: `${w * R(0.56, 0.68)}px`, top: `${ph * 0.39}px`, width: `${w * 0.26}px`, height: `${ph * 0.46}px` }, pd);
       for (let k = 0; k < 2; k++) {
         const rw = w * R(0.3, 0.5);
         el('wx-ring wx-moving', { left: `${R(0.15, 0.85) * w - rw / 2}px`, top: `${ph / 2 - rw * 0.11}px`, width: `${rw}px`, height: `${rw * 0.22}px`,
@@ -202,7 +207,8 @@ export function mountWeather(row: HTMLElement, kind: WeatherKind, opts: Opts): W
     for (let i = 0; i < flakes; i++) {
       const f = el('wx-flake', { left: `${R(0, W)}px`, animationDuration: `${R(7, 13)}s`, animationDelay: `${-R(0, 13)}s`,
         '--dx': `${R(-20, 20)}px`, '--fall': `${H - R(0, 20)}px`, '--o': R(0.55, 1) }, pick());
-      el('', { '--fs': `${R(2.5, 6.5)}px`, animationDuration: `${R(1.8, 3.4)}s`, animationDelay: `${-R(0, 3)}s` }, f, 'u');
+      if (i % 5 === 0) f.classList.add('wx-flake--near');
+      el('', { '--fs': `${R(1.6, i % 5 === 0 ? 6.5 : 4.1)}px`, animationDuration: `${R(1.8, 3.4)}s`, animationDelay: `${-R(0, 3)}s` }, f, 'u');
     }
     const peakAt = Math.min(0.82, Math.max(0.18, (br.left + br.width / 2 - ar.left) / ar.width));
     const ph = (phone ? 20 : 24) * Math.min(1.15, Math.max(scale, 0.9));

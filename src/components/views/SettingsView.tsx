@@ -23,7 +23,7 @@ import { BAR_MAX, BAR_MIN, barItems, type BarCounts } from '../companion/tabBar'
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
 
-export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'character' | 'navigation' | 'suggestions' | 'permissions' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
+export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'experience' | 'character' | 'navigation' | 'suggestions' | 'permissions' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
 
 interface SettingsViewProps {
   state: HolloAppState;
@@ -49,7 +49,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
   { id: 'models', label: 'AI models', icon: Brain, title: 'AI models', description: 'Local models (LM Studio, Ollama) and cloud providers — keys and command-line tools.' },
   { id: 'routing', label: 'Routing', icon: Route, title: 'Routing', description: 'Which model handles which kind of request, with privacy rules and fallbacks.' },
   { id: 'character', label: 'Character', icon: Smile, title: 'Character', description: 'Pick {assistant}’s character, dress it, or make your own.' },
-  { id: 'appearance', label: 'Appearance', icon: Sun, title: 'Appearance', description: 'Light and dark, colours, and the finer details of type and layout.' },
+  { id: 'experience', label: 'Experience', icon: Sun, title: 'Experience', description: 'Night backgrounds, holiday scenes, weather, text and layout.' },
   { id: 'navigation', label: 'Features', icon: PanelLeft, title: 'Features', description: 'What {assistant} has: show it, hide it, or switch it off. And the tabs on top.' },
   { id: 'suggestions', label: 'Suggestions', icon: Sparkles, title: 'Suggestions', description: 'What {assistant} brings up on its own in the chat, how often, and what it has learned you don’t want.' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, title: 'Permissions', description: 'What {assistant} may do: on its own, only after asking you, or never.' },
@@ -66,7 +66,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: IconType; title: strin
  * still open the right place. Plugins are managed in More → Apps.
  */
 const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsTab[] }> = [
-  { id: 'you', label: 'You', icon: Users, tabs: ['general', 'personality', 'character', 'appearance'] },
+  { id: 'you', label: 'You', icon: Users, tabs: ['general', 'personality', 'character', 'experience'] },
   { id: 'brain', label: 'Brain', icon: BrainCircuit, tabs: ['brain', 'suggestions'] },
   { id: 'voice', label: 'Voice', icon: Mic, tabs: ['voice'] },
   { id: 'models', label: 'AI models', icon: Brain, tabs: ['models', 'routing'] },
@@ -83,7 +83,7 @@ const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS
 const MENU_GROUPS = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((id) => MENU.some((m) => m.id === id)) })).filter((g) => g.tabs.length);
 // A section in no group (Apps, opened from an app's ··· menu) shows alone, with no strip on top
 const groupOf = (t: SettingsTab) => MENU_GROUPS.find((g) => g.tabs.includes(t)) || { ...MENU_GROUPS[0], tabs: [t] };
-const firstTab = (t?: SettingsTab): SettingsTab => (t && MENU.some((m) => m.id === t) ? t : 'general');
+const firstTab = (t?: SettingsTab): SettingsTab => t === 'appearance' ? 'experience' : t && MENU.some((m) => m.id === t) ? t : 'general';
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   state,
@@ -178,7 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {tab === 'navigation' && <NavigationSettings state={state} />}
           {tab === 'suggestions' && <SuggestionSettings state={state} onOpenPlugins={() => setTab('plugins')} />}
           {tab === 'permissions' && <PermissionsSettings state={state} onOpenActions={onNavigate ? () => onNavigate('usage') : undefined} />}
-          {tab === 'appearance' && <AppearanceSettings state={state} onOpenCharacter={() => setTab('character')} />}
+          {tab === 'experience' && <AppearanceSettings state={state} />}
           {tab === 'character' && <CharacterSettings state={state} />}
           {tab === 'updates' && <UpdateSettings />}
           {tab === 'plugins' && <PluginSettings state={state} onNavigate={onNavigate} only="installed" phone={Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__)} />}

@@ -212,8 +212,18 @@ export const App: React.FC = () => {
   // How wide the panel is on the computer: half (beside the chat), wide, or full (the chat folds into a slim rail).
   // Half and wide are remembered; full is for a moment, so the next panel opens beside the chat again.
   const [panelSize, setPanelSizeState] = useState<PanelSize>(() => (typeof localStorage !== 'undefined' && localStorage.getItem('hollo.panelSize') === 'wide' ? 'wide' : 'half'));
+  const [panelTransitioning, setPanelTransitioning] = useState(false);
+  const [panelDragging, setPanelDragging] = useState(false);
+  const panelTransRef = React.useRef<number | null>(null);
   const setPanelSize = useCallback((size: PanelSize) => {
-    setPanelSizeState(size);
+    setPanelSizeState((prev) => {
+      if (prev !== size) {
+        setPanelTransitioning(true);
+        if (panelTransRef.current) window.clearTimeout(panelTransRef.current);
+        panelTransRef.current = window.setTimeout(() => setPanelTransitioning(false), 380);
+      }
+      return size;
+    });
     try { localStorage.setItem('hollo.panelSize', size === 'full' ? 'half' : size); } catch { /* private mode */ }
   }, []);
   // The weather around the companion (Settings → Appearance → Weather): rain, snow and storms bring their own sky
@@ -1006,7 +1016,9 @@ export const App: React.FC = () => {
     return (
       <AssistantNameContext.Provider value={assistantName}>
         <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined}
-          data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined} data-night={nightMode ? 'true' : undefined}
+          data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined}
+          data-resizing={panelView && !isPhone && (panelTransitioning || panelDragging) ? 'true' : undefined}
+          data-night={nightMode ? 'true' : undefined}
           data-wx={weatherScene.sky || undefined}
           style={{ ...paletteStyle(state.appearance.canvas, nightMode), ...(weatherScene.sky ? skyVars(weatherScene.sky, nightMode) : {}) } as React.CSSProperties}>
           <WeatherSky sky={weatherScene.sky} night={nightMode} />
@@ -1043,7 +1055,7 @@ export const App: React.FC = () => {
           {panelView && (
             <CompanionPanel view={panelView} phone={isPhone} hostPlatform={state.hostPlatform} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
               barItems={barItems(state.appearance.tabBar, isPhone)}
-              size={panelSize} onSize={setPanelSize}
+              size={panelSize} onSize={setPanelSize} onDraggingChange={setPanelDragging}
               onNavigate={navigate} onClose={() => { if (panelSize === 'full') setPanelSize('half'); navigate('home'); }}>
               {panelView === 'conversations'
                 ? <ChatsScreen state={state} phone={isPhone}

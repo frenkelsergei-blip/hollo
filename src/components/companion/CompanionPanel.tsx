@@ -77,6 +77,8 @@ interface CompanionPanelProps {
   /** How wide the panel is on the computer (the phone's sheet has its own half and full) */
   size?: PanelSize;
   onSize?: (size: PanelSize) => void;
+  /** Called while the user drags the panel's left edge on desktop */
+  onDraggingChange?: (dragging: boolean) => void;
   onNavigate: (view: NavView) => void;
   onClose: () => void;
   children: React.ReactNode;
@@ -90,7 +92,7 @@ interface CompanionPanelProps {
 export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = [], fixedShown = PANEL_TABS.length) =>
   [...PANEL_TABS.filter((t) => !hidden.includes(t.view)).slice(0, fixedShown), ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
-export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hostPlatform, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onNavigate, onClose, children }) => {
+export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hostPlatform, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onDraggingChange, onNavigate, onClose, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
   const pinKey = pinned.map((x) => x.view).join();
@@ -126,7 +128,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
   const [full, setFull] = useState(false);
   const start = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
-  // start from all pins when they change or the panel resizes, then drop the last until the row fits
+  // start from all pins when they change, panel size changes, or the panel resizes, then drop the last until the row fits
   useEffect(() => {
     setFit(pinned.length);
     const nav = navRef.current;
@@ -135,11 +137,11 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
     const ro = new ResizeObserver(() => { if (Math.abs(nav.clientWidth - w) > 2) { w = nav.clientWidth; setFit(pinned.length); } });
     ro.observe(nav);
     return () => ro.disconnect();
-  }, [phone, pinKey, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phone, pinKey, view, size]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const nav = navRef.current;
     if (!nav || phone || fit <= 0) return;
-    if (nav.scrollWidth > nav.clientWidth + 1) setFit((f) => Math.max(0, f - 1));
+    if (nav.scrollWidth > nav.clientWidth + 2) setFit((f) => Math.max(0, f - 1));
   });
   useEffect(() => {
     if (!phone) return;
@@ -175,33 +177,46 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
     setDrag(0);
   };
 
-  // The computer: drag the panel's left edge to any of the three widths (it snaps to the nearest),
-  // or step with the arrows in the corner.
+  // The computer: drag the panel's left edge smoothly to any of the three widths (directional snap so a
+  // deliberate drag commits instead of snapping back), or step with the arrows in the corner.
   const step = PANEL_SIZES.indexOf(size);
   const [edge, setEdge] = useState<number | null>(null);
-  const edgeStart = useRef<{ x: number; w: number; win: number } | null>(null);
+  const edgeStart = useRef<{ x: number; w: number; win: number; startShare: number } | null>(null);
   const onEdgeDown = (e: React.PointerEvent) => {
     if (phone || !onSize) return;
     const panel = (e.currentTarget as HTMLElement).parentElement;
     const app = panel?.parentElement;
     if (!panel || !app) return;
-    edgeStart.current = { x: e.clientX, w: panel.getBoundingClientRect().width, win: app.getBoundingClientRect().width };
+    const w = panel.getBoundingClientRect().width;
+    const win = app.getBoundingClientRect().width;
+    edgeStart.current = { x: e.clientX, w, win, startShare: w / win };
+    onDraggingChange?.(true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onEdgeMove = (e: React.PointerEvent) => {
     const s = edgeStart.current;
     if (!s) return;
-    setEdge(Math.max(s.win * 0.4, Math.min(s.win - 96, s.w + s.x - e.clientX)));
+    setEdge(Math.max(s.win * 0.45, Math.min(s.win - 104, s.w + s.x - e.clientX)));
   };
   const onEdgeUp = () => {
     const s = edgeStart.current;
     edgeStart.current = null;
+    onDraggingChange?.(false);
     if (!s || edge === null || !onSize) { setEdge(null); return; }
     const share = edge / s.win;
-    // the nearest width, by the share of the window it takes
-    const near = PANEL_SIZES.reduce((best, k) => (Math.abs(SIZE_SHARE[k](s.win) - share) < Math.abs(SIZE_SHARE[best](s.win) - share) ? k : best), size);
+    const delta = share - s.startShare;
+    let chosen: PanelSize;
+    if (Math.abs(delta) > 0.045) {
+      const dir = delta > 0 ? 1 : -1;
+      const idx = PANEL_SIZES.indexOf(size);
+      if (dir > 0 && share > 0.80) chosen = 'full';
+      else if (dir < 0 && share < 0.61) chosen = 'half';
+      else chosen = PANEL_SIZES[Math.max(0, Math.min(PANEL_SIZES.length - 1, idx + dir))];
+    } else {
+      chosen = PANEL_SIZES.reduce((best, k) => (Math.abs(SIZE_SHARE[k](s.win) - share) < Math.abs(SIZE_SHARE[best](s.win) - share) ? k : best), size);
+    }
     setEdge(null);
-    onSize(near);
+    onSize(chosen);
   };
 
   return (

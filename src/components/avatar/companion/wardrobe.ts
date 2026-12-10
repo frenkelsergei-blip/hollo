@@ -7,8 +7,62 @@ import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/chara
 
 export type { PrintLayer, WardrobeItem };
 
-/** Comes with Hollo: six shirts and a cap, with original logos only. */
-export const BUILTIN_WEAR: WardrobeItem[] = [
+/** Comes with Hollo: shirts and a cap, with original logos only. */
+type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' };
+
+export const BUILTIN_WEAR: DisplayWear[] = [
+  {
+    id: 'winter-knit',
+    name: 'Cabin sweater',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'knit',
+    color: '#ead3ae',
+    print: [{ type: 'logo', value: 'mark:hollo', y: 0.07, size: 0.16, color: '#a0412d' }],
+    source: 'builtin',
+  },
+  {
+    id: 'elf-knit',
+    name: 'Evergreen elf sweater',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'knit',
+    color: '#24533a',
+    trim: '#c8ab70',
+    print: [{ type: 'logo', value: 'mark:hollo', size: 0.19, color: '#f3d694' }],
+    source: 'builtin',
+  },
+  {
+    id: 'berry-rain-jacket',
+    name: 'Berry rain jacket',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'rain',
+    color: '#7d4368',
+    trim: '#b2769a',
+    source: 'builtin',
+  },
+  {
+    id: 'sunny-camp',
+    name: 'Sunny camp shirt',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'camp',
+    color: '#edb33e',
+    trim: '#fff0c8',
+    source: 'builtin',
+  },
+  {
+    id: 'varsity-jacket',
+    name: 'Varsity jacket',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'varsity',
+    color: '#a94c36',
+    trim: '#f0dbb5',
+    print: [{ type: 'logo', value: 'mark:hollo', size: 0.16, y: 0.07, color: '#f7e0b6' }],
+    source: 'builtin',
+  },
   {
     id: 'hollo-tee',
     name: 'Hollo tee',
@@ -126,7 +180,7 @@ export function onWearChange(fn: () => void): () => void {
 }
 
 /** "hollo-tee" (comes with Hollo) or "w:<id>" (yours). */
-export function resolveWear(id: string | undefined): WardrobeItem | undefined {
+export function resolveWear(id: string | undefined): DisplayWear | undefined {
   if (!id || id === 'none') return undefined;
   if (id.startsWith('w:')) return userWear.find((i) => i.id === id.slice(2));
   return BUILTIN_WEAR.find((i) => i.id === id);

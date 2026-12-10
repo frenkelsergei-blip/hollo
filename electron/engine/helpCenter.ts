@@ -34,7 +34,7 @@ export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   'settings:personality': { label: 'Open Settings → Personality', view: 'settings:personality' },
   'settings:models': { label: 'Open Settings → AI models', view: 'settings:models' },
   'settings:routing': { label: 'Open Settings → Routing', view: 'settings:routing' },
-  'settings:appearance': { label: 'Open Settings → Appearance', view: 'settings:appearance' },
+  'settings:appearance': { label: 'Open Settings → Experience', view: 'settings:appearance' },
   'settings:navigation': { label: 'Open Settings → Features', view: 'settings:navigation' },
   'settings:permissions': { label: 'Open Settings → Permissions', view: 'settings:permissions' },
   'settings:plugins': { label: 'Open app settings', view: 'settings:plugins' },

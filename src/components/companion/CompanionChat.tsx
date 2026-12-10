@@ -1,5 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronsRight, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet, Link2, CornerDownRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowUp, ChevronsRight, Maximize2, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet, Link2, CornerDownRight } from 'lucide-react';
+import { HolidayBackdrop } from '../avatar/companion/HolidayBackdrop';
+import { hasHolidayOutfit, holidayBackgroundsOn, holidayOutfitFor, holidayOutfitModeOf, nightBackdropOf, useHolidayScene } from '../avatar/companion/holidayScenes';
 import { WeatherFx, type WeatherScene } from './weather/WeatherFx';
 import { Character } from '../Character';
 import { MarkdownText } from '../MarkdownText';
@@ -108,6 +111,9 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, onOpenModels, sheetNames = 'Today · Discover · Routines', weather,
 }) => {
   const [draft, setDraft] = useState('');
+  const [quickAskOpen, setQuickAskOpen] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const modalInputRef = useRef<HTMLTextAreaElement>(null);
   // Pictures waiting to go with the next message (button, paste, drag, phone camera/gallery)
   const [pics, setPics] = useState<ChatImagePayload[]>([]);
   const [docs, setDocs] = useState<ChatFilePayload[]>([]);
@@ -215,6 +221,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     const withDocs = docs;
     if ((!clean && !withPics.length && !withDocs.length) || busy) return;
     setDraft('');
+    setQuickAskOpen(false);
     setPics([]);
     setDocs([]);
     setPicNote(null);
@@ -226,6 +233,40 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
       setDocs((current) => (current.length ? current : withDocs));
     }
   };
+
+  // Auto-grow the multiline dock textarea smoothly up to ~5 lines
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(132, Math.max(28, el.scrollHeight))}px`;
+  }, [draft, panelOpen, folded]);
+
+  // Cmd/Ctrl+K opens the spacious Quick Ask composer modal (especially handy in wide/full rail mode)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickAskOpen((open) => !open);
+      } else if (e.key === 'Escape' && quickAskOpen) {
+        setQuickAskOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [quickAskOpen]);
+
+  useEffect(() => {
+    if (quickAskOpen) {
+      requestAnimationFrame(() => {
+        const el = modalInputRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      });
+    }
+  }, [quickAskOpen]);
 
   // Hollo's own suggestions during the day: in the chat as lines with buttons, the next ones as chips
   // The talk going on right now: the last exchange, if it was in the last 20 minutes
@@ -274,6 +315,20 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     return () => window.clearInterval(t);
   }, [busy]);
 
+  const showHolidayBackground = holidayBackgroundsOn(state.appearance);
+  const outfitMode = holidayOutfitModeOf(state.appearance);
+  const holiday = useHolidayScene(state.calendar, showHolidayBackground || outfitMode !== 'off');
+  const holidayScene = showHolidayBackground ? holiday : undefined;
+  const precipitating = weather && ['rain', 'drizzle', 'storm', 'snow'].includes(weather.kind);
+  const holidayOutfit = holidayOutfitFor(holiday, state.appearance);
+  const choice = state.appearance?.companionHolidayChoice;
+  const asking = outfitMode === 'ask';
+  const offer = holiday && asking && hasHolidayOutfit(holiday.id) && choice?.occurrence !== holiday.occurrence;
+  const canRemove = holiday && asking && holidayOutfit;
+  const setCostume = (wear: boolean) => {
+    if (holiday) void window.hollo?.updateAppearance({ companionHolidayChoice: { occurrence: holiday.occurrence, wear } });
+  };
+  const backdrop = holidayScene?.id ?? (night && !weather?.sky ? nightBackdropOf(state.appearance) : undefined);
   const firstName = (state.userName || '').trim().split(/\s+/)[0];
 
   // While folded, a new answer (or a helper's report) puts a small dot on the companion, so nothing is missed
@@ -281,9 +336,90 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   useEffect(() => { if (folded) foldedAt.current = Date.now(); }, [folded]);
   const unseen = folded && Boolean(last && last.role === 'assistant' && last.timestamp > foldedAt.current && foldedAt.current > 0);
 
+  const quickAskModal = quickAskOpen ? createPortal(
+    <div className="cmp-qask-scrim" onClick={() => setQuickAskOpen(false)}>
+      <div className="cmp-qask" role="dialog" aria-modal="true" aria-label={`Ask ${name}`} onClick={(e) => e.stopPropagation()}>
+        <header className="cmp-qask__head">
+          <span className="cmp-qask__brand">
+            <span className="cmp-qask__mark" aria-hidden="true"><HolloMark size={20} color="currentColor" /></span>
+            <strong dir="auto">Ask {name}</strong>
+          </span>
+          <button type="button" className="cmp-qask__close" onClick={() => setQuickAskOpen(false)} aria-label="Close">
+            <X size={17} strokeWidth={1.9} />
+          </button>
+        </header>
+        {(pics.length > 0 || docs.length > 0) && (
+          <div className="cmp-qask__files">
+            {pics.map((p, i) => (
+              <span key={i} className="cmp-pics__item">
+                <img src={p.thumb} alt={`Picture ${i + 1}`} />
+                <button type="button" aria-label="Remove picture" onClick={() => setPics((cur) => cur.filter((_, idx) => idx !== i))}><X size={13} /></button>
+              </span>
+            ))}
+            {docs.map((d, i) => (
+              <span key={`qd${i}`} className="cmp-file cmp-file--draft">
+                {/\.(xlsx|xlsm|csv|tsv)$/i.test(d.name) ? <FileSpreadsheet size={15} /> : <FileText size={15} />}
+                <span dir="auto">{d.name}</span>
+                <button type="button" aria-label="Remove file" onClick={() => setDocs((cur) => cur.filter((_, idx) => idx !== i))}><X size={12} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        <textarea
+          ref={modalInputRef}
+          className="cmp-qask__input"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData?.files || []);
+            if (files.length) { e.preventDefault(); void addPictures(files); }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit(draft);
+            }
+          }}
+          placeholder={pics.length ? 'Ask about the picture…' : docs.length ? 'Ask about the file…' : `Write to ${name}…`}
+          rows={5}
+          dir="auto"
+        />
+        {picNote && <p className="cmp-qask__note">{picNote}</p>}
+        <footer className="cmp-qask__foot">
+          <div className="cmp-qask__left">
+            <button type="button" className="cmp-qask__tool" onClick={() => fileRef.current?.click()} disabled={busy} title="Attach a picture or file">
+              <Paperclip size={16} strokeWidth={1.8} />
+              <span>Attach</span>
+            </button>
+            <button type="button" className="cmp-qask__tool" data-on={isListening ? 'true' : undefined} onClick={() => { setQuickAskOpen(false); onToggleListen(); }} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
+              {voiceActive || isListening ? <Square size={14} fill="currentColor" strokeWidth={0} /> : <Mic size={16} strokeWidth={1.8} />}
+              <span>{voiceActive || isListening ? 'Stop' : 'Voice'}</span>
+            </button>
+            {folded && onUnfold && (
+              <button type="button" className="cmp-qask__tool" onClick={() => { setQuickAskOpen(false); onUnfold(); }} title="Open split chat">
+                <ChevronsRight size={16} strokeWidth={1.8} />
+                <span>Open chat</span>
+              </button>
+            )}
+          </div>
+          <div className="cmp-qask__right">
+            <span className="cmp-qask__hint">Enter to send · Shift+Enter new line</span>
+            <button type="button" className="cmp-qask__send" disabled={busy || (!draft.trim() && !pics.length && !docs.length)} onClick={() => void submit(draft)}>
+              <span>Send</span>
+              <ArrowUp size={16} strokeWidth={2.2} />
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  ) : null;
+
   if (folded) {
     return (
       <section className="cmp-talk cmp-rail" aria-label={`Conversation with ${name} (folded)`}>
+        <input ref={fileRef} type="file" accept={`image/*,${FILE_ACCEPT}`} multiple hidden
+          onChange={(e) => { void addPictures(Array.from(e.target.files || [])); e.target.value = ''; }} />
         <button type="button" className="cmp-rail__mark" onClick={onUnfold} aria-label="Back to the chat" title="Back to the chat">
           <HolloMark size={28} color="currentColor" />
         </button>
@@ -291,10 +427,20 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           <ChevronsRight size={20} strokeWidth={1.9} />
           <span>Chat</span>
         </button>
-        <div className="cmp-rail__buddy" title={`Back to ${name}`}>
-          {unseen && <i className="cmp-rail__dot" aria-label={`${name} said something new`} />}
-          <Character status={orbStatus} audioLevel={audioLevel} onClick={() => onUnfold?.()} className="w-full h-full" />
+        <div className="cmp-rail__mid">
+          <span className="cmp-rail__thread" aria-hidden="true" />
+          <button type="button" className="cmp-rail__ask" onClick={() => setQuickAskOpen(true)} title={`Ask ${name} (⌘K)`} aria-label={`Ask ${name}`}>
+            <span className="cmp-rail__ask-dot" aria-hidden="true" />
+            <span className="cmp-rail__ask-label" dir="auto">Ask {name}</span>
+          </button>
+          <span className="cmp-rail__thread" aria-hidden="true" />
         </div>
+        <div className="cmp-rail__buddy" title={`Ask ${name} · click to open chat`}>
+          {backdrop && <HolidayBackdrop scene={{ id: backdrop }} />}
+          {unseen && <i className="cmp-rail__dot" aria-label={`${name} said something new`} />}
+          <Character status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} onClick={() => onUnfold?.()} className="w-full h-full" />
+        </div>
+        {quickAskModal}
       </section>
     );
   }
@@ -306,6 +452,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
       onDrop={(e) => { e.preventDefault(); setDragging(false); void addPictures(Array.from(e.dataTransfer.files || [])); }}>
       {dragging && <div className="cmp-drop" aria-hidden><ImagePlus size={34} strokeWidth={1.5} /><span>Drop a picture or file to ask about it</span></div>}
+      {backdrop && <HolidayBackdrop scene={{ id: backdrop }} showParticles={backdrop !== 'christmas' || !precipitating} />}
       <header className="cmp-top">
         <div className="cmp-brand">
           <HolloMark size={30} color="currentColor" />
@@ -439,12 +586,19 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
               onClick={() => void window.hollo?.chatsLeave?.(conversation.id)}><X size={13} strokeWidth={2.4} /></button>
           </div>
         )}
+        {(offer || canRemove) && (
+          <div className="cmp-holiday-offer">
+            <span>{offer ? `Try the ${holiday.name} outfit?` : `${holiday.name} outfit`}</span>
+            {offer && <button type="button" onClick={() => setCostume(true)}>Wear it</button>}
+            <button type="button" onClick={() => setCostume(false)}>{offer ? 'Keep my look' : 'Restore my look'}</button>
+          </div>
+        )}
         <div className="cmp-ask-row">
           {weather && weather.kind !== 'none' && (
             <WeatherFx kind={weather.kind} mode={weather.mode} night={night} reduced={state.appearance?.motion === 'reduced'} />
           )}
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
-            <Character status={orbStatus} audioLevel={audioLevel} onClick={onToggleListen} className="w-full h-full" />
+            <Character status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} candles={holidayScene?.candles} onClick={onToggleListen} className="w-full h-full" />
             {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}
             <span className="cmp-nametag" aria-hidden>
               <span className="cmp-nametag__name" dir="auto">{name}</span>
@@ -456,10 +610,18 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           </div>
           {/* a helper that just reported pops up for a moment: on the right, standing on the text field */}
           <HelperVisitor messages={all} />
-          <form className="cmp-ask" onSubmit={(e) => { e.preventDefault(); void submit(draft); }}>
-            <input
+          <form className="cmp-ask" data-multiline={draft.includes('\n') || draft.length > 36 ? 'true' : undefined} onSubmit={(e) => { e.preventDefault(); void submit(draft); }}>
+            <textarea
+              ref={inputRef}
+              rows={1}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void submit(draft);
+                }
+              }}
               // paste a screenshot or a copied picture straight into the chat
               onPaste={(e) => {
                 const files = Array.from(e.clipboardData?.files || []);
@@ -473,20 +635,28 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             {/* Attach a picture: on the phone this offers the camera and the photo library */}
             <input ref={fileRef} type="file" accept={`image/*,${FILE_ACCEPT}`} multiple hidden
               onChange={(e) => { void addPictures(Array.from(e.target.files || [])); e.target.value = ''; }} />
-            <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
-              aria-label="Add a picture or file" title="Add a picture or a file: PDF, Excel, Word… (you can also paste or drop one)">
-              <Paperclip size={22} strokeWidth={1.7} />
-            </button>
-            {/* While Hollo listens, talks or is in a call this is a Stop button, like in other chat apps */}
-            <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} data-stop={voiceActive || isListening ? 'true' : undefined}
-              onClick={onToggleListen} aria-label={voiceActive || isListening ? 'Stop' : `Talk to ${name}`} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
-              {voiceActive || isListening ? <Square size={20} fill="currentColor" strokeWidth={0} /> : <Mic size={27} strokeWidth={1.6} />}
-            </button>
-            {(draft.trim() || pics.length > 0 || docs.length > 0) && (
-              <button type="submit" className="cmp-ask__send" disabled={busy} aria-label="Send">
-                <ArrowUp size={21} strokeWidth={2} />
+            <div className="cmp-ask__tools">
+              {panelOpen && (
+                <button type="button" className="cmp-ask__expand" onClick={() => setQuickAskOpen(true)}
+                  aria-label={`Expand composer (⌘K)`} title={`Open larger text box (⌘K)`}>
+                  <Maximize2 size={16} strokeWidth={1.85} />
+                </button>
+              )}
+              <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
+                aria-label="Add a picture or file" title="Add a picture or a file: PDF, Excel, Word… (you can also paste or drop one)">
+                <Paperclip size={21} strokeWidth={1.7} />
               </button>
-            )}
+              {/* While Hollo listens, talks or is in a call this is a Stop button, like in other chat apps */}
+              <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} data-stop={voiceActive || isListening ? 'true' : undefined}
+                onClick={onToggleListen} aria-label={voiceActive || isListening ? 'Stop' : `Talk to ${name}`} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
+                {voiceActive || isListening ? <Square size={19} fill="currentColor" strokeWidth={0} /> : <Mic size={24} strokeWidth={1.65} />}
+              </button>
+              {(draft.trim() || pics.length > 0 || docs.length > 0) && (
+                <button type="submit" className="cmp-ask__send" disabled={busy} aria-label="Send">
+                  <ArrowUp size={20} strokeWidth={2.1} />
+                </button>
+              )}
+            </div>
           </form>
         </div>
         <button type="button" className="cmp-sheet-handle" onClick={onEverything} aria-label="Open panels">
@@ -494,6 +664,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           <span className="names">{sheetNames}</span>
         </button>
       </div>
+      {quickAskModal}
     </section>
   );
 };

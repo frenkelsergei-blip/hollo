@@ -184,17 +184,28 @@
 /* the box is centred on the answer marks above it (72px + 12px), feet level with the input's bottom */
 .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy { --bh: 172px; width: 158px; margin: 0 -10px -20px -66px; }
 .cmp-app[data-panel][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 190px; margin-left: -66px; }
-.cmp-ask { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 84px; margin-bottom: 0; padding: 0 16px 0 34px; border-radius: 999px;
+.cmp-ask { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; min-height: 78px; margin-bottom: 0; padding: 12px 14px 12px 28px; border-radius: 34px;
   background: linear-gradient(180deg, rgba(255, 244, 235, 0.93), rgba(255, 236, 222, 0.87)); border: 1px solid rgba(255, 255, 255, 0.75); color: var(--glass-ink);
-  box-shadow: 0 26px 50px -28px rgba(150, 44, 8, 0.5), 0 4px 12px -6px rgba(150, 44, 8, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+  box-shadow: 0 26px 50px -28px rgba(150, 44, 8, 0.5), 0 4px 12px -6px rgba(150, 44, 8, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: border-radius 0.2s ease, padding 0.2s ease, border-color 0.2s ease; }
+.cmp-ask[data-multiline] { border-radius: 26px; }
 .cmp-app[data-night] .cmp-ask { background: linear-gradient(180deg, rgba(62, 42, 36, 0.96), rgba(46, 30, 27, 0.95)); border-color: rgba(255, 190, 120, 0.22);
   box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 220, 180, 0.08); }
-.cmp-ask input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: 400 25px var(--cmp-sans); color: var(--glass-ink); }
-.cmp-ask input::placeholder { color: var(--glass-ink); opacity: 0.62; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask { height: 68px; padding-left: 26px; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask input { font-size: 20px; }
-.cmp-app[data-panel]:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send) { width: 48px; height: 48px; }
-.cmp-ask__mic, .cmp-ask__send { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--glass-ink); }
+.cmp-ask textarea, .cmp-ask input { flex: 1; min-width: 0; width: 100%; border: 0; background: none; outline: none; box-shadow: none; resize: none;
+  font: 400 22px/1.36 var(--cmp-sans); color: var(--glass-ink); padding: 9px 0; margin: 0; max-height: 132px; overflow-y: auto; scrollbar-width: thin; }
+.cmp-ask textarea::placeholder, .cmp-ask input::placeholder { color: var(--glass-ink); opacity: 0.62; }
+.cmp-ask__tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.cmp-ask__expand { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; color: color-mix(in srgb, var(--glass-ink) 66%, transparent);
+  background: transparent !important; transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease; }
+.cmp-ask__expand:hover { color: var(--glass-ink); background: rgba(120, 40, 10, 0.08) !important; transform: scale(1.04); }
+.cmp-app[data-night] .cmp-ask__expand { color: rgba(255, 212, 165, 0.68); }
+.cmp-app[data-night] .cmp-ask__expand:hover { color: #ffd9a8; background: rgba(255, 190, 120, 0.12) !important; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask { min-height: 64px; padding: 9px 12px 9px 22px; border-radius: 30px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask[data-multiline] { border-radius: 24px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask textarea,
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask input { font-size: 18px; padding: 8px 0; }
+.cmp-app[data-panel]:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send) { width: 46px; height: 46px; }
+.cmp-ask__mic, .cmp-ask__send { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--glass-ink); }
 .cmp-ask__mic:hover { background: rgba(120, 40, 10, 0.07) !important; }
 .cmp-app[data-night] .cmp-ask__mic { background: rgba(255, 190, 120, 0.1) !important; color: #ffc27a; }
 .cmp-ask__mic[data-on] { color: var(--cmp-accent) !important; }
@@ -205,10 +216,15 @@
 
 /* ------------------------------------------------ panel ------------------------------------------------ */
 .cmp-panel { width: var(--panel-w); flex: none; display: flex; flex-direction: column; background: var(--bg-root, var(--cmp-paper)); color: var(--text-primary, var(--cmp-ink));
-  margin: 0; border-radius: 28px 0 0 28px; box-shadow: -24px 0 60px -30px rgba(90, 25, 5, 0.45); overflow: hidden; animation: cmp-panel-in 0.45s cubic-bezier(.2, .8, .2, 1) both; }
+  margin: 0; border-radius: 28px 0 0 28px; box-shadow: -24px 0 60px -30px rgba(90, 25, 5, 0.45); overflow: hidden; animation: cmp-panel-in 0.45s cubic-bezier(.2, .8, .2, 1) both;
+  container-type: inline-size; container-name: panel; }
 @keyframes cmp-panel-in { from { opacity: 0; transform: translateX(40px); } }
 .cmp-panel__grab { display: none; }
-.cmp-panel__top { display: flex; align-items: center; justify-content: space-between; margin: 0 40px 0 44px; padding-top: 22px; border-bottom: 1px solid var(--border-subtle, var(--cmp-rule)); }
+.cmp-panel__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 32px 0 36px; padding-top: 22px; border-bottom: 1px solid var(--border-subtle, var(--cmp-rule)); min-width: 0; }
+@container panel (max-width: 680px) {
+  .cmp-panel__top { margin: 0 16px 0 24px; gap: 6px; }
+  .cmp-app:not(.cmp-app--phone) :is(.cmp-tabs > button, .cmp-more > button) { padding: 0 5px; font-size: 14.5px; }
+}
 .cmp-tabs { display: flex; gap: 4px; align-items: center; flex: 1; min-width: 0; }
 /* Today · Discover · Family, as in the concept */
 .cmp-tabs > button + button::before, .cmp-tabs > .cmp-more::before { content: '·'; position: absolute; left: -5px; top: 50%; transform: translateY(-52%); color: var(--text-tertiary, var(--cmp-muted)); font-weight: 400; pointer-events: none; }
@@ -297,9 +313,10 @@ body:has(.cmp-app[data-night]) .cmp-bsheet__tile[data-on] { background: color-mi
 .cmp-app--phone .cmp-msg__you { width: 34px; height: 34px; margin-inline-start: 0; margin-block: -4px; }
 .cmp-app--phone .cmp-ask-row { gap: 10px; }
 .cmp-app--phone .cmp-buddy { --bh: clamp(170px, 29vh, 280px); margin-bottom: -6px; }
-.cmp-app--phone .cmp-ask { height: 60px; padding: 0 8px 0 22px; }
-.cmp-app--phone .cmp-ask input { font-size: 19px; }
-.cmp-app--phone :is(.cmp-ask__send, .cmp-ask__mic) { width: 44px; height: 44px; }
+.cmp-app--phone .cmp-ask { min-height: 58px; height: auto; padding: 8px 8px 8px 18px; border-radius: 28px; }
+.cmp-app--phone .cmp-ask textarea, .cmp-app--phone .cmp-ask input { font-size: 17px; padding: 6px 0; }
+.cmp-app--phone .cmp-ask__expand { display: none; }
+.cmp-app--phone :is(.cmp-ask__send, .cmp-ask__mic) { width: 42px; height: 42px; }
 .cmp-app--phone .cmp-sheet-handle { display: flex !important; flex-direction: column; align-items: center; gap: 5px; width: 100%; padding: 12px 0 0; margin-bottom: -14px; color: var(--glass-ink) !important; font-size: 12.5px; font-weight: 500; opacity: 0.7; }
 .cmp-app--phone .cmp-sheet-handle .bar { order: 2; width: 120px; height: 5px; border-radius: 5px; background: currentColor; opacity: 0.7; }
 .cmp-app--phone .cmp-top .cmp-ghost:not(.cmp-ghost--icon) span { display: none; }
@@ -405,7 +422,7 @@ body:has(.cmp-app[data-night]) .cmp-bsheet__tile[data-on] { background: color-mi
 /* the phone layout fits the space above the keyboard (set from visualViewport in CompanionChat) */
 .cmp-app--phone { height: var(--vvh, 100%); }
 /* no square focus ring inside the pill: the pill itself lights up */
-.cmp-ask input:focus, .cmp-ask input:focus-visible { outline: none !important; box-shadow: none !important; -webkit-appearance: none; appearance: none; border-radius: 0; }
+.cmp-ask :is(input, textarea):focus, .cmp-ask :is(input, textarea):focus-visible { outline: none !important; box-shadow: none !important; -webkit-appearance: none; appearance: none; border-radius: 0; }
 .cmp-ask:focus-within { border-color: color-mix(in srgb, var(--cmp-accent) 35%, white); }
 .cmp-app[data-night] .cmp-ask:focus-within::after { filter: brightness(1.3); }
 /* header buttons always sit above the conversation and stay tappable */
@@ -498,7 +515,7 @@ html[data-kb] .cmp-app--phone .cmp-suggest, html[data-kb] .cmp-app--phone .cmp-s
 .cmp-msg[data-old].cmp-nudge .cmp-nudge__card { opacity: 0.8; }
 
 /* ---- Suggestions and chips, closer to the concept: smaller cards, one row of buttons, light pills ---- */
-.cmp-nudge__card { display: inline-flex; width: auto; max-width: min(440px, 100%); gap: 12px; padding: 12px 16px 12px 12px; border-radius: 18px; font-size: 14px; }
+.cmp-nudge__card { display: inline-flex; width: auto; max-width: min(440px, 100%); box-sizing: border-box; gap: 12px; padding: 12px 16px 12px 12px; border-radius: 18px; font-size: 14px; overflow: hidden; }
 .cmp-nudge__card[data-tap] { cursor: pointer; }
 .cmp-nudge__card[data-tap]:hover { transform: translateY(-1px); }
 .cmp-nudge__icon { width: 34px; height: 34px; border-radius: 10px; }
@@ -506,8 +523,8 @@ html[data-kb] .cmp-app--phone .cmp-suggest, html[data-kb] .cmp-app--phone .cmp-s
 .cmp-nudge__main small { font-size: 10.5px; }
 .cmp-nudge__main strong { font-size: 14.5px; }
 .cmp-nudge__main > span { font-size: 12.5px; }
-.cmp-nudge__actions { flex-wrap: nowrap; gap: 6px; margin-top: 9px; }
-.cmp-app .cmp-nudge__actions button { height: 32px; padding: 0 15px; font-size: 13.5px; white-space: nowrap; }
+.cmp-nudge__actions { flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.cmp-app .cmp-nudge__actions button { height: 32px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
 .cmp-nudge__done { font-size: 13px; margin-top: 6px; }
 .cmp-app .cmp-suggest { gap: 10px; }
 .cmp-app .cmp-chip, .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-chip { flex: 0 1 auto; height: 42px; padding: 0 16px 0 13px; border-radius: 14px; font-size: 15px; font-weight: 500; gap: 9px; white-space: nowrap; min-width: 0;
@@ -673,14 +690,12 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-swatches i { position: relative; outline: none !important; }
 .cmp-swatches button[aria-checked='true'] i::after { content: '✓'; position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--cmp-sans, sans-serif); font-style: normal; background: rgba(255, 255, 255, 0.92); color: #2a1d15; }
 /* The companion's name, handwritten beside it with a little arrow pointing at it */
-.cmp-nametag { position: absolute; left: 73%; top: 30%; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; color: var(--on-grad, #fff7ef); }
+.cmp-nametag { position: absolute; left: var(--buddy-label-x, 73%); top: var(--buddy-label-y, 46%); transform: translateY(-100%); z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; color: var(--on-grad, #fff7ef); }
 .cmp-nametag__name { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 26px; font-weight: 500; line-height: 1; white-space: nowrap; transform: rotate(-6deg); margin-left: 26px; text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
 .cmp-nametag__arrow { width: 46px; height: 34px; margin-top: 2px; opacity: 0.9; }
 .cmp-app[data-night] .cmp-nametag { color: #ffd9a8; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag { left: 70%; top: 9%; }
 .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__name { font-size: 19px; margin-left: 20px; font-weight: 500; }
 .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__arrow { width: 32px; height: 24px; }
-.cmp-app--phone .cmp-nametag { left: 71%; top: 14%; }
 .cmp-app--phone .cmp-nametag__name { font-size: 20px; margin-left: 20px; }
 .cmp-app--phone .cmp-nametag__arrow { width: 32px; height: 24px; }
 
@@ -816,14 +831,16 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app--phone .cmp-chip__two > small { font-size: 11.5px; }
 
 /* ---------- Panel widths on the computer: beside the chat (half), wide, or full ----------
-   The panel's width eases between the three; at full the chat folds into a slim rail on the left
-   with the companion in it (tap it, or "Chat", to come back). Drag the panel's edge to choose. */
+   The panel is anchored to the right edge (`margin-left: auto`) so shrinking ALWAYS glides rightward
+   and never detaches toward the center. A soft blur veils the chat while dragging or switching sizes. */
 .cmp-app { --rail-w: 104px; }
-.cmp-app:not(.cmp-app--phone) .cmp-panel { position: relative; transition: width 0.55s cubic-bezier(.22, .9, .25, 1), box-shadow 0.4s; }
+.cmp-app:not(.cmp-app--phone) .cmp-talk { container-type: inline-size; container-name: talk; }
+.cmp-app:not(.cmp-app--phone) .cmp-talk > * { transition: filter 0.24s ease, opacity 0.22s ease; }
+.cmp-app[data-resizing]:not(.cmp-app--phone) .cmp-talk:not(.cmp-rail) > * { filter: blur(6px); opacity: 0.62; transition: filter 0.14s ease, opacity 0.14s ease; }
+.cmp-app:not(.cmp-app--phone) .cmp-panel { position: relative; margin-left: auto; transition: width 0.38s cubic-bezier(.22, .92, .25, 1), box-shadow 0.35s; }
 .cmp-app:not(.cmp-app--phone) .cmp-panel[data-dragging] { transition: none; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) { --panel-w: 72%; }
+.cmp-app[data-size='wide']:not(.cmp-app--phone) { --panel-w: 70%; }
 .cmp-app[data-size='full']:not(.cmp-app--phone) { --panel-w: calc(100% - var(--rail-w)); }
-/* the edge: an invisible strip with a small grip that shows on hover */
 /* the edge: a grab bar like the phone sheet's, standing upright on the panel's left side; it says
    "this side moves", and grows a little under the pointer or while you drag */
 .cmp-panel__edge { position: absolute; left: 0; top: 0; bottom: 0; width: 22px; z-index: 6; cursor: col-resize; touch-action: none; display: grid; place-items: center; }
@@ -836,58 +853,176 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app[data-night] .cmp-panel[data-dragging] .cmp-panel__edge span { background: var(--cmp-accent); }
 /* the width control in the panel's corner: narrower · three dots · wider */
 .cmp-size { display: flex; align-items: center; gap: 2px; flex: none; margin-left: 6px; padding: 3px; border-radius: 999px; background: var(--pill-bg, rgba(60, 35, 20, 0.05)); }
-.cmp-size > button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--text-secondary, var(--cmp-muted)); transition: background 0.15s, color 0.15s, opacity 0.15s; }
+.cmp-size > button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--text-secondary, var(--cmp-muted)); transition: background 0.15s, color 0.15s, opacity 0.15s; }
 .cmp-size > button:hover:not(:disabled) { background: var(--hl-hover, var(--bg-panel-hover)); color: var(--text-primary, var(--cmp-ink)); }
 .cmp-size > button:disabled { opacity: 0.3; cursor: default; }
 .cmp-size__dots { display: flex; align-items: center; }
-.cmp-size__dots button { width: 14px; height: 30px; display: grid; place-items: center; }
+.cmp-size__dots button { width: 14px; height: 28px; display: grid; place-items: center; }
 .cmp-size__dots i { width: 6px; height: 6px; border-radius: 6px; background: color-mix(in srgb, var(--text-primary, var(--cmp-ink)) 22%, transparent); transition: width 0.3s, background 0.3s; }
 .cmp-size__dots button[data-on] { width: 22px; }
 .cmp-size__dots button[data-on] i { width: 16px; background: var(--cmp-accent); }
 .cmp-size__dots button:hover:not([data-on]) i { background: color-mix(in srgb, var(--text-primary, var(--cmp-ink)) 45%, transparent); }
 .cmp-size :is(button):focus-visible { outline: none; box-shadow: none; }
-.cmp-panel__close { margin-left: 4px; }
+.cmp-panel__close { margin-left: 2px; }
 
-/* wide: the chat is a narrow column, so its words and chips get smaller with it */
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-talk { container-type: inline-size; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-msg__body { font-size: clamp(21px, 6.4cqi, 34px); }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-msg[data-old] .cmp-msg__body { font-size: clamp(16px, 4.2cqi, 20px); }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-msg--you p { font-size: 17px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-thread { padding-left: 64px; padding-right: 28px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-dock { padding-left: 64px; padding-right: 26px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-chip { height: 62px; font-size: 15.5px; padding: 0 14px; gap: 10px; border-radius: 20px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-chip svg { width: 20px; height: 20px; padding-inline-end: 10px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-word { font-size: 36px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-top { padding-left: 32px; padding-right: 22px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-ask { padding-left: 18px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-ask input { font-size: 17px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-buddy { --bh: 150px; width: 136px; margin-left: -58px; }
-.cmp-app[data-size='wide'][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 160px; }
+/* Responsive narrow chat column (wide panel or smaller window): switches composer to a clean 2-tier
+   stacked box so text gets 100% full width, never squeezed to 4 letters! */
+@container talk (max-width: 470px) {
+  .cmp-top { padding: 24px 18px 0 22px; }
+  .cmp-word { font-size: 32px; }
+  .cmp-brand > svg { width: 32px; height: 32px; }
+  .cmp-thread { padding-left: 26px; padding-right: 18px; }
+  .cmp-dock { padding-left: 22px; padding-right: 16px; }
+  .cmp-suggest { padding-inline-start: 0; gap: 8px; }
+  .cmp-msg__body { font-size: clamp(20px, 6.2cqi, 32px); }
+  .cmp-msg[data-old] .cmp-msg__body { font-size: clamp(15.5px, 4.2cqi, 19px); }
+  .cmp-msg--you p { font-size: 16px; }
+  .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-chip { height: auto; min-height: 40px; padding: 7px 13px; font-size: 13.5px; border-radius: 14px; gap: 8px; }
+  .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy { --bh: 118px; width: 102px; margin: 0 -6px -14px -26px; }
+  .cmp-app[data-panel][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 122px; margin-left: -28px; }
+  .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask {
+    flex-direction: column; align-items: stretch; gap: 4px; min-height: 0;
+    padding: 10px 12px 8px 14px; border-radius: 22px;
+  }
+  .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-ask textarea { font-size: 15.5px; line-height: 1.42; padding: 2px 0; }
+  .cmp-ask__tools { width: 100%; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--glass-ink) 10%, transparent); justify-content: flex-end; gap: 4px; }
+  .cmp-app[data-night] .cmp-ask__tools { border-top-color: rgba(255, 210, 165, 0.12); }
+  .cmp-ask__expand { margin-inline-end: auto; }
+  .cmp-app[data-panel]:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send, .cmp-ask__pic) { width: 36px; height: 36px; }
+  .cmp-app[data-panel]:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send, .cmp-ask__pic) svg { width: 18px; height: 18px; }
+}
+@container talk (max-width: 340px) {
+  .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy { --bh: 94px; width: 82px; margin: 0 -6px -10px -18px; }
+  .cmp-app[data-panel][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 96px; margin-left: -20px; }
+  .cmp-nametag { display: none; }
+}
 
-/* full: the chat folds into a rail. Hollo's mark on top, a clear way back, the companion at the foot */
-.cmp-rail { flex: none; width: var(--rail-w); align-items: center; padding: 30px 0 22px; gap: 18px; animation: cmp-rail-in 0.5s cubic-bezier(.22, .9, .25, 1) both; }
+/* full: the chat folds into a slim rail. Hollo's mark + Chat on top, 90° vertical Ask Hollo in the middle,
+   and the companion at the foot. Overflow hidden guarantees zero bleed on the left edge. */
+.cmp-rail { flex: none; width: var(--rail-w); align-items: center; padding: 30px 0 22px; gap: 14px; overflow: hidden; animation: cmp-rail-in 0.36s cubic-bezier(.22, .9, .25, 1) both; }
 @keyframes cmp-rail-in { from { opacity: 0; } }
 .cmp-rail::before { display: none; }
-.cmp-rail__mark { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: var(--on-grad); -webkit-app-region: no-drag; transition: background 0.2s; }
+.cmp-rail__mark { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: var(--on-grad); -webkit-app-region: no-drag; transition: background 0.2s; flex: none; }
 .cmp-rail__mark:hover { background: rgba(255, 232, 214, 0.18) !important; }
-.cmp-rail__back { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 64px; padding: 12px 0 10px; border-radius: 22px;
+.cmp-rail__back { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 64px; padding: 11px 0 9px; border-radius: 22px; flex: none;
   background: rgba(255, 238, 224, 0.9) !important; color: var(--glass-ink) !important; font-size: 13.5px; font-weight: 600;
   box-shadow: 0 14px 28px -16px rgba(110, 30, 5, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.8); transition: transform 0.2s, background 0.2s; }
 .cmp-rail__back:hover { transform: translateX(2px); background: #fff4ea !important; }
 .cmp-app[data-night] .cmp-rail__back { background: rgba(62, 42, 36, 0.96) !important; color: #ffd9a8 !important; box-shadow: 0 14px 28px -16px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 220, 180, 0.08); }
 .cmp-app[data-night] .cmp-rail__back:hover { background: rgba(78, 54, 46, 0.98) !important; }
-.cmp-rail__buddy { position: relative; margin-top: auto; width: 96px; height: 104px; cursor: pointer; }
-.cmp-rail__buddy::before { content: ''; position: absolute; left: -30%; right: -30%; bottom: -6%; height: 32%; border-radius: 50%; z-index: 0; pointer-events: none;
+/* 90° vertical Ask Hollo centerpiece */
+.cmp-rail__mid { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; }
+.cmp-rail__thread { width: 1px; flex: 0 1 42px; min-height: 14px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--on-grad) 36%, transparent), transparent); }
+.cmp-rail__ask {
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 16px 12px; border-radius: 999px; flex: none;
+  background: rgba(255, 242, 234, 0.16) !important;
+  border: 1px solid rgba(255, 244, 236, 0.28) !important;
+  color: var(--on-grad) !important;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 14px 28px -16px rgba(45, 10, 15, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 0.2s cubic-bezier(.22, .9, .25, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cmp-rail__ask:hover {
+  background: rgba(255, 246, 238, 0.26) !important;
+  border-color: rgba(255, 248, 240, 0.48) !important;
+  transform: rotate(180deg) scale(1.03);
+  box-shadow: 0 16px 32px -14px rgba(45, 10, 15, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.cmp-app[data-night] .cmp-rail__ask {
+  background: rgba(255, 195, 130, 0.08) !important;
+  border-color: rgba(255, 195, 130, 0.24) !important;
+  color: #fbecd9 !important;
+}
+.cmp-app[data-night] .cmp-rail__ask:hover {
+  background: rgba(255, 195, 130, 0.16) !important;
+  border-color: rgba(255, 195, 130, 0.42) !important;
+}
+.cmp-rail__ask-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: #ffd166;
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.85);
+}
+.cmp-rail__ask-label {
+  font-family: var(--cmp-serif); font-size: 14.5px; font-weight: 600; letter-spacing: 0.06em; white-space: nowrap;
+}
+.cmp-rail__buddy { position: relative; width: 96px; height: 104px; cursor: pointer; flex: none; }
+.cmp-rail__buddy::before { content: ''; position: absolute; left: -12%; right: -12%; bottom: -6%; height: 32%; border-radius: 50%; z-index: 0; pointer-events: none;
   background: radial-gradient(closest-side, rgba(255, 246, 224, 0.85), rgba(255, 236, 204, 0.4) 45%, transparent); }
 .cmp-app[data-night] .cmp-rail__buddy::before { background: radial-gradient(closest-side, rgba(255, 160, 70, 0.16), transparent); }
 .cmp-rail__buddy > :not(i) { position: relative; z-index: 1; }
 .cmp-rail__dot { position: absolute; z-index: 2; right: 8px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff4e8; box-shadow: 0 0 0 4px var(--cmp-accent); animation: cmp-rail-ping 1.8s ease-in-out infinite; }
 @keyframes cmp-rail-ping { 50% { transform: scale(1.18); } }
 @media (prefers-reduced-motion: reduce) {
-  .cmp-app:not(.cmp-app--phone) .cmp-panel, .cmp-rail, .cmp-rail__dot { transition: none; animation: none; }
+  .cmp-app:not(.cmp-app--phone) .cmp-panel, .cmp-rail, .cmp-rail__dot, .cmp-app:not(.cmp-app--phone) .cmp-talk > * { transition: none; animation: none; }
 }
 /* very wide panels: lists and cards don't stretch into long lines */
-.cmp-app[data-size='full']:not(.cmp-app--phone) .cmp-panel__top { margin-left: 56px; margin-right: 44px; }
+.cmp-app[data-size='full']:not(.cmp-app--phone) .cmp-panel__top { margin-left: 48px; margin-right: 36px; }
+
+/* ---------- Quick Ask Modal (portaled to document.body; authentic Hollo paper & glass) ---------- */
+.cmp-qask-scrim {
+  position: fixed; inset: 0; z-index: 96;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(24, 12, 10, 0.42);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  animation: cmp-fade-in 0.16s ease both;
+}
+.cmp-qask {
+  --qa-bg: #fcf6ef; --qa-field: #fffaf4; --qa-ink: #2a1d15; --qa-muted: #7a685b;
+  --qa-rule: rgba(60, 35, 20, 0.12); --qa-soft: rgba(60, 35, 20, 0.06); --qa-accent: #e2582a;
+  width: min(600px, 100%); max-height: calc(100dvh - 40px);
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 20px 22px 16px; border-radius: 24px;
+  background: var(--qa-bg); color: var(--qa-ink);
+  border: 1px solid var(--qa-rule);
+  box-shadow: 0 32px 80px -24px rgba(24, 10, 4, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  animation: cmp-qask-in 0.2s cubic-bezier(.22, .92, .25, 1) both;
+}
+body:has(.cmp-app[data-night]) .cmp-qask {
+  --qa-bg: #221916; --qa-field: #2b201c; --qa-ink: #f5e8d8; --qa-muted: #b8a391;
+  --qa-rule: rgba(255, 224, 196, 0.14); --qa-soft: rgba(255, 224, 196, 0.08); --qa-accent: #f4a24d;
+  box-shadow: 0 36px 90px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 220, 180, 0.08);
+}
+@keyframes cmp-qask-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
+.cmp-qask__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cmp-qask__brand { display: inline-flex; align-items: center; gap: 10px; }
+.cmp-qask__mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--qa-accent) 14%, transparent); color: var(--qa-accent); }
+.cmp-qask__brand strong { font-family: var(--cmp-serif, Georgia, serif); font-size: 22px; font-weight: 600; letter-spacing: -0.015em; }
+.cmp-qask__close { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--qa-soft); color: var(--qa-muted); display: grid; place-items: center; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.cmp-qask__close:hover { background: color-mix(in srgb, var(--qa-ink) 12%, transparent); color: var(--qa-ink); }
+.cmp-qask__files { display: flex; flex-wrap: wrap; gap: 8px; }
+.cmp-qask__input {
+  width: 100%; box-sizing: border-box; min-height: 126px; max-height: 44dvh;
+  padding: 14px 16px; border-radius: 16px;
+  border: 1px solid var(--qa-rule); background: var(--qa-field); color: var(--qa-ink);
+  font: 400 16px/1.55 var(--cmp-sans, system-ui, sans-serif);
+  outline: none; resize: vertical; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.cmp-qask__input::placeholder { color: var(--qa-muted); opacity: 0.8; }
+.cmp-qask__input:focus { border-color: var(--qa-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--qa-accent) 15%, transparent); }
+.cmp-qask__note { margin: 0; font-size: 12.5px; color: var(--qa-muted); }
+.cmp-qask__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--qa-rule); }
+.cmp-qask__left, .cmp-qask__right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cmp-qask__tool {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--qa-rule); background: var(--qa-field); color: var(--qa-ink);
+  font: 500 13px/1 var(--cmp-sans, system-ui, sans-serif); cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.cmp-qask__tool:hover:not(:disabled) { border-color: color-mix(in srgb, var(--qa-accent) 42%, var(--qa-rule)); background: var(--qa-soft); }
+.cmp-qask__tool[data-on] { border-color: var(--qa-accent); color: var(--qa-accent); }
+.cmp-qask__tool:disabled { opacity: 0.45; cursor: default; }
+.cmp-qask__hint { font-size: 12px; color: var(--qa-muted); }
+.cmp-qask__send {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border-radius: 999px; border: 0;
+  background: var(--qa-accent); color: #fff; font: 600 13.5px/1 var(--cmp-sans, system-ui, sans-serif);
+  cursor: pointer; box-shadow: 0 8px 18px -10px var(--qa-accent); transition: filter 0.15s, opacity 0.15s;
+}
+body:has(.cmp-app[data-night]) .cmp-qask__send { color: #1b1210; }
+.cmp-qask__send:hover:not(:disabled) { filter: brightness(1.06); }
+.cmp-qask__send:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 560px) { .cmp-qask__hint { display: none; } }
 
 /* Night: the panel is nearly the background's colour, so it needs a real shadow to stand above it.
    A deep shadow right at the edge for the lift, the warm glow kept softly further out. */
@@ -899,11 +1034,9 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
     -70px 0 120px -40px rgba(255, 140, 50, 0.14);
 }
 /* a wide panel keeps its tabs together on the left instead of spreading them over the whole row */
-.cmp-app:is([data-size='wide'], [data-size='full']):not(.cmp-app--phone) .cmp-tabs { justify-content: flex-start; column-gap: 12px; }
+.cmp-app:is([data-size='wide'], [data-size='full']):not(.cmp-app--phone) .cmp-tabs { justify-content: flex-start; column-gap: 10px; }
 .cmp-app:is([data-size='wide'], [data-size='full']):not(.cmp-app--phone) .cmp-tabs > .cmp-more { margin-right: auto; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) :is(.cmp-ask__mic, .cmp-ask__send, .cmp-ask__pic) { width: 40px; height: 40px; }
-.cmp-app[data-size='wide']:not(.cmp-app--phone) .cmp-ask__pic { margin-right: 2px; }
-.cmp-app[data-night] .cmp-rail__buddy { width: 112px; margin-left: 16px; }
+.cmp-app[data-night] .cmp-rail__buddy { width: 104px; margin-left: 8px; }
 
 /* Phone tab bar keeps all its items (5 by default): a long name (a pin like "Needs you", or More showing
    "Connections") shortens with an ellipsis instead of pushing the pin into More. Fixed tabs keep full words. */

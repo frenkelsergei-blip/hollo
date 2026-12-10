@@ -6,7 +6,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { AppearanceSettings as Appearance, HolloAppState } from '../../types/hollo';
-import { matchingPreset } from '../avatar/companion/looks';
+import { ExperienceScenes } from './ExperienceScenes';
+import { holidayBackgroundsOn, nightStyleOf } from '../avatar/companion/holidayScenes';
 import { Switch } from '../ui';
 import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
 import { COMPANION_PALETTES, paletteOf, paletteSwatch } from '../companion/palettes';
@@ -135,7 +136,7 @@ const RangeRow: React.FC<{
 // Main component
 // ---------------------------------------------------------------------------------------
 
-export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacter?: () => void }> = ({ state, onOpenCharacter }) => {
+export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const [draft, setDraft] = useState<Appearance>(() => normalizeAppearance(state.appearance));
   const lastLocalEdit = useRef(0);
   const pending = useRef<Partial<Appearance>>({});
@@ -183,23 +184,27 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacte
     [flush]
   );
 
-  const isDefault = JSON.stringify(draft) === JSON.stringify(DEFAULT_APPEARANCE);
+  const isDefault = Object.entries(DEFAULT_APPEARANCE).every(([key, value]) => draft[key as keyof Appearance] === value)
+    && holidayBackgroundsOn(draft) && nightStyleOf(draft) === 'moonlit' && draft.canvas === 'ember' && draft.weather === 'moments';
   const L = APPEARANCE_LIMITS;
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const mode = draft.mode || 'dark';
-  const companionName = draft.companion ? matchingPreset(draft.companion) || 'Your own' : 'Hollo';
   return (
     <div className="st-stack">
+      <ExperienceScenes state={state} draft={draft} onChange={(patch) => update(patch, true)} />
       {/* ---------- Light or dark, and the background ---------- */}
       <section className="st-panel">
         <div className="st-head">
-          <h2>Appearance</h2>
+          <h2>Display</h2>
           <div className="st-head__end">
             <button
               type="button"
               className="st-btn st-btn--quiet"
               disabled={isDefault}
-              onClick={() => update({ ...DEFAULT_APPEARANCE }, true)}
+              onClick={() => {
+                update({ ...DEFAULT_APPEARANCE, canvas: 'ember', weather: 'moments',
+                  companionHolidayBackgrounds: true, companionNightStyle: 'moonlit' }, true);
+              }}
             >
               <RotateCcw strokeWidth={1.6} />
               Reset to defaults
@@ -231,7 +236,7 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacte
           <div className="st-head">
             <h3>Background</h3>
           </div>
-          <p className="st-desc">The colour behind the conversation. At night each one turns deep and dark in its own colour, and the companion carries a lantern.</p>
+          <p className="st-desc">The base colour behind the conversation. Classic night uses a dark version of this palette.</p>
           <div className="cmp-swatches" role="radiogroup" aria-label="Background">
             {COMPANION_PALETTES.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={(draft.canvas || 'ember') === p.id}
@@ -251,7 +256,7 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacte
         </div>
         <p className="st-desc">
           The weather where you are, around the character: rain with puddles, snow on the input, a warm sun, leaves in autumn.
-          Rain, storms, snow and fog bring a background of their own; otherwise yours stays.
+          Rain, storms, snow and fog take over ordinary backgrounds. Holiday scenes keep their artwork and show the weather in front.
         </p>
         <div className="st-list">
           <Row title="Show the weather" hint={WEATHER_MODES.find((m) => m.id === (draft.weather || 'moments'))?.hint} wide>
@@ -274,20 +279,6 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState; onOpenCharacte
           </Row>
         </div>
       </section>
-
-      {/* ---------- Your companion: its own section now (Settings → Character) ---------- */}
-      {onOpenCharacter && (
-        <section className="st-panel">
-          <div className="st-head">
-            <h2>Your companion</h2>
-            {companionName && <span className="st-chip st-chip--rose">{companionName}</span>}
-          </div>
-          <p className="st-desc">Characters, clothes and your own creations have their own page.</p>
-          <button type="button" className="st-btn" onClick={onOpenCharacter}>
-            Open Character
-          </button>
-        </section>
-      )}
 
       {/* ---------- Text & layout ---------- */}
       <section className="st-panel">
