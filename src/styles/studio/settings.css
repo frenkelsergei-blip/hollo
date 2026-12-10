@@ -1651,9 +1651,10 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 }
 html:root .orion-page.st-view { overflow-x: clip; } /* no scroll box of its own, so Settings → Character's stage can stay in view */
 @media (max-width: 520px) {
-  .st-dress__tabs { padding: 3px; gap: 3px; }
+  .st-dress__tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; gap: 3px; }
+  .st-dress__tabs::-webkit-scrollbar { display: none; }
   .cmp-app .st-dress .st-dress__tabs > button,
-  .st-dress__tabs > button { padding: 5px 8px; font-size: 0.77rem; min-height: 33px; }
+  .st-dress__tabs > button { flex: 0 0 auto; padding: 5px 10px; font-size: 0.77rem; min-height: 33px; }
   .st-charstage__focus { display: none; }
 }
 /* the markings' Shade slider: one fixed width, labels at its two ends */

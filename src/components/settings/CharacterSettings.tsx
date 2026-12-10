@@ -527,16 +527,32 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
   const outfitMode = holidayOutfitModeOf(state.appearance);
   const { folder } = useCharacterLibrary();
   const lastEdit = useRef(0);
+  const saveTimer = useRef<number | null>(null);
+  const pendingLook = useRef<CompanionLook | null>(null);
   const savedKey = JSON.stringify(state.appearance?.companion ?? null);
   useEffect(() => {
-    if (Date.now() - lastEdit.current > 700) setLook(normalizeAppearance(state.appearance).companion || normalizeCompanion(null));
+    if (Date.now() - lastEdit.current > 900) setLook(normalizeAppearance(state.appearance).companion || normalizeCompanion(null));
   }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flushLook = useCallback(() => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const next = pendingLook.current;
+    pendingLook.current = null;
+    if (next) void window.hollo?.updateAppearance?.({ companion: next });
+  }, []);
+
+  useEffect(() => flushLook, [flushLook]);
 
   const apply = useCallback((next: CompanionLook) => {
     lastEdit.current = Date.now();
     setLook(next);
-    void window.hollo?.updateAppearance?.({ companion: next });
-  }, []);
+    pendingLook.current = next;
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(flushLook, 120);
+  }, [flushLook]);
 
   return (
     <div className="st-character">

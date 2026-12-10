@@ -586,7 +586,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   scene.environmentIntensity = 0.34;
 
   const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
-  const key = new THREE.DirectionalLight('#fff1de', 2.9);
+  const key = new THREE.DirectionalLight('#fff1de', 3.2);
   key.position.set(-2.2, 5.2, 2.6); // high and frontal: the shadow pools under the feet, as in the concept
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -600,7 +600,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   rim2.position.set(3.2, 2.2, -2.6);
   rim.position.set(-3, 2.6, -3.2);
   // warm bounce from the orange floor below, so the lower body is a deeper, richer tone (concept)
-  const fill = new THREE.HemisphereLight('#fff4ea', '#e7835a', 0.8);
+  const fill = new THREE.HemisphereLight('#fff4ea', '#e7835a', 0.6);
   scene.add(key, rim, rim2, fill);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0 }));
@@ -707,8 +707,9 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   scene.add(backLight);
   let night = false;
   let dayBounce = '#e7835a'; // the warm floor bounce by day (the website tints it to its palette)
-  const applyNight = (next: boolean) => {
-    if (next === night) return;
+  const envIntensity = (isFlat: boolean, isNightMode: boolean) => (isFlat ? 0 : isNightMode ? 0.16 : 0.34);
+  const applyNight = (next: boolean, force = false) => {
+    if (next === night && !force) return;
     night = next;
     lantern.group.visible = pool.visible = lanternShadow.visible = floorGlow.visible = night;
     // night is lit warmly (the lantern, a low amber key and a soft fill): the companion glows, it is never a dark silhouette
@@ -728,7 +729,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     (blob.material as THREE.MeshBasicMaterial).color.set(night ? '#2a120a' : '#ffffff');
     blob.position.x = night ? -0.14 : 0;
     blobBase = night ? 1.4 : 1; // at night the figure stands in a bigger, deeper pool of shadow
-    scene.environmentIntensity = document.documentElement.dataset.companionStyle === 'flat' ? 0 : night ? 0.16 : 0.34;
+    scene.environmentIntensity = envIntensity(document.documentElement.dataset.companionStyle === 'flat', night);
     // the floor takes no cast shadow: only the round contact shadow under the feet, as in the concept
     ground.material.opacity = hanukkiah?.group.visible ? 0.14 : 0;
     renderer.toneMappingExposure = night ? 1.06 : 1.02;
@@ -774,7 +775,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   styleLantern(look);
   scene.add(buddy.root);
   attachLantern();
-  applyNight(isNight());
+  applyNight(isNight(), true);
   applyWeather();
 
   // Character style follows <html data-companion-style> (set by applyAppearanceToDocument)
@@ -788,7 +789,8 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     const flat = style === 'flat';
     // flat 2D: no soft studio shading or cast shadows on the body, just the contact shadow
     renderer.shadowMap.enabled = !flat;
-    scene.environmentIntensity = flat ? 0 : night ? 0.22 : 0.55;
+    // Keep the exact same environment intensity as applyNight() so configure()/restyle() never washes out bump textures & shading
+    scene.environmentIntensity = envIntensity(flat, night);
   };
   restyle();
   const styleObserver = new MutationObserver(() => {
@@ -1307,7 +1309,20 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
         const n = node as THREE.Mesh;
         n.geometry?.dispose();
         const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
-        for (const m of mats) m.dispose();
+        for (const m of mats) {
+          const mat = m as THREE.MeshStandardMaterial;
+          for (const tex of [mat.map, mat.alphaMap, mat.emissiveMap]) {
+            if (tex?.userData?.owned) {
+              const img = tex.image as HTMLCanvasElement | undefined;
+              tex.dispose();
+              if (img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+                img.width = 0;
+                img.height = 0;
+              }
+            }
+          }
+          m.dispose();
+        }
       });
       lantern.bugGlow.dispose();
       lantern.glassTex.dispose();

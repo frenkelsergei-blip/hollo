@@ -59,6 +59,12 @@ function canvas(size) {
   c.width = c.height = size;
   return [c, c.getContext('2d')];
 }
+/** A one-off CanvasTexture owned by a rebuilt part; clearGroup() disposes it and shrinks its canvas to 0×0 to free iOS Safari backing memory. */
+function ownedCanvasTexture(cv) {
+  const t = new THREE.CanvasTexture(cv);
+  t.userData.owned = true;
+  return t;
+}
 function fuzzTexture() {
   const [c, x] = canvas(256);
   x.fillStyle = '#808080';
@@ -458,7 +464,7 @@ function lensGeometry(line, inset) {
 const MATERIALS = {
   // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
-  sewn: { roughness: .97, sheen: .31, sheenRoughness: .68, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .085, env: .58 },
+  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .085, env: .78 },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
   clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: 'clay', bumpScale: 0.58, env: 0.92 },
   // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
@@ -664,11 +670,50 @@ export class Companion {
     this.body.geometry = g;
   }
 
+  clearGroup(group) {
+    const shared = new Set([this.bodyMat, this.limbMat, this.earMat, this.accentMat, this.darkMat, this.irisMat, this.eyeMat, this.eyeGlintMat]);
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    const seenTex = new Set();
+    group.traverse((n) => {
+      if (!n.isMesh) return;
+      if (n.geometry && !seenGeo.has(n.geometry)) {
+        seenGeo.add(n.geometry);
+        n.geometry.dispose();
+      }
+      const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
+      for (const m of mats) {
+        if (!m || shared.has(m) || seenMat.has(m)) continue;
+        seenMat.add(m);
+        for (const tex of [m.map, m.alphaMap, m.emissiveMap]) {
+          if (tex && tex.userData && tex.userData.owned && !seenTex.has(tex)) {
+            seenTex.add(tex);
+            const img = tex.image;
+            tex.dispose();
+            if (img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+              img.width = 0;
+              img.height = 0;
+            }
+          }
+        }
+        m.dispose();
+      }
+    });
+    group.clear();
+  }
+
   configure(next) {
+    const prevOpts = this.shape ? { ...this.opts } : null;
+    const prevMarkDark = this.markDark;
     const shapeChanged = !this.shape || (next.shape && next.shape !== this.opts.shape);
     // a whole look replaces the last one: a choice it leaves out (a shirt colour set back to the item's
     // own, as JSON drops it) must not stay from before (the chat's figure kept a black shirt)
     Object.assign(this.opts, next && next.color ? { ...DEFAULTS, ...next } : next);
+    const onlyMarkShadeChanged = Boolean(
+      prevOpts &&
+      !shapeChanged &&
+      Object.keys(DEFAULTS).every((k) => k === 'markShade' || (prevOpts[k] ?? '') === (this.opts[k] ?? ''))
+    );
     this.shape = SHAPES[this.opts.shape] || SHAPES.egg;
     if (shapeChanged) this.buildBody();
     const { H } = this.shape;
@@ -727,7 +772,7 @@ export class Companion {
     const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
     const isVinyl = this.opts.material === 'vinyl';
     const isClay = this.opts.material === 'clay';
-    const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : -0.045;
+    const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : sewn ? -0.02 : -0.045;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const phi = Math.atan2(x, z);
@@ -812,6 +857,15 @@ export class Companion {
     }
     col.needsUpdate = true;
 
+    if (onlyMarkShadeChanged) {
+      this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
+      if (this.markDark !== prevMarkDark) {
+        this.buildLimbs();
+        this.shadeAll();
+      }
+      return;
+    }
+
     const mat = MATERIALS[this.opts.material] || MATERIALS.plush;
     const bump = mat.bump ? this.tex[mat.bump] : null;
     const cloth = sewn ? wovenCloth() : null;
@@ -827,7 +881,7 @@ export class Companion {
       m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), sewn ? .32 : isVinyl ? .65 : .50);
       m.needsUpdate = true;
     }
-    withRim(this.bodyMat, sewn ? .41 : 1);
+    withRim(this.bodyMat, sewn ? .62 : 1);
     this.limbMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
     this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
@@ -903,12 +957,12 @@ export class Companion {
   }
 
   buildLimbs() {
-    this.limbs.clear();
-    this.feetGroup.clear();
+    this.clearGroup(this.limbs);
+    this.clearGroup(this.feetGroup);
     const { H, R } = this.shape;
-    const cut = resolveWear(this.opts.shirt)?.cut;
+    const item = resolveWear(this.opts.shirt);
+    const cut = item?.cut;
     const outerwear = cut === 'varsity' || cut === 'rain';
-    const winter = resolveWear(this.opts.shirt)?.id === 'winter-knit';
     const sy = (this.shape.arm || 0.45) * H;
     // mitten arm: narrow at the shoulder, round at the hand, a little flat
     const armGeo = new THREE.CapsuleGeometry(0.08, 0.2, 12, 24);
@@ -936,7 +990,7 @@ export class Companion {
       const shoulderR = Math.max(this.radiusAt(sy), this.radiusAt(Math.max(0.1 * H, sy - 0.18)) * 0.94);
       // a scarf adds a layer at the shoulders: the arms sit just outside it
       const over = this.opts.neck === 'scarf' ? .045 : 0;
-      const sleeveClearance = cut === 'varsity' ? .140 : outerwear ? .174 : winter ? .067 : cut === 'camp' ? .058 : 0;
+      const sleeveClearance = cut === 'varsity' ? .140 : outerwear ? .174 : cut === 'knit' ? .067 : cut === 'camp' ? .058 : 0;
       pv.position.set(side * (shoulderR - .05 + over + sleeveClearance), sy + (outerwear ? .036 : 0), this.shape.armZ || .06);
       const m = new THREE.Mesh(armGeo, armMat);
       m.position.set(side * 0.065, -0.14, 0.03);
@@ -970,8 +1024,8 @@ export class Companion {
     footMat.vertexColors = true;
     footMat.color = socks ? this.markCol.clone() : this.base.clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
-    // Keep the body's lowest point above the stage, supported by the heel rather than the toe.
-    this.pivot.position.y = footwear && footwear !== 'none' ? .081 : .048;
+    // Keep the companion nestled snugly into every shoe (no floating gap between body and cuffs).
+    this.pivot.position.y = { shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? .048;
     for (const side of [-1, 1]) {
       if (['shearling', 'varsity', 'rain', 'sandals'].includes(footwear)) {
         this.feetGroup.add(this.buildShoe(footwear, R, side));
@@ -990,115 +1044,285 @@ export class Companion {
 
   buildShoe(style, bodyRadius, side) {
     const shoe = new THREE.Group();
-    shoe.position.set(side * 0.39 * bodyRadius, 0, 0.425 * bodyRadius);
-    shoe.rotation.y = side * 0.11;
-    const sphere = new THREE.SphereGeometry(1, 36, 24);
-    const blob = (material, scale, at) => {
-      const m = new THREE.Mesh(sphere, material);
-      m.scale.set(...scale);
-      m.position.set(...at);
-      shoe.add(m);
-      return m;
+    const zOff = style === 'varsity' ? .355 : style === 'rain' ? .415 : .395;
+    shoe.position.set(side * .38 * bodyRadius, 0, zOff * bodyRadius);
+    shoe.rotation.y = side * .13;
+    const add = (geometry, material) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      shoe.add(mesh);
+      return mesh;
     };
-    const customHex = this.opts.footwearColor && /^#[0-9a-f]{6}$/i.test(this.opts.footwearColor) ? this.opts.footwearColor : '';
-    const darkenHex = (hex, factor) => `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
+    const sphere = new THREE.SphereGeometry(1, 36, 24);
+    const form = (material, scale, at) => {
+      const mesh = add(sphere, material);
+      mesh.scale.set(...scale);
+      mesh.position.set(...at);
+      return mesh;
+    };
+    const tube = (material, points, thickness, closed = false) => add(new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3(points, closed), Math.max(20, points.length * 3), thickness, 8, closed,
+    ), material);
+    const outline = (material, points, thickness) => tube(material, points.map((p) => new THREE.Vector3(...p)), thickness);
+    const stitch = (material, points, thickness, step = .023) => {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const length = curve.getLength();
+      const dashes = [];
+      for (let d = step * .35; d + step * .53 < length; d += step) {
+        const a = curve.getPointAt(d / length), b = curve.getPointAt((d + step * .53) / length);
+        dashes.push(new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 1, thickness, 5));
+      }
+      if (!dashes.length) return;
+      const geometry = mergeGeometries(dashes);
+      for (const dash of dashes) dash.dispose();
+      add(geometry, material);
+    };
+
+    const custom = /^#[0-9a-f]{6}$/i.test(this.opts.footwearColor || '') ? this.opts.footwearColor : null;
+    const upper = new THREE.Color(custom || {
+      shearling: '#874e2e', varsity: '#30466a', rain: '#7551a5', sandals: '#d37656',
+    }[style]);
     const outsole = {
-      shearling: customHex ? darkenHex(customHex, 0.48) : '#42291d',
-      varsity: '#b58c68',
-      rain: customHex ? darkenHex(customHex, 0.5) : '#392751',
+      shearling: custom ? upper.clone().multiplyScalar(.48) : '#42291d',
+      varsity: '#9f7756',
+      rain: custom ? upper.clone().multiplyScalar(.48) : '#392751',
       sandals: '#ad644e',
     }[style];
-    const bottom = new THREE.MeshStandardMaterial({ color: outsole, roughness: .84, bumpMap: this.tex.fuzz, bumpScale: .32 });
-    blob(bottom, [0.176, 0.042, 0.238], [0, 0.043, 0.042]);
-    const welt = new THREE.Mesh(new THREE.TorusGeometry(0.157, 0.010, 8, 44),
-      new THREE.MeshStandardMaterial({ color: style === 'varsity' || style === 'sandals' ? '#eee0c4' : outsole, roughness: 0.75 }));
-    welt.rotation.x = Math.PI / 2;
-    welt.scale.y = 1.39;
-    welt.position.set(0, 0.070, 0.046);
-    shoe.add(welt);
+    const bottom = new THREE.MeshStandardMaterial({ color: outsole, roughness: .89, bumpMap: this.tex.fuzz, bumpScale: .13 });
+    const paleSole = style === 'varsity' || style === 'sandals';
+    const edgeColor = paleSole ? '#f2ebd9' : new THREE.Color(outsole).lerp(upper, .22);
+    const foxing = new THREE.MeshPhysicalMaterial({ color: edgeColor, roughness: .72, clearcoat: .10 });
+
+    // A sleek shoe last: slightly tapered classic sneaker/boot footprint rather than a wide blob.
+    const solePoint = (a, scale, y) => {
+      const [x, z] = [Math.sin(a), Math.cos(a)];
+      const width = style === 'varsity' ? (.138 + .020 * z) : style === 'rain' ? (.146 + .018 * z) : (.157 + .024 * z);
+      const length = style === 'varsity' ? .232 : style === 'rain' ? .214 : .221;
+      return new THREE.Vector3(Math.sign(x) * Math.abs(x) ** .84 * width * scale,
+        y, .034 + Math.sign(z) * Math.abs(z) ** .86 * length * scale);
+    };
+    const sole = (material, scale, y, depth, bevel = .006) => {
+      const points = Array.from({ length: 64 }, (_, i) => solePoint(i * Math.PI / 32, scale, y));
+      const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(p.x, -p.z)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 });
+      return add(geo.rotateX(-Math.PI / 2).translate(0, y, 0), material);
+    };
+    const soleRimPoint = (i, scale, y) => solePoint(i * Math.PI / 24, scale, y);
+
+    if (style === 'varsity') {
+      // Low-profile flat sneaker cupsole (no clunky platform!) with crisp pinstripe foxing.
+      sole(bottom, 1.0, .008, .014, .004);
+      sole(foxing, 1.004, .024, .026, .004);
+      const stripeCol = upper.clone().multiplyScalar(.72);
+      const foxStripe = new THREE.MeshStandardMaterial({ color: stripeCol, roughness: .7 });
+      tube(foxStripe, Array.from({ length: 48 }, (_, i) => soleRimPoint(i, 1.012, .042)), .0032, true);
+    } else if (style === 'rain') {
+      // Original cute chubby rounded rain boot sole & welt matching Hollo's soft proportions
+      form(bottom, [.176, .042, .238], [0, .043, .042]);
+      const welt = add(new THREE.TorusGeometry(.157, .010, 8, 44),
+        new THREE.MeshStandardMaterial({ color: outsole, roughness: .75 }));
+      welt.rotation.x = Math.PI / 2;
+      welt.scale.y = 1.39;
+      welt.position.set(0, .070, .046);
+    } else {
+      sole(bottom, 1, .010, .027);
+      sole(foxing, .994, .043, .024);
+      tube(bottom, Array.from({ length: 48 }, (_, i) => soleRimPoint(i, 1.009, paleSole ? .053 : .045)), .004, true);
+      const lugGeo = new THREE.BoxGeometry(.020, .024, .041);
+      for (const sign of [-1, 1]) {
+        for (let i = 0; i < 7; i++) {
+          const a = sign * (.59 + i * .32);
+          const p = solePoint(a, .984, .021);
+          const lug = add(lugGeo, bottom);
+          lug.position.copy(p);
+          lug.rotation.y = a - sign * Math.PI / 2 + sign * (i % 2 ? .15 : -.13);
+        }
+      }
+    }
 
     if (style === 'shearling') {
-      const suede = this.clothMaterial(null, customHex || '#874e2e', { roughness: 0.94, bumpScale: 0.52 });
-      const wool = this.clothMaterial(null, '#f2d2a1', { bumpMap: textileMap('fleece'), bumpScale: 0.8, roughness: 0.95 });
-      blob(suede, [0.161, 0.112, 0.214], [0, 0.138, 0.034]);
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.121, 0.045, 14, 48), wool);
-      cuff.rotation.x = Math.PI / 2;
-      cuff.scale.y = 0.84;
-      cuff.position.set(0, 0.208, -0.015);
-      shoe.add(cuff);
+      const suede = withRim(this.clothMaterial(null, upper, { roughness: .96, sheen: .30, bumpScale: .44 }), .28);
+      const lining = this.clothMaterial(null, '#ad7d52', { bumpMap: textileMap('fleece'), bumpScale: .36, roughness: .98 });
+      const wool = withRim(this.clothMaterial(null, '#f9eed9', {
+        bumpMap: textileMap('fleece'), bumpScale: .62, roughness: .95, sheen: .62, sheenRoughness: .55,
+      }), .42);
+      const thread = new THREE.MeshStandardMaterial({ color: '#e6c8a4', roughness: .92 });
+      form(suede, [.154, .096, .202], [0, .122, .042]);
+      form(suede, [.132, .106, .130], [0, .156, -.042]);
+      form(lining, [.106, .028, .094], [0, .232, -.036]);
+      // Lush, genuinely fluffy cloud-like sherpa wool collar wrapping visibly around the front & sides of the ankle
+      add(sweep((u, v, out) => {
+        const a = u * Math.PI * 2, t = v * Math.PI * 2;
+        const pile = 1 + .16 * Math.sin(14 * a + 2 * t) + .09 * Math.sin(23 * a - 3 * t);
+        const r = .124 + .046 * Math.cos(t) * pile;
+        out.set(r * Math.sin(a), .204 + .050 * Math.sin(t) * pile, -.018 + .92 * r * Math.cos(a));
+      }, 100, 24, true), wool);
+      // Individual overlapping plush fleece puffs so the fluffy silhouette reads immediately from every angle
+      const puffCount = 16;
+      for (let i = 0; i < puffCount; i++) {
+        const ang = (i / puffCount) * Math.PI * 2;
+        const jitter = (i % 2 === 0 ? 1 : -1) * .009;
+        const rx = .136 + (i % 3 === 0 ? .012 : 0);
+        const rz = .128 + (i % 3 === 1 ? .010 : 0);
+        const rPuff = .044 + (i % 3) * .006;
+        form(wool, [rPuff * 1.06, rPuff * .98, rPuff * 1.04], [
+          Math.sin(ang) * rx,
+          .206 + jitter,
+          -.014 + Math.cos(ang) * rz,
+        ]);
+      }
+      for (const sign of [-1, 1]) {
+        const seams = [[.128, .098, .156], [.150, .112, .086], [.150, .136, .026], [.134, .168, -.018]].map(([x,y,z]) => new THREE.Vector3(sign * x, y, z));
+        stitch(thread, seams, .0042);
+      }
+      stitch(thread, Array.from({ length: 27 }, (_, i) => soleRimPoint(i - 13, .958, .071)), .0035);
     } else if (style === 'varsity') {
-      const mainHex = customHex || '#30466a';
-      const canvas = this.clothMaterial(null, mainHex, { roughness: 0.79, bumpScale: 0.45 });
-      const heelCanvas = this.clothMaterial(null, customHex ? darkenHex(customHex, 0.74) : '#25344e', { bumpMap: textileMap('twill'), bumpScale: .27 });
-      const rubber = new THREE.MeshPhysicalMaterial({ color: '#eadfc4', roughness: 0.72, clearcoat: 0.10 });
-      const lace = this.clothMaterial(null, '#f7e9cc');
-      blob(rubber, [0.17, 0.039, 0.228], [0, 0.070, 0.046]);
-      blob(canvas, [0.152, 0.103, 0.205], [0, 0.135, 0.030]);
-      blob(heelCanvas, [0.140, 0.125, 0.102], [0, 0.183, -.074]);
-      blob(canvas, [0.082, 0.061, 0.116], [0, 0.204, .082]);
-      blob(rubber, [0.145, 0.060, 0.088], [0, 0.115, 0.180]);
-      const eyelet = new THREE.MeshStandardMaterial({ color: '#a3937f', roughness: .46, metalness: .35 });
-      const tongueHeight = (x, z) => .204 + .061 * Math.sqrt(Math.max(0, 1 - (x / .082) ** 2 - ((z - .082) / .116) ** 2));
-      const lacePoint = (side, row) => {
-        const x = side * (.061 - row * .002), z = .043 + row * .037;
-        return new THREE.Vector3(x, tongueHeight(x, z) + .008, z);
+      // Classic low-top canvas sneaker: smooth sculpted last fitted to the flat sole, clean rubber toe cap, neat laces, ankle tucked into body.
+      const cloth = withRim(this.clothMaterial(null, upper, {
+        bumpMap: textileMap('twill'), bumpScale: .28, roughness: .88, sheen: .24,
+      }), .32);
+      const heelTab = this.clothMaterial(null, upper.clone().multiplyScalar(.72), {
+        bumpMap: textileMap('linen'), bumpScale: .24, roughness: .88, sheen: .20,
+      });
+      const rubber = new THREE.MeshPhysicalMaterial({ color: '#f3ecdc', roughness: .58, clearcoat: .18 });
+      const lace = this.clothMaterial(null, '#fcf7ec', { bumpMap: textileMap('knit'), bumpScale: .12, roughness: .92 });
+      const eyelet = new THREE.MeshStandardMaterial({ color: '#c8bfb2', roughness: .35, metalness: .55 });
+
+      // Smooth swept sneaker upper: base matches the sole edge, slopes down smoothly toward the toe, rises cleanly at the ankle behind.
+      const upperPoint = (u, v, out) => {
+        const a = u * Math.PI * 2;
+        const baseP = solePoint(a, .975, 0);
+        const front = Math.cos(a); // +1 at toe, -1 at heel
+        // Taper inward toward the ankle opening as v goes 0 -> 1
+        const shrinkX = THREE.MathUtils.lerp(1.0, .74, Math.pow(v, 1.35));
+        const shrinkZ = THREE.MathUtils.lerp(1.0, .62, Math.pow(v, 1.25));
+        const shiftZ = THREE.MathUtils.lerp(0, -.068, Math.pow(v, 1.15)); // ankle opening sits back under the body
+        // Height profile: low sleek vamp at the toe, higher supportive ankle collar at the heel
+        const maxH = THREE.MathUtils.lerp(.148, .062, THREE.MathUtils.smoothstep(front, -.4, .95));
+        const hCurve = Math.sin(v * Math.PI * .52);
+        out.set(
+          baseP.x * shrinkX,
+          .049 + maxH * hCurve,
+          .034 + (baseP.z - .034) * shrinkZ + shiftZ,
+        );
       };
+      add(sweep(upperPoint, 64, 24, true), cloth);
+
+      // Smooth dome closing the toe box cleanly
+      const toeCap = (u, v, out) => {
+        const a = (u - .5) * Math.PI * 1.05; // front arc only
+        const baseP = solePoint(a, .992, 0);
+        const dome = Math.sin(v * Math.PI * .5);
+        const inset = THREE.MathUtils.lerp(1.0, .42, Math.pow(v, 1.5));
+        const zFront = .135 + (baseP.z - .135) * inset;
+        out.set(
+          baseP.x * THREE.MathUtils.lerp(1.0, .72, Math.pow(v, 1.4)),
+          .049 + .054 * dome * (.68 + .32 * Math.cos(a)),
+          Math.max(.145, zFront),
+        );
+      };
+      add(sweep(toeCap, 36, 14), rubber);
+      // Clean rubber bumper cap over front of toe
+      const bumper = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * .55), rubber);
+      bumper.scale.set(.122, .052, .086);
+      bumper.position.set(0, .050, .178);
+      shoe.add(bumper);
+
+      // Padded ankle collar rim tucked cleanly under the body
+      const collarPts = Array.from({ length: 40 }, (_, i) => {
+        const p = new THREE.Vector3();
+        upperPoint(i / 40, .96, p);
+        return p;
+      });
+      tube(heelTab, collarPts, .012, true);
+      // Soft dark inner sock opening (recessed inside the collar)
+      form(new THREE.MeshStandardMaterial({ color: '#3b3340', roughness: .95 }), [.092, .022, .092], [0, .175, -.048]);
+
+      // Clean sneaker tongue sloping neatly from vamp up toward the ankle
+      const tongueGeo = sweep((u, v, out) => {
+        const x = (u - .5) * .115 * (1 - .14 * v);
+        const z = THREE.MathUtils.lerp(.148, .015, v);
+        const y = THREE.MathUtils.lerp(.102, .206, Math.pow(v, .92)) + .012 * Math.cos((u - .5) * Math.PI);
+        out.set(x, y, z);
+      }, 18, 14);
+      add(tongueGeo, cloth);
+
+      // Crisp metallic eyelets & flat criss-cross white laces right across the tongue
+      const laceY = (z) => {
+        const v = THREE.MathUtils.clamp((.148 - z) / (.148 - .015), 0, 1);
+        return THREE.MathUtils.lerp(.104, .200, Math.pow(v, .92)) + .011;
+      };
+      const lacePoint = (s, row) => {
+        const z = .136 - row * .028;
+        const x = s * (.052 + row * .003);
+        return new THREE.Vector3(x, laceY(z), z);
+      };
+      const eyeGeo = new THREE.TorusGeometry(.0095, .0026, 8, 16);
       for (let row = 0; row < 4; row++) {
         for (const s of [-1, 1]) {
-          const eye = new THREE.Mesh(new THREE.TorusGeometry(.011, .003, 6, 18), eyelet);
-          eye.rotation.x = -Math.PI * .36;
-          eye.position.copy(lacePoint(s, row)).y -= .004;
-          shoe.add(eye);
+          const lp = lacePoint(s, row);
+          const eye = add(eyeGeo, eyelet);
+          eye.rotation.x = -Math.PI * .32;
+          eye.position.set(lp.x, lp.y - .002, lp.z);
           if (row === 3) continue;
-          const from = lacePoint(s, row), to = lacePoint(-s, row + 1);
-          const over = from.clone().lerp(to, .5);
-          over.y = tongueHeight(over.x, over.z) + (s > 0 ? .022 : .010);
-          const crossing = new THREE.CatmullRomCurve3([from, over, to]);
-          shoe.add(new THREE.Mesh(new THREE.TubeGeometry(crossing, 14, .009, 7), lace));
+          const to = lacePoint(-s, row + 1);
+          const mid = lp.clone().lerp(to, .5);
+          mid.y = laceY(mid.z) + (s > 0 ? .008 : .004);
+          tube(lace, [lp, mid, to], .0062);
         }
       }
-      const tread = new THREE.BoxGeometry(.052, .031, .047, 1, 1, 1);
-      for (const s of [-1, 1]) {
-        for (const z of [-.112, -.053, .006, .065, .124, .183]) {
-          const lug = new THREE.Mesh(tread, bottom);
-          lug.position.set(s * (.135 - .045 * ((z - .035) / .15) ** 2), .028, z);
-          lug.rotation.y = s * .19;
-          shoe.add(lug);
-        }
-      }
+      // Subtle contrast heel patch on back of sneaker
+      form(heelTab, [.086, .042, .035], [0, .112, -.162]);
     } else if (style === 'rain') {
-      const rubber = new THREE.MeshPhysicalMaterial({ color: customHex || '#7551a5', roughness: 0.30, clearcoat: 0.72, clearcoatRoughness: 0.20 });
-      blob(rubber, [0.157, 0.094, 0.217], [0, 0.128, 0.048]);
-      blob(rubber, [0.135, 0.145, 0.122], [0, 0.177, -0.067]);
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.015, 12, 32), rubber);
+      // Restored original chubby rounded rain boots with full footwearColor support
+      const rubber = new THREE.MeshPhysicalMaterial({ color: upper, roughness: .30, clearcoat: .72, clearcoatRoughness: .20 });
+      form(rubber, [.157, .094, .217], [0, .128, .048]);
+      form(rubber, [.135, .145, .122], [0, .177, -.067]);
+      const trim = add(new THREE.TorusGeometry(.105, .015, 12, 32), rubber);
       trim.rotation.x = Math.PI / 2;
-      trim.position.set(0, 0.27, -0.065);
-      shoe.add(trim);
+      trim.position.set(0, .27, -.065);
     } else {
-      const straps = this.clothMaterial(null, customHex || '#d37656', { roughness: 0.73, bumpScale: 0.37 });
-      const bed = this.clothMaterial(null, '#d7a97e', { roughness: 0.91 });
-      const buckle = new THREE.MeshStandardMaterial({ color: '#edc68b', metalness: 0.53, roughness: 0.39 });
-      blob(bed, [0.165, 0.027, 0.226], [0, 0.081, 0.041]);
+      const straps = withRim(this.clothMaterial(null, upper, { roughness: .81, bumpScale: .21, sheen: .27 }), .27);
+      const edge = this.clothMaterial(null, upper.clone().multiplyScalar(.68), { roughness: .94, bumpScale: .13 });
+      const cork = this.clothMaterial(null, '#bb8a63', { bumpMap: textileMap('fleece'), bumpScale: .25, roughness: .97, sheen: .17 });
+      const bed = this.clothMaterial(null, '#dbb18b', { roughness: .92, bumpScale: .19 });
+      const thread = new THREE.MeshStandardMaterial({ color: '#ebc6a7', roughness: .94 });
+      const brass = new THREE.MeshStandardMaterial({ color: '#e0b774', metalness: .43, roughness: .34 });
+      sole(cork, .95, .068, .013);
+      form(bed, [.158, .024, .211], [0, .092, .039]);
       const foot = this.limbMat.clone();
       foot.color.copy(this.base);
-      blob(foot, [0.143, 0.073, 0.196], [0, 0.125, 0.037]);
-      for (const z of [0.022, 0.133]) {
-        const band = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.027, 12, 32, Math.PI), straps);
-        band.scale.y = 0.53;
-        band.scale.z = 1.24;
-        band.position.set(0, 0.127, z);
-        shoe.add(band);
-        const catchMesh = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.006, 8, 4), buckle);
-        catchMesh.rotation.set(-0.88, 0, Math.PI / 4);
-        catchMesh.position.set(side * 0.061, 0.191, z + 0.011);
-        shoe.add(catchMesh);
+      form(foot, [.140, .077, .190], [0, .142, .037]);
+      for (const z of [.020, .136]) {
+        const arch = z > .1 ? .092 : .120;
+        const surface = (u, v, out) => {
+          const a = Math.PI * u;
+          out.set(.151 * Math.cos(a), .098 + (arch + .006 * Math.sin(Math.PI * v)) * Math.sin(a),
+            z + (v - .5) * .077);
+        };
+        add(sweep(surface, 40, 10), straps);
+        for (const v of [0, 1]) {
+          const rolled = Array.from({ length: 23 }, (_, i) => {
+            const p = new THREE.Vector3();
+            surface(i / 22, v, p);
+            return p;
+          });
+          tube(edge, rolled, .005);
+          stitch(thread, rolled.map((p) => p.clone().add(new THREE.Vector3(0, .005, v ? -.007 : .007))), .0028, .019);
+        }
+        const center = new THREE.Vector3(side * .097, .103 + arch * .78, z);
+        const across = new THREE.Vector3(side * .75, -.64, 0);
+        const pinPoint = (x, y) => center.clone().addScaledVector(across, x).add(new THREE.Vector3(0, .008, y));
+        const frame = [[-.020,-.020],[.018,-.020],[.023,-.015],[.023,.015],[.018,.020],
+          [-.020,.020],[-.024,.015],[-.024,-.015]].map(([x,y])=>pinPoint(x,y));
+        tube(brass, frame, .0057, true);
+        tube(brass, [pinPoint(-.020, 0), pinPoint(.020, 0)], .0037);
       }
     }
     return shoe;
   }
 
   buildEars() {
-    this.earGroup.clear();
+    this.clearGroup(this.earGroup);
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
     const innerMat = new THREE.MeshPhysicalMaterial({ color: this.base.clone().lerp(new THREE.Color('#ff9f8c'), 0.3), roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
@@ -1223,7 +1447,7 @@ export class Companion {
       else x.moveTo(px, py);
     }
     x.fill();
-    const tex = new THREE.CanvasTexture(cv);
+    const tex = ownedCanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const yc = 0.3 * H, half = 0.25;
     const geo = sweep((u, v, out) => {
@@ -1325,7 +1549,7 @@ export class Companion {
     const { H } = this.shape;
     const jersey = item.style === 'jersey';
     const knit = item.cut === 'knit';
-    const winter = item.id === 'winter-knit';
+    const elf = item.id === 'elf-knit';
     const camp = item.cut === 'camp';
     const varsity = item.cut === 'varsity';
     const rain = item.cut === 'rain';
@@ -1333,8 +1557,8 @@ export class Companion {
     const trim = item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
     const outerwear = varsity || rain;
     const tailored = camp || outerwear;
-    const yTop = this.faceY - (tailored ? .12 : winter ? .265 : item.id === 'elf-knit' ? .36 : knit ? .32 : .34);
-    const yBot = outerwear ? H * (rain ? .132 : .151) : Math.max((winter ? .145 : .12) * H, knit ? .14 : .17);
+    const yTop = this.faceY - (tailored ? .12 : knit ? .265 : .34);
+    const yBot = outerwear ? H * (rain ? .132 : .151) : Math.max((knit && !elf ? .145 : .12) * H, knit ? .14 : .17);
     const span = yTop - yBot;
     if (span < 0.2) return;
     const off = (v) => (knit ? 0.032 : 0.016) + 0.014 * (1 - v) * (1 - v); // a little looser at the hem
@@ -1374,14 +1598,16 @@ export class Companion {
     const sweaterPoint = (u, v, out, extra = 0) => {
       const phi = (u - .25) * tau;
       const front = Math.max(0, Math.cos(phi));
-      const y = THREE.MathUtils.lerp(yBot, yTop - .189 * front ** 2.1, v);
+      const y = THREE.MathUtils.lerp(yBot, yTop - (elf ? .183 * front ** 2.7 : .189 * front ** 2.1), v);
       const fuller = .016 * Math.sin(Math.PI * v) + .013 * Math.cos(phi * 5 + v * 4) * Math.sin(Math.PI * v);
-      const r = this.radiusAt(y) + .053 + fuller + extra;
+      const ease = elf ? .047 - .019 * v : .053;
+      const ribs = elf ? .004 * Math.cos(phi * 32 + .28 * Math.sin(v * tau)) * Math.sin(Math.PI * v) : 0;
+      const r = this.radiusAt(y) + ease + fuller + ribs + extra;
       return out.set(Math.sin(phi) * r, y, Math.cos(phi) * r);
     };
     const geo = sweep((u, v, out) => {
       if (tailored) cutPoint(v, cutAngle(u, v), out);
-      else if (winter) sweaterPoint(u, v, out);
+      else if (knit) sweaterPoint(u, v, out);
       else {
         const phi = u * tau - Math.PI / 2;
         this.surface(yBot + (span - scoop(phi)) * v, phi, off(v), out);
@@ -1422,7 +1648,7 @@ export class Companion {
       const few = fitOnce(keep, cx, collar);
       return few.k > all.k * 1.3 ? { layers: keep, at: few.at } : { layers, at: all.at };
     };
-    const tex = new THREE.CanvasTexture(cv);
+    const tex = ownedCanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     if (tailored) {
@@ -1436,14 +1662,18 @@ export class Companion {
       x.fillRect(0, 0, W, Hc);
       if (knit) {
         x.save();
-        x.globalAlpha = winter ? 0.28 : 0.15;
+        x.globalAlpha = elf ? .51 : .28;
         x.globalCompositeOperation = 'soft-light';
         const pattern = textileMap('knit').image;
-        const columns = winter ? 2 : 5, rows = winter ? 1 : 3;
-        for (let row = 0; row < rows; row++) {
-          for (let col = 0; col < columns; col++) x.drawImage(pattern, col * W / columns, row * Hc / rows, W / columns, Hc / rows);
+        for (const left of [0, W / 2]) x.drawImage(pattern, left, 0, W / 2, Hc);
+        if (elf) {
+          // Bring out the yarn on evergreen cloth, including on the unlit side of the stage.
+          x.globalCompositeOperation = 'screen';
+          x.globalAlpha = .085;
+          for (const left of [0, W / 2]) x.drawImage(pattern, left, 0, W / 2, Hc);
         }
         x.restore();
+        if (elf) this.paintElfYoke(x, W, Hc, color, trim);
       } else if (camp) {
         x.fillStyle = trim;
         for (const row of [0.30, 0.68]) x.fillRect(0, row * Hc, W, Hc * 0.17);
@@ -1480,7 +1710,7 @@ export class Companion {
         }
       }
       const front = fit(frontLayers, W * .25 + (varsity ? .29 * sx : rain ? .25 * sx : 0),
-        varsity ? .080 : jersey ? vee + .025 : .09);
+        elf ? span * .39 : varsity ? .080 : jersey ? vee + .025 : .09);
       // stripes are the cloth's own pattern: drawn at full size, under the print, placed from where
       // the print ended up (a sash under the word stays under it on a short body too)
       const stripes = (item.print || []).filter((l) => l.type === 'stripe');
@@ -1489,16 +1719,23 @@ export class Companion {
         paint();
         tex.needsUpdate = true;
       });
-      const back = fit(backLayers, W * 0.75, 0.05);
+      const back = fit(backLayers, W * 0.75, elf ? span * .39 : .05);
       paintPrint(x, back.layers, back.at);
     };
     paint();
     tex.needsUpdate = true;
-    const knitDetail = { bumpMap: textileMap(winter ? 'sweater-knit' : 'knit'), bumpScale: winter ? .34 : .56, roughness: .91 };
+    const knitDetail = { bumpMap: textileMap('sweater-knit'), bumpScale: elf ? .27 : .34, roughness: .91 };
+    if (elf) {
+      Object.assign(knitDetail, {
+        sheen: .26, sheenRoughness: .85,
+        sheenColor: new THREE.Color(color).lerp(new THREE.Color('#dfd6ae'), .18),
+      });
+    }
     const shell = { bumpMap: textileMap('twill'), roughness: .74, clearcoat: .22, clearcoatRoughness: .55, bumpScale: .42, sheen: .24 };
     const weave = { bumpMap: textileMap(camp ? 'linen' : 'fleece'), roughness: .89, bumpScale: camp ? .59 : .23, sheen: .54 };
     const material = rain ? shell : weave;
     const mat = this.clothMaterial(tex, color, tailored ? material : knit ? knitDetail : {});
+    if (elf) withRim(mat, .30);
     const shirt = new THREE.Mesh(geo, mat);
     shirt.receiveShadow = true;
     this.acc.add(shirt);
@@ -1507,62 +1744,109 @@ export class Companion {
       this.buildTailoredDetails({ camp, varsity, rain, color, trim, cutPoint, cutAngle, edge, material });
       return;
     }
-    if (winter) {
-      this.buildWinterKnit(color, knitDetail, sweaterPoint);
+    if (knit) {
+      this.buildSweaterDetails(color, knitDetail, sweaterPoint, elf ? trim : undefined);
       return;
     }
 
     // a ribbed collar on every shirt: round on a tee, a V in the trim colour on a jersey, so the
     // shirt has a clean edge against the fur
-    const ribMat = this.clothMaterial(null, jersey || item.trim ? trim : new THREE.Color(color).offsetHSL(0, 0, -0.04).getStyle(), knit ? knitDetail : {});
+    const ribMat = this.clothMaterial(null, jersey || item.trim ? trim : new THREE.Color(color).offsetHSL(0, 0, -0.04).getStyle());
     const ring = [];
     for (let i = 0; i < 160; i++) {
       const phi = (i / 160) * Math.PI * 2 - Math.PI;
       ring.push(this.surface(yTop - scoop(phi), phi, off(1) + 0.004));
     }
-    const collar = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true, 'catmullrom', 0.2), 200, knit ? .060 : jersey ? .024 : .02, 10, true), ribMat);
+    const collar = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true, 'catmullrom', 0.2), 200, jersey ? .024 : .02, 10, true), ribMat);
     collar.castShadow = true;
     // a scarf or bandana covers the neckline: the collar would poke through the knit
     if (this.opts.neck !== 'scarf' && this.opts.neck !== 'bandana') this.acc.add(collar);
     if (!jersey) {
       // short sleeves from the shoulder that move with the arms
-      const sleeveMat = this.clothMaterial(null, color, knit ? knitDetail : {});
+      const sleeveMat = this.clothMaterial(null, color);
       for (const arm of this.arms || []) {
         const limb = arm.pv.children[0];
         if (!limb) continue;
         // from inside the body down to just above the elbow, wider at the opening
-        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.07, knit ? .102 : .094, knit ? .26 : .20, 28, 1, true), sleeveMat);
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.07, .094, .20, 28, 1, true), sleeveMat);
         sleeve.position.y = 0.1;
         sleeve.scale.z = 0.82;
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(knit ? .102 : .093, 0.012, 8, 28), ribMat);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(.093, .012, 8, 28), ribMat);
         cuff.rotation.x = Math.PI / 2;
-        cuff.position.y = knit ? -.027 : .002;
+        cuff.position.y = .002;
         cuff.scale.y = 0.84;
         sleeve.castShadow = cuff.castShadow = true;
         limb.add(sleeve, cuff);
       }
     }
   }
-  buildWinterKnit(color, detail, point) {
+  paintElfYoke(ctx, width, height, color, trim) {
+    const rows = [
+      '...*...',
+      '...x...',
+      '..xxx..',
+      '...x...',
+      '..xxx..',
+      '.xxxxx.',
+      '...x...',
+    ];
+    const branch = new THREE.Color(color).lerp(new THREE.Color('#b3cd9c'), .57).getStyle();
+    const repeat = width / 12, stitchWidth = repeat / 8, stitchHeight = height * .033;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let tree = 0; tree <= 12; tree++) {
+      rows.forEach((row, j) => {
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === '.') continue;
+          const x = repeat * tree + (i - 3) * stitchWidth;
+          const y = height * .118 + j * stitchHeight;
+          // Each colour change follows the V of the knitted stitch.
+          ctx.strokeStyle = row[i] === '*' ? trim : branch;
+          ctx.lineWidth = stitchHeight * .42;
+          ctx.beginPath();
+          ctx.moveTo(x - stitchWidth * .39, y);
+          ctx.lineTo(x, y + stitchHeight * .66);
+          ctx.lineTo(x + stitchWidth * .39, y);
+          ctx.stroke();
+        }
+      });
+      ctx.fillStyle = trim;
+      ctx.fillRect(repeat * (tree + .5) - stitchWidth * .22, height * .226, stitchWidth * .44, stitchHeight * .46);
+    }
+    ctx.restore();
+  }
+
+  buildSweaterDetails(color, detail, point, elfTrim) {
     const yarn = this.clothMaterial(null, color, detail);
-    const rib = this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -.025), {
-      ...detail, bumpMap: this.tex.knit, bumpScale: .23,
-    });
-    const band = (u, v, out, collar) => {
+    const ribDetail = { ...detail, bumpMap: this.tex.knit, bumpScale: .23 };
+    const rib = this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, elfTrim ? .018 : -.025), ribDetail);
+    const goldYarn = elfTrim ? this.clothMaterial(null, elfTrim, ribDetail) : null;
+    if (goldYarn) {
+      withRim(yarn, .34);
+      withRim(rib, .34);
+      withRim(goldYarn, .42);
+    }
+    const band = (u, v, out, collar, raise = 0) => {
       const angle = u * Math.PI * 2;
       const fold = Math.sin(Math.PI * v);
       const ribbing = (.5 + .5 * Math.cos((collar ? 54 : 72) * angle)) ** 1.8;
       const thickness = (.012 + .008 * ribbing) * fold;
-      point(u, collar ? 1 : .092 * v, out, (collar ? -.025 : -.008) + thickness + .027 * fold);
-      if (collar) out.y += .133 * v;
+      point(u, collar ? 1 : (elfTrim ? .14 : .092) * v, out, (collar ? -.025 : -.008) + thickness + .027 * fold + raise);
+      if (collar) out.y += (elfTrim ? .113 : .133) * v;
       const radius = Math.hypot(out.x, out.z);
       const clearance = Math.max(0, this.radiusAt(out.y) + .018 - radius);
       out.x *= 1 + clearance / radius;
       out.z *= 1 + clearance / radius;
     };
-    this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, v, out, false), 288, 13, true), rib));
-    if (!['scarf', 'bandana'].includes(this.opts.neck)) {
-      this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, v, out, true), 288, 16, true), rib));
+    const hem = new THREE.Mesh(sweep((u, v, out) => band(u, v, out, false), 288, 13, true), rib);
+    this.acc.add(hem);
+    const collarVisible = !['scarf', 'bandana'].includes(this.opts.neck);
+    if (collarVisible) this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, v, out, true), 288, 16, true), rib));
+    if (goldYarn) {
+      this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, .23 + .24 * v, out, false, .004), 288, 5, true), goldYarn));
+      if (collarVisible) {
+        this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, .61 + .18 * v, out, true, .004), 288, 5, true), goldYarn));
+      }
     }
     for (const { pv, side } of this.arms) {
       const sleeve = sweep((u, v, out) => {
@@ -1570,12 +1854,15 @@ export class Companion {
         const r = .109 + .028 * Math.sin(Math.PI * v) - .014 * v;
         out.set(Math.sin(a) * r - side * .064 * v, -.059 + .285 * v, Math.cos(a) * r * .9);
       }, 48, 21, true);
-      const cuff = sweep((u, v, out) => {
+      const cuffPoint = (u, v, out, raise = 0) => {
         const a = u * Math.PI * 2;
-        const r = .105 + .008 * (.5 + .5 * Math.cos(a * 22)) * Math.sin(v * Math.PI);
+        const r = .105 + .008 * (.5 + .5 * Math.cos(a * 22)) * Math.sin(v * Math.PI) + raise;
         out.set(Math.sin(a) * r, -.077 + .050 * v, Math.cos(a) * r * .92);
-      }, 96, 12, true);
-      pv.children[0].add(new THREE.Mesh(sleeve, yarn), new THREE.Mesh(cuff, rib));
+      };
+      const cuff = sweep(cuffPoint, 96, 12, true);
+      const arm = pv.children[0];
+      arm.add(new THREE.Mesh(sleeve, yarn), new THREE.Mesh(cuff, rib));
+      if (goldYarn) arm.add(new THREE.Mesh(sweep((u, v, out) => cuffPoint(u, .16 + .30 * v, out, .003), 96, 4, true), goldYarn));
     }
   }
   buildTailoredDetails({ camp, varsity, rain, color, trim, cutPoint, cutAngle, edge, material }) {
@@ -1889,7 +2176,7 @@ export class Companion {
     cv.width = W;
     cv.height = Hc;
     const x = cv.getContext('2d');
-    const tex = new THREE.CanvasTexture(cv);
+    const tex = ownedCanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const dark = new THREE.Color(color).offsetHSL(0, 0, -0.1).getStyle();
@@ -1992,7 +2279,7 @@ export class Companion {
       x.lineTo(W, (1 - v) * Hc);
       x.stroke();
     }
-    const tex = new THREE.CanvasTexture(cv);
+    const tex = ownedCanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const root = new THREE.Vector3();
     const shape = (drop) => (u, v, out) => {
@@ -2135,7 +2422,7 @@ export class Companion {
         x.lineTo(512, (1 - v) * 256);
         x.stroke();
       }
-      const t = new THREE.CanvasTexture(cv);
+      const t = ownedCanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace;
       return t;
     })();
@@ -2180,7 +2467,7 @@ export class Companion {
     grd.addColorStop(1, 'rgba(40,20,30,0)');
     sx2.fillStyle = grd;
     sx2.fillRect(0, 0, 128, 64);
-    const shadeTex = new THREE.CanvasTexture(sc);
+    const shadeTex = ownedCanvasTexture(sc);
     const shade = new THREE.Mesh(
       sweep((u, v, o) => this.surface(y1 - (y1 - y0) * v, (u - 0.5) * 1.4, 0.004, o), 32, 10),
       new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -2288,8 +2575,8 @@ export class Companion {
   }
 
   buildAccessories() {
-    this.acc.clear();
-    this.faceAcc.clear();
+    this.clearGroup(this.acc);
+    this.clearGroup(this.faceAcc);
     this.glasses = null;
     const { H } = this.shape;
     const { head, face, neck } = this.opts;
@@ -2514,7 +2801,7 @@ export class Companion {
         cx.lineTo(i + 256, 0);
         cx.fill();
       }
-      const tex = new THREE.CanvasTexture(cv);
+      const tex = ownedCanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.repeat.set(2, 1);
