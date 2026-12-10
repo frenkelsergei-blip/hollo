@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
@@ -50,6 +51,7 @@ export const IRIS = { ink: '#2c1a22', brown: '#8a5a3c', blue: '#3f7fc4', green: 
 
 const UP = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
+const clothSeamAngle = (t) => 1.18 + .16 * Math.sin(Math.PI * t) - .48 * t ** 3;
 
 // ---------- textures ----------
 function canvas(size) {
@@ -75,6 +77,54 @@ function fuzzTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(5, 4);
   return t;
+}
+
+let wovenMaps;
+function wovenCloth() {
+  if (wovenMaps) return wovenMaps;
+  const size = 256, threads = 16;
+  const [height, hx] = canvas(size);
+  const [color, cx] = canvas(size);
+  const bumps = hx.createImageData(size, size), grain = cx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size * threads + .12 * Math.sin(y / size * Math.PI * 6);
+      const v = y / size * threads + .09 * Math.sin(x / size * Math.PI * 4);
+      const column = Math.floor(u), row = Math.floor(v);
+      const warp = Math.sin(Math.PI * (u - column)) ** .82;
+      const weft = Math.sin(Math.PI * (v - row)) ** .82;
+      const over = (column + row) % 2 === 0;
+      const yarn = over ? warp * (.56 + .42 * weft) : weft * (.56 + .42 * warp);
+      const strand = ((over ? column : row) + threads) % threads;
+      const uneven = hash(strand + (over ? 203 : 405)) - .5;
+      const fibre = Math.cos((over ? u : v) * Math.PI * 10) * .07 + (hash(x + y * size) - .5) * .14;
+      const i = (y * size + x) * 4;
+      const depth = 81 + 124 * yarn + 29 * uneven + 115 * fibre;
+      const tint = 222 + 26 * yarn + 17 * uneven + 52 * fibre;
+      for (let c = 0; c < 3; c++) {
+        bumps.data[i + c] = depth;
+        grain.data[i + c] = tint;
+      }
+      bumps.data[i + 3] = grain.data[i + 3] = 255;
+    }
+  }
+  hx.putImageData(bumps, 0, 0);
+  cx.putImageData(grain, 0, 0);
+  const map = (image, x, y, srgb = false) => {
+    const texture = new THREE.CanvasTexture(image);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(x, y);
+    texture.anisotropy = 8;
+    if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  };
+  wovenMaps = {
+    bodyBump: map(height, 9, 5),
+    bodyColor: map(color, 9, 5, true),
+    partBump: map(height, 3, 2),
+    partColor: map(color, 3, 2, true),
+  };
+  return wovenMaps;
 }
 function clayTexture() {
   // soft lumps and thumb-marks: low-res noise scaled up smoothly
@@ -408,10 +458,11 @@ function lensGeometry(line, inset) {
 const MATERIALS = {
   // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
-  // hand-made and matte: no gloss at all, the dents and thumb marks of the clay show
-  clay: { roughness: 0.9, sheen: 0, sheenRoughness: 0.8, clearcoat: 0, clearcoatRoughness: 0.6, bump: 'clay', bumpScale: 1.2, env: 0.5 },
-  // a designer toy: smooth satin lacquer, one soft highlight rather than a mirror
-  vinyl: { roughness: 0.42, sheen: 0, sheenRoughness: 0.6, clearcoat: 0.65, clearcoatRoughness: 0.34, bump: null, bumpScale: 0, env: 0.6 },
+  sewn: { roughness: .97, sheen: .31, sheenRoughness: .68, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .085, env: .58 },
+  // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
+  clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: 'clay', bumpScale: 0.58, env: 0.92 },
+  // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
+  vinyl: { roughness: 0.24, sheen: 0.24, sheenRoughness: 0.48, clearcoat: 0.92, clearcoatRoughness: 0.14, bump: null, bumpScale: 0, env: 1.05 },
 };
 
 /** A fan-triangulated patch projected onto the body (mouth, tongue, cheeks). Fixed vertex count, updated in place. */
@@ -491,7 +542,7 @@ const hash = (i) => {
   return s - Math.floor(s);
 };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', shirt: 'none', footwear: 'none', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '' };
 
 export class Companion {
   constructor() {
@@ -521,18 +572,18 @@ export class Companion {
     // ---- eyes: soft dark eyeball, iris colour glowing from below, one highlight; closed & happy curves ----
     this.irisMat = new THREE.MeshBasicMaterial({ map: irisTexture(IRIS.ink), transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 });
     // the concept's eyes: a deep glossy oval, almost black with a warm plum cast, one soft white glint
-    const ballMat = new THREE.MeshPhysicalMaterial({ color: '#1c1016', roughness: 1, specularIntensity: 0, envMapIntensity: 0 });
-    const hlMat = new THREE.MeshBasicMaterial({ map: glintTexture(), transparent: true, depthWrite: false });
+    this.eyeMat = new THREE.MeshPhysicalMaterial({ color: '#1c1016', roughness: 1, specularIntensity: 0, envMapIntensity: 0 });
+    this.eyeGlintMat = new THREE.MeshBasicMaterial({ map: glintTexture(), transparent: true, depthWrite: false });
     this.eyes = [-1, 1].map((side) => {
       const g = new THREE.Group();
       const shape = new THREE.Group(); // non-uniform scale: an oval eye
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 40, 24), ballMat);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 40, 24), this.eyeMat);
       const irisPivot = new THREE.Group();
       const iris = new THREE.Mesh(capGeometry(0.1215, 0.92), this.irisMat);
       irisPivot.add(iris);
       shape.add(ball, irisPivot);
-      const hl1 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), hlMat); // one round, soft white glint
-      const hl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), hlMat); // kept for older looks; hidden
+      const hl1 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), this.eyeGlintMat); // one round, soft white glint
+      const hl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.eyeGlintMat); // kept for older looks; hidden
       const closed = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.017, 10, 32, Math.PI), this.darkMat);
       closed.rotation.z = Math.PI; // ‿ a calm closed eye
       const happy = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.02, 10, 32, Math.PI), this.darkMat); // ∩
@@ -562,8 +613,9 @@ export class Companion {
     this.limbs = new THREE.Group();
     this.earGroup = new THREE.Group();
     this.acc = new THREE.Group(); // body-fixed accessories
+    this.stitching = new THREE.Group();
     this.faceAcc = new THREE.Group(); // glasses: follow the face
-    this.pivot.add(this.limbs, this.earGroup, this.acc, this.faceAcc);
+    this.pivot.add(this.limbs, this.earGroup, this.acc, this.faceAcc, this.stitching);
     this.feetGroup = new THREE.Group();
     this.root.add(this.feetGroup);
     this.configure(this.opts);
@@ -649,6 +701,7 @@ export class Companion {
     const pos = this.body.geometry.attributes.position;
     const col = this.body.geometry.attributes.color;
     const c = new THREE.Color();
+    const sewn = this.opts.material === 'sewn';
     // curated + hashed spots distributed on front-sides, forehead, and body (avoiding the center of the face)
     const spots = [
       { y: H * 0.88, phi: 0.34, r: 0.11 },
@@ -672,11 +725,14 @@ export class Companion {
     const capPlace = smallCap ? this.smallCapPlace() : null;
     const billY = capPlace ? capPlace.yF : 0;
     const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
+    const isVinyl = this.opts.material === 'vinyl';
+    const isClay = this.opts.material === 'clay';
+    const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : -0.045;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const phi = Math.atan2(x, z);
       const rr = this.radiusAt(y);
-      c.copy(base).offsetHSL(0, 0.06, -0.045); // a touch richer than the swatch: the lights lift it back
+      c.copy(base).offsetHSL(0, 0.06, bodyLightDelta); // richer than swatch; vinyl & clay stay bright and never turn muddy
       if (mkKind === 'spots') {
         for (const s of spots) {
           // keep spots off the immediate eye/mouth area so the face stays clear
@@ -722,9 +778,9 @@ export class Companion {
       // painted volume, like the concept's figures: the sides and back turn a deeper, richer tone
       // (never grey), the top catches the warm light
       const edge = THREE.MathUtils.smoothstep(Math.abs(phi), 0.6, 2.1);
-      c.lerp(deep, 0.4 * edge);
-      c.lerp(new THREE.Color('#fff1e4'), 0.05 * Math.pow(y / H, 2)); // top catches the warm light
-      c.lerp(shade, 1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H)); // contact shade
+      c.lerp(deep, (isVinyl ? 0.22 : isClay ? 0.30 : 0.4) * edge);
+      c.lerp(new THREE.Color('#fff1e4'), (isVinyl ? 0.08 : 0.05) * Math.pow(y / H, 2)); // top catches the warm light
+      c.lerp(shade, (isVinyl ? 0.65 : 1) * (1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H))); // contact shade
       if (hatY) {
         // the hat's soft shadow on the brow, darkest just under the brim
         const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
@@ -746,29 +802,86 @@ export class Companion {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
         c.lerp(jointShade, 0.62 * (1 - THREE.MathUtils.smoothstep(d, 0.03, 0.26)));
       }
+      if (sewn) {
+        const h = y / H;
+        const distance = Math.abs(Math.abs(phi) - clothSeamAngle(h)) * rr;
+        const edge = THREE.MathUtils.smoothstep(h, .12, .20) * (1 - THREE.MathUtils.smoothstep(h, .88, .98));
+        c.multiplyScalar(1 - .27 * edge * Math.exp(-((distance / .032) ** 2)));
+      }
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
 
     const mat = MATERIALS[this.opts.material] || MATERIALS.plush;
     const bump = mat.bump ? this.tex[mat.bump] : null;
+    const cloth = sewn ? wovenCloth() : null;
     for (const m of [this.bodyMat, this.limbMat, this.accentMat, this.earMat]) {
-      Object.assign(m, { roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat, clearcoatRoughness: mat.clearcoatRoughness, bumpMap: bump, bumpScale: mat.bumpScale, envMapIntensity: mat.env ?? 1, envMap: this.opts.material === 'vinyl' ? vinylEnv() : null });
+      const body = m === this.bodyMat;
+      Object.assign(m, {
+        roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat,
+        clearcoatRoughness: mat.clearcoatRoughness, bumpMap: cloth ? body ? cloth.bodyBump : cloth.partBump : bump,
+        map: cloth ? body ? cloth.bodyColor : cloth.partColor : null, bumpScale: mat.bumpScale,
+        envMapIntensity: mat.env ?? 1, envMap: null,
+      });
       // a warm, saturated velvet glow at the rims (a white sheen washes the colour out)
-      m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), 0.5);
+      m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), sewn ? .32 : isVinyl ? .65 : .50);
       m.needsUpdate = true;
     }
-    this.limbMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // same tone as the body; only the joints are shaded // the hands sit a shade deeper than the body
-    this.earMat.color = base.clone().offsetHSL(0, 0.06, -0.045); // ears match the fur, so they read as one figure
+    withRim(this.bodyMat, sewn ? .41 : 1);
+    this.limbMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
+    this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
     this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
+    this.irisMat.opacity = sewn ? .46 : 1;
     this.irisMat.needsUpdate = true;
+    this.eyeGlintMat.opacity = sewn ? .66 : 1;
+    this.eyeMat.color.set(sewn ? '#2b1921' : '#1c1016');
+    this.eyeMat.bumpMap = cloth?.partBump ?? null;
+    this.eyeMat.bumpScale = cloth ? .071 : 0;
+    this.eyeMat.sheen = sewn ? .15 : 0;
+    this.eyeMat.needsUpdate = true;
 
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
+    this.buildClothSeams(sewn ? base : null);
     if (mk === 'heart') this.buildHeart(cream, mat);
     this.shadeAll();
+  }
+
+  buildClothSeams(base) {
+    for (const old of this.stitching.children) {
+      old.geometry.dispose();
+      old.material.dispose();
+    }
+    this.stitching.clear();
+    if (!base) return;
+
+    const { H } = this.shape;
+    const piping = [];
+    const stitches = [];
+    for (const side of [-1, 1]) {
+      const at = (t, offset = 0, height = .003) => this.surface(t * H, side * (clothSeamAngle(t) + offset), height);
+      const path = new THREE.CatmullRomCurve3(Array.from({ length: 34 }, (_, i) => at(.15 + .79 * i / 33)));
+      piping.push(new THREE.TubeGeometry(path, 42, .0058, 6));
+      for (let t = .166; t < .928; t += .057 / H) {
+        const start = at(t, -.015, .007), end = at(t + .026 / H, .017, .008);
+        const length = start.distanceTo(end);
+        const thread = new THREE.CapsuleGeometry(.0051, length, 2, 6);
+        const rotation = new THREE.Quaternion().setFromUnitVectors(Y, end.clone().sub(start).normalize());
+        const middle = start.clone().lerp(end, .5);
+        thread.applyQuaternion(rotation);
+        thread.translate(middle.x, middle.y, middle.z);
+        stitches.push(thread);
+      }
+    }
+    for (const [segments, color] of [[piping, base.clone().multiplyScalar(.64)], [stitches, base.clone().lerp(new THREE.Color('#e6cfab'), .38)]]) {
+      const geometry = mergeGeometries(segments);
+      for (const piece of segments) piece.dispose();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .97 }));
+      mesh.receiveShadow = true;
+      this.stitching.add(mesh);
+    }
   }
 
   /** Every soft part of the figure (hat, antennae, scarf...) gets the same edge light and casts a soft shadow, so it reads as one lit object. */
@@ -815,7 +928,7 @@ export class Companion {
       armCol.set([f, f * 0.95, f * 0.92], i * 3);
     }
     armGeo.setAttribute('color', new THREE.BufferAttribute(armCol, 3));
-    const armMat = withRim(this.limbMat.clone(), 1.5, 0.75); // the same lit edge as the body, so the arms belong to it
+    const armMat = withRim(this.limbMat.clone(), this.opts.material === 'sewn' ? .53 : 1.5, 0.75); // the same lit edge as the body, so the arms belong to it
     armMat.vertexColors = true;
     this.arms = [-1, 1].map((side) => {
       const pv = new THREE.Group();
@@ -887,8 +1000,13 @@ export class Companion {
       shoe.add(m);
       return m;
     };
+    const customHex = this.opts.footwearColor && /^#[0-9a-f]{6}$/i.test(this.opts.footwearColor) ? this.opts.footwearColor : '';
+    const darkenHex = (hex, factor) => `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
     const outsole = {
-      shearling: '#42291d', varsity: '#b58c68', rain: '#392751', sandals: '#ad644e',
+      shearling: customHex ? darkenHex(customHex, 0.48) : '#42291d',
+      varsity: '#b58c68',
+      rain: customHex ? darkenHex(customHex, 0.5) : '#392751',
+      sandals: '#ad644e',
     }[style];
     const bottom = new THREE.MeshStandardMaterial({ color: outsole, roughness: .84, bumpMap: this.tex.fuzz, bumpScale: .32 });
     blob(bottom, [0.176, 0.042, 0.238], [0, 0.043, 0.042]);
@@ -900,7 +1018,7 @@ export class Companion {
     shoe.add(welt);
 
     if (style === 'shearling') {
-      const suede = this.clothMaterial(null, '#874e2e', { roughness: 0.94, bumpScale: 0.52 });
+      const suede = this.clothMaterial(null, customHex || '#874e2e', { roughness: 0.94, bumpScale: 0.52 });
       const wool = this.clothMaterial(null, '#f2d2a1', { bumpMap: textileMap('fleece'), bumpScale: 0.8, roughness: 0.95 });
       blob(suede, [0.161, 0.112, 0.214], [0, 0.138, 0.034]);
       const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.121, 0.045, 14, 48), wool);
@@ -909,8 +1027,9 @@ export class Companion {
       cuff.position.set(0, 0.208, -0.015);
       shoe.add(cuff);
     } else if (style === 'varsity') {
-      const canvas = this.clothMaterial(null, '#30466a', { roughness: 0.79, bumpScale: 0.45 });
-      const heelCanvas = this.clothMaterial(null, '#25344e', { bumpMap: textileMap('twill'), bumpScale: .27 });
+      const mainHex = customHex || '#30466a';
+      const canvas = this.clothMaterial(null, mainHex, { roughness: 0.79, bumpScale: 0.45 });
+      const heelCanvas = this.clothMaterial(null, customHex ? darkenHex(customHex, 0.74) : '#25344e', { bumpMap: textileMap('twill'), bumpScale: .27 });
       const rubber = new THREE.MeshPhysicalMaterial({ color: '#eadfc4', roughness: 0.72, clearcoat: 0.10 });
       const lace = this.clothMaterial(null, '#f7e9cc');
       blob(rubber, [0.17, 0.039, 0.228], [0, 0.070, 0.046]);
@@ -948,7 +1067,7 @@ export class Companion {
         }
       }
     } else if (style === 'rain') {
-      const rubber = new THREE.MeshPhysicalMaterial({ color: '#7551a5', roughness: 0.36, clearcoat: 0.59, clearcoatRoughness: 0.25 });
+      const rubber = new THREE.MeshPhysicalMaterial({ color: customHex || '#7551a5', roughness: 0.30, clearcoat: 0.72, clearcoatRoughness: 0.20 });
       blob(rubber, [0.157, 0.094, 0.217], [0, 0.128, 0.048]);
       blob(rubber, [0.135, 0.145, 0.122], [0, 0.177, -0.067]);
       const trim = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.015, 12, 32), rubber);
@@ -956,7 +1075,7 @@ export class Companion {
       trim.position.set(0, 0.27, -0.065);
       shoe.add(trim);
     } else {
-      const straps = this.clothMaterial(null, '#d37656', { roughness: 0.73, bumpScale: 0.37 });
+      const straps = this.clothMaterial(null, customHex || '#d37656', { roughness: 0.73, bumpScale: 0.37 });
       const bed = this.clothMaterial(null, '#d7a97e', { roughness: 0.91 });
       const buckle = new THREE.MeshStandardMaterial({ color: '#edc68b', metalness: 0.53, roughness: 0.39 });
       blob(bed, [0.165, 0.027, 0.226], [0, 0.081, 0.041]);
@@ -983,6 +1102,10 @@ export class Companion {
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
     const innerMat = new THREE.MeshPhysicalMaterial({ color: this.base.clone().lerp(new THREE.Color('#ff9f8c'), 0.3), roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
+    if (this.opts.material === 'sewn') {
+      const weave = wovenCloth();
+      Object.assign(innerMat, { map: weave.partColor, bumpMap: weave.partBump, bumpScale: .12, roughness: .97, sheen: .20 });
+    }
     innerMat.userData.flatTint = '#f8cfc2'; // the flat line-art style keeps a pink inner ear
     const type = this.opts.ears;
     this.ears = [];
@@ -2988,7 +3111,7 @@ export class Companion {
       this.placeOnFace(e.g, ey, fy + e.side * eyePhi, 0.014);
       const s = p.eyeScale;
       e.shape.visible = !closed && p.happy < 0.35;
-      e.shape.scale.set(s, s * 1.28 * Math.max(0.15, open), s * 0.5);
+      e.shape.scale.set(s, s * 1.28 * Math.max(0.15, open), s * (this.opts.material === 'sewn' ? .34 : .5));
       e.irisPivot.rotation.set(-p.gazeY * 0.32, p.gazeX * 0.38, 0);
       e.hl1.visible = e.shape.visible && open > 0.5 && !this.glasses?.shades;
       e.hl1.position.set(-0.022 * s + p.gazeX * 0.012, 0.05 * s * Math.min(1, open) + p.gazeY * 0.012, 0.1 * s);

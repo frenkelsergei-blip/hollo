@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { AppearanceSettings, HolloAppState } from '../../types/hollo';
 import { Character } from '../Character';
 import { HolidayBackdrop } from '../avatar/companion/HolidayBackdrop';
+import { DEFAULT_COMPANION } from '../avatar/companion/looks';
 import {
   HOLIDAY_SCENES, NIGHT_STYLES, holidayBackgroundsOn, nightBackdropOf, nightStyleOf, useHolidayScene,
   type HolidaySceneId,
@@ -30,13 +31,16 @@ export function ExperienceScenes({ state, draft, onChange }: Props) {
   const gradient = `linear-gradient(176deg, ${paletteOf(draft.canvas).night.join(', ')})`;
   const background = !holiday && weatherSky ? skyBackground(weatherSky, true) : gradient;
   const candleCount = holiday === 'hanukkah' ? active?.candles ?? candles : undefined;
+  const previewLook = holiday === 'ramadan' || holiday === 'eid'
+    ? { ...(draft.companion ?? DEFAULT_COMPANION), lantern: 'fanous' }
+    : draft.companion;
 
   return (
     <section className="st-panel st-experience">
       <div className="st-head"><h2>Scenes</h2></div>
       <div className="st-experience__preview" data-preview-light="night" style={{ background }}>
         {backdrop && <HolidayBackdrop scene={{ id: backdrop }} />}
-        <Character className="st-experience__avatar" status="idle" companion={draft.companion} candles={candleCount} />
+        <Character className="st-experience__avatar" status="idle" companion={previewLook} candles={candleCount} />
       </div>
       <div className="st-experience__section">
         <h3>Night background</h3>

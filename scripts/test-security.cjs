@@ -24,3 +24,23 @@ test('fetching pages never reaches this computer or the home network, however th
   for (const a of ['8.8.8.8', '1.1.1.1', '2606:4700::1111', '::ffff:8.8.8.8', '2a00:1450:4001::200e'])
     assert.equal(isPrivateAddress(a), false, a);
 });
+
+test('local AES-256-GCM secret sealing: round-trips, enforces 0600 keyfile, and rejects tampering', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { LOCAL_SECRET_PREFIX, encryptLocalSecrets, decryptLocalSecrets } = require('../dist-electron/localSecrets');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hollo-sec-'));
+  const keyPath = path.join(dir, 'hollo-secret.key');
+  const payload = JSON.stringify({ 'credentials.openaiKey': 'sk-test-12345' });
+  const sealed = encryptLocalSecrets(payload, keyPath);
+  assert.ok(sealed.startsWith(LOCAL_SECRET_PREFIX));
+  assert.ok(!sealed.includes('sk-test-12345'));
+  assert.equal(decryptLocalSecrets(sealed, keyPath), payload);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(keyPath).mode & 0o777, 0o600);
+  }
+  const tampered = sealed.slice(0, -4) + (sealed.endsWith('AAAA') ? 'BBBB' : 'AAAA');
+  assert.throws(() => decryptLocalSecrets(tampered, keyPath));
+  assert.equal(decryptLocalSecrets('legacy-keychain-blob', keyPath), null);
+});

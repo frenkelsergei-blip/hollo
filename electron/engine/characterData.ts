@@ -171,7 +171,7 @@ export function cleanWardrobeItem(input: unknown, fallbackId?: string): Wardrobe
   return item;
 }
 
-export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'capeColor', 'shirt', 'footwear', 'lantern', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
+export const LOOK_KEYS = ['shape', 'color', 'ears', 'material', 'markings', 'iris', 'head', 'face', 'neck', 'capeColor', 'shirt', 'footwear', 'footwearColor', 'lantern', 'shirtColor', 'headColor', 'capFit', 'faceStyle', 'faceColor', 'shirtTextAt', 'markShade'] as const;
 
 /** A character from a file or a model, cleaned (the renderer drops part names it doesn't know). */
 export function cleanCharacter(input: unknown, fallbackId?: string): UserCharacter | null {
@@ -231,7 +231,7 @@ export function designSystem(kind: 'character' | 'wear', parts: PartsCatalog): s
   if (kind === 'character') {
     return `${common}
 Make a character. JSON shape:
-{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "footwear": ..., "lantern": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb", "faceStyle": "round"|"oval"|"square"|"cat"|"heart"|"aviator", "faceColor": "#rrggbb", "shirtText": "a word"}}
+{"name": "...", "personality": "one short line", "look": {"shape": ..., "color": "#rrggbb", "ears": ..., "material": ..., "markings": ..., "iris": ..., "head": ..., "face": ..., "neck": ..., "shirt": ..., "footwear": ..., "footwearColor": "#rrggbb", "lantern": ..., "shirtColor": "#rrggbb", "headColor": "#rrggbb", "faceStyle": "round"|"oval"|"square"|"cat"|"heart"|"aviator", "faceColor": "#rrggbb", "shirtText": "a word"}}
 Pick each part ONLY from these ids:
 shape: ${parts.shape.join(', ')}
 ears: ${parts.ears.join(', ')}

@@ -9,18 +9,27 @@ const PARTICLES = [
   [92, 24, 3, 21], [60, 70, 2, 16],
 ] as const;
 
+const effects: Partial<Record<BackdropId, 'glow' | 'pollen' | 'embers' | 'quiet'>> = {
+  'rosh-hashanah': 'glow', sukkot: 'glow', 'simchat-torah': 'glow', 'yom-haatzmaut': 'glow',
+  'tu-bishvat': 'pollen', shavuot: 'pollen', 'tu-bav': 'pollen', easter: 'pollen',
+  'lag-baomer': 'embers', ramadan: 'glow', eid: 'glow',
+  'yom-kippur': 'quiet', remembrance: 'quiet',
+};
+
 export function HolidayBackdrop({ scene, showParticles = true, sample = false }: {
   scene: { id: BackdropId };
   sample?: boolean;
   showParticles?: boolean;
 }) {
   const stars = scene.id === 'night' || scene.id === 'starfield';
+  const effect = effects[scene.id];
   return (
-    <div className="companion-holiday" data-sample={sample || undefined} data-scene={scene.id} aria-hidden="true">
+    <div className="companion-holiday" data-sample={sample || undefined} data-scene={scene.id}
+      data-scene-effect={effect} aria-hidden="true">
       <div className="companion-holiday__art">
         {scene.id === 'night' && <i className="companion-holiday__moonlight" />}
       </div>
-      {showParticles && (!sample || stars) && (
+      {showParticles && effect !== 'quiet' && (!sample || stars) && (
         <div className="companion-holiday__particles" data-stars={stars || undefined}>
           {PARTICLES.map(([x, y, size, speed], i) => (
             <i key={x} style={{

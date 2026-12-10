@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../../types/hollo';
+import { CompanionNameTag } from '../avatar/companion/CompanionNameTag';
 import { useHelperPortrait } from './HelperAvatar';
 
 /** How long a helper stays next to Hollo */
@@ -18,6 +19,41 @@ export function visitorLine(r: NonNullable<ChatMessage['helperReport']>): string
   const what = (r.value || r.summary || '').split(/[.·]/)[0].trim();
   const short = what.length > 34 ? `${what.slice(0, 32)}…` : what;
   return `${hebrew ? 'מצאתי!' : 'Found it!'}${short ? ` ${short}` : ''}`;
+}
+
+function alignPortraitArrow(event: React.SyntheticEvent<HTMLImageElement>) {
+  const image = event.currentTarget;
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  context.drawImage(image, 0, 0, size, size);
+  const pixels = context.getImageData(0, 0, size, size).data;
+  const solid = (x: number, y: number) => pixels[(y * size + x) * 4 + 3] > 210;
+  let top = size;
+  let bottom = -1;
+  for (let y = 0; y < size; y++) {
+    let count = 0;
+    for (let x = 0; x < size && count < 4; x++) {
+      if (solid(x, y)) count++;
+    }
+    if (count < 4) continue;
+    top = Math.min(top, y);
+    bottom = y;
+  }
+  if (bottom <= top) return;
+  // Aim at the side of the head, clear of antennae and the foot shadow.
+  const row = Math.round(top + (bottom - top) * .59);
+  let left = 0;
+  let right = size - 1;
+  while (left < size && !solid(left, row)) left++;
+  while (right >= 0 && !solid(right, row)) right--;
+  if (left > right) return;
+  const tagHost = image.parentElement;
+  tagHost?.style.setProperty('--visitor-left', `${(left - 1) / size * 100}%`);
+  tagHost?.style.setProperty('--visitor-right', `${(right + 2) / size * 100}%`);
+  tagHost?.style.setProperty('--visitor-y', `${row / size * 100}%`);
 }
 
 export const HelperVisitor: React.FC<{ messages: ChatMessage[] }> = ({ messages }) => {
@@ -39,18 +75,12 @@ export const HelperVisitor: React.FC<{ messages: ChatMessage[] }> = ({ messages 
   if (!r) return null;
   const line = visitorLine(r);
   return (
-    <div className="hlp-visitor" role="status" aria-label={`${r.name}: ${line}`} onClick={(e) => { e.stopPropagation(); setVisit(null); }}>
-      {/* Just its name with an arrow, like Hollo's own label: the report itself is the card in the chat */}
-      <span className="hlp-visitor__tag" aria-hidden>
-        <span className="hlp-visitor__name" dir="auto">{r.name}</span>
-        {/* the same hand-drawn arrow as Hollo's, mirrored: it points down at the helper */}
-        <svg className="hlp-visitor__arrow" viewBox="0 0 60 44" fill="none">
-          <path d="M54 6C40 4 22 10 12 30" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          <path d="M6 24l6 7 8-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
+    <div className="hlp-visitor" data-portrait={transparent || undefined} role="status" aria-label={`${r.name}: ${line}`}
+      onClick={(e) => { e.stopPropagation(); setVisit(null); }}>
+      <CompanionNameTag name={r.name} />
       {src
-        ? <img className="hlp-visitor__body" data-cut={transparent ? 'true' : undefined} src={src} alt="" draggable={false} />
+        ? <img className="hlp-visitor__body" data-cut={transparent ? 'true' : undefined} src={src} alt="" draggable={false}
+            onLoad={transparent ? alignPortraitArrow : undefined} />
         : <span className="hlp-visitor__body hlp-visitor__initial">{(r.name.trim()[0] || '?').toUpperCase()}</span>}
     </div>
   );

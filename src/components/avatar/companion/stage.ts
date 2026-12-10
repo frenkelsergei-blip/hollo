@@ -119,6 +119,93 @@ function glowTexture(inner: string, outer: string): THREE.CanvasTexture {
   return t;
 }
 
+function buildFanous(brass: THREE.Material, darkMetal: THREE.Material, amber: THREE.Texture) {
+  const fanous = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({ color: '#ce9349', metalness: .64, roughness: .31 });
+  const panelMetal = new THREE.MeshStandardMaterial({ color: '#835021', metalness: .58, roughness: .38 });
+  const metal = (geometry: THREE.BufferGeometry, y: number, material: THREE.Material = gold) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = y;
+    fanous.add(mesh);
+    return mesh;
+  };
+  const profile = (points: number[][], segments: number) => new THREE.LatheGeometry(
+    points.map(([r, y]) => new THREE.Vector2(r, y)), segments,
+  );
+  const bead = (radius: number, thickness: number, y: number) => {
+    const ring = metal(new THREE.TorusGeometry(radius, thickness, 8, 48), y, brass);
+    ring.rotation.x = Math.PI / 2;
+  };
+  const footRim = (width: number, y: number) => {
+    metal(new THREE.CylinderGeometry(width, width, .005, 6), y, brass);
+  };
+
+  // The curved shoulder, rim and undercut foot give the lantern a distinct outline at chat size.
+  metal(new THREE.TorusGeometry(.043, .0095, 12, 36), -.041);
+  metal(profile([[0, -.104], [.029, -.104], [.033, -.094], [.026, -.078], [.018, -.075], [0, -.075]], 36), 0);
+  metal(profile([[0, -.183], [.104, -.183], [.116, -.176], [.116, -.169],
+    [.106, -.163], [.097, -.148], [.083, -.134], [.062, -.124], [.037, -.110], [.024, -.098], [0, -.098]], 48), 0);
+  bead(.096, .0035, -.152);
+  bead(.031, .0040, -.107);
+  metal(new THREE.CylinderGeometry(.106, .108, .012, 6), -.184, darkMetal);
+  footRim(.107, -.190);
+  metal(profile([[0, -.374], [.108, -.374], [.119, -.370], [.119, -.363],
+    [.115, -.358], [.108, -.354], [.104, -.342], [.105, -.336], [0, -.336]], 6), 0);
+  footRim(.107, -.344);
+  footRim(.116, -.359);
+
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: '#8a4e22', emissive: '#f8ac55', emissiveMap: amber, emissiveIntensity: .78,
+    roughness: .32, clearcoat: .43,
+  });
+  metal(new THREE.CylinderGeometry(.100, .100, .162, 6, 1, true), -.262, glass);
+
+  // Recess the glass behind real openings so the amber light reads through the ornament.
+  const grille = new THREE.Shape();
+  grille.moveTo(-.052, -.078);
+  grille.lineTo(.052, -.078);
+  grille.lineTo(.052, .078);
+  grille.lineTo(-.052, .078);
+  grille.closePath();
+  const flower = new THREE.Path();
+  for (let i = 0; i <= 64; i++) {
+    const a = i / 64 * Math.PI * 2;
+    const r = .027 + .0085 * Math.cos(a * 4);
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) flower.moveTo(x, y);
+    else flower.lineTo(x, y);
+  }
+  grille.holes.push(flower);
+  const petal = (x: number, y: number, w: number, h: number, tilt: number) => {
+    const hole = new THREE.Path();
+    hole.absellipse(x, y, w, h, 0, Math.PI * 2, true, tilt);
+    grille.holes.push(hole);
+  };
+  for (const side of [-1, 1]) {
+    petal(side * .029, .040, .0075, .013, -side * .48);
+    petal(side * .029, -.040, .0075, .013, side * .48);
+  }
+  petal(0, .057, .0085, .011, 0);
+  petal(0, -.057, .0085, .011, 0);
+  const cutBrass = new THREE.ExtrudeGeometry(grille, {
+    depth: .003, bevelEnabled: true, bevelSize: .0008, bevelThickness: .001, bevelSegments: 1, curveSegments: 12,
+  });
+  const edge = new THREE.CylinderGeometry(.0060, .0060, .157, 9);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const post = metal(edge, -.262);
+    post.position.x = Math.sin(a) * .106;
+    post.position.z = Math.cos(a) * .106;
+    const phi = a + Math.PI / 6;
+    const panel = new THREE.Mesh(cutBrass, panelMetal);
+    panel.rotation.y = phi;
+    panel.position.set(Math.sin(phi) * .091, -.262, Math.cos(phi) * .091);
+    fanous.add(panel);
+  }
+  fanous.scale.set(1.10, 1.02, 1.10);
+  return fanous;
+}
+
 /**
  * Lantern mode (night): a small brass lantern hanging from the companion's hand, with a warm flame
  * light. Built once; re-attached to the hand whenever the body is rebuilt.
@@ -321,10 +408,11 @@ function buildLantern() {
     paper.add(trim, lip);
   }
 
-  moon.visible = fireflies.visible = paper.visible = false;
-  g.add(classic, moon, fireflies, paper, halo, light);
+  const fanous = buildFanous(brass, metal, glassTex);
+  moon.visible = fireflies.visible = paper.visible = fanous.visible = false;
+  g.add(classic, moon, fireflies, paper, fanous, halo, light);
   g.traverse((n) => { n.userData.styleSkip = true; });
-  return { group: g, light, flame, halo, classic, moon, fireflies, paper, bugs, bugGlow, glassTex };
+  return { group: g, light, flame, halo, classic, moon, fireflies, paper, fanous, bugs, bugGlow, glassTex };
 }
 
 
@@ -456,6 +544,7 @@ function makeStyler() {
 /** The parts of the (untyped, ported) Companion class this runtime uses. */
 interface CompanionRig {
   root: THREE.Group;
+  pivot: THREE.Group;
   arms: Array<{ pv: THREE.Group; side: number }>;
   shape: { H: number };
   faceY: number;
@@ -563,12 +652,17 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       halo: glowTexture('rgba(255,114,94,.31)', 'rgba(235,90,111,.10)'),
       pool: glowTexture('rgba(255,132,105,.46)', 'rgba(205,82,102,.15)'),
     },
+    fanous: {
+      group: lantern.fanous, color: '#ffbb62', y: -.254, strength: 2.13,
+      halo: glowTexture('rgba(255,172,66,.28)', 'rgba(233,121,45,.08)'),
+      pool: glowTexture('rgba(255,172,82,.46)', 'rgba(201,111,48,.12)'),
+    },
   };
   type LanternStyle = keyof typeof lanternLooks;
   let lanternStyle: LanternStyle = 'classic';
   const styleLantern = (look: CompanionLook) => {
     const chosen = look.lantern;
-    lanternStyle = chosen === 'moon' || chosen === 'fireflies' || chosen === 'paper' ? chosen : 'classic';
+    lanternStyle = chosen && Object.prototype.hasOwnProperty.call(lanternLooks, chosen) ? chosen as LanternStyle : 'classic';
     const variant = lanternLooks[lanternStyle];
     for (const style of Object.values(lanternLooks)) style.group.visible = style === variant;
     lantern.light.color.set(variant.color);
@@ -707,6 +801,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-companion-style'] });
 
   const chatBuddy = host.closest<HTMLElement>('.cmp-buddy');
+  const nameTagHost = chatBuddy ?? host.closest<HTMLElement>('.ob-buddy');
   const tight = Boolean(chatBuddy || host.closest('.cmp-rail__buddy'));
   // the creature's bounds at rest (relative to where it stands), so framing never cuts ears, feet or the lantern
   const box = new THREE.Box3();
@@ -737,24 +832,40 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
   // ---------- turn and zoom (Settings → Character: <div data-orbit>) ----------
   // drag to turn the figure round, wheel or pinch to come closer; zooming in moves towards the face
   const orbitHost = host.closest<HTMLElement>('[data-orbit]');
-  const view = { spin: 0, spinTo: 0, zoom: 1, zoomTo: 1 };
+  type FocusZone = 'full' | 'face' | 'body' | 'feet';
+  const view = { spin: 0, spinTo: 0, zoom: 1, zoomTo: 1, focusY: 0, focusYTo: 0, useFocus: false };
   const ZOOM_MAX = 2.6;
   const lookAt = new THREE.Vector3();
   const baseCam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
   const tmpLook = new THREE.Vector3();
+  const zoneTargetY = (zone: FocusZone) => {
+    if (zone === 'face') return buddy.faceY + 0.08;
+    if (zone === 'body') return buddy.shape.H * 0.44;
+    if (zone === 'feet') return 0.24;
+    return baseCam.look.y;
+  };
   const applyView = () => {
     const k = (view.zoom - 1) / (ZOOM_MAX - 1);
     tmpLook.copy(baseCam.look);
-    tmpLook.y = THREE.MathUtils.lerp(baseCam.look.y, buddy.faceY + 0.05, 0.8 * Math.sqrt(Math.max(0, k)));
+    const tgtY = view.useFocus ? view.focusY : buddy.faceY + 0.05;
+    tmpLook.y = THREE.MathUtils.lerp(baseCam.look.y, tgtY, 0.88 * Math.sqrt(Math.max(0, k)));
     camera.position.copy(baseCam.pos).sub(baseCam.look).divideScalar(view.zoom).add(tmpLook);
     camera.lookAt(tmpLook);
   };
-  const setView = (spin: number, zoom: number) => {
+  const setView = (spin: number, zoom: number, focus?: FocusZone) => {
     view.spinTo = spin;
     view.zoomTo = THREE.MathUtils.clamp(zoom, 1, ZOOM_MAX);
+    if (focus) {
+      view.useFocus = focus !== 'full';
+      view.focusYTo = zoneTargetY(focus);
+    } else if (view.zoomTo <= 1.02) {
+      view.useFocus = false;
+      view.focusYTo = baseCam.look.y;
+    }
     if (!running) {
       view.spin = view.spinTo;
       view.zoom = view.zoomTo;
+      view.focusY = view.focusYTo;
       applyView();
       render(0);
     }
@@ -791,8 +902,10 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     setView(view.spinTo, view.zoomTo * Math.exp(-e.deltaY * 0.0016));
   };
   const onViewEvent = (e: Event) => {
-    const d = (e as CustomEvent<{ turn?: number; zoom?: number; reset?: boolean }>).detail || {};
-    if (d.reset) setView(0, 1);
+    const d = (e as CustomEvent<{ turn?: number; zoom?: number; reset?: boolean; focus?: FocusZone }>).detail || {};
+    if (d.reset) setView(0, 1, 'full');
+    else if (d.focus === 'full') setView(view.spinTo, 1, 'full');
+    else if (d.focus) setView(view.spinTo, d.zoom || (d.focus === 'feet' ? 1.72 : 1.58), d.focus);
     else setView(view.spinTo + (d.turn || 0), view.zoomTo * (d.zoom || 1));
   };
   if (orbitHost) {
@@ -842,13 +955,24 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
     baseCam.look.copy(lookAt);
     applyView();
     camera.updateProjectionMatrix();
-    if (chatBuddy) {
-      // Use the rendered silhouette, so a differently framed hat or floor prop does not move the arrow over the face.
+    if (nameTagHost) {
+      // Aim both arrowheads at the cheek in screen coordinates, clear of hats, eyes and floor props.
       camera.updateMatrixWorld();
-      const y = buddy.faceY + .08;
-      const tip = new THREE.Vector3(buddy.radiusAt(y) + .095, y, .13).project(camera);
-      chatBuddy.style.setProperty('--buddy-label-x', `${(tip.x + 1) * 50}%`);
-      chatBuddy.style.setProperty('--buddy-label-y', `${(1 - tip.y) * 50}%`);
+      const y = buddy.faceY - .055;
+      const cheek = buddy.radiusAt(y) + .037;
+      const target = (side: number) => new THREE.Vector3(side * cheek, y + buddy.pivot.position.y, .12).project(camera);
+      const canvasBounds = host.getBoundingClientRect();
+      const tagBounds = nameTagHost.getBoundingClientRect();
+      const screenX = (tip: THREE.Vector3) => canvasBounds.left + (tip.x + 1) * canvasBounds.width / 2;
+      const right = target(1);
+      const left = target(-1);
+      const nameWidth = nameTagHost.querySelector('.cmp-nametag__name')?.getBoundingClientRect().width ?? 64;
+      const room = Math.max(46, nameWidth + 27);
+      const mirror = screenX(right) + room > document.documentElement.clientWidth - 8 && screenX(left) > room;
+      const tip = mirror ? left : right;
+      nameTagHost.toggleAttribute('data-label-left', mirror);
+      nameTagHost.style.setProperty('--buddy-label-x', `${screenX(tip) - tagBounds.left}px`);
+      nameTagHost.style.setProperty('--buddy-label-y', `${canvasBounds.top - tagBounds.top + (1 - tip.y) * canvasBounds.height / 2}px`);
     }
   };
   const ro = new ResizeObserver(() => {
@@ -1039,6 +1163,7 @@ export function mountCompanion(host: HTMLElement, look: CompanionLook, getState:
       if (dt > 0) {
         view.spin = damp(view.spin, view.spinTo, 12, dt);
         view.zoom = damp(view.zoom, view.zoomTo, 12, dt);
+        view.focusY = damp(view.focusY, view.focusYTo, 12, dt);
         applyView();
       }
       buddy.root.rotation.y += view.spin;

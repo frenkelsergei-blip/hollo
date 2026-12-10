@@ -568,6 +568,8 @@ export interface CompanionLook {
   /** A shirt: one that comes with Hollo ("hollo-tee") or one of yours ("w:<id>"); "none" or absent for none */
   shirt?: string;
   footwear?: string;
+  /** Footwear colour, when you changed it */
+  footwearColor?: string;
   capeColor?: string;
   lantern?: string;
   /** The shirt's colour, when you changed it */
@@ -866,6 +868,8 @@ export interface UserProfile {
   eveningTime?: string;
   /** Anything else, in your own words */
   about?: string;
+  /** Optional profile photo (square JPEG/PNG/WebP data URL) */
+  avatar?: string;
   /** Hollo's own written picture of you, refreshed by the daily tending */
   portrait?: { text: string; gaps: string[]; at: number };
 }

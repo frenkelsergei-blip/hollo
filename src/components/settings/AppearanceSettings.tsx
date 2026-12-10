@@ -12,7 +12,7 @@ import { Switch } from '../ui';
 import { APPEARANCE_LIMITS, DEFAULT_APPEARANCE, applyAppearanceToDocument, normalizeAppearance } from '../../utils/themeColors';
 import { COMPANION_PALETTES, paletteOf, paletteSwatch } from '../companion/palettes';
 import { WEATHER_MODES, type WeatherKind } from '../companion/weather/scene';
-import { previewWeather } from '../companion/weather/WeatherFx';
+import { previewWeather, useWeatherScene } from '../companion/weather/WeatherFx';
 
 const WEATHER_TRY: Array<{ kind: WeatherKind; label: string }> = [
   { kind: 'rain', label: 'Rain' }, { kind: 'storm', label: 'Storm' }, { kind: 'snow', label: 'Snow' }, { kind: 'fog', label: 'Fog' },
@@ -188,6 +188,9 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
     && holidayBackgroundsOn(draft) && nightStyleOf(draft) === 'moonlit' && draft.canvas === 'ember' && draft.weather === 'moments';
   const L = APPEARANCE_LIMITS;
   const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const weatherScene = useWeatherScene(state);
+  const activeTry = weatherScene.previewing ? weatherScene.kind : null;
+  const activeTryLabel = WEATHER_TRY.find((w) => w.kind === activeTry)?.label;
   const mode = draft.mode || 'dark';
   return (
     <div className="st-stack">
@@ -268,13 +271,34 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
               ))}
             </div>
           </Row>
-          <Row title="Try it" hint="Shows one for 20 seconds beside the chat, whatever the weather outside." wide>
+          <Row
+            title="Try it"
+            hint={
+              activeTryLabel
+                ? `Previewing ${activeTryLabel} beside the chat for 20 seconds — click again or Stop to clear.`
+                : 'Preview any weather for 20 seconds beside the chat, whatever the weather outside.'
+            }
+            wide
+          >
             <div className="st-toggles" role="group" aria-label="Try a weather">
-              {WEATHER_TRY.map((w) => (
-                <button key={w.kind} type="button" aria-pressed={false} onClick={() => previewWeather(w.kind)}>
-                  {w.label}
+              {WEATHER_TRY.map((w) => {
+                const active = activeTry === w.kind;
+                return (
+                  <button
+                    key={w.kind}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => previewWeather(active ? null : w.kind)}
+                  >
+                    {w.label}
+                  </button>
+                );
+              })}
+              {activeTry && (
+                <button type="button" className="st-toggles__stop" onClick={() => previewWeather(null)}>
+                  Stop preview
                 </button>
-              ))}
+              )}
             </div>
           </Row>
         </div>

@@ -36,8 +36,15 @@ export function setProfileChangeHook(fn: (patch: Partial<UserProfile>) => void):
 
 /** The one place profile changes happen: Settings and chat both come through here. */
 export function applyProfilePatch(patch: Partial<UserProfile>): UserProfile {
+  const cleanPatch: Partial<UserProfile> = { ...patch };
+  if ('avatar' in cleanPatch) {
+    const raw = typeof cleanPatch.avatar === 'string' ? cleanPatch.avatar.trim() : '';
+    if (!raw) cleanPatch.avatar = '';
+    else if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(raw) && raw.length <= 320_000) cleanPatch.avatar = raw;
+    else delete cleanPatch.avatar;
+  }
   getStore().updateState((d) => {
-    d.profile = { ...d.profile, ...patch };
+    d.profile = { ...d.profile, ...cleanPatch };
   });
   // Cards and "For you" follow the new teams/interests/stocks right away, not hours later
   if (['teams', 'interests', 'stocks', 'city', 'newsEdition'].some((k) => k in patch)) {

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUp, ChevronsRight, Maximize2, Mic, Plus, Sun, Sparkles, CalendarDays, Square, User, ImagePlus, X, Paperclip, FileText, FileSpreadsheet, Link2, CornerDownRight } from 'lucide-react';
 import { HolidayBackdrop } from '../avatar/companion/HolidayBackdrop';
+import { CompanionNameTag } from '../avatar/companion/CompanionNameTag';
 import { hasHolidayOutfit, holidayBackgroundsOn, holidayOutfitFor, holidayOutfitModeOf, nightBackdropOf, useHolidayScene } from '../avatar/companion/holidayScenes';
 import { WeatherFx, type WeatherScene } from './weather/WeatherFx';
 import { Character } from '../Character';
@@ -497,7 +498,13 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             {divider}
             <div className="cmp-msg cmp-msg--you" data-old={old ? 'true' : undefined} data-mid-id={m.id}
               dir={/^[^A-Za-z\u0590-\u05FF\u0600-\u06FF]*[\u0590-\u05FF\u0600-\u06FF]/.test(m.content) ? 'rtl' : 'ltr'}>
-              <span className="cmp-msg__you" aria-hidden><User size={18} strokeWidth={1.7} /></span>
+              <span className="cmp-msg__you" aria-hidden>
+                {state.profile?.avatar ? (
+                  <img src={state.profile.avatar} alt="" className="cmp-msg__you-pic" />
+                ) : (
+                  <User size={18} strokeWidth={1.7} />
+                )}
+              </span>
               <p dir="auto">{m.images?.length ? (
                 <span className="cmp-msg__pics">{m.images.map((img) => img.thumb
                   ? <img key={img.id} src={img.thumb} alt="Attached picture" />
@@ -599,14 +606,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
           )}
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
             <Character status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} candles={holidayScene?.candles} onClick={onToggleListen} className="w-full h-full" />
-            {/* the companion's own name, on a small tag at its feet (the app itself is always Hollo) */}
-            <span className="cmp-nametag" aria-hidden>
-              <span className="cmp-nametag__name" dir="auto">{name}</span>
-              <svg className="cmp-nametag__arrow" viewBox="0 0 60 44" fill="none">
-                <path d="M54 6C40 4 22 10 12 30" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                <path d="M6 24l6 7 8-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
+            <CompanionNameTag name={name} />
           </div>
           {/* a helper that just reported pops up for a moment: on the right, standing on the text field */}
           <HelperVisitor messages={all} />

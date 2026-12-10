@@ -5,7 +5,7 @@
 import type { CompanionLook } from '../../../types/hollo';
 import { BUILTIN_WEAR, resolveWear } from './wardrobe';
 
-type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'lantern' | 'capeColor';
+type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'footwearColor' | 'lantern' | 'capeColor';
 type BaseLook = Required<Omit<CompanionLook, Extra>>;
 export const COMPANION_PRESETS: Record<string, BaseLook> = {
   Hollo: { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' },
@@ -70,6 +70,7 @@ export const COMPANION_OPTIONS = {
   ],
   material: [
     ['plush', 'Plush'],
+    ['sewn', 'Sewn cloth'],
     ['clay', 'Clay'],
     ['vinyl', 'Vinyl toy'],
   ],
@@ -111,7 +112,7 @@ export const COMPANION_OPTIONS = {
     ['cape', 'Cape'],
   ],
   footwear: [['none', 'Bare feet'], ['shearling', 'Shearling boots'], ['varsity', 'Varsity sneakers'], ['rain', 'Rain boots'], ['sandals', 'Summer sandals']],
-  lantern: [['classic', 'Brass lantern'], ['moon', 'Moon orb'], ['fireflies', 'Firefly jar'], ['paper', 'Paper lantern']],
+  lantern: [['classic', 'Brass lantern'], ['moon', 'Moon orb'], ['fireflies', 'Firefly jar'], ['paper', 'Paper lantern'], ['fanous', 'Ramadan fanous']],
   shirt: [['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const)],
 } as const satisfies Record<keyof Omit<CompanionLook, Exclude<Extra, 'shirt' | 'footwear' | 'lantern'>>, ReadonlyArray<readonly [string, string]>>;
 
@@ -150,6 +151,26 @@ export const CLOTH_COLORS: ReadonlyArray<readonly [string, string]> = [
   ['#9ccbe8', 'Sky'],
 ];
 
+/** Colours for footwear (rain boots, sneakers, shearling boots, sandals) */
+export const FOOTWEAR_DEFAULT_COLORS: Record<string, string> = {
+  shearling: '#874e2e',
+  varsity: '#30466a',
+  rain: '#7551a5',
+  sandals: '#d37656',
+};
+export const FOOTWEAR_COLORS: ReadonlyArray<readonly [string, string]> = [
+  ['#e8b630', 'Sunshine'],
+  ['#7551a5', 'Plum'],
+  ['#ec5a32', 'Coral'],
+  ['#c25c78', 'Berry'],
+  ['#30466a', 'Navy'],
+  ['#5f9a68', 'Forest'],
+  ['#7cb8de', 'Sky'],
+  ['#874e2e', 'Chestnut'],
+  ['#f2e7d5', 'Cream'],
+  ['#2a2530', 'Charcoal'],
+];
+
 export const IRIS_SWATCH: Record<string, string> = { ink: '#4a3026', brown: '#8a5a3c', blue: '#3f7fc4', green: '#4f9a6a', amber: '#d69032' };
 
 const LEGACY_PRESET_COLORS: Record<string, string[]> = { Hollo: ['#cc6b52', '#ee8a68', '#f48c5a'], Zip: ['#c98f32', '#f0b53e', '#f6a83c'] };
@@ -180,7 +201,7 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
   if (input?.shirtTextAt === 'front' || input?.shirtTextAt === 'back') out.shirtTextAt = input.shirtTextAt;
   const shade = Number.parseFloat(String(input?.markShade ?? ''));
   if (Number.isFinite(shade) && /^(spots|stripes)/.test(out.markings || '')) out.markShade = String(Math.round(Math.min(100, Math.max(0, shade))));
-  for (const key of ['shirtColor', 'headColor', 'faceColor', 'capeColor'] as const) {
+  for (const key of ['shirtColor', 'headColor', 'faceColor', 'capeColor', 'footwearColor'] as const) {
     const v = input?.[key];
     if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[key] = v;
   }

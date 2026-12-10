@@ -23,6 +23,7 @@ const STATES: Array<{ id: OrbStatus; label: string }> = [
 ];
 
 type PreviewLight = 'day' | 'night';
+type StageFocus = 'full' | 'face' | 'feet';
 
 interface StageProps {
   look: CompanionLook;
@@ -33,6 +34,7 @@ interface StageProps {
 /** The live figure, kept in view while the parts below scroll */
 const Stage: React.FC<StageProps> = ({ look, caption, light }) => {
   const [status, setStatus] = useState<OrbStatus>('idle');
+  const [focus, setFocus] = useState<StageFocus>('full');
   const [level, setLevel] = useState(0);
   useEffect(() => {
     if (status !== 'listening' && status !== 'speaking') {
@@ -49,21 +51,34 @@ const Stage: React.FC<StageProps> = ({ look, caption, light }) => {
   }, [status]);
   const box = useRef<HTMLDivElement | null>(null);
   // turn and zoom the figure (stage.ts listens on [data-orbit]); dragging and the wheel do the same
-  const view = (detail: { turn?: number; zoom?: number; reset?: boolean }) => box.current?.dispatchEvent(new CustomEvent('hollo-view', { detail }));
+  const view = (detail: { turn?: number; zoom?: number; reset?: boolean; focus?: StageFocus }) =>
+    box.current?.dispatchEvent(new CustomEvent('hollo-view', { detail }));
+  const pickFocus = (next: StageFocus) => {
+    setFocus(next);
+    view({ focus: next });
+  };
   return (
     <div className="st-charstage" data-orbit data-preview-light={light} ref={box}>
+      <div className="st-charstage__backdrop" aria-hidden />
       <Character status={status} audioLevel={level} companion={look} className="st-charstage__avatar" />
       {caption && <div className="st-charstage__caption">{caption}</div>}
+      <div className="st-charstage__focus st-char-seg st-char-seg--glass" role="radiogroup" aria-label="Camera framing">
+        {([['full', 'Full'], ['face', 'Face'], ['feet', 'Shoes']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={focus === id} className="st-char-seg__btn" onClick={() => pickFocus(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="st-charstage__view" role="group" aria-label="Turn and zoom">
         <button type="button" title="Turn left" aria-label="Turn left" onClick={() => view({ turn: -Math.PI / 4 })}><RotateCcw strokeWidth={1.8} /></button>
         <button type="button" title="Turn right" aria-label="Turn right" onClick={() => view({ turn: Math.PI / 4 })}><RotateCw strokeWidth={1.8} /></button>
         <button type="button" title="Closer" aria-label="Zoom in" onClick={() => view({ zoom: 1.35 })}><ZoomIn strokeWidth={1.8} /></button>
         <button type="button" title="Further" aria-label="Zoom out" onClick={() => view({ zoom: 1 / 1.35 })}><ZoomOut strokeWidth={1.8} /></button>
-        <button type="button" title="Front view" aria-label="Front view" onClick={() => view({ reset: true })}><LocateFixed strokeWidth={1.8} /></button>
+        <button type="button" title="Reset view" aria-label="Front view" onClick={() => { setFocus('full'); view({ reset: true }); }}><LocateFixed strokeWidth={1.8} /></button>
       </div>
-      <div className="st-seg st-charstage__states" role="radiogroup" aria-label="Preview a state">
+      <div className="st-charstage__states st-char-seg st-char-seg--glass" role="radiogroup" aria-label="Preview a state">
         {STATES.map((p) => (
-          <button key={p.id} type="button" role="radio" aria-checked={status === p.id} onClick={() => setStatus(p.id)}>
+          <button key={p.id} type="button" role="radio" aria-checked={status === p.id} className="st-char-seg__btn" onClick={() => setStatus(p.id)}>
             {p.label}
           </button>
         ))}
@@ -535,9 +550,18 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
                 <ArrowLeft strokeWidth={1.8} /> Back to {assistant}
               </button>
             ) : (
-              <div className="st-seg st-charstage__lighting" aria-label="Character preview lighting" role="group">
+              <div className="st-char-seg st-char-seg--glass st-charstage__lighting" aria-label="Character preview lighting" role="radiogroup">
                 {([['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']] as const).map(([id, label]) => (
-                  <button key={id} type="button" aria-pressed={(light ?? 'auto') === id} onClick={() => setLight(id === 'auto' ? undefined : id)}>{label}</button>
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={(light ?? 'auto') === id}
+                    className="st-char-seg__btn"
+                    onClick={() => setLight(id === 'auto' ? undefined : id)}
+                  >
+                    {label}
+                  </button>
                 ))}
               </div>
             )
@@ -559,19 +583,28 @@ export const CharacterSettings: React.FC<{ state: HolloAppState }> = ({ state })
           }}
         />
       ) : (
-        <section className="st-panel">
+        <div className="st-character__body">
           <CompanionPicker look={look} onChange={apply} onMake={setMaking} onPreviewNight={() => setLight('night')} />
-          <div className="st-character__outfits">
-            <div><h3>Holiday outfits</h3><p>Choose when Hollo changes clothes for a holiday.</p></div>
-            <Pills options={[['off', 'Off'], ['ask', 'Ask first'], ['full', 'Automatic']]} value={outfitMode}
-              onPick={(id) => { if (id === 'off' || id === 'ask' || id === 'full') void window.hollo?.updateAppearance({ companionHolidayOutfits: id }); }} />
+          <div className="st-char-card st-character__outfits">
+            <div className="st-character__outfits-copy">
+              <h3>Holiday outfits</h3>
+              <p>Choose when {assistant} changes clothes for a holiday or celebration.</p>
+            </div>
+            <Pills
+              segmented
+              options={[['off', 'Off'], ['ask', 'Ask first'], ['full', 'Automatic']]}
+              value={outfitMode}
+              onPick={(id) => {
+                if (id === 'off' || id === 'ask' || id === 'full') void window.hollo?.updateAppearance({ companionHolidayOutfits: id });
+              }}
+            />
           </div>
           {folder && window.hollo?.openCharactersFolder && (
             <button type="button" className="st-character__folder" onClick={() => void window.hollo?.openCharactersFolder?.()}>
-              <FolderOpen strokeWidth={1.7} /> Yours are kept in {folder}
+              <FolderOpen strokeWidth={1.7} /> Saved characters & wardrobe in {folder}
             </button>
           )}
-        </section>
+        </div>
       )}
     </div>
   );

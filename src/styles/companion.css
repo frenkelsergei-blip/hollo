@@ -109,8 +109,9 @@
 .cmp-app:not([data-panel]):not(.cmp-app--phone) .cmp-msg--orion .cmp-msg__mark { visibility: hidden; }
 .cmp-msg__mark { width: 30px; height: 30px; margin-top: 6px; flex: none; color: var(--on-grad); filter: drop-shadow(0 2px 4px rgba(90, 20, 0, 0.25)); }
 .cmp-msg--you { align-items: center; }
-.cmp-msg__you { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; margin-inline-start: -16px; margin-block: -6px;
+.cmp-msg__you { width: 46px; height: 46px; flex: none; border-radius: 50%; display: grid; place-items: center; margin-inline-start: -16px; margin-block: -6px; overflow: hidden;
   background: rgba(255, 236, 220, 0.2); color: var(--on-grad); box-shadow: 0 6px 16px -8px rgba(130, 36, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.cmp-msg__you-pic { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; border: 1.5px solid rgba(255, 255, 255, 0.45); }
 .cmp-msg--you p { margin: 0; flex: 1; min-width: 0; font: 450 clamp(17px, 1.55vw, 23px)/1.4 var(--cmp-sans); color: var(--on-grad); opacity: 0.95; white-space: pre-wrap;
   text-shadow: 0 1px 10px rgba(130, 36, 0, 0.18); }
 .cmp-msg__body { flex: 1; min-width: 0; font: 640 clamp(26px, 2.95vw, 46px)/1.12 var(--cmp-serif); letter-spacing: -0.012em; text-wrap: pretty; color: #fff3e5;
@@ -350,6 +351,7 @@ body:has(.cmp-app[data-night]) .cmp-bsheet__tile[data-on] { background: color-mi
 .cmp-panel, .ob-sheet {
   --bg-root: #fcf6ef; --bg-panel: #fffaf4; --bg-panel-hover: #f5ebdf; --bg-input: #fffaf4; --panel-base: #fffaf4;
   --paper: #fcf6ef; --surface: #fffaf4; --ink: #2a1d15; --muted: #7d6c60; --rule: rgba(60, 35, 20, 0.11);
+  --sage: #e4f1e6; --on-sage: #275b35; --sand: #f7ead0; --on-sand: #7a5012; --lilac: #efe6f9; --on-lilac: #573882;
   --text-primary: #2a1d15; --text-secondary: #6f5f53; --text-muted: #9a887a;
   --border-subtle: rgba(60, 35, 20, 0.11); --border-strong: rgba(60, 35, 20, 0.2);
   --accent-primary: var(--cmp-accent); --accent-secondary: #c97a2a; --accent-on: #fff8ef;
@@ -363,6 +365,7 @@ body:has(.cmp-app[data-night]) .cmp-bsheet__tile[data-on] { background: color-mi
 .cmp-app[data-night] :is(.cmp-panel, .ob-sheet) {
   --bg-root: #1d1513; --bg-panel: #261c19; --bg-panel-hover: #2f2420; --bg-input: #261c19; --panel-base: #261c19;
   --paper: #1d1513; --surface: #261c19; --ink: #f5e7d6; --muted: #ad9786; --rule: rgba(255, 225, 190, 0.1);
+  --sage: rgba(96, 186, 132, 0.18); --on-sage: #9be6ba; --sand: rgba(242, 188, 86, 0.18); --on-sand: #ffd685; --lilac: rgba(182, 148, 245, 0.18); --on-lilac: #d9c4ff;
   --text-primary: #f5e7d6; --text-secondary: #bba795; --text-muted: #8c7868;
   --border-subtle: rgba(255, 225, 190, 0.1); --border-strong: rgba(255, 225, 190, 0.2);
   --accent-secondary: #e0a86a; --accent-on: #1b1210;
@@ -526,12 +529,12 @@ html[data-kb] .cmp-app--phone .cmp-suggest, html[data-kb] .cmp-app--phone .cmp-s
 .cmp-nudge__actions { flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .cmp-app .cmp-nudge__actions button { height: 32px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
 .cmp-nudge__done { font-size: 13px; margin-top: 6px; }
-.cmp-app .cmp-suggest { gap: 10px; }
-.cmp-app .cmp-chip, .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-chip { flex: 0 1 auto; height: 42px; padding: 0 16px 0 13px; border-radius: 14px; font-size: 15px; font-weight: 500; gap: 9px; white-space: nowrap; min-width: 0;
+.cmp-app .cmp-suggest { gap: 10px; align-items: stretch; }
+.cmp-app .cmp-chip, .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-chip { flex: 0 1 auto; height: auto; min-height: 46px; padding: 10px 18px 10px 15px; border-radius: 16px; font-size: 14.5px; font-weight: 540; gap: 11px; white-space: nowrap; min-width: 0;
   box-shadow: 0 10px 22px -16px rgba(120, 35, 5, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
-.cmp-app .cmp-chip svg { width: 17px; height: 17px; padding: 0; border: 0; flex: none; }
+.cmp-app .cmp-chip svg { width: 18px; height: 18px; padding: 0; border: 0; flex: none; }
 .cmp-app .cmp-chip span { overflow: hidden; text-overflow: ellipsis; }
-.cmp-app--phone .cmp-chip { flex: 0 1 auto; height: 40px; font-size: 14px; padding: 0 13px 0 11px; border-radius: 13px; }
+.cmp-app--phone .cmp-chip { flex: 0 1 auto; height: auto; min-height: 44px; font-size: 14px; padding: 9px 15px 9px 13px; border-radius: 15px; }
 .cmp-nudge[dir="rtl"] .cmp-nudge__main small { letter-spacing: 0.02em; }
 
 /* When each line was said: small and quiet under it */
@@ -690,14 +693,34 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-swatches i { position: relative; outline: none !important; }
 .cmp-swatches button[aria-checked='true'] i::after { content: '✓'; position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--cmp-sans, sans-serif); font-style: normal; background: rgba(255, 255, 255, 0.92); color: #2a1d15; }
 /* The companion's name, handwritten beside it with a little arrow pointing at it */
-.cmp-nametag { position: absolute; left: var(--buddy-label-x, 73%); top: var(--buddy-label-y, 46%); transform: translateY(-100%); z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; color: var(--on-grad, #fff7ef); }
-.cmp-nametag__name { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 26px; font-weight: 500; line-height: 1; white-space: nowrap; transform: rotate(-6deg); margin-left: 26px; text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
-.cmp-nametag__arrow { width: 46px; height: 34px; margin-top: 2px; opacity: 0.9; }
+.cmp-nametag {
+  --arrow-width: 46px;
+  --arrow-name-offset: 26px;
+  position: absolute;
+  left: var(--buddy-label-x, 73%);
+  top: var(--buddy-label-y, 46%);
+  /* Align the tip at (6, 40) in the SVG's 60 × 44 viewBox. */
+  transform: translate(var(--arrow-shift-x, calc(var(--arrow-width) * -.1)), calc(-100% + var(--arrow-width) / 15));
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: var(--arrow-align, flex-start);
+  color: var(--on-grad, #fff7ef);
+}
+.cmp-nametag__name { font-family: var(--font-display, Georgia, serif); font-style: italic; font-size: 26px; font-weight: 500; line-height: 1; white-space: nowrap; transform: rotate(calc(-6deg * var(--arrow-facing, 1))); margin-left: var(--arrow-name-left, var(--arrow-name-offset)); margin-right: var(--arrow-name-right, 0); text-shadow: 0 2px 10px rgba(90, 25, 5, 0.35); }
+.cmp-nametag__arrow { width: var(--arrow-width); height: auto; display: block; margin-top: 2px; opacity: 0.9; transform: scaleX(var(--arrow-facing, 1)); }
+[data-label-left] > .cmp-nametag {
+  --arrow-align: flex-end;
+  --arrow-shift-x: calc(-100% + var(--arrow-width) * .1);
+  --arrow-name-left: 0;
+  --arrow-name-right: var(--arrow-name-offset);
+  --arrow-facing: -1;
+}
 .cmp-app[data-night] .cmp-nametag { color: #ffd9a8; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__name { font-size: 19px; margin-left: 20px; font-weight: 500; }
-.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__arrow { width: 32px; height: 24px; }
-.cmp-app--phone .cmp-nametag__name { font-size: 20px; margin-left: 20px; }
-.cmp-app--phone .cmp-nametag__arrow { width: 32px; height: 24px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag, .cmp-app--phone .cmp-nametag { --arrow-width: 32px; --arrow-name-offset: 20px; }
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-nametag__name { font-size: 19px; }
+.cmp-app--phone .cmp-nametag__name { font-size: 20px; }
 
 /* ---------- Focus, hover and chosen: one rule for the whole app ----------
    No rings or frames when you click something: no focus outlines, and a chosen item never gets a
@@ -705,15 +728,15 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
    on the dark panels (the day values were near invisible there). */
 .cmp-app {
   --hl-hover: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  --hl-chosen: #fff;
-  --hl-chosen-ink: var(--text-primary);
-  --hl-chosen-shadow: 0 1px 4px rgba(53, 39, 26, 0.16);
+  --hl-chosen: var(--accent-primary);
+  --hl-chosen-ink: var(--accent-on, #ffffff);
+  --hl-chosen-shadow: 0 2px 8px color-mix(in srgb, var(--accent-primary) 28%, transparent);
 }
 .cmp-app[data-night] {
   --hl-hover: rgba(255, 236, 214, 0.1);
-  --hl-chosen: rgba(255, 228, 200, 0.2);
-  --hl-chosen-ink: #fff4e8;
-  --hl-chosen-shadow: none;
+  --hl-chosen: var(--accent-primary);
+  --hl-chosen-ink: var(--accent-on, #1b1210);
+  --hl-chosen-shadow: 0 2px 8px color-mix(in srgb, var(--accent-primary) 32%, transparent);
 }
 .cmp-app :focus-visible,
 .cmp-app :focus { outline: none !important; }
@@ -721,17 +744,18 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea, select):focus { box-shadow: none !important; border-color: var(--rule, var(--border-subtle)); }
 .cmp-app :is(.dash-card--glance, .proj-card, .brain-row--item, .auto-row__main, .discover-carousel *, .discover-page *):focus-visible { box-shadow: none; }
 
-/* Segmented controls (Mine / Family, Claude Code / Codex / Local model, every switch of options) */
-.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button { border-color: transparent !important; transition: background-color 0.15s, color 0.15s; }
-.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button:not([aria-pressed='true']):not([aria-checked='true']):not([data-on]):hover { background: var(--hl-hover); color: var(--text-primary); }
-.cmp-app :is(.cx-segmented, .s2-seg, .proj-tools, .s2-mode) button:is([aria-pressed='true'], [aria-checked='true'], [data-on]) {
+/* Segmented controls (Mine / Family, Careful / Balanced / Hands-free, Moments / Always, Stable / Beta, every switch of options) */
+.cmp-app :is(.cx-segmented, .s2-seg, .st-seg, .proj-tools, .s2-mode) button { border-color: transparent !important; transition: background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+.cmp-app :is(.cx-segmented, .s2-seg, .st-seg, .proj-tools, .s2-mode) button:not([aria-pressed='true']):not([aria-checked='true']):not([data-on]):hover { background: var(--hl-hover); color: var(--text-primary); }
+.cmp-app :is(.cx-segmented, .s2-seg, .st-seg, .proj-tools, .s2-mode) button:is([aria-pressed='true'], [aria-checked='true'], [data-on]) {
   background: var(--hl-chosen) !important; color: var(--hl-chosen-ink) !important; box-shadow: var(--hl-chosen-shadow) !important; }
-.cmp-app[data-night] :is(.cx-segmented, .s2-seg, .proj-tools) { background: rgba(0, 0, 0, 0.22); border-color: rgba(255, 228, 200, 0.1); }
+.cmp-app :is(.cx-segmented, .s2-seg, .st-seg, .proj-tools, .s2-mode) button:is([aria-pressed='true'], [aria-checked='true'], [data-on]) small { color: inherit !important; opacity: 0.85; }
+.cmp-app[data-night] :is(.cx-segmented, .s2-seg, .st-seg, .proj-tools) { background: rgba(0, 0, 0, 0.22); border-color: rgba(255, 228, 200, 0.1); }
 
 /* Chosen pills and cards: a fill, never a frame */
-.cmp-app :is(.st-theme, .st-mainlook, .st-preset, .st-voice, .st-persona, .st-pill, .dash-chip, .brain-map__node, .ob-suggest button, .fh-who > button, .cmp-plugins__pin):is([aria-pressed='true'], [aria-checked='true'], [data-on='true'], [data-on]) {
+.cmp-app :is(.st-theme, .st-mainlook, .st-voice, .st-persona, .st-pill, .dash-chip, .brain-map__node, .ob-suggest button, .fh-who > button, .cmp-plugins__pin):is([aria-pressed='true'], [aria-checked='true'], [data-on='true'], [data-on]) {
   border-color: transparent !important; box-shadow: none !important; }
-.cmp-app[data-night] :is(.st-theme, .st-mainlook, .st-preset, .st-voice, .st-persona, .st-pill, .dash-chip, .fh-who > button):is([aria-pressed='true'], [aria-checked='true'], [data-on='true']) {
+.cmp-app[data-night] :is(.st-theme, .st-mainlook, .st-voice, .st-persona, .st-pill, .dash-chip, .fh-who > button):is([aria-pressed='true'], [aria-checked='true'], [data-on='true']) {
   background: color-mix(in srgb, var(--accent-primary) 26%, transparent) !important; color: #ffd9b0 !important; }
 .cmp-app :is(.st-swatch, .st-dot)[aria-pressed='true'] { box-shadow: none; position: relative; }
 .cmp-app :is(.st-swatch, .st-dot)[aria-pressed='true']::after { content: '✓'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--cmp-sans, sans-serif); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
@@ -823,11 +847,18 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 .cmp-app--phone .cmp-pics::-webkit-scrollbar { display: none; }
 .cmp-app--phone .cmp-pics > * { flex: none; }
 /* A suggestion chip says what it is on the first line, and when / where from on a small second line */
-.cmp-app .cmp-chip[data-two] { height: auto; min-height: 42px; padding-block: 6px; max-width: min(100%, 420px); }
-.cmp-chip__two { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; text-align: start; }
-.cmp-chip__two > span, .cmp-chip__two > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-chip__two > small { font-size: 12.5px; font-weight: 450; opacity: 0.72; }
-.cmp-app--phone .cmp-chip[data-two] { min-height: 44px; max-width: 78vw; }
+.cmp-app .cmp-chip[data-two],
+.cmp-app[data-panel]:not(.cmp-app--phone) .cmp-chip[data-two] {
+  height: auto;
+  min-height: 54px;
+  padding: 10px 20px 10px 15px;
+  border-radius: 16px;
+  max-width: min(100%, 440px);
+}
+.cmp-chip__two { display: flex; flex-direction: column; gap: 3px; min-width: 0; line-height: 1.3; text-align: start; }
+.cmp-chip__two > span { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-chip__two > small { font-size: 12px; font-weight: 460; opacity: 0.74; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-app--phone .cmp-chip[data-two] { min-height: 50px; padding: 9px 15px 9px 13px; max-width: 82vw; }
 .cmp-app--phone .cmp-chip__two > small { font-size: 11.5px; }
 
 /* ---------- Panel widths on the computer: beside the chat (half), wide, or full ----------
@@ -894,7 +925,7 @@ html:root .cmp-app:not(.cmp-app--phone) .cmp-panel .orion-page-header { margin-b
 @container talk (max-width: 340px) {
   .cmp-app[data-panel]:not(.cmp-app--phone) .cmp-buddy { --bh: 94px; width: 82px; margin: 0 -6px -10px -18px; }
   .cmp-app[data-panel][data-night]:not(.cmp-app--phone) .cmp-buddy { width: 96px; margin-left: -20px; }
-  .cmp-nametag { display: none; }
+  .cmp-buddy > .cmp-nametag { display: none; }
 }
 
 /* full: the chat folds into a slim rail. Hollo's mark + Chat on top, 90° vertical Ask Hollo in the middle,
@@ -1303,14 +1334,9 @@ body:has(.cmp-app[data-night]) .cmp-qask__send { color: #1b1210; }
 .cmp-app .st-character .st-btn--quiet { border-color: transparent; background: transparent; }
 .cmp-app .st-character .st-pill { padding: 6px 13px; border-radius: 999px; }
 .cmp-app .st-character .st-pill:not([aria-pressed='true']) { background: var(--pill-bg, rgba(120, 80, 60, 0.08)); }
-.cmp-app .st-character .st-dot { border: 1px solid #0000001a; }
-.cmp-app .st-character .st-dress__tabs > button[aria-selected='true'] { background: var(--surface, var(--bg-panel)); }
-.cmp-app .st-character .st-dress__make { background: var(--accent-soft, var(--accent-glow)); padding: 4px 14px; border-radius: 999px; }
-.cmp-app .st-character .st-character__back { background: var(--surface, var(--bg-panel)); padding: 4px 12px 4px 8px; border-radius: 999px; }
 .cmp-app .st-character .st-print__marks > button,
 .cmp-app .st-character .st-print__tools > button { background: var(--surface, var(--bg-panel)); border-radius: 8px; }
 .cmp-app .st-character .st-print__marks > button[aria-pressed='true'] { background: var(--accent-primary); color: var(--accent-on, #fff); }
-.cmp-app .st-character .st-preset { background: transparent; }
 .cmp-app[data-night] .st-character .st-pill:not([aria-pressed='true']) { background: rgba(255, 255, 255, 0.07); }
 .cmp-app[data-night] .st-character__stick { background: transparent; }
 

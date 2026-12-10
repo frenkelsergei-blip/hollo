@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Brain,
   Briefcase,
+  Camera,
   Check,
   CornerDownLeft,
   House,
@@ -25,6 +26,8 @@ import {
   Sparkles,
   SunMoon,
   Tags,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { MemoryCategory, MemoryItem, HolloAppState, UserProfile } from '../../types/hollo';
@@ -332,6 +335,131 @@ function strengthLabel(p: number): string {
   return 'Just getting acquainted';
 }
 
+/** Center-crop an image file or video frame to a crisp 256×256 square JPEG data URL. */
+function cropSquareToDataUrl(source: HTMLImageElement | HTMLVideoElement, sw: number, sh: number, mirror = false): string {
+  const size = 256;
+  const side = Math.min(sw, sh);
+  const sx = (sw - side) / 2;
+  const sy = (sh - side) / 2;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  if (mirror) {
+    ctx.translate(size, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(source, sx, sy, side, side, 0, 0, size, size);
+  return c.toDataURL('image/jpeg', 0.86);
+}
+
+function fileToAvatarDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        resolve(cropSquareToDataUrl(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
+      } catch (e) {
+        reject(e);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read that image. Try a JPG, PNG or WebP photo.'));
+    };
+    img.src = url;
+  });
+}
+
+const CameraCapture: React.FC<{ onSave: (dataUrl: string) => void; onClose: () => void }> = ({ onSave, onClose }) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [shot, setShot] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [ready, setReady] = useState(false);
+
+  const stopStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    setError('');
+    setReady(false);
+    stopStream();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Camera is not available here. You can upload a photo from your files instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } }, audio: false });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => undefined);
+        setReady(true);
+      }
+    } catch {
+      setError('Camera permission was denied or no camera was found. You can upload a photo instead.');
+    }
+  }, [stopStream]);
+
+  useEffect(() => {
+    void startCamera();
+    return () => stopStream();
+  }, [startCamera, stopStream]);
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth || !v.videoHeight) return;
+    setShot(cropSquareToDataUrl(v, v.videoWidth, v.videoHeight, true));
+    stopStream();
+  };
+
+  const retake = () => {
+    setShot(null);
+    void startCamera();
+  };
+
+  return (
+    <div className="st-cam" role="region" aria-label="Take a profile photo">
+      <div className="st-cam__frame">
+        {shot ? (
+          <img src={shot} alt="Preview" className="st-cam__preview" />
+        ) : (
+          <video ref={videoRef} playsInline muted className="st-cam__video" />
+        )}
+      </div>
+      <div className="st-cam__body">
+        <strong>{shot ? 'Looking good!' : 'Take a profile photo'}</strong>
+        <span>{error || (shot ? 'Save this photo to your profile or retake it.' : 'Centre your face in the circle and click Snap.')}</span>
+        <div className="st-cam__actions">
+          {shot ? (
+            <>
+              <button type="button" className="st-btn st-btn--primary" onClick={() => onSave(shot)}>
+                <Check size={15} strokeWidth={2} /> Use photo
+              </button>
+              <button type="button" className="st-btn" onClick={retake}>
+                Retake
+              </button>
+            </>
+          ) : (
+            <button type="button" className="st-btn st-btn--primary" disabled={!ready || Boolean(error)} onClick={snap}>
+              <Camera size={15} strokeWidth={1.9} /> Snap
+            </button>
+          )}
+          <button type="button" className="st-btn st-btn--quiet" onClick={() => { stopStream(); onClose(); }}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /** Profile — the concept's settings form: who you are (avatar, name, place) above labelled fields. */
 const ProfileBasics: React.FC<{
   state: HolloAppState;
@@ -345,6 +473,22 @@ const ProfileBasics: React.FC<{
     const t = v.trim();
     if (t && t !== state.userName) window.hollo?.setUserName(t);
   });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
+  const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoError('');
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      save({ avatar: dataUrl });
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not load that photo.');
+    }
+  };
 
   const place = [p.city, p.languages].filter((x): x is string => has(x)).map((x) => x.trim());
   const role = (p.role || '').trim();
@@ -360,9 +504,24 @@ const ProfileBasics: React.FC<{
       </div>
 
       <div className="st-me">
-        <span className="st-me__avatar" dir="auto" aria-hidden>
-          {initialsOf(name.value || state.userName || '')}
-        </span>
+        <button
+          type="button"
+          className="st-me__avatar st-me__avatar--btn"
+          dir="auto"
+          title="Change profile photo"
+          aria-label="Change profile photo"
+          onClick={() => fileRef.current?.click()}
+        >
+          {p.avatar ? (
+            <img src={p.avatar} alt={name.value || state.userName || 'Your photo'} className="st-me__avatar-img" />
+          ) : (
+            initialsOf(name.value || state.userName || '')
+          )}
+          <span className="st-me__avatar-edit" aria-hidden>
+            <Camera size={13} strokeWidth={2.1} />
+          </span>
+        </button>
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void onPickFile(e)} />
         <div className="st-me__copy">
           <h3 dir="auto">{name.value.trim() || state.userName || 'Your name'}</h3>
           <p dir="auto">{place.join(' · ') || `Add your city and languages so ${assistant} can tailor weather, news and replies.`}</p>
@@ -371,6 +530,20 @@ const ProfileBasics: React.FC<{
               {work}
             </p>
           )}
+          <div className="st-me__photo-actions">
+            <button type="button" className="st-me__photo-btn" onClick={() => fileRef.current?.click()}>
+              <Upload size={12.5} strokeWidth={2} /> {p.avatar ? 'Change photo' : 'Upload photo'}
+            </button>
+            <button type="button" className="st-me__photo-btn" onClick={() => { setPhotoError(''); setCameraOpen((v) => !v); }}>
+              <Camera size={12.5} strokeWidth={2} /> Camera
+            </button>
+            {p.avatar && (
+              <button type="button" className="st-me__photo-btn st-me__photo-btn--danger" onClick={() => save({ avatar: '' })}>
+                <Trash2 size={12.5} strokeWidth={2} /> Remove
+              </button>
+            )}
+          </div>
+          {photoError && <p className="st-me__photo-err">{photoError}</p>}
         </div>
         {state.brain?.autoLearn && (
           <span className="st-chip st-chip--sage st-me__learn" title={`${assistant} is learning from your conversations`}>
@@ -379,6 +552,16 @@ const ProfileBasics: React.FC<{
           </span>
         )}
       </div>
+
+      {cameraOpen && (
+        <CameraCapture
+          onSave={(dataUrl) => {
+            save({ avatar: dataUrl });
+            setCameraOpen(false);
+          }}
+          onClose={() => setCameraOpen(false)}
+        />
+      )}
 
       <form
         className="st-form"

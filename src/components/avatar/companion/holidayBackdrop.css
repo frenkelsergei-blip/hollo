@@ -10,6 +10,29 @@
 .companion-holiday[data-scene='christmas'] { --holiday-base: #173527; --holiday-art: url('../../../assets/holidays/christmas.jpg'); }
 .companion-holiday[data-scene='hanukkah'] { --holiday-base: #172440; --holiday-art: url('../../../assets/holidays/hanukkah.jpg'); }
 .companion-holiday[data-scene='purim'] { --holiday-base: #3f203f; --holiday-art: url('../../../assets/holidays/purim.jpg'); }
+.companion-holiday[data-scene='rosh-hashanah'] { --holiday-base: #402920; --holiday-art: url('../../../assets/holidays/rosh-hashanah.jpg'); --holiday-phone-x: 89%; }
+.companion-holiday[data-scene='sukkot'] { --holiday-base: #26342d; --holiday-art: url('../../../assets/holidays/sukkot.jpg'); --holiday-phone-x: 87%; }
+.companion-holiday[data-scene='simchat-torah'] { --holiday-base: #33323e; --holiday-art: url('../../../assets/holidays/torah-festival.jpg'); --holiday-phone-x: 91%; }
+.companion-holiday:is([data-scene='tu-bishvat'], [data-scene='shavuot'], [data-scene='tu-bav']) {
+  --holiday-base: #2f3c36;
+  --holiday-art: url('../../../assets/holidays/orchard.jpg');
+  --holiday-phone-x: 57%;
+}
+.companion-holiday[data-scene='tu-bav'] .companion-holiday__art { filter: sepia(.14) hue-rotate(-22deg); }
+.companion-holiday:is([data-scene='yom-kippur'], [data-scene='remembrance']) {
+  --holiday-base: #242733;
+  --holiday-art: url('../../../assets/holidays/quiet-candle.jpg');
+  --holiday-phone-x: 92%;
+}
+.companion-holiday[data-scene='lag-baomer'] { --holiday-base: #302728; --holiday-art: url('../../../assets/holidays/bonfire.jpg'); --holiday-phone-x: 66%; }
+.companion-holiday[data-scene='yom-haatzmaut'] { --holiday-base: #263341; --holiday-art: url('../../../assets/holidays/israel-festival.jpg'); --holiday-phone-x: 62%; }
+.companion-holiday[data-scene='easter'] { --holiday-base: #38463f; --holiday-art: url('../../../assets/holidays/easter.jpg'); --holiday-phone-x: 89%; }
+.companion-holiday:is([data-scene='ramadan'], [data-scene='eid']) {
+  --holiday-base: #1d3337;
+  --holiday-art: url('../../../assets/holidays/ramadan.jpg');
+  --holiday-phone-x: 88%;
+}
+.companion-holiday[data-scene='eid'] .companion-holiday__art { filter: saturate(1.13) brightness(1.09); }
 
 .companion-holiday__art {
   position: absolute;
@@ -75,7 +98,7 @@
 }
 
 .cmp-app--phone .cmp-talk:not(.cmp-rail) > .companion-holiday { height: min(76%, 650px); }
-.cmp-app--phone .cmp-talk:not(.cmp-rail) > .companion-holiday .companion-holiday__art { background-position: center bottom; }
+.cmp-app--phone .cmp-talk:not(.cmp-rail) > .companion-holiday .companion-holiday__art { background-position: var(--holiday-phone-x, 50%) bottom; }
 .cmp-app--phone .cmp-talk:not(.cmp-rail) > [data-scene='night'] .companion-holiday__art { background-position: 64% bottom; }
 
 :root[data-motion='reduced'] :is(.companion-holiday__art, .companion-holiday__particles i) { animation: none; }
@@ -161,6 +184,42 @@
   opacity: .24;
 }
 [data-scene='hanukkah'] .companion-holiday__particles i:nth-child(even) { display: none; }
+[data-scene-effect='quiet'] .companion-holiday__art { animation: none; }
+[data-scene-effect='glow'] .companion-holiday__particles i {
+  width: var(--size);
+  height: var(--size);
+  background: #ffe3b1;
+  box-shadow: 0 0 7px #ffd5a0a1;
+  opacity: .28;
+  animation-name: holiday-starlight;
+}
+[data-scene-effect='pollen'] .companion-holiday__particles i {
+  border-radius: 100% 0 100% 30%;
+  background: #fae7cd;
+  box-shadow: none;
+  opacity: .38;
+  animation-name: holiday-pollen;
+}
+[data-scene-effect='embers'] .companion-holiday__particles i {
+  left: calc(44% + var(--x) * .32);
+  top: calc(48% + var(--y) * .21);
+  width: var(--size);
+  height: var(--size);
+  background: #ffb26f;
+  box-shadow: 0 0 7px #ff924d;
+  opacity: .32;
+  animation-name: holiday-embers;
+}
+@keyframes holiday-pollen {
+  0%, 100% { transform: translate(-16px, -20px) rotate(0); opacity: 0; }
+  30%, 70% { opacity: .56; }
+  95% { transform: translate(calc(35px + var(--drift)), 76px) rotate(135deg); opacity: 0; }
+}
+@keyframes holiday-embers {
+  0%, 100% { transform: translate(0, 0) scale(.5); opacity: 0; }
+  15% { opacity: .78; }
+  90% { transform: translate(var(--drift), -110px) scale(.75); opacity: 0; }
+}
 .companion-holiday[data-sample] .companion-holiday__art,
 .companion-holiday[data-sample] .companion-holiday__moonlight,
 .companion-holiday[data-sample] .companion-holiday__particles i,

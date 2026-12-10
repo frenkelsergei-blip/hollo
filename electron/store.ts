@@ -6,6 +6,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { app, safeStorage } from 'electron';
+import { LOCAL_SECRET_PREFIX, decryptLocalSecrets, encryptLocalSecrets } from './localSecrets';
 import { isFreeOpenRouterModel } from './engine/openrouterFree';
 import { isModelRoutingMode } from './engine/modelMode';
 import { pruneUnchosenNudges } from './engine/replyRules';
@@ -692,9 +693,9 @@ function createDefaultState(): HolloAppState {
   };
 }
 
-// ---------- Secrets: API keys, tokens and passwords are encrypted with the macOS Keychain ----------
+// ---------- Secrets: API keys, tokens and passwords are encrypted at rest ----------
 
-/** Keys, tokens, passwords and pairing codes: sealed with the system keychain, never written in the clear on Mac or Windows */
+/** Keys, tokens, passwords and pairing codes: encrypted at rest, never written in the clear on Mac or Windows */
 const SECRET_FIELD = /(key|token|pass|secret|paircode)$/i;
 type SecretMap = Record<string, string>;
 const serializeSecrets = (secrets: SecretMap) => JSON.stringify(secrets, Object.keys(secrets).sort());
@@ -762,19 +763,20 @@ export function normalizeAssistantName(name: unknown): string {
 }
 
 class HolloStore {
-  /** Encrypted keys we could not open yet (Keychain unavailable) — preserved as-is, never dropped. */
+  /** Encrypted keys we could not open yet (legacy Keychain unavailable) — preserved as-is, never dropped. */
   private lockedSecrets: string | null = null;
   private sealedSecrets: { serialized: string; encrypted: string } | null = null;
   private state: HolloAppState;
   private filePath: string;
+  private secretKeyPath: string;
 
   constructor() {
     const dir = app.getPath('userData');
     this.filePath = path.join(dir, 'orion-state.json');
+    this.secretKeyPath = path.join(dir, 'hollo-secret.key');
     this.state = this.load();
-    // On a Mac the keys are opened in the background: macOS may ask you to allow Keychain access
-    // (after every update of an app that is not signed with a fixed identity), and asking while
-    // the app starts would hold it with no window until you answer.
+    // Legacy macOS Keychain blobs (from earlier versions) are migrated once in the background to
+    // local AES-256-GCM encryption so macOS Keychain never prompts again after updates.
     if (this.lockedSecrets) this.unlocking = this.unlockKeys(this.lockedSecrets);
   }
 
@@ -784,9 +786,19 @@ class HolloStore {
     return Promise.race([this.unlocking.catch(() => undefined), new Promise<void>((r) => setTimeout(r, ms))]);
   }
 
-  /** True while saved encrypted secrets are still waiting for macOS Keychain to unlock them. */
+  /** True while saved encrypted secrets are still waiting for legacy macOS Keychain to unlock them. */
   public hasLockedSecrets(): boolean {
     return Boolean(this.lockedSecrets);
+  }
+
+  private finishMigration(sealed: string, secrets: SecretMap, logLabel: string): void {
+    if (this.lockedSecrets !== sealed) return;
+    applySecrets(this.state, secrets);
+    this.lockedSecrets = null;
+    this.sealedSecrets = null; // force save() to re-seal into local1: AES-256-GCM on macOS
+    this.save();
+    console.log(`[HolloStore] ${logLabel}`);
+    keysUnlockedListener?.();
   }
 
   private async unlockKeys(sealed: string): Promise<void> {
@@ -796,13 +808,7 @@ class HolloStore {
         const { result } = await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'));
         if (this.lockedSecrets !== sealed) return;
         const secrets = JSON.parse(result) as SecretMap;
-        applySecrets(this.state, secrets);
-        this.lockedSecrets = null;
-        this.sealedSecrets = { serialized: serializeSecrets(secrets), encrypted: sealed };
-        // Keys typed while they were still locked are sealed now with the rest
-        this.save();
-        console.log('[HolloStore] Opened the saved keys.');
-        keysUnlockedListener?.();
+        this.finishMigration(sealed, secrets, 'Opened saved keys and migrated them to local encryption.');
         return;
       } catch (err) {
         console.warn('[HolloStore] Could not open the saved keys with this app\'s Keychain item:', err);
@@ -814,30 +820,8 @@ class HolloStore {
   private async unlockLegacyKeys(sealed: string): Promise<void> {
     const text = await decryptWithLegacyKeychain(sealed);
     if (!text || this.lockedSecrets !== sealed) return;
-    applySecrets(this.state, JSON.parse(text) as SecretMap);
-    // Seal them again with this app's own key. If this app can't encrypt right now, the file keeps
-    // the old sealed copy (never written in the clear) and the keys still work for this session.
-    if (process.platform === 'darwin') {
-      // Until the new seal is ready the file keeps the old sealed copy
-      try {
-        const secrets = JSON.parse(text) as SecretMap;
-        const serialized = serializeSecrets(secrets);
-        const encrypted = (await safeStorage.encryptStringAsync(serialized)).toString('base64');
-        if (this.lockedSecrets === sealed) {
-          this.lockedSecrets = null;
-          this.sealedSecrets = { serialized, encrypted };
-          this.save();
-        }
-      } catch (err) {
-        console.warn('[HolloStore] Could not seal the old keys again:', err);
-      }
-    } else if (canEncrypt()) {
-      this.lockedSecrets = null;
-      this.sealedSecrets = null;
-      this.save();
-    }
-    console.log('[HolloStore] Opened the keys saved before the rename and sealed them again.');
-    keysUnlockedListener?.();
+    const secrets = JSON.parse(text) as SecretMap;
+    this.finishMigration(sealed, secrets, 'Opened legacy keys and migrated them to local encryption.');
   }
 
   private load(): HolloAppState {
@@ -846,8 +830,20 @@ class HolloStore {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<HolloAppState> & { _secrets?: string };
-        if (parsed._secrets && process.platform === 'darwin') {
-          // Opened in the background (see the constructor), so a Keychain prompt can't hold the start
+        if (parsed._secrets && parsed._secrets.startsWith(LOCAL_SECRET_PREFIX)) {
+          try {
+            const plain = decryptLocalSecrets(parsed._secrets, this.secretKeyPath);
+            if (!plain) throw new Error('local secret key missing or unreadable');
+            const secrets = JSON.parse(plain) as SecretMap;
+            applySecrets(parsed as HolloAppState, secrets);
+            this.sealedSecrets = { serialized: serializeSecrets(secrets), encrypted: parsed._secrets };
+          } catch (err) {
+            console.error('[HolloStore] Could not decrypt locally sealed keys — keeping them untouched:', err);
+            this.lockedSecrets = parsed._secrets;
+          }
+          delete parsed._secrets;
+        } else if (parsed._secrets && process.platform === 'darwin') {
+          // Legacy macOS Keychain blob: migrated once in the background (see constructor)
           this.lockedSecrets = parsed._secrets;
           delete parsed._secrets;
         } else if (parsed._secrets) {
@@ -941,33 +937,13 @@ class HolloStore {
     });
   }
 
-  private sealing: string | null = null;
-  /** Mac: seal changed keys in the background (Keychain may ask first), then save again. */
-  private sealLater(serialized: string): void {
-    if (this.sealing === serialized) return;
-    this.sealing = serialized;
-    void (async () => {
-      try {
-        await app.whenReady();
-        const encrypted = (await safeStorage.encryptStringAsync(serialized)).toString('base64');
-        if (this.sealing !== serialized) return;
-        this.sealedSecrets = { serialized, encrypted };
-        this.sealing = null;
-        this.save();
-      } catch (err) {
-        if (this.sealing === serialized) this.sealing = null;
-        console.error('[HolloStore] Could not seal the keys with Keychain:', err);
-      }
-    })();
-  }
-
   public save(): void {
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
       let payload: unknown = this.state;
       const { clean, secrets } = splitSecrets(this.state);
       if (this.lockedSecrets) {
-        // A failed unlock is retried on the next launch, when the user can unlock Keychain first.
+        // Legacy Keychain blob not unlocked yet — preserve untouched until unlocked.
         payload = { ...clean, _secrets: this.lockedSecrets };
       } else if (Object.keys(secrets).length === 0) {
         this.sealedSecrets = null;
@@ -975,13 +951,13 @@ class HolloStore {
       } else {
         const serialized = serializeSecrets(secrets);
         if (serialized !== this.sealedSecrets?.serialized) {
-          if (process.platform === 'darwin') this.sealLater(serialized);
-          else if (canEncrypt()) this.sealedSecrets = { serialized, encrypted: safeStorage.encryptString(serialized).toString('base64') };
+          if (process.platform === 'darwin' || !canEncrypt()) {
+            this.sealedSecrets = { serialized, encrypted: encryptLocalSecrets(serialized, this.secretKeyPath) };
+          } else {
+            this.sealedSecrets = { serialized, encrypted: safeStorage.encryptString(serialized).toString('base64') };
+          }
         }
-        // Most saves only update settings or caches. Keep the encrypted keys without touching Keychain again.
         if (this.sealedSecrets) payload = { ...clean, _secrets: this.sealedSecrets.encrypted };
-        // Mac, first keys still being sealed: never write them in the clear meanwhile
-        else if (this.sealing) payload = clean;
       }
       const tmp = `${this.filePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });

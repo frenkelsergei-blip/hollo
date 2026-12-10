@@ -5,6 +5,7 @@
  * existing user can simply click through. The last step marks setup as done.
  */
 import { SetupConnections } from './SetupConnections';
+import { CompanionNameTag } from '../avatar/companion/CompanionNameTag';
 import { HolidayChooser } from './CalendarView';
 import { cleanCalendarState } from '../../../electron/engine/calendar';
 import { FeaturePicker } from '../settings/FeaturePicker';
@@ -780,15 +781,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
             )}
             <div className="ob-buddy" title={`Tap to hear ${self}`}>
               <Character status={charStatus} companion={look} onClick={() => void playSample()} className="ob-buddy__char" />
-              <span className="cmp-nametag ob-nametag" aria-hidden>
-                <span className="cmp-nametag__name" dir="auto">
-                  {self}
-                </span>
-                <svg className="cmp-nametag__arrow" viewBox="0 0 60 44" fill="none">
-                  <path d="M54 6C40 4 22 10 12 30" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                  <path d="M6 24l6 7 8-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </span>
+              <CompanionNameTag name={self} />
             </div>
           </section>
 

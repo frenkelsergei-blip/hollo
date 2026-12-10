@@ -60,11 +60,11 @@
 .s2-glyph--sm svg { width: 15px; height: 15px; }
 
 /* ---------- tones (chips, glyphs, notes) ---------- */
-.s2-tone-plain { background: var(--paper, var(--pill-bg)); color: var(--muted, var(--text-secondary)); }
-.s2-tone-sage { background: var(--sage, var(--tone-ok-bg, rgba(52,211,153,.12))); color: var(--on-sage, var(--tone-ok-fg, #6ee7b7)); }
-.s2-tone-sand { background: var(--sand, var(--tone-warn-bg, rgba(251,191,36,.12))); color: var(--on-sand, var(--tone-warn-fg, #fcd34d)); }
+.s2-tone-plain { background: var(--paper, var(--pill-bg)); color: var(--muted, var(--text-secondary)); border: 1px solid var(--rule, var(--border-subtle)); }
+.s2-tone-sage { background: var(--sage, #e4f1e6); color: var(--on-sage, #275b35); }
+.s2-tone-sand { background: var(--sand, #f7ead0); color: var(--on-sand, #7a5012); }
 .s2-tone-rose { background: var(--accent-soft, var(--accent-glow)); color: var(--accent-primary); }
-.s2-tone-lilac { background: var(--lilac, rgba(167,139,250,.14)); color: var(--on-lilac, #c4b5fd); }
+.s2-tone-lilac { background: var(--lilac, #efe6f9); color: var(--on-lilac, #573882); }
 
 /* ---------- chip ---------- */
 .s2-chip {
@@ -100,7 +100,8 @@
   transition: background 160ms, color 160ms;
 }
 .s2-seg button:hover { color: var(--ink, var(--text-primary)); }
-.s2-seg button[aria-pressed='true'] { color: var(--ink, var(--text-primary)); background: var(--surface, var(--bg-panel)); box-shadow: 0 1px 4px #35271a18; }
+.s2-seg button[aria-pressed='true'] { color: var(--accent-on, #fff); background: var(--accent-primary); box-shadow: 0 2px 7px color-mix(in srgb, var(--accent-primary) 28%, transparent); }
+.s2-seg button[aria-pressed='true'] small { color: inherit; opacity: 0.85; }
 .s2-seg button small { font-size: 0.72rem; font-weight: 600; color: var(--muted, var(--text-muted)); }
 
 /* ---------- inputs inside rows ---------- */
