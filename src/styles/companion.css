@@ -41,6 +41,14 @@
     linear-gradient(178deg, var(--g1) 0%, color-mix(in srgb, var(--g1) 45%, var(--g2)) 22%, var(--g2) 42%, var(--g3) 60%, var(--g4) 77%, color-mix(in srgb, var(--g4) 40%, var(--g5)) 88%, var(--g5) 100%);
   transition: background 0.6s;
 }
+/* Suppress startup entrance animations/transitions beneath the boot splash so the first reveal is completely calm. */
+.cmp-app[data-booting],
+.cmp-app[data-booting] .cmp-msg,
+.cmp-app[data-booting] .cmp-chip,
+.cmp-app[data-booting] .cmp-panel {
+  animation: none !important;
+  transition: none !important;
+}
 
 /* night = Lantern: espresso dark, the companion's glow lights the corner */
 .cmp-app[data-night] {
@@ -217,9 +225,9 @@
 
 /* ------------------------------------------------ panel ------------------------------------------------ */
 .cmp-panel { width: var(--panel-w); flex: none; display: flex; flex-direction: column; background: var(--bg-root, var(--cmp-paper)); color: var(--text-primary, var(--cmp-ink));
-  margin: 0; border-radius: 28px 0 0 28px; box-shadow: -24px 0 60px -30px rgba(90, 25, 5, 0.45); overflow: hidden; animation: cmp-panel-in 0.45s cubic-bezier(.2, .8, .2, 1) both;
+  margin: 0; border-radius: 28px 0 0 28px; box-shadow: -24px 0 60px -30px rgba(90, 25, 5, 0.45); overflow: hidden; animation: cmp-panel-in 0.24s cubic-bezier(.22, 1, .36, 1) both;
   container-type: inline-size; container-name: panel; }
-@keyframes cmp-panel-in { from { opacity: 0; transform: translateX(40px); } }
+@keyframes cmp-panel-in { from { opacity: 0; transform: translateX(18px); } }
 .cmp-panel__grab { display: none; }
 .cmp-panel__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 32px 0 36px; padding-top: 22px; border-bottom: 1px solid var(--border-subtle, var(--cmp-rule)); min-width: 0; }
 @container panel (max-width: 680px) {
@@ -324,10 +332,10 @@ body:has(.cmp-app[data-night]) .cmp-bsheet__tile[data-on] { background: color-mi
 .cmp-app--phone .cmp-top .cmp-ghost:not(.cmp-ghost--icon) { width: 42px; padding: 0; justify-content: center; }
 /* the panel becomes a bottom sheet; the conversation still peeks above it */
 .cmp-app--phone .cmp-panel { position: absolute; left: 0; right: 0; bottom: 0; height: 74dvh; margin: 0; border-radius: 30px 30px 0 0; z-index: 20;
-  box-shadow: 0 -20px 60px -20px rgba(60, 15, 0, 0.55); transform: translateY(var(--drag, 0px)); transition: transform 0.35s cubic-bezier(.2, .8, .2, 1);
-  animation: cmp-sheet-in 0.45s cubic-bezier(.2, .8, .2, 1) both; }
+  box-shadow: 0 -20px 60px -20px rgba(60, 15, 0, 0.55); transform: translateY(var(--drag, 0px)); transition: transform 0.28s cubic-bezier(.22, 1, .36, 1);
+  animation: cmp-sheet-in 0.24s cubic-bezier(.22, 1, .36, 1); }
 .cmp-app--phone .cmp-panel[data-dragging] { transition: none; }
-@keyframes cmp-sheet-in { from { transform: translateY(100%); } }
+@keyframes cmp-sheet-in { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
 .cmp-app--phone .cmp-panel__grab { display: block; padding: 10px 0 2px; touch-action: none; cursor: grab; }
 .cmp-app--phone .cmp-panel__grab span { display: block; width: 44px; height: 5px; border-radius: 5px; margin: 0 auto; background: color-mix(in srgb, var(--text-primary, var(--cmp-ink)) 22%, transparent); }
 .cmp-app--phone .cmp-panel__top { margin: 0 14px; padding: 0; touch-action: pan-x; }
@@ -475,20 +483,15 @@ html[data-kb] .cmp-app--phone .cmp-suggest, html[data-kb] .cmp-app--phone .cmp-s
 .cmp-day h3 { margin: 0 0 10px; font: 600 13px/1 var(--cmp-sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary, var(--cmp-muted)); }
 .cmp-list__empty { padding: 16px 18px; color: var(--text-secondary, var(--cmp-muted)); }
 
-/* Phone sheet, settled (owner, 6 Dec): it stays put, no dragging up or down; one row of tabs that never
-   slides sideways (Today · Discover · Family · Routines · More), More opens a list right under it; X closes */
-.cmp-app--phone .cmp-panel { height: 76dvh; transform: none; }
-.cmp-app--phone .cmp-panel__top { margin: 0 6px 0 14px; padding-top: 8px; touch-action: manipulation; }
+/* Phone sheet: one row of tabs that never slides sideways; grab bar drags the sheet */
+.cmp-app--phone .cmp-panel__top { margin: 0 6px 0 14px; padding-top: 0; touch-action: manipulation; }
 .cmp-app--phone .cmp-tabs { flex-wrap: nowrap; overflow: visible; column-gap: 0; padding: 0; }
 .cmp-app--phone :is(.cmp-tabs > button, .cmp-more > button) { height: 50px; font-size: 14.5px; padding: 0 7px; }
 .cmp-app--phone .cmp-tabs > button + button::before, .cmp-app--phone .cmp-tabs > .cmp-more::before { display: none; }
 .cmp-app--phone .cmp-more { position: relative; }
 .cmp-app--phone .cmp-menu { position: absolute; top: calc(100% + 6px); bottom: auto; left: auto; right: 0; width: 230px; z-index: 30; }
-.cmp-app--phone .cmp-panel__close { display: grid; place-items: center; width: 40px; height: 40px; flex: none; }
-/* the grab bar is back (owner): it alone drags the sheet; the tab row stays still */
 .cmp-app--phone .cmp-panel { height: var(--sheet-h, 76dvh); transform: translateY(var(--drag, 0px)); }
 .cmp-app--phone .cmp-panel__grab { padding: 12px 0 8px; touch-action: none; }
-.cmp-app--phone .cmp-panel__top { padding-top: 0; }
 .cmp-app--phone .cmp-panel__close { display: none; }
 
 /* Hollo's own suggestions in the chat (concept 10/13): a line, then a cream card with buttons that do it */

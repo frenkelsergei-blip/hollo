@@ -439,7 +439,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         <div className="cmp-rail__buddy" title={`Ask ${name} · click to open chat`}>
           {backdrop && <HolidayBackdrop scene={{ id: backdrop }} />}
           {unseen && <i className="cmp-rail__dot" aria-label={`${name} said something new`} />}
-          <Character status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} onClick={() => onUnfold?.()} className="w-full h-full" />
+          <Character companion={state.appearance?.companion} status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} onClick={() => onUnfold?.()} className="w-full h-full" />
         </div>
         {quickAskModal}
       </section>
@@ -605,7 +605,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             <WeatherFx kind={weather.kind} mode={weather.mode} night={night} reduced={state.appearance?.motion === 'reduced'} />
           )}
           <div className="cmp-buddy" title={`Tap to talk to ${name}`}>
-            <Character status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} candles={holidayScene?.candles} onClick={onToggleListen} className="w-full h-full" />
+            <Character companion={state.appearance?.companion} status={orbStatus} audioLevel={audioLevel} holidayOutfit={holidayOutfit} candles={holidayScene?.candles} onClick={onToggleListen} className="w-full h-full" />
             <CompanionNameTag name={name} />
           </div>
           {/* a helper that just reported pops up for a moment: on the right, standing on the text field */}

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>Hollo — Personal AI Assistant</title>
     <!--
@@ -47,10 +47,8 @@
           macDark.addEventListener('change', function () { if (root.getAttribute('data-boot') !== 'off') root.setAttribute('data-boot', resolve()); });
         }
         var now = function () { return window.performance && performance.now ? performance.now() : Date.now(); };
-        // The intro takes about 1.7 s; keep it up a beat longer so it is seen, never flickers past.
-        var BOOT_MIN_MS = 2300, DRAWN_MS = 1000;
-        // Start the app once the doorway has drawn, so the line draws without stalls (the bundle is
-        // already being fetched and compiled in the background through the entry's module preload link).
+        // Load the app bundle promptly so state, fonts and the 3D companion are ready before the splash fades.
+        var BOOT_MIN_MS = 1650, DRAWN_MS = 220;
         window.__orionBootLoad = function (start) {
           var wait = off ? 0 : Math.max(0, DRAWN_MS - now());
           if (wait) setTimeout(start, wait); else start();
@@ -61,7 +59,7 @@
           el.setAttribute('data-leaving', '');
           setTimeout(function () {
             el.setAttribute('data-leaving', '1');
-            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 560);
+            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 460);
           }, Math.max(0, BOOT_MIN_MS - now()));
         };
       })();
@@ -77,6 +75,7 @@
         --boot-g1: #e2512a; --boot-g2: #fb6a3e; --boot-g3: #ff8a55; --boot-g4: #ffb27a; --boot-g5: #ffe1c2;
         --boot-n1: #160e0d; --boot-n2: #1f1416; --boot-n3: #2a1a1f;
       }
+      html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
       html[data-boot='light'], html[data-boot='light'] body { background: var(--boot-g2); color-scheme: light; }
       html[data-boot='dark'], html[data-boot='dark'] body { background: var(--boot-n1); color-scheme: dark; }
       html[data-boot='off'] #orion-boot { display: none; }
@@ -85,12 +84,12 @@
         --boot-ink: #fff4e8; --boot-mark-c: #fff4e8; --boot-muted: rgba(255, 244, 232, 0.78);
         --boot-door: rgba(255, 244, 232, 0.3); --boot-halo: rgba(255, 246, 236, 0.55);
         --boot-track: rgba(255, 244, 232, 0.28); --boot-shadow: 0 2px 18px rgba(120, 30, 5, 0.18);
-        --boot-mark: clamp(92px, 15vmin, 168px);
-        position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; overflow: hidden;
+        --boot-mark: clamp(92px, 15vmin, 156px);
+        position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2147483000; display: grid; place-items: center; overflow: hidden;
         margin: 0; padding: 0; box-sizing: border-box; color: var(--boot-ink);
         background: linear-gradient(178deg, var(--boot-g1) 0%, color-mix(in srgb, var(--boot-g1) 45%, var(--boot-g2)) 22%, var(--boot-g2) 42%,
           var(--boot-g3) 60%, var(--boot-g4) 77%, color-mix(in srgb, var(--boot-g4) 40%, var(--boot-g5)) 88%, var(--boot-g5) 100%);
-        transition: opacity 520ms ease, visibility 0s linear 520ms;
+        transition: opacity 420ms ease, visibility 0s linear 420ms;
         -webkit-user-select: none; user-select: none; cursor: default; -webkit-app-region: drag;
       }
       /* night = Lantern: espresso, the lamp's amber glow rising from below */
@@ -141,28 +140,27 @@
 
       #orion-boot .orion-boot__word {
         margin-top: calc(var(--boot-mark) * 0.14);
-        font-family: 'Fraunces Variable', 'Frank Ruhl Libre Variable', Georgia, 'Times New Roman', serif; font-weight: 600;
-        font-variation-settings: 'SOFT' 100, 'WONK' 0;
+        font-family: Georgia, 'Times New Roman', serif; font-weight: 600;
         font-size: calc(var(--boot-mark) * 0.42); line-height: 1; letter-spacing: -0.025em; color: var(--boot-ink); white-space: nowrap;
         opacity: 0; transform: translateY(10px); will-change: transform, opacity;
-        animation: orion-boot-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) 980ms forwards;
+        animation: orion-boot-rise 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 760ms forwards;
       }
-      #orion-boot .orion-boot__word i { font-style: normal; color: var(--boot-mark-c); display: inline-block; transform: scale(0); will-change: transform; animation: orion-boot-pop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 1380ms forwards; }
+      #orion-boot .orion-boot__word i { font-style: normal; color: var(--boot-mark-c); display: inline-block; transform: scale(0); will-change: transform; animation: orion-boot-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 1080ms forwards; }
       html[data-boot='light'] #orion-boot .orion-boot__word i { color: var(--boot-ink); }
 
       #orion-boot .orion-boot__line {
         position: relative; width: calc(var(--boot-mark) * 0.56); height: 3px; margin-top: calc(var(--boot-mark) * 0.2);
         border-radius: 3px; overflow: hidden; background: var(--boot-track);
-        opacity: 0; will-change: opacity; animation: orion-boot-fade 420ms ease 1450ms forwards;
+        opacity: 0; will-change: opacity; animation: orion-boot-fade 380ms ease 1120ms forwards;
       }
       #orion-boot .orion-boot__line span {
         position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: 3px; background: var(--boot-mark-c);
-        transform: translateX(-110%); will-change: transform; animation: orion-boot-slide 1300ms cubic-bezier(0.65, 0, 0.35, 1) 1450ms infinite;
+        transform: translateX(-110%); will-change: transform; animation: orion-boot-slide 1300ms cubic-bezier(0.65, 0, 0.35, 1) 1120ms infinite;
       }
       #orion-boot .orion-boot__note {
         position: absolute; bottom: max(36px, 6vh); left: 0; right: 0; text-align: center;
-        font: 500 0.82rem/1.4 'Inter Variable', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--boot-muted);
-        opacity: 0; will-change: opacity; animation: orion-boot-fade 600ms ease 3400ms forwards;
+        font: 500 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--boot-muted);
+        opacity: 0; will-change: opacity; animation: orion-boot-fade 600ms ease 2800ms forwards;
       }
       html[data-boot='light'] #orion-boot .orion-boot__note { color: rgba(90, 40, 20, 0.7); }
 

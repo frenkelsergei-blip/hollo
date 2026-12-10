@@ -55,6 +55,10 @@ export function useHolloStore() {
       }
       const s = await window.hollo.getState();
       if (!mounted) return;
+      // Apply theme and appearance synchronously BEFORE the first React render so the 3D companion,
+      // colors, fonts and light/dark mode never flash their defaults on startup.
+      if (s?.theme) applyThemeToDocument(s.theme, s.accent);
+      if (s?.appearance) applyAppearanceToDocument(s.appearance);
       setState(s);
       setLoading(false);
       refreshTelemetry();
@@ -64,7 +68,9 @@ export function useHolloStore() {
     init();
 
     const unsubState = window.hollo?.onStateChanged((next) => {
-      if (mounted) setState(next);
+      if (!mounted) return;
+      if (next?.appearance) applyAppearanceToDocument(next.appearance);
+      setState(next);
     });
     const timer = window.setInterval(() => {
       refreshTelemetry();

@@ -276,29 +276,48 @@ export const App: React.FC = () => {
   }, []);
 
   const assistantName = assistantNameOf(state);
-  // First state from the computer: fade the boot splash out, and remember light/dark + the assistant's
-  // name so the next launch's splash already matches
+  // First state from the computer: wait until fonts + 2 paint frames settle (so the 3D companion
+  // and theme are already painted with zero default flash), then fade the boot splash out.
   const stateReady = Boolean(state);
+  const [booted, setBooted] = useState(false);
   const appearanceMode = state?.appearance?.mode;
   const appearanceCanvas = state?.appearance?.canvas;
   useEffect(() => {
     if (!stateReady) return;
-    const raf = requestAnimationFrame(() => {
-      try {
-        const mode = document.documentElement.dataset.mode;
-        if (mode === 'dark' || mode === 'light') localStorage.setItem('orion.bootMode', mode);
-        // The setting itself, so the next splash resolves 'auto' / 'system' the way the app will
-        if (appearanceMode) localStorage.setItem('orion.bootPref', appearanceMode);
-        localStorage.setItem('orion.bootName', assistantName);
-        // The chosen background, so the next splash is painted in it
-        const pal = paletteOf(appearanceCanvas);
-        localStorage.setItem('orion.bootCanvas', JSON.stringify({ day: pal.stops, night: pal.night }));
-      } catch {
-        /* storage is a nicety */
-      }
-      window.__orionBootDone?.();
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    let bootTimer = 0;
+    const fontsReady =
+      typeof document !== 'undefined' && document.fonts?.ready
+        ? Promise.race([document.fonts.ready, new Promise<void>((r) => setTimeout(r, 500))])
+        : Promise.resolve();
+    void fontsReady.then(() => {
+      if (cancelled) return;
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          try {
+            const mode = document.documentElement.dataset.mode;
+            if (mode === 'dark' || mode === 'light') localStorage.setItem('orion.bootMode', mode);
+            if (appearanceMode) localStorage.setItem('orion.bootPref', appearanceMode);
+            localStorage.setItem('orion.bootName', assistantName);
+            const pal = paletteOf(appearanceCanvas);
+            localStorage.setItem('orion.bootCanvas', JSON.stringify({ day: pal.stops, night: pal.night }));
+          } catch {
+            /* storage is a nicety */
+          }
+          window.__orionBootDone?.();
+          bootTimer = window.setTimeout(() => { if (!cancelled) setBooted(true); }, 650);
+        });
+      });
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.clearTimeout(bootTimer);
+    };
   }, [stateReady, appearanceMode, appearanceCanvas, assistantName]);
   const voice = useVoice(
     voiceSettings,
@@ -838,11 +857,8 @@ export const App: React.FC = () => {
   }, [state, voice]);
 
   if (loading) {
-    return (
-      <div className="w-full h-full flex items-center justify-center text-sm" style={{ color: 'var(--text-secondary)' }}>
-        Initializing Hollo Core...
-      </div>
-    );
+    // Boot splash (#orion-boot) covers the screen while initial state loads; avoid flashing raw text underneath.
+    return null;
   }
 
   if (!state) {
@@ -1015,7 +1031,7 @@ export const App: React.FC = () => {
     const chatConv = activeConv && activeConv.id !== 'conv-briefings' ? activeConv : undefined;
     return (
       <AssistantNameContext.Provider value={assistantName}>
-        <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-panel={panelView ? 'open' : undefined}
+        <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-booting={!booted ? 'true' : undefined} data-panel={panelView ? 'open' : undefined}
           data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined}
           data-resizing={panelView && !isPhone && (panelTransitioning || panelDragging) ? 'true' : undefined}
           data-night={nightMode ? 'true' : undefined}

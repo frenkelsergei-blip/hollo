@@ -128,7 +128,8 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
   const [full, setFull] = useState(false);
   const start = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
-  // start from all pins when they change, panel size changes, or the panel resizes, then drop the last until the row fits
+  // Re-measure pinned tabs only when pins, panel width, or device mode change — never on tab click (`view`),
+  // so switching tabs never causes pinned tabs to flash into the bar and jump back out.
   useEffect(() => {
     setFit(pinned.length);
     const nav = navRef.current;
@@ -137,7 +138,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
     const ro = new ResizeObserver(() => { if (Math.abs(nav.clientWidth - w) > 2) { w = nav.clientWidth; setFit(pinned.length); } });
     ro.observe(nav);
     return () => ro.disconnect();
-  }, [phone, pinKey, view, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phone, pinKey, size, barItems]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const nav = navRef.current;
     if (!nav || phone || fit <= 0) return;

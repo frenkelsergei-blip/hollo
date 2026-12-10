@@ -10,6 +10,7 @@ import { Button } from '../ui';
 import { Chip, Note, Panel, Row, Rows, Segmented, Toggle } from './SettingsKit';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 
 function when(iso?: string): string {
   if (!iso) return 'not yet';
@@ -40,15 +41,19 @@ function headline(s: AppUpdateStatus): { text: string; tone: 'sage' | 'sand' | '
 }
 
 export const UpdateSettings: React.FC = () => {
-  const api = window.hollo?.updates;
+  // On paired phones, window.hollo is a Proxy that returns a function for every property — verify .status is a real function
+  const rawApi = !ON_PHONE ? window.hollo?.updates : undefined;
+  const api = rawApi && typeof rawApi.status === 'function' && typeof rawApi.onStatus === 'function' ? rawApi : null;
   const [s, setS] = useState<AppUpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmBack, setConfirmBack] = useState(false);
 
   useEffect(() => {
     if (!api) return;
-    void api.status().then(setS);
-    return api.onStatus(setS);
+    let alive = true;
+    void api.status().then((st) => { if (alive && st) setS(st); }).catch(() => undefined);
+    const unsub = api.onStatus((st) => { if (alive && st) setS(st); });
+    return () => { alive = false; unsub?.(); };
   }, [api]);
 
   if (!api) {

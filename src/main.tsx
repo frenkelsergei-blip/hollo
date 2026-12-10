@@ -62,8 +62,16 @@ async function boot() {
   } catch (err) {
     console.error('[extensions]', err);
   }
-  // Your own shirts and caps, so the companion is dressed from its first frame (not awaited)
-  void import('./components/avatar/companion/library').then((m) => m.reloadCharacterLibrary());
+  // Load custom characters/wardrobe before the first frame (bounded at 1.2s) so the saved companion
+  // renders immediately with no flash of the default look.
+  try {
+    await Promise.race([
+      import('./components/avatar/companion/library').then((m) => m.reloadCharacterLibrary()),
+      new Promise<void>((r) => setTimeout(r, 1200)),
+    ]);
+  } catch {
+    // built-in wardrobe still works
+  }
   // Window chrome differs: macOS draws its buttons top-left, Windows top-right over the page (on paired phones window.hollo.platform is a Proxy function, not a string)
   if (typeof window.hollo?.platform === 'string') document.documentElement.dataset.host = window.hollo.platform;
   ReactDOM.createRoot(document.getElementById('root')!).render(
