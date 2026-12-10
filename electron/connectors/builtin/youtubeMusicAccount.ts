@@ -5,7 +5,7 @@
  * sign-in serves both. Playing goes through the player in youtubeMusic.ts.
  */
 import { HolloConnector } from '../types';
-import { canShareSignIn, isSignedIn, openSignIn, readSignedInPage, shareSignIn, SignedInSite, signOut } from './signedInPage';
+import { canShareSignIn, currentUrl, isSignedIn, openSignIn, readSignedInPage, shareSignIn, SignedInSite, signOut } from './signedInPage';
 import { playYouTubeMusicList } from './youtubeMusic';
 
 export const YT_MUSIC_SITE: SignedInSite = {
@@ -14,6 +14,7 @@ export const YT_MUSIC_SITE: SignedInSite = {
   // The player's partition: signing in once covers playing and reading
   partition: 'persist:orion-youtube-music',
   signInUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
+  readyUrl: /^https:\/\/music\.youtube\.com\//i,
   cookie: { url: 'https://music.youtube.com', names: ['SAPISID', '__Secure-3PAPISID', 'SID'] },
   // Signed in to YouTube under News & feeds? Same Google account, offered only as an explicit choice
   shareFrom: {
@@ -116,7 +117,7 @@ export const youtubeMusicAccountConnector: HolloConnector = {
       return { ok: true, summary: signedIn ? 'YouTube Music is signed in.' : youtube ? 'YouTube is signed in; that sign-in can be used for YouTube Music if you choose.' : 'YouTube Music is not signed in.', data: { signedIn, youtube } };
     }
     if (action === 'sign_in') {
-      const r = await openSignIn(YT_MUSIC_SITE);
+      const r = await openSignIn(YT_MUSIC_SITE, { force: Boolean(params.force) });
       if (r.signedIn) return { ok: true, summary: 'Signed in to YouTube Music.' };
       return { ok: false, summary: 'Not signed in yet. If Google asks for a passkey, choose “Try another way” and use your password or your phone.' };
     }
@@ -134,10 +135,15 @@ export const youtubeMusicAccountConnector: HolloConnector = {
     if (!(await isSignedIn(YT_MUSIC_SITE))) return notSignedIn;
     const limit = String(Math.min(100, Math.max(1, Number(params.limit) || 30)));
 
+    const gate = () => {
+      const u = currentUrl(YT_MUSIC_SITE);
+      if (/accounts\.google\.com|consent\.youtube\.com/i.test(u)) return 'YouTube Music asked to sign in again. Open Connections → YouTube Music → Sign in again.';
+      return '';
+    };
     if (action === 'history' || action === 'liked') {
       const path = action === 'history' ? '/history' : '/playlist?list=LM';
       const rows = await readSignedInPage(YT_MUSIC_SITE, path, readSongRows, limit);
-      if (!rows) return { ok: false, summary: action === 'history' ? 'No listening history found on YouTube Music.' : 'No liked songs found on YouTube Music.' };
+      if (!rows) return { ok: false, summary: gate() || (action === 'history' ? 'No listening history found on YouTube Music.' : 'No liked songs found on YouTube Music.') };
       const label = action === 'history' ? 'Played lately' : 'Liked songs';
       return { ok: true, summary: `${label} on YouTube Music:\n${rows.map((r) => `- ${r.section && action === 'history' ? `[${r.section}] ` : ''}${line(r)}`).join('\n')}`, data: rows };
     }
@@ -145,7 +151,7 @@ export const youtubeMusicAccountConnector: HolloConnector = {
     if (action === 'playlists' || action === 'play_playlist') {
       const tiles = (await readSignedInPage(YT_MUSIC_SITE, '/library/playlists', readPlaylistTiles)) || [];
       if (action === 'playlists') {
-        if (!tiles.length) return { ok: false, summary: 'No playlists found on YouTube Music.' };
+        if (!tiles.length) return { ok: false, summary: gate() || 'No playlists found on YouTube Music.' };
         return { ok: true, summary: `Your YouTube Music playlists:\n${tiles.map((t) => `- ${t.title}${t.subtitle ? ` (${t.subtitle})` : ''} [${t.listId}]`).join('\n')}`, data: tiles };
       }
       let listId = String(params.listId || '').trim();

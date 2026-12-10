@@ -138,7 +138,7 @@ export const googleWorkspaceConnector: HolloConnector = {
         return { status: 'error', detail: err instanceof Error ? err.message : 'OAuth error' };
       }
     }
-    return { status: 'online', detail: 'Connected · Google Calendar (iCal sync)' };
+    return { status: 'online', detail: 'Connected · Google Calendar (iCal read-only — Gmail needs OAuth)' };
   },
   async execute(action, params, config) {
     const ics = String(config.calendarIcsUrl || '').trim();

@@ -6,6 +6,7 @@ import {
   Brain,
   Briefcase,
   Check,
+  ChevronLeft,
   ChevronRight,
   FolderGit2,
   FolderOpen,
@@ -606,16 +607,35 @@ export const KnowledgeView: React.FC<{
     </label>
   );
 
-  const list = (empty: React.ReactNode) =>
-    ordered.length === 0 ? (
-      empty
-    ) : (
-      <div className="brain-rows">
-        {ordered.map((m) => (
-          <ItemRow key={m.id} m={m} person={(m.category || 'other') === 'family'} detail={detailFor(m)} onOpen={() => setOpenId(m.id)} />
-        ))}
-      </div>
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [query, filter, only]);
+
+  const list = (empty: React.ReactNode) => {
+    if (ordered.length === 0) return empty;
+    const PAGE_SIZE = 20;
+    const totalPages = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE));
+    const safePage = Math.min(page, totalPages);
+    const pageItems = ordered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+    return (
+      <>
+        <div className="brain-rows">
+          {pageItems.map((m) => (
+            <ItemRow key={m.id} m={m} person={(m.category || 'other') === 'family'} detail={detailFor(m)} onOpen={() => setOpenId(m.id)} />
+          ))}
+        </div>
+        {totalPages > 1 && (
+          <div className="brain-pager" role="navigation" aria-label="Memory pages">
+            <span className="brain-muted brain-small">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, ordered.length)} of {ordered.length}</span>
+            <span className="brain-pager__btns">
+              <button type="button" className="brain-quiet" disabled={safePage <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))}><ChevronLeft size={14} /> Prev</button>
+              <span className="brain-muted brain-small">{safePage} / {totalPages}</span>
+              <button type="button" className="brain-quiet" disabled={safePage >= totalPages} onClick={() => setPage((n) => Math.min(totalPages, n + 1))}>Next <ChevronRight size={14} /></button>
+            </span>
+          </div>
+        )}
+      </>
     );
+  };
 
   const noMatch = (
     <div className="brain-empty">

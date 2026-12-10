@@ -117,8 +117,11 @@ export const AppsView: React.FC<Props> = ({ state, phone, screens, pinned, needs
     setHow(false);
     try { localStorage.setItem(HOW_KEY, '1'); } catch { /* private mode: shows again next time */ }
   };
+  const pluginIdOf = (s: PluginScreen) =>
+    s.view.startsWith('plugin:') ? s.view.slice('plugin:'.length) : s.view.startsWith('settings:plugins#') ? s.view.slice('settings:plugins#'.length) : '';
   const saveFile = async (s: PluginScreen) => {
-    const id = s.view.slice('plugin:'.length);
+    const id = pluginIdOf(s);
+    if (!id) return;
     const res: { ok: boolean; path?: string; error?: string; canceled?: boolean } | undefined = await window.hollo?.sharePlugin?.(id).catch((e) => ({ ok: false, error: String(e) }));
     if (res?.ok) { setSharing(null); setNote(`Saved as ${res.path}. Anyone can add it to their Hollo: Apps → Gallery → Add from a file. Your own entries stay here.`); }
     else if (res && !res.canceled) setNote(res.error || 'It could not be saved.');
@@ -167,7 +170,7 @@ export const AppsView: React.FC<Props> = ({ state, phone, screens, pinned, needs
                   {apps.map((s) => (
                     <AppTile key={s.view} s={s} pinned={pinned.includes(s.view)} full={full} badge={s.view === 'needs' ? needsCount : 0}
                       onOpen={() => onOpen(s.settingsOnly ? 'settings:plugins' as NavView : s.view)} onPin={s.settingsOnly ? undefined : () => toggle(s.view)}
-                      onShare={!phone && s.origin === 'mine' && s.view.startsWith('plugin:') ? () => { setNote(''); setSharing(s); } : undefined}
+                      onShare={!phone && s.origin === 'mine' && Boolean(pluginIdOf(s)) ? () => { setNote(''); setSharing(s); } : undefined}
                       onSettings={() => onOpen('settings:plugins' as NavView)} />
                   ))}
                 </ul>

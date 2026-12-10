@@ -11,7 +11,10 @@ export const NETFLIX_SITE: SignedInSite = {
   origin: 'https://www.netflix.com',
   partition: 'persist:hollo-netflix',
   signInUrl: 'https://www.netflix.com/login',
-  cookie: { url: 'https://www.netflix.com', names: ['NetflixId', 'SecureNetflixId'] },
+  // Wait until user finishes login AND picks a profile (lands on /browse or /viewingactivity, not /login or /ProfilesGate)
+  readyUrl: /^https:\/\/www\.netflix\.com\/(browse|viewingactivity|account)/i,
+  // Netflix sets a guest NetflixId cookie before login; SecureNetflixId is set only for signed-in sessions
+  cookie: { url: 'https://www.netflix.com', names: ['SecureNetflixId'] },
 };
 
 export interface Watched {
@@ -23,12 +26,12 @@ export interface Watched {
 
 function readViewingActivity(limitText: string): Watched[] | null {
   const limit = Number(limitText) || 40;
-  const rows = Array.from(document.querySelectorAll<HTMLElement>('li.retableRow, .retable li'));
+  const rows = Array.from(document.querySelectorAll<HTMLElement>('li.retableRow, .retable li, [data-uia="viewing-activity-row"]'));
   if (!rows.length) return null;
   const out: Watched[] = [];
   for (const row of rows) {
-    const date = row.querySelector<HTMLElement>('.date, .col.date')?.innerText.trim() || '';
-    const title = row.querySelector<HTMLElement>('.title a, .col.title a, .title')?.innerText.trim() || '';
+    const date = row.querySelector<HTMLElement>('.date, .col.date, [data-uia="viewing-activity-date"]')?.innerText.trim() || '';
+    const title = row.querySelector<HTMLElement>('.title a, .col.title a, .title, [data-uia="viewing-activity-title"]')?.innerText.trim() || '';
     if (!title) continue;
     const show = title.includes(':') ? title.split(':')[0].trim() : undefined;
     out.push({ date, title, show });
@@ -38,8 +41,16 @@ function readViewingActivity(limitText: string): Watched[] | null {
 }
 
 function readMyList(): string[] | null {
-  const cards = Array.from(document.querySelectorAll<HTMLElement>('.title-card a[aria-label], .title-card .fallback-text, [data-uia="title-card"] a[aria-label]'));
-  const names = cards.map((el) => (el.getAttribute('aria-label') || el.innerText || '').trim()).filter(Boolean);
+  const names: string[] = [];
+  const cards = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.title-card a[aria-label], .title-card .fallback-text, [data-uia="title-card"] a[aria-label], [data-uia="title-card"] .fallback-text, .galleryLockups a[aria-label], .ptrack-content a[aria-label], .slider-item a[aria-label], [data-uia="title-card"] img[alt], .title-card img[alt]',
+    ),
+  );
+  for (const el of cards) {
+    const text = (el.getAttribute('aria-label') || el.getAttribute('alt') || el.innerText || '').trim();
+    if (text && !/^play$/i.test(text) && !/^more info$/i.test(text)) names.push(text);
+  }
   return names.length ? Array.from(new Set(names)) : null;
 }
 
@@ -87,7 +98,7 @@ export const netflixConnector: HolloConnector = {
   },
   async execute(action, params) {
     if (action === 'sign_in') {
-      const r = await openSignIn(NETFLIX_SITE);
+      const r = await openSignIn(NETFLIX_SITE, { force: Boolean(params.force) });
       return r.signedIn
         ? { ok: true, summary: 'Signed in to Netflix. If you have several profiles, Hollo reads the one you picked last on this computer.' }
         : { ok: false, summary: 'Not signed in to Netflix yet. Try again and finish signing in in the window.' };

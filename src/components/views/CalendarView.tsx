@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, MoreHorizontal, Plus, RefreshCw, Repeat, Trash2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, MoreHorizontal, Plus, RefreshCw, Repeat, Trash2, X } from 'lucide-react';
 import type { HolloAppState } from '../../types/hollo';
 import type { CalendarSettingsPatch, CalendarView as CalendarData, EventInput } from '../../../electron/calendarHub';
 import type { CalendarDef, CalendarEntry, CalendarState, HolloEvent } from '../../../electron/engine/calendar';
@@ -13,6 +14,7 @@ import '../../styles/calendar.css';
 
 type Mode = 'month' | 'week' | 'list';
 type Dialog =
+  | { kind: 'day'; date: string }
   | { kind: 'event'; event?: HolloEvent; date?: string }
   | { kind: 'entry'; entry: CalendarEntry }
   | { kind: 'holiday'; h: Holiday }
@@ -77,6 +79,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const todayRef = useRef<HTMLElement | null>(null);
 
   const days = useMemo(() => (mode === 'list' ? [] : gridDays(anchor, mode, sunday)), [anchor, mode, sunday]);
   const range = useMemo(() => {
@@ -127,7 +130,14 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     if (mode === 'week') setAnchor(addDays(anchor, dir * 7));
     else { const a = dateOf(anchor); setAnchor(isoOf(new Date(a.getFullYear(), a.getMonth() + dir, 1, 12))); }
   };
-  const goToday = () => { setAnchor(today); setSelected(today); };
+  const goToday = () => {
+    const now = todayIso();
+    setAnchor(now);
+    setSelected(now);
+    if (mode === 'list') {
+      requestAnimationFrame(() => todayRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  };
 
   const settings = async (patch: CalendarSettingsPatch) => {
     try {
@@ -159,8 +169,9 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     return (
       <button type="button" className="hcal-ev" data-all={e.allDay || cont ? '' : undefined} style={{ ['--c' as string]: c?.color || 'var(--cmp-accent)' }}
         onClick={(ev) => { ev.stopPropagation(); openEntry(e); }} title={`${e.time ? `${e.time} ` : ''}${e.title}${c ? ` · ${c.name}` : ''}`}>
+        {!e.allDay && !cont && <i className="hcal-ev__dot" aria-hidden="true" />}
         {e.time && !cont && <span className="hcal-ev__t">{e.time}</span>}
-        <span className="hcal-ev__n" dir={rtl(e.title)}>{e.title}</span>
+        <span className="hcal-ev__n" dir="auto">{e.title}</span>
       </button>
     );
   };
@@ -182,9 +193,9 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
         const out = mode === 'month' && dateOf(d).getMonth() !== dateOf(anchor).getMonth();
         const shown = Math.max(0, limit - hols.length);
         return (
-          <div key={d} className="hcal-day" role="button" tabIndex={0} data-out={out ? '' : undefined} data-today={d === today ? '' : undefined} data-sel={phone && d === selected ? '' : undefined}
-            onClick={() => (phone ? setSelected(d) : setDialog({ kind: 'event', date: d }))}
-            onKeyDown={(ev) => { if (ev.key === 'Enter') (phone ? setSelected(d) : setDialog({ kind: 'event', date: d })); }}>
+          <div key={d} className="hcal-day" role="button" tabIndex={0} data-out={out ? '' : undefined} data-today={d === today ? '' : undefined} data-sel={d === selected ? '' : undefined}
+            onClick={() => { setSelected(d); if (!phone) setDialog({ kind: 'day', date: d }); }}
+            onKeyDown={(ev) => { if (ev.key === 'Enter') { setSelected(d); if (!phone) setDialog({ kind: 'day', date: d }); } }}>
             <div className="hcal-day__top">
               <span className="hcal-day__n">{dateOf(d).getDate()}</span>
               {jewishOn && !phone && <span className="hcal-day__h">{hebrewDay(d)}</span>}
@@ -198,7 +209,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
               <div className="hcal-day__items">
                 {hols.map(({ h, show }) => <HolidayPill key={`${h.id}${h.date}`} h={h} label={show.label} eve={show.eve} />)}
                 {items.slice(0, shown).map((e) => <Item key={e.id} e={e} iso={d} />)}
-                {items.length > shown && <button type="button" className="hcal-more" onClick={(ev) => { ev.stopPropagation(); setMode('list'); setAnchor(d); }}>+{items.length - shown} more</button>}
+                {items.length > shown && <button type="button" className="hcal-more" onClick={(ev) => { ev.stopPropagation(); setSelected(d); setDialog({ kind: 'day', date: d }); }}>+{items.length - shown} more</button>}
               </div>
             )}
           </div>
@@ -216,25 +227,35 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
         const items = byDay.get(d) || [];
         const hols = holidaysOn(d, true);
         return (
-          <section key={d} className="hcal-agenda__day" data-today={d === today ? '' : undefined}>
+          <section key={d} ref={d === today ? todayRef : undefined} className="hcal-agenda__day hcal-agenda__card" data-today={d === today ? '' : undefined}>
             <h4>{dateOf(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}{jewishOn && <small>{new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(dateOf(d))}</small>}</h4>
-            {hols.map(({ h, show }) => (
-              <button key={`${h.id}${h.date}`} type="button" className="hcal-row" onClick={() => setDialog({ kind: 'holiday', h })}>
-                <HolidayIcon icon={h.icon} hue={h.hue} size="s" />
-                <span className="hcal-row__main"><b dir={rtl(show.label)}>{show.eve ? `${he ? h.name.he : h.name.en} · ${show.label}` : holidayLine(h, d, he ? 'he' : 'en').replace(/^Today is /, '').replace(/^היום /, '')}</b>{h.expected && <small>Expected date</small>}</span>
-              </button>
-            ))}
-            {items.map((e) => {
-              const c = calById.get(e.calendarId);
-              return (
-                <button key={e.id} type="button" className="hcal-row" onClick={() => openEntry(e)}>
-                  <span className="hcal-row__bar" style={{ background: c?.color }} />
-                  <span className="hcal-row__time">{e.allDay ? 'All day' : `${e.time}${e.endTime ? `–${e.endTime}` : ''}`}</span>
-                  <span className="hcal-row__main"><b dir={rtl(e.title)}>{e.title}</b><small>{c?.name}{e.location ? ` · ${e.location}` : ''}{e.copiedTo?.length ? ` · copied to ${e.copiedTo.join(', ')}` : ''}</small></span>
+            <div className="hcal-agenda__list">
+              {hols.map(({ h, show }) => (
+                <button key={`${h.id}${h.date}`} type="button" className="hcal-row" onClick={() => setDialog({ kind: 'holiday', h })}>
+                  <HolidayIcon icon={h.icon} hue={h.hue} size="s" />
+                  <span className="hcal-row__main"><b dir={rtl(show.label)}>{show.eve ? `${he ? h.name.he : h.name.en} · ${show.label}` : holidayLine(h, d, he ? 'he' : 'en').replace(/^Today is /, '').replace(/^היום /, '')}</b>{h.expected && <small>Expected date</small>}</span>
                 </button>
-              );
-            })}
-            {!items.length && !hols.length && <p className="hcal-muted">Nothing on this day.</p>}
+              ))}
+              {items.map((e) => {
+                const c = calById.get(e.calendarId);
+                return (
+                  <button key={e.id} type="button" className="hcal-row" onClick={() => openEntry(e)}>
+                    <span className="hcal-row__dot" style={{ background: c?.color || 'var(--cmp-accent)' }} />
+                    <span className="hcal-row__time">{e.allDay ? 'All day' : `${e.time}${e.endTime ? `–${e.endTime}` : ''}`}</span>
+                    <span className="hcal-row__main">
+                      <b dir="auto">{e.title}</b>
+                      <small>
+                        {c?.name}
+                        {e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}
+                        {e.location ? ` · ${e.location}` : ''}
+                        {e.copiedTo?.length ? ` · synced to ${e.copiedTo.join(', ')}` : ''}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+              {!items.length && !hols.length && <p className="hcal-muted">Nothing on this day.</p>}
+            </div>
           </section>
         );
       })}
@@ -260,7 +281,11 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const nowCard = (where: 'side' | 'top') => nowHoliday && (
     <button type="button" className="hcal-now" data-where={where} style={{ ['--hue' as string]: nowHoliday.hue }} onClick={() => setDialog({ kind: 'holiday', h: nowHoliday })}>
       <HolidayIcon icon={nowHoliday.icon} hue={nowHoliday.hue} size="m" />
-      <span><b dir={rtl(he ? nowHoliday.name.he : undefined)}>{holidayLine(nowHoliday, today, he ? 'he' : 'en')}</b><small>{nowNote(nowHoliday, today, he)}</small></span>
+      <span>
+        <span className="hcal-now__tag">{he ? 'היום' : 'Today'}</span>
+        <b dir={rtl(he ? nowHoliday.name.he : undefined)}>{holidayLine(nowHoliday, today, he ? 'he' : 'en')}</b>
+        <small>{nowNote(nowHoliday, today, he)}</small>
+      </span>
     </button>
   );
   const sidebar = cal && (
@@ -307,9 +332,9 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
             <span className="hcal-seg">
               {(['week', 'month', 'list'] as Mode[]).map((m) => <button key={m} type="button" data-on={mode === m ? '' : undefined} onClick={() => setMode(m)}>{m === 'list' ? 'List' : m === 'week' ? 'Week' : 'Month'}</button>)}
             </span>
-            <button type="button" className="hcal-btn" onClick={goToday}>Today</button>
+            <button type="button" className="hcal-btn" data-on={selected === today && (mode === 'week' ? days.includes(today) : anchor.slice(0, 7) === today.slice(0, 7)) ? '' : undefined} onClick={goToday}>Today</button>
             <button type="button" className="hcal-btn hcal-btn--icon" onClick={() => void load(true)} aria-label="Refresh" disabled={loading}>{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
-            <button type="button" className="hcal-btn hcal-btn--accent" onClick={() => setDialog({ kind: 'event', date: phone ? selected : undefined })}><Plus size={15} /> Event</button>
+            <button type="button" className="hcal-btn hcal-btn--accent" onClick={() => setDialog({ kind: 'event', date: selected || today })}><Plus size={15} /> Event</button>
           </div>
         </header>
         {error && <p className="hcal-note">{error}</p>}
@@ -328,6 +353,20 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
           {phone && sidebar}
         </div>
       </div>
+      {dialog?.kind === 'day' && (
+        <DayDialog
+          date={dialog.date}
+          he={he}
+          jewishOn={jewishOn}
+          hols={holidaysOn(dialog.date, true)}
+          items={byDay.get(dialog.date) || []}
+          calById={calById}
+          onClose={() => setDialog(null)}
+          onAdd={() => setDialog({ kind: 'event', date: dialog.date })}
+          onOpenEntry={(e) => openEntry(e)}
+          onOpenHoliday={(h) => setDialog({ kind: 'holiday', h })}
+        />
+      )}
       {dialog?.kind === 'event' && cal && <EventDialog cal={cal} event={dialog.event} date={dialog.date || (mode === 'list' ? today : selected)} onClose={() => setDialog(null)} onNotice={setNotice} />}
       {dialog?.kind === 'entry' && <EntryDialog entry={dialog.entry} cal={calById.get(dialog.entry.calendarId)} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'holiday' && cal && <HolidayDialog h={dialog.h} he={he} onClose={() => setDialog(null)} onHide={() => { toggleTradition(dialog.h.tradition); setDialog(null); }} />}
@@ -356,14 +395,72 @@ function nowNote(h: Holiday, today: string, he: boolean): string {
 
 // ---------- Dialogs ----------
 
-const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, onClose, children, wide }) => (
-  <div className="hcal-scrim" onClick={onClose}>
-    <div className="hcal-sheet" data-wide={wide ? '' : undefined} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
-      <header><h3>{title}</h3><button type="button" className="hcal-icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button></header>
-      {children}
-    </div>
-  </div>
-);
+const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; kicker?: string }> = ({ title, onClose, children, wide, kicker }) =>
+  createPortal(
+    <div className="hcal-scrim" onClick={onClose}>
+      <div className="hcal-sheet" data-wide={wide ? '' : undefined} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <header>
+          <div className="hcal-sheet__head">
+            {kicker && <span className="hcal-kicker">{kicker}</span>}
+            <h3 dir="auto">{title}</h3>
+          </div>
+          <button type="button" className="hcal-icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </header>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+
+const DayDialog: React.FC<{
+  date: string;
+  he: boolean;
+  jewishOn: boolean;
+  hols: Array<{ h: Holiday; show: { label: string; eve?: boolean } }>;
+  items: CalendarEntry[];
+  calById: Map<string, CalendarDef>;
+  onClose: () => void;
+  onAdd: () => void;
+  onOpenEntry: (e: CalendarEntry) => void;
+  onOpenHoliday: (h: Holiday) => void;
+}> = ({ date, he, jewishOn, hols, items, calById, onClose, onAdd, onOpenEntry, onOpenHoliday }) => {
+  const title = dateOf(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const kicker = jewishOn ? new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' }).format(dateOf(date)) : undefined;
+  return (
+    <Sheet title={title} kicker={kicker} onClose={onClose}>
+      <div className="hcal-day-modal">
+        {hols.map(({ h, show }) => (
+          <button key={`${h.id}${h.date}`} type="button" className="hcal-row" onClick={() => onOpenHoliday(h)}>
+            <HolidayIcon icon={h.icon} hue={h.hue} size="s" />
+            <span className="hcal-row__main">
+              <b dir="auto">{show.eve ? `${he ? h.name.he : h.name.en} · ${show.label}` : holidayLine(h, date, he ? 'he' : 'en').replace(/^Today is /, '').replace(/^היום /, '')}</b>
+              {h.expected && <small>Expected date</small>}
+            </span>
+          </button>
+        ))}
+        {items.map((e) => {
+          const c = calById.get(e.calendarId);
+          return (
+            <button key={e.id} type="button" className="hcal-row" onClick={() => onOpenEntry(e)}>
+              <span className="hcal-row__dot" style={{ background: c?.color || 'var(--cmp-accent)' }} />
+              <span className="hcal-row__time">{e.allDay ? 'All day' : `${e.time}${e.endTime ? `–${e.endTime}` : ''}`}</span>
+              <span className="hcal-row__main">
+                <b dir="auto">{e.title}</b>
+                <small>{c?.name}{e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}{e.location ? ` · ${e.location}` : ''}</small>
+              </span>
+            </button>
+          );
+        })}
+        {!hols.length && !items.length && <p className="hcal-muted">Nothing scheduled for this day.</p>}
+        <div className="hcal-form__actions">
+          <span />
+          <button type="button" className="hcal-btn" onClick={onClose}>Close</button>
+          <button type="button" className="hcal-btn hcal-btn--accent" onClick={onAdd}><Plus size={14} /> New event</button>
+        </div>
+      </div>
+    </Sheet>
+  );
+};
 
 const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: string; onClose: () => void; onNotice: (s: string) => void }> = ({ cal, event, date, onClose, onNotice }) => {
   const own = cal.calendars.filter((c) => c.kind === 'hollo' && !c.owner);
@@ -412,10 +509,12 @@ const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: stri
     }
   };
   return (
-    <Sheet title={event ? 'Event' : 'New event'} onClose={onClose}>
+    <Sheet title={event ? 'Edit event' : 'New event'} onClose={onClose}>
       <div className="hcal-form">
-        <input className="hcal-input hcal-input--title" autoFocus placeholder="What is it?" value={title} dir={rtl(title)} onChange={(x) => setTitle(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter' && title.trim()) void save(); }} />
-        <div className="hcal-form__row">
+        <label>Title
+          <input className="hcal-input hcal-input--title" autoFocus placeholder="What is it?" value={title} dir="auto" onChange={(x) => setTitle(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter' && title.trim()) void save(); }} />
+        </label>
+        <div className={`hcal-form__row${allDay ? ' hcal-form__row--allday' : ''}`}>
           <label>Day<input className="hcal-input" type="date" value={day} onChange={(x) => { setDay(x.target.value); if (lastDay < x.target.value) setLastDay(x.target.value); }} /></label>
           {allDay ? <label>Until<input className="hcal-input" type="date" value={lastDay} min={day} onChange={(x) => setLastDay(x.target.value)} /></label> : (
             <>
@@ -424,15 +523,19 @@ const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: stri
             </>
           )}
         </div>
-        <label className="hcal-checkline"><input type="checkbox" checked={allDay} onChange={(x) => setAllDay(x.target.checked)} /> All day</label>
+        <label className="hcal-checkline"><input type="checkbox" checked={allDay} onChange={(x) => { setAllDay(x.target.checked); if (!x.target.checked) setLastDay(day); }} /> All day</label>
         <label>Calendar
           <select className="hcal-input" value={calendarId} onChange={(x) => setCalendarId(x.target.value)}>
             {own.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
         <p className="hcal-muted hcal-fine">{copyName ? <><Repeat size={11} /> Also copied to {copyName}.</> : 'Kept in Hollo only.'}</p>
-        <input className="hcal-input" placeholder="Where (optional)" value={location} dir={rtl(location)} onChange={(x) => setLocation(x.target.value)} />
-        <textarea className="hcal-input" rows={3} placeholder="Notes (optional)" value={notes} dir={rtl(notes)} onChange={(x) => setNotes(x.target.value)} />
+        <label>Location
+          <input className="hcal-input" placeholder="Where (optional)" value={location} dir="auto" onChange={(x) => setLocation(x.target.value)} />
+        </label>
+        <label>Notes
+          <textarea className="hcal-input" rows={3} placeholder="Notes (optional)" value={notes} dir="auto" onChange={(x) => setNotes(x.target.value)} />
+        </label>
         {err && <p className="hcal-note">{err}</p>}
         <div className="hcal-form__actions">
           {event && <button type="button" className="hcal-btn hcal-btn--danger" disabled={busy} onClick={() => void remove()}><Trash2 size={14} /> Delete</button>}
@@ -447,10 +550,36 @@ const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: stri
 
 const EntryDialog: React.FC<{ entry: CalendarEntry; cal?: CalendarDef; onClose: () => void }> = ({ entry, cal, onClose }) => (
   <Sheet title={entry.title} onClose={onClose}>
-    <div className="hcal-form">
-      <p>{dateOf(entry.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}{entry.endDate ? ` – ${dateOf(entry.endDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''}{entry.allDay ? ' · all day' : ` · ${entry.time}${entry.endTime ? `–${entry.endTime}` : ''}`}</p>
-      {entry.location && <p className="hcal-muted">{entry.location}</p>}
-      <p className="hcal-muted hcal-fine">From {cal?.name || 'another calendar'}. {cal?.kind === 'app' ? 'Change it in the app.' : 'Change it there, or ask in chat.'}</p>
+    <div className="hcal-entry">
+      {cal && (
+        <span className="hcal-cal-badge" style={{ ['--c' as string]: cal.color }}>
+          <i aria-hidden="true" />
+          {cal.name}
+        </span>
+      )}
+      <div className="hcal-entry__meta">
+        <div className="hcal-entry__row">
+          <CalendarIcon size={15} />
+          <span>{dateOf(entry.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{entry.endDate ? ` – ${dateOf(entry.endDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''}</span>
+        </div>
+        <div className="hcal-entry__row">
+          <Clock size={15} />
+          <span>{entry.allDay ? 'All day' : `${entry.time}${entry.endTime ? ` – ${entry.endTime}` : ''}`}</span>
+        </div>
+        {entry.location && (
+          <div className="hcal-entry__row">
+            <MapPin size={15} />
+            <span dir="auto">{entry.location}</span>
+          </div>
+        )}
+      </div>
+      <p className="hcal-muted hcal-fine">
+        From {cal?.name || 'another calendar'}{entry.alsoIn?.length ? ` (also in ${entry.alsoIn.join(', ')})` : ''}. {cal?.kind === 'app' ? 'Change it in the app.' : 'Change it there, or ask in chat.'}
+      </p>
+      <div className="hcal-form__actions">
+        <span />
+        <button type="button" className="hcal-btn" onClick={onClose}>Close</button>
+      </div>
     </div>
   </Sheet>
 );
@@ -556,13 +685,13 @@ const CalendarDialog: React.FC<{ cal: CalendarState; def?: CalendarDef; writable
         {!def && <p className="hcal-muted">A calendar of your own in Hollo, like Work or Family. To read an account (Google, Microsoft 365, this computer’s calendar), connect it in Connections; it shows here on its own.</p>}
         <input className="hcal-input" autoFocus placeholder="Name" value={name} dir={rtl(name)} disabled={Boolean(def?.owner)} onChange={(x) => setName(x.target.value)} />
         <div className="hcal-colors">{COLORS.map((c) => <button key={c} type="button" aria-pressed={c === color} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />)}</div>
-        <label>Also copy to
+        <label>Sync new events to
           <select className="hcal-input" value={copyTo} onChange={(x) => setCopyTo(x.target.value)}>
-            <option value="">Nowhere (only in Hollo)</option>
+            <option value="">Hollo only (don’t copy)</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        <p className="hcal-muted hcal-fine">{accounts.length ? 'New and changed events are copied one way. Events made before are not copied.' : 'Connect Google (with sign-in), Microsoft 365 or this computer’s calendar to copy events there.'}</p>
+        <p className="hcal-muted hcal-fine">{accounts.length ? 'When you add, edit or delete an event in this Hollo calendar, Hollo mirrors that change to the selected account too.' : 'Connect Google (with sign-in), Microsoft 365 or this computer’s calendar in Connections to mirror events there.'}</p>
         <div className="hcal-form__actions">
           {def && def.id !== MINE && <button type="button" className="hcal-btn hcal-btn--danger" onClick={() => onSave({ removeCalendar: def.id })}><Trash2 size={14} /> Delete calendar</button>}
           <span />

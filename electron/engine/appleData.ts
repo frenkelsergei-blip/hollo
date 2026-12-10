@@ -27,9 +27,11 @@ const lit = (v: unknown) => JSON.stringify(v);
  * before it (expanded by `expandRecurring`).
  */
 export function calendarScript(from: Date, to: Date): string {
+  // Shift by 1s so exact-midnight all-day events starting right at `from` are included by JXA's strict `_greaterThan`
+  const fromIncl = new Date(from.getTime() - 1000);
   return `
 const Cal = Application('Calendar');
-const from = new Date(${lit(from.toISOString())}), to = new Date(${lit(to.toISOString())});
+const from = new Date(${lit(fromIncl.toISOString())}), to = new Date(${lit(to.toISOString())});
 const out = [];
 const take = (c, e) => { try { out.push({ calendar: c.name(), title: e.summary(), start: e.startDate().toISOString(), end: e.endDate().toISOString(), allDay: e.alldayEvent(), location: e.location() || '', recurrence: e.recurrence() || '', excluded: (e.excludedDates() || []).map((d) => d.toISOString()) }); } catch (err) {} };
 Cal.calendars().forEach((c) => {

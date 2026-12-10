@@ -1041,7 +1041,7 @@ export const App: React.FC = () => {
             onOpenModels={() => navigate('settings:models')}
           />
           {panelView && (
-            <CompanionPanel view={panelView} phone={isPhone} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
+            <CompanionPanel view={panelView} phone={isPhone} hostPlatform={state.hostPlatform} hidden={hiddenNavigation} needsCount={needsCount} pinned={pinned}
               barItems={barItems(state.appearance.tabBar, isPhone)}
               size={panelSize} onSize={setPanelSize}
               onNavigate={navigate} onClose={() => { if (panelSize === 'full') setPanelSize('half'); navigate('home'); }}>

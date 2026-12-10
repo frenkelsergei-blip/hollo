@@ -11,8 +11,8 @@ export const whatsappSelfConnector: HolloConnector = {
   tier: 'official',
   description: 'Start a message in your WhatsApp “Message yourself” chat with the assistant’s name (“Hollo, what’s on tomorrow?”) and it answers there, from this computer. Needs WhatsApp reading on (Messages privacy, Full Disk Access), WhatsApp for Mac open, and Accessibility permission for Hollo so it can press Send.',
   configSchema: [
-    { key: 'selfNumber', label: 'Your WhatsApp number', type: 'text', placeholder: '050-1234567', required: true },
-    { key: 'wakeWords', label: 'Other names that call Hollo (comma separated, optional)', type: 'text', placeholder: 'Jarvis, Buddy' },
+    { key: 'selfNumber', label: 'Your WhatsApp phone number', type: 'text', placeholder: '+972 50-123-4567 or 050-1234567', required: true },
+    { key: 'wakeWords', label: 'Extra wake words (optional)', type: 'text', placeholder: 'e.g. הלו, עוזר (words that trigger Hollo in self-chat)' },
   ],
   actions: [
     { name: 'send_test', permission: 'write', description: 'Send a test message to your own WhatsApp chat' },

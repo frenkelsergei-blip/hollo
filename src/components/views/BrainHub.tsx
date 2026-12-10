@@ -21,6 +21,7 @@ import {
   MessagesSquare,
   PenLine,
   HardDrive,
+  ChevronLeft,
   ChevronRight,
   Lock,
   LayoutDashboard,
@@ -587,7 +588,12 @@ const TopicMap: React.FC<{ state: HolloAppState; onExplore: (c: MemoryCategory |
 const JournalView: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const assistant = assistantNameOf(state);
   const [tending, setTending] = useState(false);
+  const [page, setPage] = useState(1);
   const journal = useMemo(() => [...(state.brain?.journal || [])].sort((a, b) => (a.date < b.date ? 1 : -1)), [state.brain?.journal]);
+  const PAGE_SIZE = 12;
+  const totalPages = Math.max(1, Math.ceil(journal.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = journal.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   return (
     <section className="brain-panel">
       <div className="brain-section-head">
@@ -626,29 +632,41 @@ const JournalView: React.FC<{ state: HolloAppState }> = ({ state }) => {
           <span>The first one is written at the next daily tending — or tend it now.</span>
         </div>
       ) : (
-        <div className="brain-rows">
-          {journal.map((j) => {
-            const d = new Date(`${j.date}T12:00:00`);
-            return (
-              <div key={j.date} className="brain-row brain-row--journal">
-                <span className="brain-date" aria-hidden="true">
-                  <b>{d.getDate()}</b>
-                  <small>{d.toLocaleDateString(undefined, { month: 'short' })}</small>
-                </span>
-                <div className="brain-row__copy">
-                  <strong>{d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</strong>
-                  <span dir="auto">{j.summary}</span>
-                </div>
-                <div className="brain-row__end">
-                  <span className="brain-chip" data-tone="sage">
-                    {j.learned} learned
+        <>
+          <div className="brain-rows">
+            {pageItems.map((j) => {
+              const d = new Date(`${j.date}T12:00:00`);
+              return (
+                <div key={j.date} className="brain-row brain-row--journal">
+                  <span className="brain-date" aria-hidden="true">
+                    <b>{d.getDate()}</b>
+                    <small>{d.toLocaleDateString(undefined, { month: 'short' })}</small>
                   </span>
-                  <span className="brain-chip">{j.linked} connections</span>
+                  <div className="brain-row__copy">
+                    <strong>{d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</strong>
+                    <span dir="auto">{j.summary}</span>
+                  </div>
+                  <div className="brain-row__end">
+                    <span className="brain-chip" data-tone="sage">
+                      {j.learned} learned
+                    </span>
+                    <span className="brain-chip">{j.linked} connections</span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+          {totalPages > 1 && (
+            <div className="brain-pager" role="navigation" aria-label="Journal pages">
+              <span className="brain-muted brain-small">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, journal.length)} of {journal.length}</span>
+              <span className="brain-pager__btns">
+                <button type="button" className="brain-quiet" disabled={safePage <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))}><ChevronLeft size={14} /> Prev</button>
+                <span className="brain-muted brain-small">{safePage} / {totalPages}</span>
+                <button type="button" className="brain-quiet" disabled={safePage >= totalPages} onClick={() => setPage((n) => Math.min(totalPages, n + 1))}>Next <ChevronRight size={14} /></button>
+              </span>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

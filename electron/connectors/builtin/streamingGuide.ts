@@ -70,12 +70,12 @@ export const streamingGuideConnector: HolloConnector = {
   name: 'Movies & TV',
   category: 'media',
   tier: 'official',
-  description: 'What’s new and popular on the streaming services you have, where a movie or series is streaming, and what’s like something you loved. Data from TMDB.',
+  description: 'What’s new and popular on the streaming services you have, where a movie or series is streaming, and what’s like something you loved. Powered by TMDB (free API key from themoviedb.org).',
   configSchema: [
     { key: 'apiKey', label: 'TMDB API key', type: 'password', placeholder: 'themoviedb.org → Settings → API (free)' },
     { key: 'services', label: 'Your streaming services', type: 'text', placeholder: DEFAULT_SERVICES },
     { key: 'region', label: 'Country (2 letters)', type: 'text', placeholder: 'US, IL, GB…' },
-    { key: 'language', label: 'Language for titles', type: 'text', placeholder: 'en-US or he-IL' },
+    { key: 'language', label: 'Title language (one locale code)', type: 'text', placeholder: 'he-IL or en-US' },
   ],
   actions: [
     { name: 'new_on_my_services', permission: 'read', description: 'New and popular movies and series on your services', paramsSchema: { kind: 'movie|tv?', days: 'number?', service: 'string?' } },

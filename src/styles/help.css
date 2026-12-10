@@ -2,10 +2,11 @@
 .help-page { display: flex; flex-direction: column; }
 
 .help-ask {
-  border: 1px solid var(--border-subtle);
-  border-radius: 20px;
+  border: 1px solid var(--rule, var(--border-subtle));
+  border-radius: 18px;
   padding: 20px;
   background: linear-gradient(160deg, color-mix(in srgb, var(--cmp-accent, var(--accent-primary)) 9%, var(--bg-panel)), var(--bg-panel) 60%);
+  box-shadow: var(--card-shadow);
   display: flex; flex-direction: column; gap: 14px;
 }
 .help-ask__head { display: flex; gap: 14px; align-items: flex-start; }
@@ -48,7 +49,8 @@
 .help-filter input { background: none; border: 0; outline: none; font-size: 14px; color: var(--text-primary); width: 160px; }
 
 .help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.help-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.help-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 16px; border: 1px solid var(--rule, var(--border-subtle)); background: var(--bg-panel); box-shadow: var(--card-shadow); transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
+.help-card:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: color-mix(in srgb, var(--cmp-accent, var(--accent-primary)) 28%, var(--rule, var(--border-subtle))); }
 .help-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .help-card h3 { margin: 0; font: 600 17px/1.25 var(--cmp-serif, inherit); }
 .help-card p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
@@ -60,7 +62,8 @@
 .help-card__go { margin-top: auto; align-self: flex-start; }
 
 .help-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-.help-way { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 18px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.help-way { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 18px; border-radius: 16px; border: 1px solid var(--rule, var(--border-subtle)); background: var(--bg-panel); box-shadow: var(--card-shadow); transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
+.help-way:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: color-mix(in srgb, var(--cmp-accent, var(--accent-primary)) 28%, var(--rule, var(--border-subtle))); }
 .help-way h3 { margin: 0; display: flex; gap: 8px; align-items: center; font: 600 17px/1.25 var(--cmp-serif, inherit); }
 .help-way p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
 .help-way__row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

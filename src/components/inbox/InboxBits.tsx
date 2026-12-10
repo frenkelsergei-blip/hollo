@@ -37,7 +37,13 @@ export const Swipe: React.FC<{ label: string; onSwipe: () => void; disabled?: bo
   const [dx, setDx] = React.useState(0);
   const [gone, setGone] = React.useState(false);
   const start = React.useRef<{ x: number; y: number; id: number; locked?: 'x' | 'y'; w: number } | null>(null);
-  const reset = () => { start.current = null; setDx(0); };
+  const reset = () => { start.current = null; setDx(0); setGone(false); };
+  React.useEffect(() => {
+    if (!gone) return;
+    // If the action failed or took too long and the row is still mounted, bring it back
+    const t = window.setTimeout(() => { setGone(false); setDx(0); }, 2200);
+    return () => window.clearTimeout(t);
+  }, [gone]);
   return (
     <div className="ib-swipe" data-moving={dx ? '' : undefined} data-gone={gone ? '' : undefined}>
       <div className="ib-swipe__under" aria-hidden="true" style={{ opacity: Math.min(1, -dx / 80) }}>{label}</div>

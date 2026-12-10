@@ -561,6 +561,7 @@ function handleIpc(channel: string, fn: (event: any, ...args: any[]) => unknown)
 // ---------- Remote (phone) access ----------
 
 function ensureRemoteSecrets(): void {
+  if (getStore().hasLockedSecrets()) return;
   const c = getStore().getState().credentials;
   if (c.remotePinSecret && c.remoteSecret) return;
   getStore().updateState((d) => {
@@ -612,6 +613,9 @@ async function applyRemoteSettings(): Promise<void> {
     stopRemoteServer();
     return;
   }
+  // Never start the phone server with temporary secrets while saved keys are still waiting on Keychain:
+  // doing so rejects already-paired phones and kicks them back to /pair. onKeysUnlocked calls us again.
+  if (getStore().hasLockedSecrets()) return;
   ensureRemoteSecrets();
   await startRemoteServer(
     {
@@ -1505,13 +1509,30 @@ function registerIpcHandlers(): void {
         return { ...view(), result: r.summary };
       }
       case 'thumb': {
-        // A small picture of a WhatsApp photo already on this Mac (Telegram ones are downloaded only when kept)
+        // Decode in-process (inherits Hollo's Full Disk Access, unlike QuickLook XPC which returns a generic JPEG icon for WhatsApp's protected container)
         const item = chatFilesState().items.find((i) => i.key === arg);
-        const file = item?.localFile || item?.savedTo;
+        const file = [item?.savedTo, item?.localFile].find((p) => p && fs.existsSync(p));
         if (!item || !file || item.kind !== 'photo') return null;
         try {
-          const img = await nativeImage.createThumbnailFromPath(file, { width: 240, height: 240 });
-          return img.isEmpty() ? null : img.toDataURL();
+          const buf = await fs.promises.readFile(file);
+          let img = nativeImage.createFromBuffer(buf);
+          if (img.isEmpty() && isMac) {
+            // HEIC / WebP / formats nativeImage can't decode directly: convert in-process with sips
+            const tmpOut = path.join(os.tmpdir(), `hollo-thumb-${crypto.randomBytes(8).toString('hex')}.jpg`);
+            try {
+              await new Promise<void>((resolve, reject) =>
+                execFile('/usr/bin/sips', ['-Z', '240', '-s', 'format', 'jpeg', file, '--out', tmpOut], { timeout: 6000 }, (err) => (err ? reject(err) : resolve()))
+              );
+              const jpg = await fs.promises.readFile(tmpOut);
+              img = nativeImage.createFromBuffer(jpg);
+            } finally {
+              await fs.promises.unlink(tmpOut).catch(() => undefined);
+            }
+          }
+          if (img.isEmpty()) return null;
+          const sz = img.getSize();
+          const resized = sz.width > 240 || sz.height > 240 ? img.resize(sz.width >= sz.height ? { width: 240, quality: 'good' } : { height: 240, quality: 'good' }) : img;
+          return `data:image/jpeg;base64,${resized.toJPEG(82).toString('base64')}`;
         } catch {
           return null;
         }
@@ -3468,8 +3489,14 @@ app.whenReady().then(async () => {
   await getStore().keysOpened(3000);
   initUsageLog(path.join(app.getPath('userData'), 'usage'));
   initNotifications();
-  // keys saved before the rename open after macOS asks: refresh the windows then
-  onKeysUnlocked(() => broadcastState());
+  // Keys saved in Keychain may unlock after startup on macOS: start key-dependent services & refresh windows
+  onKeysUnlocked(() => {
+    syncTelegramChat({ handlers: ipcHandlers, onChange: broadcastState });
+    syncWhatsappSelf({ handlers: ipcHandlers, onChange: broadcastState });
+    warmUpTts(getStore().getState());
+    void applyRemoteSettings();
+    broadcastState();
+  });
   retireTopicPacks();
   // Coding jobs report progress to every window; jobs cut off by the last quit are marked stopped
   setCodingJobsListener(broadcastState);

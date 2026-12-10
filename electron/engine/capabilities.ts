@@ -244,7 +244,7 @@ export const SOURCES: SourceDef[] = [
     methods: [
       { id: 'apple_calendar', short: 'Apple Calendar', label: 'Apple Calendar on this computer', detail: 'Every calendar added there, Google and iCloud included.', os: 'mac', connector: 'mac_system', actions: SYSTEM_CAL },
       { id: 'outlook_app', short: 'Outlook', label: 'The Outlook app on this PC', detail: 'The calendars in Outlook.', os: 'win', connector: 'mac_system', actions: SYSTEM_CAL },
-      { id: 'google', short: 'Google Calendar', label: 'Google Calendar directly', detail: 'A private calendar link, or Google sign-in to add events.', connector: 'google_workspace', actions: ['google_workspace.upcoming_events', 'google_workspace.create_event'] },
+      { id: 'google', short: 'Google Calendar', label: 'Google Calendar directly', detail: 'A private calendar link, or Google sign-in to add events.', connector: 'google_workspace', actions: ['google_workspace.upcoming_events', 'google_workspace.create_event', 'google_workspace.update_event', 'google_workspace.delete_event'] },
       { id: 'm365', short: 'Microsoft 365', label: 'Microsoft 365', detail: 'Outlook.com and work calendars.', connector: 'microsoft365', actions: ['microsoft365.calendar_events', 'microsoft365.add_event', 'microsoft365.move_event', 'microsoft365.cancel_event'] },
     ],
   },

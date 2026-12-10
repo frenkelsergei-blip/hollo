@@ -175,9 +175,11 @@ export const calendarConnector: HolloConnector = {
         }
         const moved = params.newStart || params.start || params.newEnd || params.durationMinutes ? readMove(params, picked.event, now) : { start: new Date(picked.event.start).getTime(), end: new Date(picked.event.end).getTime() };
         if ('error' in moved) return { ok: false, summary: moved.error };
+        const wantsClock = /:/.test(String(params.newStart ?? params.start ?? ''));
+        const keepAllDay = picked.event.allDay && !wantsClock;
         const r = await updateEvent(picked.event.id, {
           ...(params.title && String(params.title).trim() !== query ? { title: String(params.title) } : {}),
-          ...(picked.event.allDay ? { start: localDate(moved.start), end: localDate(moved.end - 1), allDay: true } : { start: stamp(moved.start), end: stamp(moved.end) }),
+          ...(keepAllDay ? { start: localDate(moved.start), end: localDate(moved.end - 1), allDay: true } : { start: stamp(moved.start), end: stamp(moved.end), allDay: false }),
         });
         if ('error' in r) return { ok: false, summary: r.error };
         const line = eventLine(r.event, picked.event.calendar, HE.test(r.event.title));

@@ -153,8 +153,8 @@
 .cmp-app .proj-search:focus-within { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .cmp-app .proj-search input { font-size: 15px; }
 .cmp-app .proj-grid { gap: 16px; }
-.cmp-app .proj-card { gap: 10px; padding: 20px; border: 0; border-radius: 24px; background: var(--tile-bg); box-shadow: var(--tile-shadow); overflow: hidden; }
-.cmp-app .proj-card:hover { border: 0; transform: translateY(-2px); box-shadow: var(--tile-shadow), 0 28px 48px -34px color-mix(in srgb, var(--accent-primary) 60%, transparent); }
+.cmp-app .proj-card { gap: 10px; padding: 20px; border: 1px solid var(--rule, var(--border-subtle)); border-radius: 18px; background: var(--bg-panel, var(--tile-bg)); box-shadow: var(--card-shadow); overflow: hidden; transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease; }
+.cmp-app .proj-card:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover); border-color: color-mix(in srgb, var(--accent-primary) 32%, var(--rule, var(--border-subtle))); }
 .cmp-app .proj-card__glyph { width: 36px; height: 36px; border-radius: 12px; }
 .cmp-app .proj-card__name { font: 600 19px/1.2 var(--cmp-serif, inherit); letter-spacing: -0.01em; }
 .cmp-app .proj-card__summary { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -165,7 +165,7 @@
 .cmp-app .proj-chip[data-tone='gh'] { background: var(--lilac, color-mix(in srgb, #8b7cf6 18%, transparent)); }
 /* The last commit: two lines at most, wrapped, instead of running off the card */
 .cmp-app .proj-card__last { font-size: 13px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.cmp-app .proj-panel { border: 0; border-radius: 22px; background: var(--tile-bg); box-shadow: var(--tile-shadow); min-width: 0; }
+.cmp-app .proj-panel { border: 1px solid var(--rule, var(--border-subtle)); border-radius: 18px; background: var(--bg-panel, var(--tile-bg)); box-shadow: var(--card-shadow); min-width: 0; }
 .cmp-app .proj-gh-only a { border-bottom-color: var(--soft); }
 .cmp-app--phone .proj-card { padding: 16px 16px 18px; border-radius: 22px; }
 .cmp-app--phone .proj-card__name { font-size: 18px; }

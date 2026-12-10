@@ -10,7 +10,7 @@ export interface SourceContext {
   /** process.platform of the computer Hollo runs on ('darwin', 'win32', 'linux') */
   platform?: string;
   /** Connector id → whether it is on and what its last check said */
-  connectors: Record<string, { enabled: boolean; status?: string } | undefined>;
+  connectors: Record<string, { enabled: boolean; status?: string; statusDetail?: string } | undefined>;
 }
 
 const osOf = (platform?: string): 'mac' | 'win' | 'other' => (!platform || platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : 'other');
@@ -26,7 +26,12 @@ export function methodReady(method: SourceMethod, ctx: SourceContext): boolean {
   if (method.os) return method.os === osOf(ctx.platform);
   if (method.id === 'home_folder') return true;
   const c = ctx.connectors[method.connector];
-  return Boolean(c?.enabled && (c.status === 'online' || c.status === 'configured'));
+  if (!c?.enabled || !(c.status === 'online' || c.status === 'configured')) return false;
+  // Google Calendar iCal-only link does not provide Gmail access (Gmail requires OAuth)
+  if (method.connector === 'google_workspace' && method.actions.includes('google_workspace.search_gmail') && c.statusDetail && /iCal/i.test(c.statusDetail)) {
+    return false;
+  }
+  return true;
 }
 
 export function readyMethods(source: SourceDef, ctx: SourceContext): SourceMethod[] {

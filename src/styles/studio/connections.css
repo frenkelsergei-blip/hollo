@@ -254,7 +254,7 @@
 .cx-columns .cx-row > .cx-copy { margin-inline-end: auto; }
 .cx-open { padding: 5px 7px; }
 .cx-manage-meta { font-size: 0.76rem; color: var(--muted, var(--text-muted)); overflow-wrap: anywhere; }
-.cx-manage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cx-manage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .cx-manage-fields > .cx-span { grid-column: 1 / -1; }
 .cx-tools { display: flex; flex-wrap: wrap; gap: 5px; padding-inline-start: 48px; padding-bottom: 12px; }
 
@@ -501,15 +501,15 @@ html:root .orion-page.cx-page > .cx-note + .cx-columns { margin-top: 16px; }
 .cx-secret-lines:not(:focus) { -webkit-text-security: disc; }
 
 /* ---------- Connections as tiles: Connected first, then three groups, Advanced folded ---------- */
-.cx-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.cx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .cx-search {
-  flex: 0 1 280px; min-width: 0; height: 38px; padding: 0 16px; border-radius: 999px; border: 0;
+  flex: 0 1 260px; min-width: 180px; height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--rule, var(--border-subtle));
   background: var(--bg-panel); color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.86rem;
   box-shadow: var(--card-shadow, none);
 }
 .cx-search::placeholder { color: var(--muted, var(--text-muted)); }
-.cx-search:focus { outline: none; }
-.cx-seg { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--accent-soft, var(--pill-bg)); }
+.cx-search:focus { outline: none; border-color: var(--accent-primary); }
+.cx-seg { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 999px; background: var(--cmp-paper-2, var(--pill-bg)); border: 1px solid var(--rule, var(--border-subtle)); }
 .cx-seg > button {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 15px; border-radius: 999px;
   font-size: 0.83rem; font-weight: 650; color: var(--muted, var(--text-secondary)); cursor: pointer; transition: background 160ms, color 160ms;
@@ -528,10 +528,10 @@ html:root .orion-page.cx-page > .cx-sec { margin-top: 24px; }
 .cx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 12px; }
 .cx-tile {
   position: relative; display: grid; align-content: start; gap: 8px; min-height: 112px; padding: 14px 15px 13px;
-  border-radius: 16px; background: var(--bg-panel); box-shadow: var(--card-shadow, none); text-align: start; cursor: pointer;
-  color: var(--ink, var(--text-primary)); transition: transform 160ms, box-shadow 160ms;
+  border-radius: 16px; background: var(--bg-panel); border: 1px solid var(--rule, var(--border-subtle)); box-shadow: var(--card-shadow, none); text-align: start; cursor: pointer;
+  color: var(--ink, var(--text-primary)); transition: transform 160ms, box-shadow 160ms, border-color 160ms;
 }
-.cx-tile:hover { transform: translateY(-1px); }
+.cx-tile:hover { transform: translateY(-2px); box-shadow: var(--card-shadow-hover, var(--card-shadow)); border-color: color-mix(in srgb, var(--accent-primary) 32%, var(--rule, var(--border-subtle))); }
 .cx-tile:focus { outline: none; }
 .cx-tile:focus-visible { background: var(--accent-soft, var(--bg-panel)); }
 .cx-tile__head { display: flex; align-items: center; gap: 10px; padding-inline-end: 12px; min-width: 0; }

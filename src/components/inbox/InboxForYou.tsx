@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarPlus, Check, ExternalLink, Loader2, Megaphone, MessageCircle, Sparkles, Tag, Trash2, Users, X } from 'lucide-react';
+import { CalendarPlus, Check, ExternalLink, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, inboxSource, pendingInbox, shortAgo, splitByAge, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds } from '../MailNeeds';
@@ -76,6 +76,7 @@ export const InboxForYou: React.FC<{
   const { busyId, note, hidden, act } = useInboxActions();
   const [source, setSource] = useState<'all' | 'whatsapp' | 'telegram'>('all');
   const [clearing, setClearing] = useState(false);
+  const [enablingMail, setEnablingMail] = useState(false);
   const p = state.privacy;
   const on = Boolean(p?.whatsappEnabled || p?.telegramEnabled);
   const both = Boolean(p?.whatsappEnabled && p?.telegramEnabled);
@@ -89,9 +90,24 @@ export const InboxForYou: React.FC<{
   const hasFiles = Boolean(files.view?.active) && (files.view?.items || []).some((i) => i.status === 'new' || (i.status === 'kept' && i.auto && (i.decidedAt || 0) > dayAgo));
   const row = (i: InboxItem) => <Row key={i.id} item={i} busy={busyId === i.id} error={note?.id === i.id ? note.text : undefined} act={(it, a) => void act(it, a)} />;
 
-  const clearDeals = async () => {
+  const clearList = async (items: InboxItem[]) => {
+    if (!items.length || clearing) return;
     setClearing(true);
-    try { for (const d of deals) await act(d, 'dismiss'); } finally { setClearing(false); }
+    try {
+      for (const item of items) await act(item, 'dismiss');
+    } finally {
+      setClearing(false);
+    }
+  };
+  const enableMailInbox = async () => {
+    if (!state.privacy || enablingMail) return;
+    setEnablingMail(true);
+    try {
+      await window.hollo?.updatePrivacy?.({ ...state.privacy, mailInbox: true });
+      await window.hollo?.mailScan?.();
+    } finally {
+      setEnablingMail(false);
+    }
   };
 
   if (!on) {
@@ -107,30 +123,39 @@ export const InboxForYou: React.FC<{
   return (
     <div className="ib-feed">
       {p?.mailInbox && <MailNeeds state={state} />}
-      {both && (
+      {(both || all.length > 1) && (
         <div className="ib-filters">
-          {(['all', 'whatsapp', 'telegram'] as const).map((s) => (
+          {both && (['all', 'whatsapp', 'telegram'] as const).map((s) => (
             <button key={s} type="button" className="ib-chip" aria-pressed={source === s} onClick={() => setSource(s)}>{s === 'all' ? 'All' : s === 'whatsapp' ? 'WhatsApp' : 'Telegram'}</button>
           ))}
+          {all.length > 1 && (
+            <div className="ib-filters__acts">
+              <button type="button" className="ib-btn ib-btn--ghost" disabled={clearing} onClick={() => void clearList(all)}>
+                {clearing ? <Loader2 size={13} className="animate-spin" /> : <X size={14} />} Skip all ({all.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {replies.length > 0 && (
         <section className="ib-section">
-          <SectionLabel icon={<MessageCircle size={15} />} label="Waiting for your reply" />
+          <SectionLabel icon={<MessageCircle size={15} />} label="Waiting for your reply"
+            action={replies.length > 1 ? <button type="button" className="ib-link" disabled={clearing} onClick={() => void clearList(replies)}><X size={13} /> Skip all</button> : undefined} />
           {replies.map(row)}
         </section>
       )}
       {groups.length > 0 && (
         <section className="ib-section">
-          <SectionLabel icon={<Users size={15} />} label="From your groups" />
+          <SectionLabel icon={<Users size={15} />} label="From your groups"
+            action={groups.length > 1 ? <button type="button" className="ib-link" disabled={clearing} onClick={() => void clearList(groups)}><X size={13} /> Skip all</button> : undefined} />
           {groups.map(row)}
         </section>
       )}
       {deals.length > 0 && (
         <section className="ib-section">
           <SectionLabel icon={<Sparkles size={15} />} label="Deals & picks" note="Gone after 48 hours"
-            action={<button type="button" className="ib-link" disabled={clearing} onClick={() => void clearDeals()}><Trash2 size={13} /> Clear</button>} />
+            action={<button type="button" className="ib-link" disabled={clearing} onClick={() => void clearList(deals)}><Trash2 size={13} /> Clear</button>} />
           {deals.map(row)}
         </section>
       )}
@@ -140,6 +165,20 @@ export const InboxForYou: React.FC<{
           <summary>Older ({older.length})</summary>
           {older.map(row)}
         </details>
+      )}
+      {!p?.mailInbox && (
+        <div className="ib-row">
+          <span className="ib-ico"><Mail size={17} /></span>
+          <div className="ib-row__body">
+            <div className="ib-row__t1"><strong>Important emails in Inbox</strong></div>
+            <div className="ib-row__t2">Surface emails that wait for your reply alongside WhatsApp and Telegram. Read locally on this computer.</div>
+          </div>
+          <div className="ib-row__acts">
+            <button type="button" className="ib-btn" disabled={enablingMail} onClick={() => void enableMailInbox()}>
+              {enablingMail ? <Loader2 size={14} className="animate-spin" /> : null} Turn on
+            </button>
+          </div>
+        </div>
       )}
       {!replies.length && !groups.length && !deals.length && !older.length && !hasFiles && (
         <section className="ib-card ib-empty">

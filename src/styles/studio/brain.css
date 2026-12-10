@@ -633,3 +633,19 @@ textarea.brain-input { min-height: 88px; resize: vertical; line-height: 1.45; }
 @container (max-width: 700px) {
   .brain-stage__legend { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 24px; }
 }
+
+.brain-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--b-rule);
+}
+.brain-pager__btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

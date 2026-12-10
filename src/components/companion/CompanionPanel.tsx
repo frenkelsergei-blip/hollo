@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BarChart3, HardDrive, Brain, CalendarDays, CalendarRange, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, offeredScreens, splitBar } from './tabBar';
@@ -16,19 +17,24 @@ export const PIN_LIMIT = 5;
 /** Pins the phone's bar shows by default (5 items: 3 fixed tabs, 1 pin, More) */
 export const PHONE_PIN_LIMIT = BAR_MAX.phone - 1 - PANEL_TABS.length;
 
+export const computerLabelFor = (platform?: string): string => {
+  const os = typeof platform === 'string' && platform ? platform : typeof window !== 'undefined' && typeof window.hollo?.platform === 'string' ? window.hollo.platform : '';
+  return os === 'win32' ? 'This PC' : os === 'darwin' ? 'This Mac' : 'This computer';
+};
+
 /** The More menu: always this short list. Every app's screen lives under Apps (the view is still
  *  called 'plugins'; 'spaces' is an old name for the same page). */
-export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[] }> = [
-  { label: 'Calendar', view: 'calendar', icon: CalendarRange },
-  { label: 'Apps', view: 'plugins', icon: LayoutGrid, also: ['spaces'] },
-  { label: 'Chats', view: 'conversations', icon: MessageSquare },
-  { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'] },
-  { label: 'Connections', view: 'connections', icon: Plug },
-  { label: 'Usage', view: 'usage', icon: BarChart3 },
+export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[]; section?: 'workspace' | 'system' }> = [
+  { label: 'Calendar', view: 'calendar', icon: CalendarRange, section: 'workspace' },
+  { label: 'Apps', view: 'plugins', icon: LayoutGrid, also: ['spaces'], section: 'workspace' },
+  { label: 'Chats', view: 'conversations', icon: MessageSquare, section: 'workspace' },
+  { label: 'Memory', view: 'brain', icon: Brain, also: ['knowledge', 'brain_settings'], section: 'workspace' },
+  { label: 'Connections', view: 'connections', icon: Plug, section: 'system' },
+  { label: 'Usage', view: 'usage', icon: BarChart3, section: 'system' },
   // Each system names its own: This Mac / This PC (the phone shows the computer it is paired with)
-  { label: typeof window !== 'undefined' && window.hollo?.platform === 'win32' ? 'This PC' : typeof window !== 'undefined' && window.hollo?.platform === 'darwin' ? 'This Mac' : 'Computer', view: 'computer', icon: HardDrive },
-  { label: 'Help', view: 'help', icon: LifeBuoy },
-  { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'] },
+  { label: computerLabelFor(), view: 'computer', icon: HardDrive, section: 'system' },
+  { label: 'Help', view: 'help', icon: LifeBuoy, section: 'system' },
+  { label: 'Settings', view: 'system', icon: Settings, also: ['router', 'profile', 'messages_settings'], section: 'system' },
 ];
 
 /** Where an app came from: with Hollo, the Gallery, built by you in Hollo, or added from a file */
@@ -61,6 +67,7 @@ const SIZE_SHARE: Record<PanelSize, (win: number) => number> = { half: () => 0.5
 interface CompanionPanelProps {
   view: NavView;
   phone: boolean;
+  hostPlatform?: string;
   hidden: NavView[];
   needsCount: number;
   /** Plugin screens: all of them are on the Plugins screen; these are the ones pinned as tabs */
@@ -83,7 +90,7 @@ interface CompanionPanelProps {
 export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = [], fixedShown = PANEL_TABS.length) =>
   [...PANEL_TABS.filter((t) => !hidden.includes(t.view)).slice(0, fixedShown), ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
-export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onNavigate, onClose, children }) => {
+export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hostPlatform, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onNavigate, onClose, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
   const pinKey = pinned.map((x) => x.view).join();
@@ -98,11 +105,17 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
   const shownPins = pinned.slice(0, cap);
   const overflowPins = pinned.slice(cap).filter((x) => !hidden.includes(x.view));
   const tabs = panelTabs(hidden, shownPins, fixedShown);
-  const more = [
+  const overflowItems = [
     ...fixedTabs.slice(fixedShown).map((t) => ({ label: t.label, view: t.view, icon: t.icon, also: t.also })),
     ...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })),
-    ...MORE.filter((m) => !hidden.includes(m.view)),
   ];
+  const baseMore = MORE.filter((m) => !hidden.includes(m.view)).map((m) => (m.view === 'computer' ? { ...m, label: computerLabelFor(hostPlatform) } : m));
+  const more = [...overflowItems, ...baseMore];
+  const moreSections: Array<{ label: string; items: typeof more }> = [
+    ...(overflowItems.length ? [{ label: 'Pinned', items: overflowItems }] : []),
+    { label: 'Workspace', items: baseMore.filter((m) => m.section === 'workspace') },
+    { label: 'System', items: baseMore.filter((m) => m.section === 'system') },
+  ].filter((s) => s.items.length > 0);
   // An app's screen that isn't pinned shows as "Apps" being open
   const onTab = tabs.find((t) => t.view === view || t.also?.includes(view));
   const inMore = onTab ? undefined : more.find((m) => m.view === view || m.also?.includes(view) || (m.view === 'system' && view.startsWith('settings:')))
@@ -222,19 +235,57 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hid
               {needsBadge && !menuOpen && <i className="cmp-more__dot" aria-label={`${needsCount} need you`} />}
               <ChevronDown size={16} strokeWidth={1.8} />
             </button>
-            {menuOpen && (
+            {menuOpen && !phone && (
               <div className="cmp-menu" role="menu">
-                {more.map((m) => {
-                  const Icon = m.icon;
-                  return (
-                    <button key={m.view} type="button" role="menuitem" onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
-                      <Icon size={18} strokeWidth={1.6} />
-                      {m.label}
-                      {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
-                    </button>
-                  );
-                })}
+                {moreSections.map((sec) => (
+                  <div key={sec.label} className="cmp-menu__group">
+                    <span className="cmp-menu__sec">{sec.label}</span>
+                    {sec.items.map((m) => {
+                      const Icon = m.icon;
+                      const active = inMore?.view === m.view;
+                      return (
+                        <button key={m.view} type="button" role="menuitem" data-on={active ? 'true' : undefined} onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
+                          <Icon size={17} strokeWidth={1.65} />
+                          <span>{m.label}</span>
+                          {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
+            )}
+            {menuOpen && phone && createPortal(
+              <div className="cmp-bsheet-scrim" onClick={() => setMenuOpen(false)}>
+                <div className="cmp-bsheet" role="menu" aria-label="More navigation" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                  <div className="cmp-bsheet__grab"><span /></div>
+                  <div className="cmp-bsheet__head">
+                    <strong>More</strong>
+                    <button type="button" className="cmp-bsheet__close" onClick={() => setMenuOpen(false)} aria-label="Close"><X size={18} /></button>
+                  </div>
+                  <div className="cmp-bsheet__body">
+                    {moreSections.map((sec) => (
+                      <div key={sec.label} className="cmp-bsheet__sec">
+                        <span className="cmp-bsheet__lbl">{sec.label}</span>
+                        <div className="cmp-bsheet__grid">
+                          {sec.items.map((m) => {
+                            const Icon = m.icon;
+                            const active = inMore?.view === m.view;
+                            return (
+                              <button key={m.view} type="button" role="menuitem" className="cmp-bsheet__tile" data-on={active ? 'true' : undefined} onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
+                                <Icon size={20} strokeWidth={1.65} />
+                                <span>{m.label}</span>
+                                {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>,
+              document.body,
             )}
           </div>
         </nav>

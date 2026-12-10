@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Cloud, Download, GitBranch, Laptop, LayoutDashboard, ListChecks, Loader2, Server, Sparkles } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Cloud, Download, GitBranch, Laptop, LayoutDashboard, ListChecks, Loader2, Search, Server, Sparkles } from 'lucide-react';
 import type { UsageRange, UsageReport, UsageSlice, UsageSource, UsageTotals } from '../../../electron/engine/usageStats';
 import { Page } from '../ui';
 import type { ActionLogEntry } from '../../types/hollo';
@@ -35,35 +35,84 @@ const TABS: Array<{ id: UsageTab; label: string; icon: React.ElementType }> = [
 /** What Hollo did in this period that changed something: sent, added, moved, deleted */
 const ActionsTab: React.FC<{ report: UsageReport }> = ({ report }) => {
   const [rows, setRows] = useState<ActionLogEntry[] | null>(null);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'all' | 'ok' | 'failed'>('all');
+  const [page, setPage] = useState(1);
   useEffect(() => {
     setRows(null);
+    setPage(1);
     void window.hollo?.actionLog?.({ from: report.start, to: report.end }).then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([]));
   }, [report.start, report.end]);
+  useEffect(() => { setPage(1); }, [q, status]);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (rows || []).filter((r) => {
+      if (status === 'ok' && !r.ok) return false;
+      if (status === 'failed' && r.ok) return false;
+      if (needle && !`${r.summary || ''} ${r.connector} ${r.action}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [rows, q, status]);
+
   if (!rows) return <p className="usg-muted"><Loader2 size={14} className="animate-spin inline" /> Reading…</p>;
   if (!rows.length) return <div className="usg-empty"><p className="usg-muted">Nothing changed by Hollo in this period. Messages it sends, events and reminders it adds, and things it deletes show here.</p></div>;
+
+  const PAGE_SIZE = 25;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const days = new Map<string, ActionLogEntry[]>();
-  for (const r of rows) {
+  for (const r of pageRows) {
     const key = new Date(r.at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     days.set(key, [...(days.get(key) || []), r]);
   }
   return (
     <section className="usg-card">
-      <div className="usg-card__head"><h3>What Hollo did</h3><span className="usg-muted">{rows.length} action{rows.length === 1 ? '' : 's'}</span></div>
-      {[...days.entries()].map(([day, list]) => (
-        <div key={day} className="usg-acts">
-          <h4 className="usg-acts__day">{day}</h4>
-          <ul>
-            {list.map((r) => (
-              <li key={r.id} className="usg-acts__row" data-failed={r.ok ? undefined : ''}>
-                <time>{new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
-                <span className="usg-acts__what" dir="auto">{r.summary || `${r.connector} · ${r.action}`}</span>
-                {!r.ok && <span className="usg-acts__tag">failed</span>}
-                {r.ok && r.permission === 'destructive' && <span className="usg-acts__tag usg-acts__tag--del">deleted</span>}
-              </li>
-            ))}
-          </ul>
+      <div className="usg-card__head">
+        <h3>What Hollo did</h3>
+        <span className="usg-muted">{filtered.length}{filtered.length !== rows.length ? ` of ${rows.length}` : ''} action{filtered.length === 1 ? '' : 's'}</span>
+      </div>
+      <div className="usg-acts__bar">
+        <label className="usg-acts__search">
+          <Search size={14} aria-hidden="true" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter actions…" aria-label="Filter actions" dir="auto" />
+        </label>
+        <div className="usg-seg" role="group" aria-label="Action status">
+          {([['all', 'All'], ['ok', 'Done'], ['failed', 'Failed']] as const).map(([id, label]) => (
+            <button key={id} type="button" data-on={status === id ? '' : undefined} onClick={() => setStatus(id)}>{label}</button>
+          ))}
         </div>
-      ))}
+      </div>
+      {pageRows.length === 0 ? (
+        <p className="usg-muted" style={{ padding: '12px 0' }}>No actions match that filter.</p>
+      ) : (
+        [...days.entries()].map(([day, list]) => (
+          <div key={day} className="usg-acts">
+            <h4 className="usg-acts__day">{day}</h4>
+            <ul>
+              {list.map((r) => (
+                <li key={r.id} className="usg-acts__row" data-failed={r.ok ? undefined : ''}>
+                  <time>{new Date(r.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                  <span className="usg-acts__what" dir="auto">{r.summary || `${r.connector} · ${r.action}`}</span>
+                  {!r.ok && <span className="usg-acts__tag">failed</span>}
+                  {r.ok && r.permission === 'destructive' && <span className="usg-acts__tag usg-acts__tag--del">deleted</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+      {totalPages > 1 && (
+        <div className="usg-pager" role="navigation" aria-label="Actions pages">
+          <span className="usg-muted">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
+          <span className="usg-pager__btns">
+            <button type="button" className="usg-btn usg-btn--ghost" disabled={safePage <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))}><ChevronLeft size={14} /> Prev</button>
+            <span className="usg-pager__num">{safePage} / {totalPages}</span>
+            <button type="button" className="usg-btn usg-btn--ghost" disabled={safePage >= totalPages} onClick={() => setPage((n) => Math.min(totalPages, n + 1))}>Next <ChevronRight size={14} /></button>
+          </span>
+        </div>
+      )}
     </section>
   );
 };

@@ -144,6 +144,7 @@ const ChatGroup: React.FC<{ items: ChatFileItem[]; files: ChatFilesApi; mode: Ch
   const [all, setAll] = useState(false);
   const first = items[0];
   const keys = items.map((i) => i.key);
+  const keepable = items.filter((i) => !(i.source === 'whatsapp' && !i.localFile)).map((i) => i.key);
   const shown = all ? items : items.slice(0, 3);
   return (
     <div className="ib-group">
@@ -154,8 +155,8 @@ const ChatGroup: React.FC<{ items: ChatFileItem[]; files: ChatFilesApi; mode: Ch
           <small>{countText(items)} · <SourceTag source={first.source} /> <ModePill mode={mode} /></small>
         </span>
         <span className="ib-row__acts">
-          <button type="button" className="ib-btn" disabled={Boolean(files.busy)} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keys)}>
-            {files.busy === `keep-${first.chatId}` ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Keep{items.length > 1 ? ` ${items.length}` : ''}
+          <button type="button" className="ib-btn" disabled={Boolean(files.busy) || !keepable.length} onClick={() => void files.run(`keep-${first.chatId}`, 'keep', keepable)}>
+            {files.busy === `keep-${first.chatId}` ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Keep{keepable.length > 1 ? ` ${keepable.length}` : ''}
           </button>
           <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(files.busy)} onClick={() => void files.run(`skip-${first.chatId}`, 'skip', keys)}>
             {files.busy === `skip-${first.chatId}` ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Skip{items.length > 1 ? ' all' : ''}
@@ -301,13 +302,21 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
         {([['waiting', 'Waiting', waiting.length], ['kept', 'Kept', kept.length], ['settings', 'Settings', 0]] as Array<[Sub, string, number]>).map(([id, label, n]) => (
           <button key={id} type="button" className="ib-chip" aria-pressed={sub === id} onClick={() => setSub(id)}>{label}{n > 0 && <small>{n}</small>}</button>
         ))}
-        {sub === 'waiting' && waiting.length - noticed.length > 1 && (
-          <>
-            <span className="ib-filters__gap" />
-            <button type="button" className="ib-btn" disabled={Boolean(busy)} onClick={() => void run('all-keep', 'keep', waiting.filter((i) => !i.noticed).map((i) => i.key))}><Check size={14} /> Keep all {waiting.length - noticed.length}</button>
-            <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run('all-skip', 'skip', waiting.filter((i) => !i.noticed).map((i) => i.key))}>Skip all</button>
-          </>
-        )}
+        {sub === 'waiting' && waiting.length > 1 && (() => {
+          const keepableFollowed = waiting.filter((i) => !i.noticed && !(i.source === 'whatsapp' && !i.localFile));
+          return (
+            <div className="ib-filters__acts">
+              {keepableFollowed.length > 1 && (
+                <button type="button" className="ib-btn" disabled={Boolean(busy)} onClick={() => void run('all-keep', 'keep', keepableFollowed.map((i) => i.key))}>
+                  {busy === 'all-keep' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Keep all {keepableFollowed.length}
+                </button>
+              )}
+              <button type="button" className="ib-btn ib-btn--ghost" disabled={Boolean(busy)} onClick={() => void run('all-skip', 'skip', waiting.map((i) => i.key))}>
+                {busy === 'all-skip' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Skip all ({waiting.length})
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {sub === 'waiting' ? (

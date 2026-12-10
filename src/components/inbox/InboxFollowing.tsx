@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, Image as ImageIcon, Loader2, MessageCircle, RefreshCw, Search, ShoppingBag, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MessageCircle, RefreshCw, Search, ShoppingBag, Users } from 'lucide-react';
 import type { HolloAppState, MessagePreferences, PrivacySettings, PrivateChatInfo, PrivateChatMode } from '../../types/hollo';
 import type { ChatFilesMode } from '../../../electron/engine/chatFiles';
 import { assistantNameOf } from '../../utils/assistantName';
@@ -45,6 +45,7 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
   const [filter, setFilter] = useState<Filter>('following');
   const [source, setSource] = useState<'all' | 'whatsapp' | 'telegram'>('all');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -55,15 +56,23 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
 
   const appsOn = { whatsapp: Boolean(p.whatsappEnabled), telegram: Boolean(p.telegramEnabled) };
   const chats = useMemo(() => (state.inbox?.chats || []).map((c) => ({ ...c, source: (c.source || 'whatsapp') as 'whatsapp' | 'telegram' })).filter((c) => appsOn[c.source]), [state.inbox?.chats, appsOn.whatsapp, appsOn.telegram]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bySource = useMemo(() => chats.filter((c) => source === 'all' || c.source === source), [chats, source]);
   const isPicked = (c: PrivateChatInfo) => followed(modeOf(c.id, p)) || Boolean(cfg?.perChat?.[c.id] && cfg.perChat[c.id] !== 'off');
   const needle = q.trim().toLowerCase();
-  const shownAll = chats
-    .filter((c) => source === 'all' || c.source === source)
-    .filter((c) => (filter === 'all' ? true : filter === 'following' ? isPicked(c) : kindOf(c) === filter))
-    .filter((c) => !needle || c.name.toLowerCase().includes(needle))
-    .sort((a, b) => Number(isPicked(b)) - Number(isPicked(a)) || b.lastAt - a.lastAt);
-  const shown = shownAll.slice(0, 80);
-  const count = (f: Filter) => chats.filter((c) => (f === 'following' ? isPicked(c) : f === 'all' ? true : kindOf(c) === f)).length;
+  const shownAll = useMemo(
+    () =>
+      bySource
+        .filter((c) => (filter === 'all' ? true : filter === 'following' ? isPicked(c) : kindOf(c) === filter))
+        .filter((c) => !needle || c.name.toLowerCase().includes(needle))
+        .sort((a, b) => Number(isPicked(b)) - Number(isPicked(a)) || b.lastAt - a.lastAt),
+    [bySource, filter, needle, p, cfg?.perChat], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const PAGE_SIZE = 25;
+  const totalPages = Math.max(1, Math.ceil(shownAll.length / PAGE_SIZE));
+  useEffect(() => { setPage(1); }, [filter, source, needle]);
+  const safePage = Math.min(page, totalPages);
+  const shown = shownAll.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const count = (f: Filter) => bySource.filter((c) => (f === 'following' ? isPicked(c) : f === 'all' ? true : kindOf(c) === f)).length;
 
   const setMode = async (chat: PrivateChatInfo, mode: PrivateChatMode) => {
     setBusy(chat.id);
@@ -146,7 +155,7 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
       {error && <p className="ib-error" role="alert">{error}</p>}
 
       <div className="ib-table" data-files={filesOn ? '' : undefined}>
-        <div className="ib-tr ib-tr--head" aria-hidden="true"><span>Chat</span><span>Follow for</span>{filesOn && <span>Files</span>}</div>
+        <div className="ib-tr ib-tr--head" aria-hidden="true"><span>Chat</span><span>Messages</span>{filesOn && <span>Files</span>}</div>
         {shown.map((c) => {
           const mode = modeOf(c.id, p);
           const kind = kindOf(c);
@@ -156,38 +165,47 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
           const fMode = filesMode(c.id);
           const own = cfg?.perChat?.[c.id];
           const waMacOnly = c.source === 'whatsapp' && files.view && !files.view.whatsappHere;
+          const fileChoices: ReadonlyArray<ChatFilesMode | 'important'> = isFollowed || cfg?.others === 'off'
+            ? (['auto', 'ask', 'off'] as const)
+            : (['auto', 'ask', 'important', 'off'] as const);
           return (
             <div key={c.id} className="ib-tr" data-followed={isPicked(c) ? '' : undefined} data-never={mode === 'never' ? '' : undefined}>
               <span className="ib-chat">
                 <Avatar name={c.name} />
                 <span className="ib-chat__text">
-                  <strong><bdi>{c.name}</bdi></strong>
-                  <small>{KIND_NAME[kind]} · {c.source === 'telegram' ? 'Telegram' : 'WhatsApp'} · {ago(c.lastAt)}{c.unread ? ` · ${c.unread > 999 ? '999+' : c.unread} unread` : ''}</small>
+                  <span className="ib-chat__head"><strong><bdi>{c.name}</bdi></strong><SourceTag source={c.source} /></span>
+                  <small>{KIND_NAME[kind]} · {ago(c.lastAt)}{c.unread ? ` · ${c.unread > 999 ? '999+' : c.unread} unread` : ''}</small>
                 </span>
               </span>
-              <label className="ib-pill-select" data-mode={mode} aria-busy={busy === c.id}>
-                {Icon && <Icon size={14} />}
-                <select aria-label={`What ${name} follows in ${c.name}`} value={mode} disabled={busy === c.id} onChange={(e) => void setMode(c, e.target.value as PrivateChatMode)}>
-                  {ALLOWED[kind].map((m) => <option key={m} value={m}>{m === 'off' && defaultReminders ? 'Reminders (everyone)' : MODE_LABEL[m]}</option>)}
-                </select>
-                <ChevronDown size={14} aria-hidden="true" />
-              </label>
+              <span className="ib-cell">
+                <span className="ib-cell__lbl">Messages</span>
+                <label className="ib-pill-select" data-mode={mode} aria-busy={busy === c.id}>
+                  {Icon && <Icon size={14} />}
+                  <select aria-label={`What ${name} follows in ${c.name}`} value={mode} disabled={busy === c.id} onChange={(e) => void setMode(c, e.target.value as PrivateChatMode)}>
+                    {ALLOWED[kind].map((m) => <option key={m} value={m}>{m === 'off' && defaultReminders ? 'Reminders (everyone)' : MODE_LABEL[m]}</option>)}
+                  </select>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </label>
+              </span>
               {filesOn && (
-                mode === 'never' ? <span className="ib-muted ib-files-note">Never read</span>
-                  : waMacOnly ? <span className="ib-muted ib-files-note" title="WhatsApp files can be read on a Mac only">Mac only</span>
-                  : (
-                    <span className="ib-seg" role="group" aria-label={`Files from ${c.name}`} data-dim={!own && !isFollowed ? '' : undefined}>
-                      {(isFollowed ? (['auto', 'ask', 'off'] as const) : (['important', 'ask', 'auto', 'off'] as const)).map((m) => {
-                        const on = fMode === m;
-                        return (
-                          <button key={m} type="button" aria-pressed={on} disabled={files.busy === `m-${c.id}`}
-                            onClick={() => setFiles(c, m === 'important' || (m === 'ask' && isFollowed && !own) ? null : m)}>
-                            {m === 'important' ? 'Important' : FILE_LABEL[m]}
-                          </button>
-                        );
-                      })}
-                    </span>
-                  )
+                <span className="ib-cell">
+                  <span className="ib-cell__lbl">Files</span>
+                  {mode === 'never' ? <span className="ib-muted ib-files-note">Never read</span>
+                    : waMacOnly ? <span className="ib-muted ib-files-note" title="WhatsApp files can be read on a Mac only">Mac only</span>
+                    : (
+                      <span className="ib-seg ib-seg--files" role="group" aria-label={`Files from ${c.name}`} data-dim={!own && !isFollowed ? '' : undefined}>
+                        {fileChoices.map((m) => {
+                          const on = fMode === m;
+                          return (
+                            <button key={m} type="button" aria-pressed={on} disabled={files.busy === `m-${c.id}`}
+                              onClick={() => setFiles(c, m === 'important' || (m === 'ask' && isFollowed && !own) ? null : m)}>
+                              {m === 'important' ? 'Important' : FILE_LABEL[m]}
+                            </button>
+                          );
+                        })}
+                      </span>
+                    )}
+                </span>
               )}
             </div>
           );
@@ -197,7 +215,16 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
             {needle ? `No chat matches “${q}”.` : filter === 'following' ? `Nothing followed yet. Pick chats under All chats, or tell ${name} in chat: “Follow the kindergarten group for dates and tasks.”` : 'No chats here yet. They appear after the first check.'}
           </p>
         )}
-        {shownAll.length > shown.length && <p className="ib-muted ib-pad">Showing the 80 most recent of {shownAll.length}. Search to find others.</p>}
+        {totalPages > 1 && (
+          <div className="ib-pager" role="navigation" aria-label="Chats pages">
+            <span className="ib-muted">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, shownAll.length)} of {shownAll.length}</span>
+            <span className="ib-pager__btns">
+              <button type="button" className="ib-btn ib-btn--ghost" disabled={safePage <= 1} onClick={() => setPage((n) => Math.max(1, n - 1))}><ChevronLeft size={14} /> Prev</button>
+              <span className="ib-pager__num">{safePage} / {totalPages}</span>
+              <button type="button" className="ib-btn ib-btn--ghost" disabled={safePage >= totalPages} onClick={() => setPage((n) => Math.min(totalPages, n + 1))}>Next <ChevronRight size={14} /></button>
+            </span>
+          </div>
+        )}
       </div>
       {filesOn && <p className="ib-foot">Files go to {files.view?.folder || '~/Hollo Chat Files'} › app › chat. Read on this computer by local models only.{files.view && !files.view.whatsappHere ? ' On this computer files come from Telegram; WhatsApp files can be read on a Mac only.' : ''}</p>}
       {onOpenChat && <p className="ib-foot">Or tell {name} in chat: “Follow the parents group for dates and tasks.” <button type="button" className="ib-link" onClick={onOpenChat}>Open chat</button></p>}

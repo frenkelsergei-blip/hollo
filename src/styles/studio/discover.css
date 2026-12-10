@@ -48,8 +48,14 @@
   border-radius: 16px;
   border: 1px solid var(--discover-rule);
   background: var(--surface, var(--bg-panel));
+  box-shadow: var(--card-shadow, none);
   min-width: 0;
   overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 180ms ease;
+}
+.discover-feature:hover {
+  border-color: color-mix(in srgb, var(--discover-accent) 26%, var(--discover-rule));
+  box-shadow: var(--card-shadow-hover, var(--card-shadow, none));
 }
 .discover-feature {
   display: grid;
@@ -160,7 +166,8 @@
   text-align: start;
   background: var(--surface, var(--bg-panel));
   border: 1px solid var(--discover-rule);
-  border-radius: 10px;
+  border-radius: 12px;
+  box-shadow: var(--card-shadow, none);
   padding: 7px;
 }
 .discover-up-next button:hover, .discover-browse-card:hover, .discover-browse-card:focus-within { border-color: var(--discover-accent); }
@@ -198,8 +205,9 @@
   gap: 0;
   min-width: 0;
   border: 1px solid var(--discover-rule);
-  border-radius: 13px;
+  border-radius: 14px;
   background: var(--surface, var(--bg-panel));
+  box-shadow: var(--card-shadow, none);
   overflow: hidden;
   text-align: start;
   color: var(--discover-ink);
@@ -273,6 +281,10 @@
 /* A chosen or focused card: a soft glow, not a hard 2px frame (it looked pixelated) */
 .discover-carousel :focus-visible, .discover-page :focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--discover-accent) 28%, transparent); border-radius: 12px; }
 .discover-page :focus:not(:focus-visible), .discover-carousel :focus:not(:focus-visible) { outline: none; }
-/* Hover / chosen card: lift with a shadow instead of an orange border */
-.discover-up-next button:hover, .discover-browse-card:hover, .discover-browse-card:focus-within { border-color: var(--discover-rule); box-shadow: 0 10px 26px -16px rgba(0, 0, 0, 0.5); transform: translateY(-1px); }
-.discover-browse-card, .discover-up-next button { transition: transform 160ms, box-shadow 160ms; }
+/* Hover / chosen card: subtle refined lift matching Markets & Routines cards */
+.discover-up-next button:hover, .discover-browse-card:hover, .discover-browse-card:focus-within {
+  border-color: color-mix(in srgb, var(--discover-accent) 26%, var(--discover-rule));
+  box-shadow: var(--card-shadow-hover, var(--card-shadow, none));
+  transform: translateY(-1px);
+}
+.discover-browse-card, .discover-up-next button { transition: transform 160ms ease, box-shadow 180ms ease, border-color 160ms ease; }

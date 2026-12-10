@@ -97,6 +97,7 @@ export const ChatsScreen: React.FC<{
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<string>('all');
+  const [moreFilters, setMoreFilters] = useState(false);
   const [selId, setSelId] = useState<string | null>(null);
   const [hitId, setHitId] = useState<string | null>(null);
   const [showTidy, setShowTidy] = useState(false);
@@ -114,17 +115,24 @@ export const ChatsScreen: React.FC<{
   const searching = Boolean(query.trim());
   const found = useMemo(() => (searching ? searchChats(threads, convs, q) : null), [searching, threads, convs, q]);
 
-  // filter chips: open things, the people and tags that come up most
-  const people = useMemo(() => {
+  // filter chips: open things, plus all people and tags (top ones inline, the rest behind "+N more")
+  const allPeople = useMemo(() => {
     const n = new Map<string, number>();
     for (const t of threads) for (const p of t.people) n.set(p, (n.get(p) || 0) + 1);
-    return [...n.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p]) => p);
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
   }, [threads]);
-  const tags = useMemo(() => {
+  const allTags = useMemo(() => {
     const n = new Map<string, number>();
     for (const t of threads) for (const x of t.tags) n.set(x, (n.get(x) || 0) + 1);
-    return [...n.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([x]) => x);
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([x]) => x);
   }, [threads]);
+  const people = allPeople.slice(0, 3);
+  const tags = allTags.slice(0, 3);
+  const extraPeople = allPeople.slice(3);
+  const extraTags = allTags.slice(3);
+  const extraCount = extraPeople.length + extraTags.length;
+  const activeExtra = (filter.startsWith('p:') && extraPeople.includes(filter.slice(2)))
+    || (filter.startsWith('t:') && extraTags.includes(filter.slice(2)));
   const openCount = (t: ChatThread) => (t.open || []).filter((o) => !o.done).length;
   const withOpen = threads.filter((t) => openCount(t) > 0 && !t.done).length;
 
@@ -180,12 +188,39 @@ export const ChatsScreen: React.FC<{
               : !phone && <span className="cht-search__n">try “{people[0] || 'Dana'} last week”</span>}
           </label>
           {!searching ? (
-            <div className="cht-filters" role="tablist">
-              <button type="button" data-on={filter === 'all' ? 'true' : undefined} onClick={() => setFilter('all')}>All</button>
-              {withOpen > 0 && <button type="button" data-soft="true" data-on={filter === 'open' ? 'true' : undefined} onClick={() => setFilter('open')}>Open things <small>{withOpen}</small></button>}
-              {people.map((p) => <button key={p} type="button" data-on={filter === `p:${p}` ? 'true' : undefined} onClick={() => setFilter(filter === `p:${p}` ? 'all' : `p:${p}`)}><Face name={p} />{p}</button>)}
-              {tags.map((x) => <button key={x} type="button" data-on={filter === `t:${x}` ? 'true' : undefined} onClick={() => setFilter(filter === `t:${x}` ? 'all' : `t:${x}`)}>#{x}</button>)}
-            </div>
+            <>
+              <div className="cht-filters" role="tablist">
+                <button type="button" data-on={filter === 'all' ? 'true' : undefined} onClick={() => setFilter('all')}>All</button>
+                {withOpen > 0 && <button type="button" data-soft="true" data-on={filter === 'open' ? 'true' : undefined} onClick={() => setFilter('open')}>Open things <small>{withOpen}</small></button>}
+                {people.map((p) => <button key={p} type="button" data-on={filter === `p:${p}` ? 'true' : undefined} onClick={() => setFilter(filter === `p:${p}` ? 'all' : `p:${p}`)}><Face name={p} />{p}</button>)}
+                {tags.map((x) => <button key={x} type="button" data-on={filter === `t:${x}` ? 'true' : undefined} onClick={() => setFilter(filter === `t:${x}` ? 'all' : `t:${x}`)}>#{x}</button>)}
+                {activeExtra && (
+                  <button type="button" data-on="true" onClick={() => setFilter('all')}>
+                    {filter.startsWith('p:') ? <><Face name={filter.slice(2)} />{filter.slice(2)}</> : `#${filter.slice(2)}`}
+                    <X size={12} />
+                  </button>
+                )}
+                {extraCount > 0 && (
+                  <button type="button" className="cht-filters__more" aria-expanded={moreFilters} onClick={() => setMoreFilters((v) => !v)}>
+                    {moreFilters ? 'Less' : `+${extraCount} more`}
+                  </button>
+                )}
+              </div>
+              {moreFilters && extraCount > 0 && (
+                <div className="cht-filters__tray" role="group" aria-label="More people and tags">
+                  {extraPeople.map((p) => (
+                    <button key={`ep:${p}`} type="button" data-on={filter === `p:${p}` ? 'true' : undefined} onClick={() => { setFilter(filter === `p:${p}` ? 'all' : `p:${p}`); setMoreFilters(false); }}>
+                      <Face name={p} />{p}
+                    </button>
+                  ))}
+                  {extraTags.map((x) => (
+                    <button key={`et:${x}`} type="button" data-on={filter === `t:${x}` ? 'true' : undefined} onClick={() => { setFilter(filter === `t:${x}` ? 'all' : `t:${x}`); setMoreFilters(false); }}>
+                      #{x}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           ) : (q.when || (found && found.people.length > 0)) ? (
             <div className="cht-filters">
               {found?.people.map((p) => <span key={p} className="cht-pill" data-on="true"><Face name={p} />{p}</span>)}

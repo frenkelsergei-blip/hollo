@@ -1,7 +1,7 @@
 /* Computer care (More → This Mac / This PC). Builds on usage.css (.usg-*); companion tokens, day/night.
    No borders on chosen items, no focus rings. */
 
-.care-disk { border-radius: 22px; padding: 18px 20px; background: var(--usg-tile); display: flex; flex-direction: column; gap: 10px; }
+.care-disk { border-radius: 18px; padding: 18px 20px; background: var(--bg-panel, var(--usg-tile)); border: 1px solid var(--rule, var(--border-subtle)); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: 10px; }
 .care-disk__nums { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .care-disk__free { display: inline-flex; align-items: center; gap: 8px; font-family: var(--cmp-serif); font-size: 32px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .care-meter { height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--cmp-paper-2) 85%, transparent); overflow: hidden; }

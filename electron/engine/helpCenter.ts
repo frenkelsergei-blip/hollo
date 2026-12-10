@@ -7,7 +7,8 @@
 
 /** Where a button in Help (or in a helper answer) can take you. */
 /** The computer's system, in the app (main process) and in the screen that shows Help (renderer) */
-const HOST_OS: string = (typeof process !== 'undefined' && process.platform) || (globalThis as { hollo?: { platform?: string } }).hollo?.platform || '';
+const _rawOs = (typeof process !== 'undefined' && process.platform) || (globalThis as { hollo?: { platform?: unknown } }).hollo?.platform;
+const HOST_OS: string = typeof _rawOs === 'string' ? _rawOs : '';
 
 export const HELP_PLACES: Record<string, { label: string; view: string }> = {
   today: { label: 'Open Today', view: 'dashboard' },
@@ -269,11 +270,11 @@ export const HELP_FEATURES: HelpFeature[] = [
   },
   {
     id: 'computer',
-    title: HOST_OS === 'win32' ? 'Look after this PC' : 'Look after this Mac',
+    title: HOST_OS === 'win32' ? 'Look after this PC' : HOST_OS === 'darwin' ? 'Look after this Mac' : 'Look after this computer',
     summary: 'See how full the disk is, what takes the space, which apps you have (and which you never open), and clear old downloads, installers, caches or the Trash. Nothing is deleted without your OK.',
     tryIt: ['How much space do I have left?', 'What can I clean up?', 'Which apps haven’t I opened in months?'],
     place: 'computer',
-    howTo: HOST_OS === 'win32' ? 'More → This PC, or ask in chat. Apps are uninstalled from Windows Settings, which Hollo opens for you.' : 'More → This Mac, or ask in chat. Cleaned files go to the Trash first; only emptying the Trash removes them for good.',
+    howTo: HOST_OS === 'win32' ? 'More → This PC, or ask in chat. Apps are uninstalled from Windows Settings, which Hollo opens for you.' : HOST_OS === 'darwin' ? 'More → This Mac, or ask in chat. Cleaned files go to the Trash first; only emptying the Trash removes them for good.' : 'More → Computer, or ask in chat. Cleaned files go to the Trash / Recycle Bin first.',
     keywords: ['disk', 'space', 'storage', 'clean', 'cleanup', 'trash', 'recycle bin', 'apps', 'uninstall', 'big files', 'מקום', 'דיסק', 'אחסון', 'לנקות', 'ניקוי', 'פח', 'אפליקציות', 'להסיר', 'קבצים גדולים'],
     guide: '4. Talking to Hollo',
   },

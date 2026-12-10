@@ -477,19 +477,24 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
             ) : (
               <>
                 {featured && (() => {
-                  const m = featured.e.manifest as unknown as PluginManifest & { http?: unknown };
+                  const m = featured.e.manifest as unknown as PluginManifest & { http?: unknown; author?: string; cover?: string; image?: string };
                   const Icon = pluginIconDrawing(m.icon);
+                  const cover = m.cover || m.image;
+                  const by = m.author ? (m.author.startsWith('@') || /^the /i.test(m.author) ? m.author : `@${m.author}`) : 'the Hollo team';
                   return (
-                    <section className="gal__hero">
-                      <span className="gal__label">{featured.why ? 'Picked for you' : 'Featured'}</span>
-                      <span className="gal__hero-icon"><Icon size={26} strokeWidth={1.7} /></span>
-                      <h3 dir="auto">{String(m.name)}</h3>
-                      <p dir="auto">{String(m.description)}</p>
-                      {featured.why && <span className="gal__why"><Sparkles size={13} strokeWidth={1.9} /> {featured.why}</span>}
-                      <span className="gal__meta">
-                        {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__get" onClick={() => setReview({ from: 'catalog', json: JSON.stringify(featured.e.manifest, null, 2) })}>Add</button>}
-                        <span>by the Hollo team · works in {landsIn(m).join(', ') || 'Hollo'}</span>
-                      </span>
+                    <section className="gal__hero" data-cover={cover ? 'true' : undefined}>
+                      {cover && <img className="gal__hero-cover" src={cover} alt="" aria-hidden="true" />}
+                      <div className="gal__hero-body">
+                        <span className="gal__label">{featured.why ? 'Picked for you' : 'Featured'}</span>
+                        <span className="gal__hero-icon"><Icon size={26} strokeWidth={1.7} /></span>
+                        <h3 dir="auto">{String(m.name)}</h3>
+                        <p dir="auto">{String(m.description)}</p>
+                        {featured.why && <span className="gal__why"><Sparkles size={13} strokeWidth={1.9} /> {featured.why}</span>}
+                        <span className="gal__meta">
+                          {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__get" onClick={() => setReview({ from: 'catalog', json: JSON.stringify(featured.e.manifest, null, 2) })}>Add</button>}
+                          <span>by {by} · works in {landsIn(m).join(', ') || 'Hollo'}</span>
+                        </span>
+                      </div>
                     </section>
                   );
                 })()}

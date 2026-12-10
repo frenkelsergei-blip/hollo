@@ -83,6 +83,8 @@ export interface CalendarEntry {
   editable: boolean;
   /** Names of the accounts it was copied to */
   copiedTo?: string[];
+  /** Other calendars that also had this exact/overlapping event (deduplicated into one entry) */
+  alsoIn?: string[];
 }
 
 export const MINE = 'mine';
@@ -213,18 +215,78 @@ export function holloEntries(cal: CalendarState, from: number, to: number, accou
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const isRedundantHolidayEntry = (e: CalendarEntry, holidays: Array<{ date: string; days: number; name: { en: string; he: string } }>): boolean => {
+  if (!e.allDay || e.editable) return false;
+  const nt = norm(e.title);
+  if (!nt) return false;
+  return holidays.some((h) => {
+    const start = h.date;
+    // Only suppress all-day external duplicates on days covered by the active built-in holiday
+    const d0 = new Date(`${start}T12:00:00`);
+    d0.setDate(d0.getDate() + Math.max(0, h.days - 1));
+    const end = `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}`;
+    if (e.date < start || e.date > end) return false;
+    const en = norm(h.name.en);
+    const he = norm(h.name.he);
+    return (en && (nt === en || nt.startsWith(`${en} `))) || (he && (nt === he || nt.startsWith(`${he} `)));
+  });
+};
 /**
  * All entries together, best first: the same event seen twice (Google directly and Google inside
- * Apple Calendar, or a Hollo event and its own copy) is shown once, the Hollo one when there is one.
+ * Apple Calendar, a Hollo event and its own copy, or overlapping candle-lighting / holiday duplicates)
+ * is shown once, recording the other calendars in `alsoIn`.
  */
-export function mergeEntries(lists: CalendarEntry[][]): CalendarEntry[] {
-  const seen = new Map<string, CalendarEntry>();
-  for (const e of lists.flat()) {
-    const key = `${e.date}|${e.time || ''}|${norm(e.title)}`;
-    const had = seen.get(key);
-    if (!had || (had.calendarId.startsWith('acct:') && !e.calendarId.startsWith('acct:'))) seen.set(key, e);
+export function mergeEntries(
+  lists: CalendarEntry[][],
+  opts?: { calendarNames?: Record<string, string>; holidays?: Array<{ date: string; days: number; name: { en: string; he: string } }> },
+): CalendarEntry[] {
+  const calName = (id: string) => opts?.calendarNames?.[id] || ACCOUNT_SOURCES[id]?.name || '';
+  const holidays = opts?.holidays || [];
+  const merged: CalendarEntry[] = [];
+  const byExact = new Map<string, number>();
+
+  for (const raw of lists.flat()) {
+    if (holidays.length && isRedundantHolidayEntry(raw, holidays)) continue;
+    const nt = norm(raw.title);
+    const timeKey = raw.allDay ? '' : (raw.time || '');
+    const exactKey = `${raw.date}|${timeKey}|${nt}`;
+
+    let idx = byExact.get(exactKey);
+    // Also collapse same-day + same-minute substring duplicates (e.g. "Candle lighting" vs "Hanukkah candle lighting" at 16:13)
+    if (idx === undefined && !raw.allDay && timeKey) {
+      const hit = merged.findIndex((m) => {
+        if (m.date !== raw.date || m.allDay || (m.time || '') !== timeKey) return false;
+        const mn = norm(m.title);
+        return Boolean(mn && nt && (mn.includes(nt) || nt.includes(mn)));
+      });
+      if (hit >= 0) idx = hit;
+    }
+
+    if (idx === undefined) {
+      byExact.set(exactKey, merged.length);
+      merged.push({ ...raw });
+      continue;
+    }
+
+    const had = merged[idx];
+    const preferNew = (had.calendarId.startsWith('acct:') && !raw.calendarId.startsWith('acct:'))
+      || (had.calendarId === raw.calendarId && raw.title.length > had.title.length);
+    const winner = preferNew ? { ...raw } : { ...had };
+    const loser = preferNew ? had : raw;
+
+    if (winner.calendarId !== loser.calendarId) {
+      const extraName = calName(loser.calendarId);
+      const existing = new Set([...(winner.copiedTo || []), ...(winner.alsoIn || []), ...(loser.alsoIn || [])]);
+      if (extraName && extraName !== calName(winner.calendarId) && !existing.has(extraName)) {
+        winner.alsoIn = [...(winner.alsoIn || []), extraName];
+      }
+    }
+    if (!winner.location && loser.location) winner.location = loser.location;
+    if (!winner.endTime && loser.endTime) winner.endTime = loser.endTime;
+    merged[idx] = winner;
+    byExact.set(exactKey, idx);
   }
-  return [...seen.values()].sort((a, b) => `${a.date} ${a.allDay ? '00:00' : a.time}`.localeCompare(`${b.date} ${b.allDay ? '00:00' : b.time}`));
+  return merged.sort((a, b) => `${a.date} ${a.allDay ? '00:00' : a.time}`.localeCompare(`${b.date} ${b.allDay ? '00:00' : b.time}`));
 }
 
 /** Hollo events a request means: by id, else by words of the title (and a day, if given) */

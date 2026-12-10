@@ -417,6 +417,7 @@ function calendarWriteActions(b: CalendarBackend): Record<string, (params: Recor
       try {
         const made = await b.add(ev);
         calendarDayCache = null;
+        rangeCache.clear();
         const when = eventWhen(ev.start, ev.allDay, he(ev.title));
         return { ok: true, summary: he(ev.title) ? `"${ev.title}" נוסף ל-${b.app}: ${when}` : `Added "${ev.title}" to ${b.app}: ${when}`, data: { id: made?.id, calendar: made?.calendar, title: ev.title, start: new Date(ev.start).toISOString(), end: new Date(ev.end).toISOString(), allDay: ev.allDay } };
       } catch (err) {
@@ -432,6 +433,7 @@ function calendarWriteActions(b: CalendarBackend): Record<string, (params: Recor
         if ('error' in to) return { ok: false, summary: to.error };
         await b.move(ev, to.start, to.end);
         calendarDayCache = null;
+        rangeCache.clear();
         const when = eventWhen(to.start, ev.allDay, he(ev.title));
         return { ok: true, summary: he(ev.title) ? `"${ev.title}" הוזז ל-${when}` : `Moved "${ev.title}" to ${when}`, data: { title: ev.title, from: ev.start, start: new Date(to.start).toISOString(), end: new Date(to.end).toISOString() } };
       } catch (err) {
@@ -445,6 +447,7 @@ function calendarWriteActions(b: CalendarBackend): Record<string, (params: Recor
         const ev = found.event;
         await b.cancel(ev);
         calendarDayCache = null;
+        rangeCache.clear();
         const when = eventWhen(new Date(ev.start).getTime(), ev.allDay, he(ev.title));
         return { ok: true, summary: he(ev.title) ? `"${ev.title}" (${when}) נמחק מ-${b.app}` : `Deleted "${ev.title}" (${when}) from ${b.app}`, data: { title: ev.title, start: ev.start } };
       } catch (err) {

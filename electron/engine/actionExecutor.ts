@@ -397,12 +397,6 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       if (req.unlessReplyFrom) return { label: he ? `אם ${req.unlessReplyFrom} לא יענו עד ${whenText(req.at, true)}` : `If ${req.unlessReplyFrom} hasn't replied by ${whenText(req.at, false)}`, preview: req.text };
       return { label: he ? `תזכורת ${whenText(req.at, true)}` : `Remind you ${whenText(req.at, false)}`, preview: req.text };
     }
-    case 'mac_system.add_event':
-    case 'mac_system.move_event':
-    case 'mac_system.cancel_event':
-    case 'microsoft365.add_event':
-    case 'microsoft365.move_event':
-    case 'microsoft365.cancel_event':
     case 'calendar.add_events': {
       const list = (Array.isArray(p.events) ? p.events : []) as Array<Record<string, unknown>>;
       const where = str(p.newCalendar) || str(p.calendar) || 'My calendar';
@@ -411,6 +405,12 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       if (list.length > 8) lines.push(he ? `ועוד ${list.length - 8}` : `and ${list.length - 8} more`);
       return { label: he ? `להוסיף ${list.length} אירועים ל"${where}"` : `Add ${list.length} events to “${where}”`, preview: lines.join('\n') };
     }
+    case 'mac_system.add_event':
+    case 'mac_system.move_event':
+    case 'mac_system.cancel_event':
+    case 'microsoft365.add_event':
+    case 'microsoft365.move_event':
+    case 'microsoft365.cancel_event':
     case 'calendar.add_event':
     case 'calendar.move_event':
     case 'calendar.cancel_event':

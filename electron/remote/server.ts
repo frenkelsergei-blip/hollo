@@ -45,7 +45,8 @@ export interface RemoteServerDeps {
 }
 
 const MASK = '••••••';
-const SECRET_KEY = /(key|token|pass|secret|password|pin|paircode)$/i;
+// Match secret-bearing key names (apiKey, signingKey, etc.) without masking bare identifier fields like item.key
+const SECRET_KEY = /(.+key|token|pass|secret|password|pin|paircode)$/i;
 
 // What a paired phone may call is an allowlist (electron/engine/phoneAccess.ts): new methods stay Mac-only
 

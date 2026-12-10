@@ -14,6 +14,8 @@ export interface SignedInSite {
   partition: string;
   /** Where to send the user to sign in */
   signInUrl: string;
+  /** Optional URL pattern the site navigates to once sign-in (and profile picking) is actually complete */
+  readyUrl?: RegExp;
   /** A cookie that exists only while signed in */
   cookie: { url: string; names: string[] };
   /**
@@ -119,15 +121,23 @@ export async function isSignedIn(site: SignedInSite): Promise<boolean> {
  * Sign in: show the site's sign-in page and wait until the login cookie appears (then the window
  * closes by itself) or the person closes the window. Never borrows another session's sign-in.
  */
-export async function openSignIn(site: SignedInSite, timeoutMs = 5 * 60_000): Promise<{ signedIn: boolean }> {
-  if (await isSignedIn(site)) return { signedIn: true };
+export async function openSignIn(site: SignedInSite, opts?: number | { force?: boolean; timeoutMs?: number }): Promise<{ signedIn: boolean }> {
+  const timeoutMs = typeof opts === 'number' ? opts : opts?.timeoutMs ?? 5 * 60_000;
+  const force = typeof opts === 'object' && Boolean(opts.force);
+  if (force) {
+    await signOut(site);
+  } else if (await isSignedIn(site)) {
+    return { signedIn: true };
+  }
   const win = windowFor(site, true);
   void win.loadURL(site.signInUrl).catch(() => undefined);
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     await delay(1500);
     if (win.isDestroyed()) return { signedIn: await isSignedIn(site) };
-    if (await isSignedIn(site)) {
+    const url = win.webContents.getURL();
+    const urlReady = !site.readyUrl || site.readyUrl.test(url);
+    if (urlReady && (await isSignedIn(site))) {
       // Let the site finish its redirect, then get out of the way
       await delay(1500);
       if (!win.isDestroyed()) win.close();
@@ -141,7 +151,7 @@ export async function openSignIn(site: SignedInSite, timeoutMs = 5 * 60_000): Pr
 export async function signOut(site: SignedInSite): Promise<void> {
   const open = windows.get(site.partition);
   if (open && !open.isDestroyed()) open.close();
-  await session.fromPartition(site.partition).clearStorageData({ storages: ['cookies'] }).catch(() => undefined);
+  await session.fromPartition(site.partition).clearStorageData({ storages: ['cookies', 'localstorage', 'serviceworkers', 'cachestorage'] }).catch(() => undefined);
 }
 
 /**

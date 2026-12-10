@@ -87,9 +87,11 @@ function toEntry(calendarId: string, e: { id?: string; title: string; start: str
   if (Number.isNaN(s.getTime())) return null;
   const end = e.end ? new Date(e.end) : null;
   const allDay = Boolean(e.allDay);
-  const last = end && !Number.isNaN(end.getTime()) ? new Date(allDay ? end.getTime() - 1 : end.getTime()) : null;
+  const endMs = end && !Number.isNaN(end.getTime()) ? end.getTime() : null;
+  const last = endMs !== null ? new Date(allDay ? endMs - 1 : endMs) : null;
   const date = localDate(s.getTime());
-  const endDate = last ? localDate(last.getTime()) : date;
+  // A timed event ending right at midnight (00:00) belongs only to the day it started on
+  const endDate = endMs !== null ? localDate(endMs > s.getTime() ? endMs - 1 : endMs) : date;
   return {
     id: `${calendarId}:${e.id || `${s.getTime()}-${i}`}`, calendarId, title: e.title || 'Untitled', date, allDay, editable: false,
     ...(allDay ? {} : { time: localTime(s.getTime()), ...(last ? { endTime: localTime(last.getTime()) } : {}) }),
@@ -122,9 +124,19 @@ async function readAccount(state: HolloAppState, id: string, from: number, to: n
 async function readApp(state: HolloAppState, appId: string, refresh: boolean): Promise<CalendarEntry[]> {
   const x = extensions().find((e) => e.id === appId);
   const day = x?.myDay ? await x.myDay(state, refresh).catch(() => null) : null;
-  return (day?.events || []).filter((e) => e.date).map((e, i) => ({
-    id: `app:${appId}:${e.date}-${i}`, calendarId: `app:${appId}`, title: e.title, date: e.date!, allDay: !e.time, editable: false, ...(e.time ? { time: e.time } : {}),
-  }));
+  return (day?.events || []).filter((e) => e.date).map((e, i) => {
+    const t = String(e.time || '').trim();
+    const isTimed = /^\d{1,2}:\d{2}/.test(t);
+    return {
+      id: `app:${appId}:${e.date}-${i}`,
+      calendarId: `app:${appId}`,
+      title: e.title,
+      date: e.date!,
+      allDay: !isTimed,
+      editable: false,
+      ...(isTimed ? { time: t } : {}),
+    };
+  });
 }
 
 export interface CalendarView {
@@ -156,10 +168,12 @@ export async function calendarView(fromIso: string, toIso: string, refresh = fal
     return [];
   }));
   const holidaysOn = cal.calendars.find((c) => c.id === HOLIDAYS)?.shown !== false;
+  const holidays = holidaysOn ? holidaysBetween(fromIso, toIso, cal.holidays) : [];
+  const calendarNames = Object.fromEntries(cal.calendars.map((c) => [c.id, c.name]));
   return {
     calendar: cal,
-    entries: mergeEntries([holloEntries(cal, from, to, (id) => ACCOUNT_SOURCES[id]?.name || id), ...lists]),
-    holidays: holidaysOn ? holidaysBetween(fromIso, toIso, cal.holidays) : [],
+    entries: mergeEntries([holloEntries(cal, from, to, (id) => ACCOUNT_SOURCES[id]?.name || id), ...lists], { calendarNames, holidays }),
+    holidays,
     problems,
     writable: writableAccounts(state),
     appDays: 7,
@@ -261,8 +275,9 @@ async function syncCopy(e: HolloEvent, to: string | undefined, before?: HolloEve
     }
     // The computer's calendar and Microsoft 365 find the event by its title and day
     const p = eventParams(e);
-    const r = await executeConnectorAction(connector, 'move_event', { event: b.title, on: localDate(b.start), newStart: p.start, newEnd: e.allDay ? undefined : p.end });
-    return { copies: [{ to, id: e.title }], problem: r.ok ? problem : r.summary };
+    const r = await executeConnectorAction(connector, 'move_event', { event: existing.id || b.title, on: localDate(b.start), newStart: p.start, newEnd: e.allDay ? undefined : p.end });
+    accountCache.clear();
+    return { copies: [existing], problem: r.ok ? problem : r.summary };
   } catch (err) {
     return { copies: existing ? [existing] : [], problem: err instanceof Error ? err.message : String(err) };
   }
@@ -295,6 +310,7 @@ export async function addEvent(input: EventInput): Promise<{ event: HolloEvent; 
   };
   cal = save({ ...cal, events: [...cal.events, event] });
   const { copies, problem } = await syncCopy(event, copyTarget(cal, target.id));
+  if (copies?.length) accountCache.clear();
   const done = { ...event, ...(copies?.length ? { copies } : {}) };
   save({ ...calendarNow(), events: calendarNow().events.map((x) => (x.id === event.id ? done : x)) });
   return { event: done, ...(problem ? { problem } : {}) };
@@ -324,6 +340,7 @@ export async function updateEvent(id: string, patch: Partial<EventInput>): Promi
     notes: patch.notes !== undefined ? patch.notes.trim().slice(0, 2000) || undefined : before.notes,
   };
   const { copies, problem } = await syncCopy(next, copyTarget(cal, calendarId), before);
+  accountCache.clear();
   const done = { ...next, copies: copies?.length ? copies : undefined };
   save({ ...calendarNow(), events: calendarNow().events.map((x) => (x.id === id ? done : x)) });
   return { event: done, ...(problem ? { problem } : {}) };
@@ -340,6 +357,7 @@ export async function deleteEvent(id: string): Promise<{ ok: true; problem?: str
     const r = await removeCopy(c, e).catch((err) => ({ ok: false, summary: String(err?.message || err) }));
     if (!r.ok) problem = r.summary;
   }
+  if (e.copies?.length) accountCache.clear();
   save({ ...calendarNow(), events: calendarNow().events.filter((x) => x.id !== id) });
   return { ok: true, ...(problem ? { problem } : {}) };
 }

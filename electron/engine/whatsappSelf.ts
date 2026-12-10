@@ -118,7 +118,12 @@ end run`;
 
 let sending = Promise.resolve();
 export function sendToSelf(text: string): Promise<void> {
-  const number = normalizeNumber(String(config().selfNumber || ''));
+  const raw = String(config().selfNumber || '');
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('05') && digits.length !== 10) {
+    return Promise.reject(new Error(`Check your WhatsApp number: Israeli mobile numbers have 10 digits (e.g. 054-1234567), but “${raw.trim()}” has ${digits.length} digits.`));
+  }
+  const number = normalizeNumber(raw);
   if (!number) return Promise.reject(new Error('Set your WhatsApp number in Connections → WhatsApp: chat with Hollo'));
   const body = `${REPLY_MARK} ${toPlainText(text)}`.slice(0, 6000);
   const url = `whatsapp://send?phone=${number}&text=${encodeURIComponent(body)}`;
@@ -208,6 +213,7 @@ async function poll(): Promise<void> {
 /** Start or stop to match the settings (call after its settings change). */
 export function syncWhatsappSelf(d?: Deps): void {
   if (d) deps = d;
+  lastError = '';
   const state = getStore().getState();
   const on = process.platform === 'darwin' && state.connectorEnabled?.whatsapp_self === true && Boolean(normalizeNumber(String(config().selfNumber || '')));
   if (!on) {
@@ -215,7 +221,10 @@ export function syncWhatsappSelf(d?: Deps): void {
     timer = null;
     return;
   }
-  if (timer) return;
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   lastSeen = Date.now(); // only messages from now on
   timer = setInterval(() => void poll(), POLL_MS);
 }

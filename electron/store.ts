@@ -784,6 +784,11 @@ class HolloStore {
     return Promise.race([this.unlocking.catch(() => undefined), new Promise<void>((r) => setTimeout(r, ms))]);
   }
 
+  /** True while saved encrypted secrets are still waiting for macOS Keychain to unlock them. */
+  public hasLockedSecrets(): boolean {
+    return Boolean(this.lockedSecrets);
+  }
+
   private async unlockKeys(sealed: string): Promise<void> {
     if (process.platform === 'darwin') {
       try {

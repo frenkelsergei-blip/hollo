@@ -64,8 +64,8 @@ async function boot() {
   }
   // Your own shirts and caps, so the companion is dressed from its first frame (not awaited)
   void import('./components/avatar/companion/library').then((m) => m.reloadCharacterLibrary());
-  // Window chrome differs: macOS draws its buttons top-left, Windows top-right over the page
-  if (window.hollo?.platform) document.documentElement.dataset.host = window.hollo.platform;
+  // Window chrome differs: macOS draws its buttons top-left, Windows top-right over the page (on paired phones window.hollo.platform is a Proxy function, not a string)
+  if (typeof window.hollo?.platform === 'string') document.documentElement.dataset.host = window.hollo.platform;
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <App />
