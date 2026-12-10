@@ -225,7 +225,8 @@ function textileMap(kind) {
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(kind === 'fleece' ? 3 : 5, kind === 'fleece' ? 2 : 3);
+  if (kind === 'sweater-knit') tex.repeat.set(2, 1);
+  else tex.repeat.set(kind === 'fleece' ? 3 : 5, kind === 'fleece' ? 2 : 3);
   tex.anisotropy = 8;
   textileMaps.set(kind, tex);
   return tex;
@@ -794,6 +795,7 @@ export class Companion {
     const { H, R } = this.shape;
     const cut = resolveWear(this.opts.shirt)?.cut;
     const outerwear = cut === 'varsity' || cut === 'rain';
+    const winter = resolveWear(this.opts.shirt)?.id === 'winter-knit';
     const sy = (this.shape.arm || 0.45) * H;
     // mitten arm: narrow at the shoulder, round at the hand, a little flat
     const armGeo = new THREE.CapsuleGeometry(0.08, 0.2, 12, 24);
@@ -821,7 +823,7 @@ export class Companion {
       const shoulderR = Math.max(this.radiusAt(sy), this.radiusAt(Math.max(0.1 * H, sy - 0.18)) * 0.94);
       // a scarf adds a layer at the shoulders: the arms sit just outside it
       const over = this.opts.neck === 'scarf' ? .045 : 0;
-      const sleeveClearance = outerwear ? .174 : cut === 'camp' ? .058 : 0;
+      const sleeveClearance = cut === 'varsity' ? .140 : outerwear ? .174 : winter ? .067 : cut === 'camp' ? .058 : 0;
       pv.position.set(side * (shoulderR - .05 + over + sleeveClearance), sy + (outerwear ? .036 : 0), this.shape.armZ || .06);
       const m = new THREE.Mesh(armGeo, armMat);
       m.position.set(side * 0.065, -0.14, 0.03);
@@ -855,6 +857,8 @@ export class Companion {
     footMat.vertexColors = true;
     footMat.color = socks ? this.markCol.clone() : this.base.clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
+    // Keep the body's lowest point above the stage, supported by the heel rather than the toe.
+    this.pivot.position.y = footwear && footwear !== 'none' ? .081 : .048;
     for (const side of [-1, 1]) {
       if (['shearling', 'varsity', 'rain', 'sandals'].includes(footwear)) {
         this.feetGroup.add(this.buildShoe(footwear, R, side));
@@ -863,7 +867,7 @@ export class Companion {
       const m = new THREE.Mesh(footGeo, footMat);
       m.scale.set(1.24, 0.68, 1.34);
       // set a little apart and forward, so they still show from the side and not only from the front
-      m.position.set(side * 0.4 * R, 0.063, 0.56 * R);
+      m.position.set(side * 0.37 * R, 0.073, 0.33 * R);
       m.rotation.y = side * 0.22;
       m.castShadow = true;
       m.receiveShadow = true;
@@ -873,8 +877,8 @@ export class Companion {
 
   buildShoe(style, bodyRadius, side) {
     const shoe = new THREE.Group();
-    shoe.position.set(side * 0.43 * bodyRadius, 0, 0.75 * bodyRadius);
-    shoe.rotation.y = side * 0.15;
+    shoe.position.set(side * 0.39 * bodyRadius, 0, 0.425 * bodyRadius);
+    shoe.rotation.y = side * 0.11;
     const sphere = new THREE.SphereGeometry(1, 36, 24);
     const blob = (material, scale, at) => {
       const m = new THREE.Mesh(sphere, material);
@@ -906,15 +910,42 @@ export class Companion {
       shoe.add(cuff);
     } else if (style === 'varsity') {
       const canvas = this.clothMaterial(null, '#30466a', { roughness: 0.79, bumpScale: 0.45 });
+      const heelCanvas = this.clothMaterial(null, '#25344e', { bumpMap: textileMap('twill'), bumpScale: .27 });
       const rubber = new THREE.MeshPhysicalMaterial({ color: '#eadfc4', roughness: 0.72, clearcoat: 0.10 });
       const lace = this.clothMaterial(null, '#f7e9cc');
       blob(rubber, [0.17, 0.039, 0.228], [0, 0.070, 0.046]);
-      blob(canvas, [0.154, 0.103, 0.209], [0, 0.135, 0.030]);
-      blob(rubber, [0.147, 0.066, 0.088], [0, 0.115, 0.172]);
-      for (let i = 0; i < 3; i++) {
-        const z = i * 0.038 + 0.01;
-        const m = blob(lace, [0.093, 0.011, 0.014], [0, 0.227 - i * 0.007, z]);
-        m.rotation.y = i % 2 ? 0.20 : -0.20;
+      blob(canvas, [0.152, 0.103, 0.205], [0, 0.135, 0.030]);
+      blob(heelCanvas, [0.140, 0.125, 0.102], [0, 0.183, -.074]);
+      blob(canvas, [0.082, 0.061, 0.116], [0, 0.204, .082]);
+      blob(rubber, [0.145, 0.060, 0.088], [0, 0.115, 0.180]);
+      const eyelet = new THREE.MeshStandardMaterial({ color: '#a3937f', roughness: .46, metalness: .35 });
+      const tongueHeight = (x, z) => .204 + .061 * Math.sqrt(Math.max(0, 1 - (x / .082) ** 2 - ((z - .082) / .116) ** 2));
+      const lacePoint = (side, row) => {
+        const x = side * (.061 - row * .002), z = .043 + row * .037;
+        return new THREE.Vector3(x, tongueHeight(x, z) + .008, z);
+      };
+      for (let row = 0; row < 4; row++) {
+        for (const s of [-1, 1]) {
+          const eye = new THREE.Mesh(new THREE.TorusGeometry(.011, .003, 6, 18), eyelet);
+          eye.rotation.x = -Math.PI * .36;
+          eye.position.copy(lacePoint(s, row)).y -= .004;
+          shoe.add(eye);
+          if (row === 3) continue;
+          const from = lacePoint(s, row), to = lacePoint(-s, row + 1);
+          const over = from.clone().lerp(to, .5);
+          over.y = tongueHeight(over.x, over.z) + (s > 0 ? .022 : .010);
+          const crossing = new THREE.CatmullRomCurve3([from, over, to]);
+          shoe.add(new THREE.Mesh(new THREE.TubeGeometry(crossing, 14, .009, 7), lace));
+        }
+      }
+      const tread = new THREE.BoxGeometry(.052, .031, .047, 1, 1, 1);
+      for (const s of [-1, 1]) {
+        for (const z of [-.112, -.053, .006, .065, .124, .183]) {
+          const lug = new THREE.Mesh(tread, bottom);
+          lug.position.set(s * (.135 - .045 * ((z - .035) / .15) ** 2), .028, z);
+          lug.rotation.y = s * .19;
+          shoe.add(lug);
+        }
       }
     } else if (style === 'rain') {
       const rubber = new THREE.MeshPhysicalMaterial({ color: '#7551a5', roughness: 0.36, clearcoat: 0.59, clearcoatRoughness: 0.25 });
@@ -1171,6 +1202,7 @@ export class Companion {
     const { H } = this.shape;
     const jersey = item.style === 'jersey';
     const knit = item.cut === 'knit';
+    const winter = item.id === 'winter-knit';
     const camp = item.cut === 'camp';
     const varsity = item.cut === 'varsity';
     const rain = item.cut === 'rain';
@@ -1178,8 +1210,8 @@ export class Companion {
     const trim = item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
     const outerwear = varsity || rain;
     const tailored = camp || outerwear;
-    const yTop = this.faceY - (tailored ? .12 : knit ? .32 : .34);
-    const yBot = outerwear ? H * (rain ? .132 : .169) : Math.max(.12 * H, knit ? .14 : .17);
+    const yTop = this.faceY - (tailored ? .12 : winter ? .265 : item.id === 'elf-knit' ? .36 : knit ? .32 : .34);
+    const yBot = outerwear ? H * (rain ? .132 : .151) : Math.max((winter ? .145 : .12) * H, knit ? .14 : .17);
     const span = yTop - yBot;
     if (span < 0.2) return;
     const off = (v) => (knit ? 0.032 : 0.016) + 0.014 * (1 - v) * (1 - v); // a little looser at the hem
@@ -1200,20 +1232,33 @@ export class Companion {
       }
 
       // Draft the jacket at fixed heights. Radial clearance fits every body without bending the hem up.
-      const neck = (rain ? .211 : .158) * front ** 2.6;
-      const shoulder = rain ? 0 : .033 * (1 - front ** 2);
+      const neck = (rain ? .211 : .177) * front ** 2.6;
+      const shoulder = rain ? 0 : .050 * Math.sin(phi) ** 2;
       const y = THREE.MathUtils.lerp(yBot, yTop + shoulder - neck, v);
       const body = this.radiusAt(y);
       const ease = jacketWidth * (rain ? 1.03 - .11 * v : .91 + .055 * Math.sin(Math.PI * v));
-      const width = Math.max(ease, body) + (rain ? .064 : .044);
-      const depth = Math.max(body + .026, width * .92);
+      const neckline = THREE.MathUtils.smoothstep(v, .67, 1);
+      const allowance = (ease - body + Math.hypot(ease - body, .047)) / 2;
+      const sideEase = varsity ? .021 * Math.sin(phi) ** 4 : 0;
+      const width = body + allowance * (1 - neckline) + THREE.MathUtils.lerp(rain ? .064 : .062 - sideEase, .025, neckline);
+      const depthGap = width * .93 - (body + .022);
+      const depth = body + .022 + (depthGap + Math.hypot(depthGap, .033)) / 2;
       const fold = Math.sin(Math.PI * v) * (.010 * Math.cos(7 * phi + 3.4 * v) + .006 * Math.sin(13 * phi - 5 * v));
-      const flatten = 1 + .19 * Math.sin(2 * phi) ** 2;
+      const flatten = 1 + THREE.MathUtils.lerp(.128, .025, neckline) * Math.sin(2 * phi) ** 2;
       return out.set(Math.sin(phi) * ((width + fold) * flatten + extra), y,
         Math.cos(phi) * ((depth + fold) * flatten + extra));
     };
+    const sweaterPoint = (u, v, out, extra = 0) => {
+      const phi = (u - .25) * tau;
+      const front = Math.max(0, Math.cos(phi));
+      const y = THREE.MathUtils.lerp(yBot, yTop - .189 * front ** 2.1, v);
+      const fuller = .016 * Math.sin(Math.PI * v) + .013 * Math.cos(phi * 5 + v * 4) * Math.sin(Math.PI * v);
+      const r = this.radiusAt(y) + .053 + fuller + extra;
+      return out.set(Math.sin(phi) * r, y, Math.cos(phi) * r);
+    };
     const geo = sweep((u, v, out) => {
       if (tailored) cutPoint(v, cutAngle(u, v), out);
+      else if (winter) sweaterPoint(u, v, out);
       else {
         const phi = u * tau - Math.PI / 2;
         this.surface(yBot + (span - scoop(phi)) * v, phi, off(v), out);
@@ -1268,11 +1313,12 @@ export class Companion {
       x.fillRect(0, 0, W, Hc);
       if (knit) {
         x.save();
-        x.globalAlpha = 0.15;
+        x.globalAlpha = winter ? 0.28 : 0.15;
         x.globalCompositeOperation = 'soft-light';
         const pattern = textileMap('knit').image;
-        for (let row = 0; row < 3; row++) {
-          for (let col = 0; col < 5; col++) x.drawImage(pattern, col * W / 5, row * Hc / 3, W / 5, Hc / 3);
+        const columns = winter ? 2 : 5, rows = winter ? 1 : 3;
+        for (let row = 0; row < rows; row++) {
+          for (let col = 0; col < columns; col++) x.drawImage(pattern, col * W / columns, row * Hc / rows, W / columns, Hc / rows);
         }
         x.restore();
       } else if (camp) {
@@ -1289,7 +1335,7 @@ export class Companion {
       // your own words, on any shirt: under the print on the front, or across the shoulders on the back
       const words = String(this.opts.shirtText || '').trim().slice(0, 16);
       const onBack = this.opts.shirtTextAt === 'back';
-      let frontLayers = (item.print || []).filter((l) => l.type !== 'stripe');
+      let frontLayers = (item.print || []).filter((l) => l.type !== 'stripe' && !(varsity && l.value === 'mark:hollo'));
       let backLayers = item.back || [];
       if (words) {
         const base = { type: 'text', value: words, font: jersey ? 'block' : 'rounded', mine: true };
@@ -1311,7 +1357,7 @@ export class Companion {
         }
       }
       const front = fit(frontLayers, W * .25 + (varsity ? .29 * sx : rain ? .25 * sx : 0),
-        varsity ? .15 : jersey ? vee + .025 : .09);
+        varsity ? .080 : jersey ? vee + .025 : .09);
       // stripes are the cloth's own pattern: drawn at full size, under the print, placed from where
       // the print ended up (a sash under the word stays under it on a short body too)
       const stripes = (item.print || []).filter((l) => l.type === 'stripe');
@@ -1325,9 +1371,9 @@ export class Companion {
     };
     paint();
     tex.needsUpdate = true;
-    const knitDetail = { bumpMap: textileMap('knit'), bumpScale: 0.56, roughness: 0.91 };
+    const knitDetail = { bumpMap: textileMap(winter ? 'sweater-knit' : 'knit'), bumpScale: winter ? .34 : .56, roughness: .91 };
     const shell = { bumpMap: textileMap('twill'), roughness: .74, clearcoat: .22, clearcoatRoughness: .55, bumpScale: .42, sheen: .24 };
-    const weave = { bumpMap: textileMap(camp ? 'linen' : 'fleece'), roughness: .89, bumpScale: camp ? .59 : .44, sheen: .54 };
+    const weave = { bumpMap: textileMap(camp ? 'linen' : 'fleece'), roughness: .89, bumpScale: camp ? .59 : .23, sheen: .54 };
     const material = rain ? shell : weave;
     const mat = this.clothMaterial(tex, color, tailored ? material : knit ? knitDetail : {});
     const shirt = new THREE.Mesh(geo, mat);
@@ -1336,6 +1382,10 @@ export class Companion {
 
     if (tailored) {
       this.buildTailoredDetails({ camp, varsity, rain, color, trim, cutPoint, cutAngle, edge, material });
+      return;
+    }
+    if (winter) {
+      this.buildWinterKnit(color, knitDetail, sweaterPoint);
       return;
     }
 
@@ -1370,14 +1420,52 @@ export class Companion {
       }
     }
   }
+  buildWinterKnit(color, detail, point) {
+    const yarn = this.clothMaterial(null, color, detail);
+    const rib = this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -.025), {
+      ...detail, bumpMap: this.tex.knit, bumpScale: .23,
+    });
+    const band = (u, v, out, collar) => {
+      const angle = u * Math.PI * 2;
+      const fold = Math.sin(Math.PI * v);
+      const ribbing = (.5 + .5 * Math.cos((collar ? 54 : 72) * angle)) ** 1.8;
+      const thickness = (.012 + .008 * ribbing) * fold;
+      point(u, collar ? 1 : .092 * v, out, (collar ? -.025 : -.008) + thickness + .027 * fold);
+      if (collar) out.y += .133 * v;
+      const radius = Math.hypot(out.x, out.z);
+      const clearance = Math.max(0, this.radiusAt(out.y) + .018 - radius);
+      out.x *= 1 + clearance / radius;
+      out.z *= 1 + clearance / radius;
+    };
+    this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, v, out, false), 288, 13, true), rib));
+    if (!['scarf', 'bandana'].includes(this.opts.neck)) {
+      this.acc.add(new THREE.Mesh(sweep((u, v, out) => band(u, v, out, true), 288, 16, true), rib));
+    }
+    for (const { pv, side } of this.arms) {
+      const sleeve = sweep((u, v, out) => {
+        const a = u * Math.PI * 2;
+        const r = .109 + .028 * Math.sin(Math.PI * v) - .014 * v;
+        out.set(Math.sin(a) * r - side * .064 * v, -.059 + .285 * v, Math.cos(a) * r * .9);
+      }, 48, 21, true);
+      const cuff = sweep((u, v, out) => {
+        const a = u * Math.PI * 2;
+        const r = .105 + .008 * (.5 + .5 * Math.cos(a * 22)) * Math.sin(v * Math.PI);
+        out.set(Math.sin(a) * r, -.077 + .050 * v, Math.cos(a) * r * .92);
+      }, 96, 12, true);
+      pv.children[0].add(new THREE.Mesh(sleeve, yarn), new THREE.Mesh(cuff, rib));
+    }
+  }
   buildTailoredDetails({ camp, varsity, rain, color, trim, cutPoint, cutAngle, edge, material }) {
     const shade = new THREE.Color(color).multiplyScalar(.61);
     const main = this.clothMaterial(null, color, material);
     const piping = this.clothMaterial(null, shade, material);
     const rib = this.clothMaterial(null, color, { bumpMap: textileMap('knit'), bumpScale: .62 });
     const light = this.clothMaterial(null, trim, material);
+    const pocketCloth = rain && this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, -.035), material);
+    const flapCloth = rain && this.clothMaterial(null, new THREE.Color(color).offsetHSL(0, 0, .038), material);
     const hardware = new THREE.MeshPhysicalMaterial({
-      color: rain ? '#d29a67' : '#d6ad73', roughness: .33, metalness: .56, clearcoat: .34,
+      color: rain ? '#e8ba91' : varsity ? '#f5dcb2' : '#d6ad73',
+      roughness: .33, metalness: rain || varsity ? .34 : .56, clearcoat: .34,
     });
     const eyelet = new THREE.MeshStandardMaterial({ color: '#552e30', roughness: .44, metalness: .40 });
     const thread = this.clothMaterial(null, new THREE.Color(color).lerp(new THREE.Color('#edd0ad'), .32), material);
@@ -1421,6 +1509,18 @@ export class Companion {
       garmentStrip(.004, .157, rib, .019);
       garmentStrip(.036, .061, light, .023);
       garmentStrip(.092, .117, light, .023);
+      const badge = Array.from({ length: 17 }, (_, i) => {
+        const a = Math.PI * i / 16;
+        return point(.70 + .090 * Math.sin(a), .481 + .061 * Math.cos(a), .010);
+      });
+      badge.unshift(point(.58, .542, .010));
+      badge.push(point(.58, .420, .010));
+      this.acc.add(stitch(badge, .0075, light));
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(.026), light);
+      spark.position.copy(point(.666, .481, .013));
+      orientDetail(spark, .666, .481);
+      spark.scale.set(.56, 1.0, .26);
+      this.acc.add(spark);
     } else if (rain) {
       garmentStrip(.015, .059, main, .013);
       // One overlap with the buttons in its middle, as on a waterproof coat.
@@ -1435,6 +1535,13 @@ export class Companion {
       garmentStrip(.017, .042, piping, .010);
     }
     for (const side of [-1, 1]) {
+      if (varsity) {
+        const overlock = Array.from({ length: 21 }, (_, i) => {
+          const v = .145 + .735 * i / 20;
+          return point(v, side * (1.77 + .069 * Math.sin(Math.PI * v)), .004);
+        });
+        this.acc.add(stitch(overlock, .004, piping));
+      }
       if (!rain) {
         this.acc.add(new THREE.Mesh(sweep((u, v, out) => {
           cutPoint(v, side * (edge(v) + .076 * u), out, .017 + .009 * Math.sin(Math.PI * u));
@@ -1449,17 +1556,17 @@ export class Companion {
         }
       }
       if (rain || varsity) {
-        const low = rain ? .19 : .26;
-        const high = rain ? .49 : .35;
+        const low = rain ? .19 : .22;
+        const high = rain ? .49 : .32;
         const near = rain ? .23 : .30;
         const depth = rain ? .37 : .23;
         const patch = (u, v, out) => {
           const rounding = rain ? .027 * (1 - Math.sin(Math.PI * v)) ** 4 : 0;
           const phi = side * (near + rounding + (depth - 2 * rounding) * u - (varsity ? .025 * v : 0));
-          cutPoint(THREE.MathUtils.lerp(low, high, v) + (varsity ? .25 * u : 0), phi, out,
-            .025 + .030 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v));
+          cutPoint(THREE.MathUtils.lerp(low, high, v) + (varsity ? .21 * u : 0), phi, out,
+            (rain ? .015 : .019) + .031 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v));
         };
-        this.acc.add(new THREE.Mesh(sweep(patch, 24, 14), varsity ? light : main));
+        this.acc.add(new THREE.Mesh(sweep(patch, 24, 14), varsity ? light : pocketCloth));
         for (const v of [0, 1]) {
           const lip = Array.from({ length: 18 }, (_, i) => {
             const out = new THREE.Vector3();
@@ -1469,11 +1576,25 @@ export class Companion {
           this.acc.add(stitch(lip, .005, varsity ? light : piping));
         }
         if (rain) {
-          const flap = new THREE.Mesh(sweep((u, v, out) => {
+          for (const u of [0, 1]) {
+            const sideSeam = Array.from({ length: 15 }, (_, n) => {
+              const out = new THREE.Vector3();
+              patch(u, n / 14, out);
+              return out;
+            });
+            this.acc.add(stitch(sideSeam, .006, piping));
+          }
+          const flap = (u, v, out) => {
             cutPoint(.412 + .099 * v - .044 * Math.sin(Math.PI * u) * (1 - v),
               side * (near - .018 + (depth + .036) * u), out, .058 + .010 * Math.sin(Math.PI * u));
-          }, 24, 12), main);
-          this.acc.add(flap);
+          };
+          this.acc.add(new THREE.Mesh(sweep(flap, 24, 12), flapCloth));
+          const rolledEdge = Array.from({ length: 19 }, (_, i) => {
+            const out = new THREE.Vector3();
+            flap(i / 18, 0, out);
+            return out;
+          });
+          this.acc.add(stitch(rolledEdge, .010, pocketCloth));
           snap(.405, side * (near + depth / 2), .076, true, .026);
         }
       }
@@ -1507,11 +1628,12 @@ export class Companion {
         const phi = THREE.MathUtils.lerp(.23, Math.PI * 2 - .23, u);
         const back = Math.sin(Math.PI * u) ** .72;
         const fold = Math.sin(v * Math.PI / 2);
-        const base = point(.82, phi);
+        const base = point(THREE.MathUtils.lerp(.98, .82, THREE.MathUtils.smoothstep(back, 0, .40)), phi);
         const neck = point(1, phi);
-        const reach = .033 + .158 * back;
+        const reach = .026 + .137 * back;
         const r = Math.hypot(base.x, base.z) + reach * Math.sin(Math.PI * .81 * v) + extra;
-        const y = THREE.MathUtils.lerp(base.y, neck.y, v) + (.009 + .183 * back) * fold;
+        const lift = .009 + .148 * back - .028 * Math.max(0, Math.cos(phi)) * back;
+        const y = THREE.MathUtils.lerp(base.y, neck.y, v) + lift * fold;
         out.set(Math.sin(phi) * r, y, Math.cos(phi) * r);
       };
       const hoodOuter = new THREE.Mesh(sweep(hood, 72, 20), main);
@@ -1528,56 +1650,65 @@ export class Companion {
         return out;
       });
       this.acc.add(stitch(hoodSeam, .004, thread));
+      const braidThread = this.clothMaterial(null, '#a88671', { roughness: .92, bumpScale: .09 });
       for (const side of [-1, 1]) {
-        const start = point(.91, side * .32, .086);
-        const stop = point(.53 + (side > 0 ? .04 : 0), side * .36, .064);
-        const eye = new THREE.Mesh(new THREE.TorusGeometry(.020, .006, 9, 28), eyelet);
+        const u = .038;
+        const start = new THREE.Vector3();
+        hood(side > 0 ? u : 1 - u, .42, start, .009);
+        const stop = point(.58 + (side > 0 ? .04 : 0), side * .36, .033);
+        const eye = new THREE.Group();
+        eye.add(new THREE.Mesh(new THREE.TorusGeometry(.019, .005, 9, 28), hardware));
+        const backing = new THREE.Mesh(new THREE.CircleGeometry(.018, 24), eyelet);
+        backing.position.z = -.004;
+        eye.add(backing);
         eye.position.copy(start);
-        orientDetail(eye, .91, side * .32);
+        orientDetail(eye, .91, side * .45);
         const cord = new THREE.CubicBezierCurve3(start,
-          point(.82, side * .31, .104), point(.67, side * .39, .083), stop);
-        const rope = new THREE.Mesh(new THREE.TubeGeometry(cord, 40, .014, 12), drawstring);
+          point(.83, side * .41, .084), point(.68, side * .43, .044), stop);
+        const rope = new THREE.Mesh(new THREE.TubeGeometry(cord, 40, .012, 12), drawstring);
         const coils = cord.computeFrenetFrames(48, false);
         const braid = Array.from({ length: 49 }, (_, i) => {
           const twist = i / 48 * 11 * Math.PI;
           return cord.getPointAt(i / 48)
-            .addScaledVector(coils.normals[i], .013 * Math.cos(twist))
-            .addScaledVector(coils.binormals[i], .013 * Math.sin(twist));
+            .addScaledVector(coils.normals[i], .012 * Math.cos(twist))
+            .addScaledVector(coils.binormals[i], .012 * Math.sin(twist));
         });
         const tip = new THREE.Mesh(new THREE.CapsuleGeometry(.014, .027, 8, 14), hardware);
         const tangent = cord.getTangentAt(1);
         tip.position.copy(stop).addScaledVector(tangent, .013);
         tip.quaternion.setFromUnitVectors(Y, tangent);
-        this.acc.add(eye, rope, stitch(braid, .003, thread), tip);
+        this.acc.add(eye, rope, stitch(braid, .0027, braidThread), tip);
       }
     }
 
     const sleeveMat = varsity ? light : main;
-    const openY = camp ? -.010 : rain ? -.183 : -.148;
+    const openY = camp ? -.010 : rain ? -.128 : -.104;
+    const cuffMaterial = varsity ? this.clothMaterial(null, shade, { bumpMap: textileMap('knit'), bumpScale: .48 })
+      : camp ? light : piping;
     for (const { pv, side } of this.arms) {
       const limb = pv.children[0];
-      const radius = camp ? .102 : rain ? .123 : .134;
-      const fullness = camp ? .019 : rain ? .041 : .063;
+      const radius = camp ? .102 : rain ? .123 : .111;
+      const fullness = camp ? .019 : rain ? .034 : .033;
       const inward = camp ? .02 : .153;
       const cuffDepth = camp ? .028 : rain ? .055 : .074;
-      const sleeve = new THREE.Mesh(sweep((u, v, out) => {
+      const sleevePoint = (u, v, out) => {
         const a = u * Math.PI * 2;
         const wrinkles = camp ? 0 : .008 * Math.sin(a * 3 + v * 13) * Math.sin(Math.PI * v);
         const swell = radius - .024 * v + fullness * Math.sin(Math.PI * v) + wrinkles;
         out.set(swell * Math.sin(a) - inward * side * v ** (camp ? 2 : 1.6),
-          THREE.MathUtils.lerp(openY, camp ? .182 : .293, v), (camp ? .82 : .87) * swell * Math.cos(a));
-      }, 44, 24), sleeveMat);
-      limb.add(sleeve);
-      const cuffMaterial = varsity ? rib : camp ? light : piping;
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(radius * (camp ? 1 : 1.045), radius * (camp ? .96 : .97), cuffDepth, 40, 1, true), cuffMaterial);
-      cuff.scale.z = camp ? .82 : .87;
+          THREE.MathUtils.lerp(openY, camp ? .182 : .32, v),
+          (camp ? .82 : .94) * swell * Math.cos(a) + (varsity ? .092 * Math.sin(Math.PI * v / 2) : 0));
+      };
+      limb.add(new THREE.Mesh(sweep(sleevePoint, 44, 24), sleeveMat));
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(radius * (camp ? 1 : 1.135), radius * (camp ? .96 : .99), cuffDepth, 40, 1, true), cuffMaterial);
+      cuff.scale.z = camp ? .82 : .94;
       cuff.position.y = openY + (camp ? .012 : .017);
       limb.add(cuff);
       if (varsity) {
         for (const y of [openY + .004, openY + .032]) {
-          const stripe = new THREE.Mesh(new THREE.TorusGeometry(radius * 1.023, .008, 8, 40), light);
+          const stripe = new THREE.Mesh(new THREE.TorusGeometry(radius * (y === openY + .004 ? 1.05 : 1.105), .008, 8, 40), light);
           stripe.rotation.x = Math.PI / 2;
-          stripe.scale.y = .87;
+          stripe.scale.y = .94;
           stripe.position.y = y;
           limb.add(stripe);
         }
@@ -1973,15 +2104,17 @@ export class Companion {
   buildHeadset(earmuffs) {
     const { H } = this.shape;
     const ears = this.opts.ears;
-    const front = ears === 'cat' || ears === 'lop' ? .167 : .105;
-    const cupZ = front + (ears === 'lop' ? .062 : .020);
-    const y = Math.min(this.faceY - .035, H * .66);
+    const front = ears === 'cat' || ears === 'lop' ? .167 : earmuffs ? .087 : .105;
+    const cupZ = front + (ears === 'lop' ? .062 : earmuffs ? .049 : .020);
+    const y = Math.min(this.faceY - (earmuffs ? .063 : .035), H * .66);
     const bandTop = this.headTopAt(front);
     const outer = earmuffs
-      ? this.clothMaterial(null, '#8c2f4e', { bumpMap: textileMap('knit'), bumpScale: .65, roughness: .93 })
+      ? withRim(this.clothMaterial(null, '#882942', {
+        bumpMap: textileMap('sweater-knit'), bumpScale: .29, roughness: .98, sheen: .18, sheenColor: '#9d4155',
+      }), .10)
       : new THREE.MeshPhysicalMaterial({ color: '#30364c', roughness: .38, clearcoat: .51 });
     const pad = earmuffs
-      ? this.clothMaterial(null, '#682641', { bumpMap: textileMap('fleece'), bumpScale: .57 })
+      ? withRim(this.clothMaterial(null, '#5b2037', { bumpMap: textileMap('fleece'), bumpScale: .33, sheen: .15 }), .08)
       : this.clothMaterial(null, '#eee3d0', { bumpMap: textileMap('fleece'), bumpScale: .39 });
     const points = [];
     for (let i = 0; i <= 48; i++) {
@@ -1990,27 +2123,31 @@ export class Companion {
       const h = THREE.MathUtils.lerp(y, bandTop, rise);
       const z = THREE.MathUtils.lerp(cupZ, front, rise);
       const angle = Math.acos(THREE.MathUtils.clamp(z / this.radiusAt(h), 0, 1));
-      points.push(this.surface(h, i < 24 ? -angle : angle, .032));
+      points.push(this.surface(h, i < 24 ? -angle : angle, earmuffs ? .020 : .032));
     }
     this.acc.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 96, earmuffs ? .037 : .033, 14), outer));
     const cushion = new THREE.SphereGeometry(1, 48, 30);
     if (earmuffs) {
       const vertex = cushion.attributes.position;
-      for (let i = 0; i < vertex.count; i++) vertex.setZ(i, vertex.getZ(i) * (1 + .043 * Math.cos(vertex.getX(i) * 24)));
+      for (let i = 0; i < vertex.count; i++) {
+        const across = vertex.getX(i), height = vertex.getY(i);
+        const rib = Math.cos((across + .090 * height ** 2) * 23);
+        vertex.setZ(i, vertex.getZ(i) * (1 + .085 * rib));
+      }
       cushion.computeVertexNormals();
     }
     for (const side of [-1, 1]) {
       const phi = side * Math.acos(THREE.MathUtils.clamp(cupZ / this.radiusAt(y), 0, 1));
       const cup = new THREE.Group();
-      this.surface(y, phi, .035, cup.position);
-      this.orientOn(cup, y, phi - side * .10, -side * .06);
+      this.surface(y, phi, earmuffs ? .023 : .035, cup.position);
+      this.orientOn(cup, y, phi - side * (earmuffs ? .20 : .10), -side * .06);
       const cushionMesh = new THREE.Mesh(cushion, pad);
       cushionMesh.scale.set(earmuffs ? .153 : .160, earmuffs ? .206 : .176, .075);
       cup.add(cushionMesh);
       if (earmuffs) {
         const wool = new THREE.Mesh(cushion, outer);
         wool.scale.set(.160, .208, .107);
-        wool.position.z = .041;
+        wool.position.z = .032;
         cup.add(wool);
       } else {
         const shell = new THREE.Mesh(new THREE.CylinderGeometry(.143, .156, .079, 44), outer);
@@ -2067,8 +2204,12 @@ export class Companion {
     } else if (head === 'santa') {
       const y = Math.max(browTop + .115, H * .86);
       const radius = this.radiusAt(y) + .052;
-      const velvet = this.clothMaterial(null, '#8c2036', { bumpMap: textileMap('knit'), roughness: .91, bumpScale: .63, sheen: .54 });
-      const fleece = this.clothMaterial(null, '#d8bc99', { bumpMap: textileMap('fleece'), roughness: .98, bumpScale: .91, sheen: .40 });
+      const velvet = withRim(this.clothMaterial(null, '#9b2638', {
+        bumpMap: textileMap('sweater-knit'), roughness: .95, bumpScale: .30, sheen: .32, sheenColor: '#b5454f',
+      }), .16);
+      const fleece = withRim(this.clothMaterial(null, '#dfc6a6', {
+        bumpMap: textileMap('fleece'), roughness: .98, bumpScale: .58, sheen: .25, sheenColor: '#e6cfb3',
+      }), .14);
       const root = new THREE.Vector3(0, y, .045);
       const tip = new THREE.Vector3(-.53, y + .34, .25);
       const curve = new THREE.CubicBezierCurve3(root, new THREE.Vector3(0, y + .69, .045), new THREE.Vector3(-.38, y + .74, .11), tip);
@@ -2076,7 +2217,8 @@ export class Companion {
       const crown = new THREE.Mesh(sweep((u, v, out) => {
         const a = u * Math.PI * 2;
         const index = Math.round(v * 48);
-        const r = Math.max(.027, radius * Math.pow(1 - v, .87)) * (1 + .037 * Math.sin(a * 5 + v * 4) * Math.sin(Math.PI * v));
+        const r = Math.max(.016, radius * Math.pow(1 - v, .87))
+          * (1 + (.049 * Math.sin(a * 5 + v * 4) + .024 * Math.cos(a * 3 - v * 13)) * Math.sin(Math.PI * v));
         curve.getPointAt(v, out);
         out.addScaledVector(frame.normals[index], Math.sin(a) * r);
         out.addScaledVector(frame.binormals[index], Math.cos(a) * r);
@@ -2086,8 +2228,17 @@ export class Companion {
         const r = radius + .058 * Math.cos(t);
         out.set(r * Math.sin(a), y + .073 * Math.sin(t) + .012 * Math.sin(a), .045 + r * Math.cos(a));
       }, 72, 18), fleece);
-      const pom = new THREE.Mesh(new THREE.SphereGeometry(.098, 36, 24), fleece);
-      pom.position.copy(tip).addScaledVector(curve.getTangentAt(1), .046);
+      const pomGeometry = new THREE.SphereGeometry(.111, 56, 40);
+      const tufts = pomGeometry.attributes.position;
+      for (let i = 0; i < tufts.count; i++) {
+        const x = tufts.getX(i), y = tufts.getY(i), z = tufts.getZ(i);
+        const pile = 1 + .054 * Math.sin(131 * x + 82 * y) * Math.cos(125 * z - 61 * y)
+          + .041 * Math.cos(97 * y + 83 * z) * Math.sin(84 * x - 43 * z);
+        tufts.setXYZ(i, x * pile, y * pile, z * pile);
+      }
+      pomGeometry.computeVertexNormals();
+      const pom = new THREE.Mesh(pomGeometry, fleece);
+      pom.position.copy(tip).addScaledVector(curve.getTangentAt(1), .063);
       this.acc.add(crown, trim, pom);
     } else if (head === 'witch') {
       const y = Math.max(browTop + .09, H * .87);
@@ -2114,11 +2265,15 @@ export class Companion {
       // A soft felt bucket hat, as in the concept art: a puffy crown that hugs the head, a hat band,
       // and a soft brim all the way round that slopes gently down. Symmetric, so it always sits
       // straight and centred on the head.
+      const mint = head === 'mint-bucket';
       const y0 = Math.max(this.faceY + 0.3, 0.62 * H);
-      const color = new THREE.Color(head === 'mint-bucket' ? '#86b29e' : '#6c62cf');
-      const felt = new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: 0.9, sheenRoughness: 0.4, sheenColor: color.clone().lerp(new THREE.Color('#ffffff'), 0.4), bumpMap: this.tex.fuzz, bumpScale: 0.45 });
+      const color = new THREE.Color(mint ? '#91bca5' : '#6c62cf');
+      const felt = new THREE.MeshPhysicalMaterial({ color, roughness: 0.9, sheen: mint ? .43 : .9, sheenRoughness: .46,
+        sheenColor: color.clone().lerp(new THREE.Color('#ffffff'), 0.4),
+        bumpMap: mint ? textileMap('twill') : this.tex.fuzz, bumpScale: mint ? .22 : .45 });
       const brimMat = felt.clone();
       brimMat.color = color.clone().offsetHSL(0, 0.02, -0.03);
+      if (mint) brimMat.bumpScale = .09;
 
       // crown: the head's outline, puffed a little and lifted on top so it looks soft and full
       const crownGeo = this.lathe(y0, 0.05, 36);
@@ -2136,14 +2291,16 @@ export class Companion {
       const rEdge = this.radiusAt(y0) + 0.05;
 
       // hat band: a slightly darker ribbon round the base of the crown
-      const band = new THREE.Mesh(new THREE.TorusGeometry(rEdge + 0.004, 0.03, 14, 96), new THREE.MeshPhysicalMaterial({ color: color.clone().offsetHSL(0, -0.05, -0.14), roughness: 0.8, sheen: 0.5 }));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(rEdge + 0.004, mint ? .016 : .030, 14, 96),
+        new THREE.MeshPhysicalMaterial({ color: color.clone().offsetHSL(0, -.05, mint ? -.035 : -.14), roughness: .8, sheen: .5 }));
       band.rotation.x = Math.PI / 2;
       band.scale.set(1, 1, 1.25);
       band.position.y = y0 + 0.045;
 
       // brim: a soft ring with a rounded edge, sloping down all round
       // the brim's hole is wider than the head below it, so the head never shows through
-      const rIn = Math.max(rEdge - 0.03, this.radiusAt(Math.max(0.05, y0 - 0.12)) + 0.025), rOut = rIn + 0.17, drop = 0.11, t = 0.026;
+      const rIn = mint ? rEdge - .014 : Math.max(rEdge - .03, this.radiusAt(Math.max(.05, y0 - .12)) + .025);
+      const rOut = rIn + (mint ? .223 : .17), drop = mint ? .132 : .11, t = mint ? .019 : .026;
       const prof: THREE.Vector2[] = [];
       const N = 14;
       for (let i = 0; i <= N; i++) {
@@ -2164,6 +2321,16 @@ export class Companion {
 
       const capGroup = new THREE.Group();
       capGroup.add(crown, band, brim);
+      if (mint) {
+        const seamMaterial = this.clothMaterial(null, color.clone().offsetHSL(0, 0, -.015), { bumpScale: .07 });
+        for (const ring of [.57, .72, .865, .96]) {
+          const seam = new THREE.Mesh(new THREE.TorusGeometry(THREE.MathUtils.lerp(rIn, rOut, ring), .0035, 8, 120), seamMaterial);
+          seam.rotation.x = Math.PI / 2;
+          seam.position.y = y0 + t - drop * ring ** 1.6 + .005;
+          seam.userData.noShadow = true;
+          capGroup.add(seam);
+        }
+      }
       capGroup.rotation.set(-0.05, 0, 0); // sits level, tipped back a hair
       this.acc.add(capGroup);
     } else if (head === 'bow') {

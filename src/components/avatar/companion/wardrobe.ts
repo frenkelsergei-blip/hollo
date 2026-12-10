@@ -17,7 +17,7 @@ export const BUILTIN_WEAR: DisplayWear[] = [
     slot: 'shirt',
     style: 'tee',
     cut: 'knit',
-    color: '#ead3ae',
+    color: '#f0e2ca',
     print: [{ type: 'logo', value: 'mark:hollo', y: 0.07, size: 0.16, color: '#a0412d' }],
     source: 'builtin',
   },

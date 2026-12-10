@@ -846,6 +846,9 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
   overflow: hidden;
   background: var(--stage, var(--pill-bg));
 }
+.st-charstage[data-preview-light="night"] {
+  background: linear-gradient(172deg, #160e0d, #1f1416 50%, #2a1a1f);
+}
 .st-charstage__avatar { width: min(320px, 100%); height: calc(100% - 46px); margin-top: 4px; }
 .st-charstage__states { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; width: max-content; flex-wrap: nowrap; z-index: 1; background: var(--surface, var(--bg-panel)); }
 .st-charstage__states > button { min-height: 28px; padding: 4px 9px; font-size: 0.76rem; }
@@ -854,6 +857,8 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-charstage__view { position: absolute; right: 8px; top: 8px; z-index: 1; display: grid; gap: 4px; }
 .st-charstage__view > button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 99px; background: var(--surface, var(--bg-panel)); color: var(--muted, var(--text-secondary)); cursor: pointer; box-shadow: 0 1px 3px #00000012; }
 .st-charstage__view > button:hover { color: var(--ink, var(--text-primary)); }
+.st-charstage[data-preview-light="night"] .st-charstage__view > button { background: #382522; color: #f8dec3; }
+.st-charstage[data-preview-light="night"] .st-charstage__view > button:hover { background: #513530; }
 .st-charstage__view svg { width: 15px; height: 15px; }
 .st-words { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .st-words__input { width: 170px; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 99px; background: var(--pill-bg, var(--paper)); color: var(--ink, var(--text-primary)); font: inherit; font-size: 0.88rem; outline: none; }

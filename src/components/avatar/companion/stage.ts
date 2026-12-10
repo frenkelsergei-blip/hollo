@@ -254,7 +254,8 @@ function buildLantern() {
   jarGlass.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float glassEdge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-      diffuseColor.a = mix(.18, .74, glassEdge);
+      diffuseColor.a = mix(.14, .70, glassEdge);
+      outgoingLight += vec3(.12, .087, .033) * glassEdge;
       #include <opaque_fragment>`);
   };
   const jar = new THREE.Mesh(new THREE.LatheGeometry(jarProfile.map(([r, y]) => new THREE.Vector2(r, y)), 56), jarGlass);
@@ -269,8 +270,8 @@ function buildLantern() {
   const bottomGlass = new THREE.Mesh(new THREE.CylinderGeometry(.114, .108, .014, 44), glassEdge);
   bottomGlass.position.y = -.357;
   fireflies.add(jarBail, lid, jar, bottomGlass);
-  const bugMaterial = new THREE.MeshBasicMaterial({ color: '#ffeba1', toneMapped: false });
-  const bugGlow = glowTexture('rgba(255,215,107,.70)', 'rgba(255,183,49,.20)');
+  const bugMaterial = new THREE.MeshBasicMaterial({ color: '#fff3ba', toneMapped: false });
+  const bugGlow = glowTexture('rgba(255,215,107,.85)', 'rgba(255,183,49,.24)');
   const bugs = [new THREE.Vector3(-.052, -.218, .038), new THREE.Vector3(.052, -.252, .049), new THREE.Vector3(-.013, -.304, .069)]
     .map((origin) => {
       const bug = new THREE.Group();
@@ -292,13 +293,23 @@ function buildLantern() {
   const vertices = paperGeometry.attributes.position;
   for (let i = 0; i < vertices.count; i++) {
     const x = vertices.getX(i), z = vertices.getZ(i);
-    const fluting = 1 + .043 * Math.cos(Math.atan2(x, z) * 12);
+    const fluting = 1 + .054 * Math.cos(Math.atan2(x, z) * 12);
     vertices.setXYZ(i, x * .129 * fluting, vertices.getY(i) * .115, z * .129 * fluting);
   }
   paperGeometry.computeVertexNormals();
-  const shade = new THREE.Mesh(paperGeometry, new THREE.MeshPhysicalMaterial({
-    color: '#d75c4d', emissive: '#ea5136', emissiveIntensity: .44, roughness: .77, sheen: .54,
-  }));
+  const paperMaterial = new THREE.MeshPhysicalMaterial({ color: '#b7453e', roughness: .96, sheen: .10 });
+  paperMaterial.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 lanternPaperPosition;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n lanternPaperPosition = position;');
+    shader.fragmentShader = 'varying vec3 lanternPaperPosition;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      float lanternHeat = exp(-pow((lanternPaperPosition.y + .025) / .072, 2.0));
+      float lanternPleats = .78 + .22 * cos(12.0 * atan(lanternPaperPosition.x, lanternPaperPosition.z));
+      totalEmissiveRadiance += mix(vec3(.22, .027, .016), vec3(.88, .27, .067), lanternHeat) * lanternPleats;
+    `);
+  };
+  const shade = new THREE.Mesh(paperGeometry, paperMaterial);
   shade.position.y = -.242;
   paper.add(handle, shade);
   for (const [r, y] of [[.081, -.139], [.074, -.342]]) {
