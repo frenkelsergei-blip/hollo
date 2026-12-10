@@ -129,7 +129,18 @@ export const homeAssistantConnector: HolloConnector = {
           });
           return { ok: true, summary: `Set ${entityId} temperature to ${params.temperature}°` };
         }
-        const service = ['turn_on', 'turn_off', 'toggle'].includes(command) ? command : 'toggle';
+        let service = ['turn_on', 'turn_off', 'toggle'].includes(command) ? command : 'toggle';
+        if (domain === 'lock') {
+          service = command === 'turn_on' || command === 'lock' ? 'lock' : 'unlock';
+        } else if (domain === 'cover') {
+          service = command === 'stop' || command === 'stop_cover'
+            ? 'stop_cover'
+            : command === 'turn_on' || command === 'open' || command === 'open_cover'
+              ? 'open_cover'
+              : command === 'turn_off' || command === 'close' || command === 'close_cover'
+                ? 'close_cover'
+                : 'toggle';
+        }
         const body: Record<string, unknown> = { entity_id: entityId };
         if (domain === 'light' && service === 'turn_on' && typeof params.brightness === 'number') {
           body.brightness_pct = Math.max(1, Math.min(100, Math.round(params.brightness)));
@@ -138,7 +149,7 @@ export const homeAssistantConnector: HolloConnector = {
           method: 'POST',
           body: JSON.stringify(body),
         });
-        return { ok: true, summary: `${entityId}: ${service.replace('_', ' ')}` };
+        return { ok: true, summary: `${entityId}: ${service.replace(/_/g, ' ')}` };
       }
 
       return { ok: false, summary: `Unknown Home Assistant action: ${action}` };

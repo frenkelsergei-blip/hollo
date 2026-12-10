@@ -182,13 +182,14 @@ async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[])
   const [behind, ahead] = upstream.split(/\s+/).map((n) => Number(n) || 0);
   const norm = normalizeRemote(remote);
   const repo = norm ? gh.find((r) => normalizeRemote(r.url) === norm) : undefined;
-  const name = ref.title || ref.folder;
+  const ghName = repo?.fullName.split('/')[1] || (norm.startsWith('github.com/') ? norm.split('/').pop() : undefined);
+  const name = ref.title || ghName || ref.folder;
   return {
     id: ref.folder,
     name,
     folder: ref.folder,
     path: ref.path,
-    summary: brainSummary(name) || repo?.description,
+    summary: brainSummary(name) || (ref.title ? brainSummary(ref.folder) : undefined) || repo?.description,
     isGit,
     branch: branch || undefined,
     changedFiles: porcelain ? porcelain.split('\n').filter(Boolean).length : 0,
@@ -202,18 +203,59 @@ async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[])
   };
 }
 
-/** Everything for the Projects view: local projects (newest work first) and GitHub-only repos. */
-export async function listProjects(force = false): Promise<{ projects: ProjectInfo[]; githubOnly: ProjectInfo[]; githubError?: string; tools: Record<string, boolean> }> {
+/**
+ * Curated projects for the Projects view:
+ * - Main grid (`projects`): GitHub-backed repos (deduplicated per remote so branch clones like
+ *   `hollo-speech-test` never duplicate `hollo`), plus any local-only folder the user opted into.
+ * - `otherLocal`: untracked local folders, duplicate clones, and hidden projects (opt-in anytime).
+ * - `githubOnly`: GitHub repos not cloned on this computer yet.
+ */
+export async function listProjects(force = false): Promise<{
+  projects: ProjectInfo[];
+  otherLocal: ProjectInfo[];
+  githubOnly: ProjectInfo[];
+  githubError?: string;
+  tools: Record<string, boolean>;
+}> {
   const state = getStore().getState();
   const refs = listLocalProjects(state);
   const { repos, error } = await githubRepos(force);
   const jobs = state.codingJobs || [];
-  const projects = (await Promise.all(refs.map((r) => projectInfo(r, repos, jobs)))).sort(
+  const allLocal = (await Promise.all(refs.map((r) => projectInfo(r, repos, jobs)))).sort(
     (a, b) => Math.max(b.lastCommitAt || 0, b.jobs[0]?.startedAt || 0) - Math.max(a.lastCommitAt || 0, a.jobs[0]?.startedAt || 0)
   );
-  const local = new Set(projects.map((p) => p.remote).filter(Boolean));
+  const included = new Set(state.brain?.includedLocalProjects || []);
+  const hidden = new Set(state.brain?.hiddenProjects || []);
+  const isGithubRemote = (r?: string) => Boolean(r && r.startsWith('github.com/'));
+
+  // Deduplicate clones of the same remote (prefer the folder matching the repo name, then active jobs, then newest)
+  const winnerByRemote = new Map<string, ProjectInfo>();
+  for (const p of allLocal) {
+    if (!p.remote || !isGithubRemote(p.remote)) continue;
+    const prev = winnerByRemote.get(p.remote);
+    const repoBase = (p.github?.fullName.split('/')[1] || p.remote.split('/').pop() || '').toLowerCase();
+    const score = (x: ProjectInfo) =>
+      (hidden.has(x.folder) ? -100 : 0) +
+      (x.folder.toLowerCase() === repoBase ? 20 : 0) +
+      (x.jobs.length > 0 ? 10 : 0) +
+      (included.has(x.folder) ? 5 : 0);
+    if (!prev || score(p) > score(prev)) winnerByRemote.set(p.remote, p);
+  }
+  const winners = new Set(winnerByRemote.values());
+
+  const projects: ProjectInfo[] = [];
+  const otherLocal: ProjectInfo[] = [];
+  for (const p of allLocal) {
+    const hasRunningJob = p.jobs.some((j) => j.status === 'running' || j.status === 'starting');
+    const isTrackedGithub = isGithubRemote(p.remote) && winners.has(p);
+    const showInMain = !hidden.has(p.folder) && (isTrackedGithub || included.has(p.folder) || hasRunningJob);
+    if (showInMain) projects.push(p);
+    else otherLocal.push(p);
+  }
+
+  const localRemotes = new Set(allLocal.map((p) => p.remote).filter(Boolean));
   const githubOnly: ProjectInfo[] = repos
-    .filter((r) => !local.has(normalizeRemote(r.url)))
+    .filter((r) => !localRemotes.has(normalizeRemote(r.url)))
     .map((r) => ({
       id: `gh:${r.fullName}`,
       name: r.fullName.split('/')[1],
@@ -228,7 +270,67 @@ export async function listProjects(force = false): Promise<{ projects: ProjectIn
       github: { fullName: r.fullName, url: r.url, private: r.private, openIssues: r.openIssues, pushedAt: r.pushedAt },
       jobs: [],
     }));
-  return { projects, githubOnly, githubError: error, tools: availableTools(state) };
+  return { projects, otherLocal, githubOnly, githubError: error, tools: availableTools(state) };
+}
+
+/** Rename a project's display title (persisted in brain.projectTitles). */
+export function renameProject(folder: string, title: string): { ok: boolean; summary: string } {
+  const f = folder.trim();
+  const next = title.trim().slice(0, 60);
+  if (!f || !next) return { ok: false, summary: 'Project folder and new name are required.' };
+  getStore().updateState((d) => {
+    d.brain.projectTitles = { ...(d.brain.projectTitles || {}), [f]: next };
+  });
+  return { ok: true, summary: `Renamed “${f}” to “${next}”.` };
+}
+
+/** Show or hide a local project folder in the curated Projects view. */
+export function setProjectVisibility(folder: string, visible: boolean): { ok: boolean; summary: string } {
+  const f = folder.trim();
+  if (!f) return { ok: false, summary: 'Project folder is required.' };
+  getStore().updateState((d) => {
+    const inc = new Set(d.brain.includedLocalProjects || []);
+    const hid = new Set(d.brain.hiddenProjects || []);
+    if (visible) {
+      inc.add(f);
+      hid.delete(f);
+    } else {
+      inc.delete(f);
+      hid.add(f);
+    }
+    d.brain.includedLocalProjects = [...inc];
+    d.brain.hiddenProjects = [...hid];
+  });
+  return { ok: true, summary: visible ? `Added “${f}” to your Projects.` : `Hidden “${f}” from your main Projects list.` };
+}
+
+/** Re-analyze a single project with AI and update its Brain summary page. */
+export async function rescanProject(folder: string): Promise<{ ok: boolean; summary: string }> {
+  const ref = findProject(folder);
+  if (!ref) return { ok: false, summary: `Project “${folder}” not found.` };
+  const prompt = 'Write a crisp, factual 2-sentence overview of what this project is, its main tech stack, and its current state based on its files and recent commits. Plain text, no markdown heading.';
+  const ans = await askProject(ref.folder, prompt, 'local');
+  if (!ans.ok || !ans.answer.trim()) {
+    return { ok: false, summary: ans.answer || `Could not analyze “${ref.folder}”.` };
+  }
+  const summary = ans.answer.replace(/\s+/g, ' ').trim().slice(0, 320);
+  const root = getStore().getState().brain?.folder;
+  const title = ref.title || ref.folder;
+  if (root) {
+    try {
+      const dir = path.join(root, 'Projects');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${title.replace(/[\\/:*?"<>|]/g, '-').trim()}.md`);
+      const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+      const fromConvIdx = existing.indexOf('## From conversations');
+      const keepConv = fromConvIdx >= 0 ? `\n\n${existing.slice(fromConvIdx).trim()}` : '';
+      const content = `---\nfolder: ${ref.folder}\nupdated: ${new Date().toISOString().slice(0, 10)}\n---\n# ${title}\n\n${summary}${keepConv}\n`;
+      fs.writeFileSync(file, content, 'utf-8');
+    } catch {
+      // non-fatal if vault folder isn't writable
+    }
+  }
+  return { ok: true, summary };
 }
 
 // ---------- Which agents are on this computer ----------

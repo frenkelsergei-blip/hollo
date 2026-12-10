@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowDown, ArrowUp, CircleDot, ExternalLink, FolderGit2, GitBranch, Github, Loader2, Lock, MessageSquareText,
-  RefreshCw, Search, Sparkles, Wrench,
+  ArrowLeft, ArrowDown, ArrowUp, Check, CircleDot, ExternalLink, EyeOff, FolderGit2, FolderPlus, GitBranch, Github, Loader2, Lock, MessageSquareText,
+  Pencil, RefreshCw, Search, Sparkles, Wrench, X,
 } from 'lucide-react';
 import type { CodingJob, HolloAppState, ProjectInfo } from '../../types/hollo';
 import { Button, Page, PageHeader } from '../ui';
@@ -11,6 +11,7 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 
 interface ProjectsData {
   projects: ProjectInfo[];
+  otherLocal?: ProjectInfo[];
   githubOnly: ProjectInfo[];
   githubError?: string;
   tools: Record<string, boolean>;
@@ -57,7 +58,14 @@ const ProjectCard: React.FC<{ p: ProjectInfo; onOpen: () => void }> = ({ p, onOp
   );
 };
 
-const ProjectDetail: React.FC<{ p: ProjectInfo; jobs: CodingJob[]; tools: Record<string, boolean>; onBack: () => void; onSendPrompt?: (text: string) => void }> = ({ p, jobs, tools, onBack, onSendPrompt }) => {
+const ProjectDetail: React.FC<{
+  p: ProjectInfo;
+  jobs: CodingJob[];
+  tools: Record<string, boolean>;
+  onBack: () => void;
+  onRefresh: () => void;
+  onSendPrompt?: (text: string) => void;
+}> = ({ p, jobs, tools, onBack, onRefresh, onSendPrompt }) => {
   const phone = useIsPhone();
   const [question, setQuestion] = useState('');
   const [via, setVia] = useState('local');
@@ -68,6 +76,44 @@ const ProjectDetail: React.FC<{ p: ProjectInfo; jobs: CodingJob[]; tools: Record
   const [task, setTask] = useState('');
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(p.name);
+  const [rescanning, setRescanning] = useState(false);
+  const [localSummary, setLocalSummary] = useState(p.summary || '');
+
+  useEffect(() => {
+    setDraftName(p.name);
+    setLocalSummary(p.summary || '');
+  }, [p.id, p.name, p.summary]);
+
+  const saveRename = async () => {
+    if (!draftName.trim()) return;
+    await window.hollo?.executeConnector('projects', 'rename_project', { folder: p.folder, name: draftName.trim() });
+    setRenaming(false);
+    onRefresh();
+  };
+
+  const rescanNow = async () => {
+    setRescanning(true);
+    setNote('');
+    try {
+      const r = await window.hollo?.executeConnector('projects', 'rescan_project', { folder: p.folder });
+      if (r?.ok && r.summary) {
+        setLocalSummary(r.summary);
+        onRefresh();
+      } else {
+        setNote(r?.summary || 'Could not re-analyze this project.');
+      }
+    } finally {
+      setRescanning(false);
+    }
+  };
+
+  const hideProject = async () => {
+    await window.hollo?.executeConnector('projects', 'set_project_visibility', { folder: p.folder, visible: false });
+    onRefresh();
+    onBack();
+  };
 
   const ask = async () => {
     if (!question.trim()) return;
@@ -110,9 +156,31 @@ const ProjectDetail: React.FC<{ p: ProjectInfo; jobs: CodingJob[]; tools: Record
       <button type="button" className="proj-back" onClick={onBack}><ArrowLeft size={14} /> All projects</button>
       <div className="proj-detail__head">
         <div className="min-w-0">
-          <h2>{p.name}</h2>
-          {p.summary && <p dir={rtl(p.summary)}>{p.summary}</p>}
+          {renaming ? (
+            <form onSubmit={(e) => { e.preventDefault(); void saveRename(); }} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+              <input
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                dir="auto"
+                autoFocus
+                style={{ fontSize: '1.15rem', fontWeight: 650, padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--bg-panel)', color: 'var(--text-primary)' }}
+              />
+              <Button size="sm" variant="primary" type="submit" icon={<Check size={13} />}>Save</Button>
+              <Button size="sm" variant="ghost" type="button" onClick={() => { setRenaming(false); setDraftName(p.name); }} icon={<X size={13} />} />
+            </form>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h2>{p.name}</h2>
+              <Button size="sm" variant="ghost" onClick={() => setRenaming(true)} title="Rename project" icon={<Pencil size={12} />}>Rename</Button>
+              <Button size="sm" variant="ghost" onClick={() => void rescanNow()} disabled={rescanning} title="Re-analyze project with AI" icon={rescanning ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}>
+                {rescanning ? 'Analyzing…' : 'Re-analyze'}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void hideProject()} title="Hide from main Projects list" icon={<EyeOff size={12} />}>Hide</Button>
+            </div>
+          )}
+          {localSummary && <p dir={rtl(localSummary)}>{localSummary}</p>}
           <div className="proj-card__chips">
+            {p.folder && p.folder !== p.name && <span className="proj-chip" title="Local folder">{p.folder}</span>}
             {p.branch && <span className="proj-chip"><GitBranch size={11} /> {p.branch}</span>}
             {p.changedFiles > 0 && <span className="proj-chip" data-tone="warn"><CircleDot size={11} /> {p.changedFiles} uncommitted</span>}
             {p.ahead > 0 && <span className="proj-chip"><ArrowUp size={11} /> {p.ahead} to push</span>}
@@ -217,15 +285,21 @@ export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text
   const q = query.trim().toLowerCase();
   const match = (p: ProjectInfo) => !q || [p.name, p.folder, p.summary, p.github?.fullName].some((s) => s?.toLowerCase().includes(q));
   const projects = useMemo(() => (data?.projects || []).filter(match), [data, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const otherLocal = useMemo(() => (data?.otherLocal || []).filter(match), [data, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const githubOnly = useMemo(() => (data?.githubOnly || []).filter(match), [data, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = data?.projects.find((p) => p.id === openId);
   const running = (state.codingJobs || []).filter((j) => j.status === 'running' || j.status === 'starting');
+
+  const includeLocal = async (folder: string) => {
+    await window.hollo?.executeConnector('projects', 'set_project_visibility', { folder, visible: true });
+    void load();
+  };
 
   if (open) {
     return (
       <Page className="proj-page">
         <ProjectDetail p={open} tools={data?.tools || {}} jobs={(state.codingJobs || []).filter((j) => j.projectPath === open.path)}
-          onBack={() => setOpenId(null)} onSendPrompt={onSendPrompt} />
+          onBack={() => setOpenId(null)} onRefresh={() => void load()} onSendPrompt={onSendPrompt} />
       </Page>
     );
   }
@@ -259,6 +333,25 @@ export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text
         <div className="proj-grid">
           {projects.map((p) => <ProjectCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} />)}
         </div>
+      )}
+      {otherLocal.length > 0 && (
+        <details className="proj-gh-only" open={Boolean(q)}>
+          <summary style={{ cursor: 'pointer', fontWeight: 650, fontSize: '0.88rem', display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+            <FolderPlus size={14} /> Other local folders ({otherLocal.length}) — click Add to track in Projects
+          </summary>
+          <ul>
+            {otherLocal.slice(0, 50).map((p) => (
+              <li key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '6px 0' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <FolderGit2 size={13} />
+                  <strong>{p.folder}</strong>
+                  {p.remote && <small style={{ opacity: 0.7 }}>{p.remote}</small>}
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => void includeLocal(p.folder)} icon={<FolderPlus size={12} />}>Add</Button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {(githubOnly.length > 0 || data?.githubError) && (
         <section className="proj-gh-only">

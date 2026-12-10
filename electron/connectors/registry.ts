@@ -35,6 +35,7 @@ import { memoryConnector } from './builtin/memory';
 import { filesConnector } from './builtin/files';
 import { computerConnector } from './builtin/computer';
 import { microsoft365Connector } from './builtin/microsoft365';
+import { sportsConnector } from './builtin/sports';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -46,6 +47,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   watchesConnector,
   remindersConnector,
   calendarConnector,
+  sportsConnector,
   activityConnector,
   memoryConnector,
   filesConnector,
@@ -83,6 +85,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   mac_system: 'core',
   watches: 'core',
   reminders: 'core',
+  sports: 'core',
   spaces: 'core',
   helpers: 'core',
   projects: 'official',

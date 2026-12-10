@@ -545,8 +545,12 @@ export interface BrainSettings {
   lastProjectsScan?: number;
   /** Per project folder: a fingerprint of its last scan (commit + newest file), so only changed projects are re-read */
   projectStamps?: Record<string, string>;
-  /** Per project folder: the page title (the product's name from its README), so renames migrate */
+  /** Per project folder: the page title (custom rename or README title) */
   projectTitles?: Record<string, string>;
+  /** Local-only folders the user explicitly opted into Projects */
+  includedLocalProjects?: string[];
+  /** Project folders the user hid from the main Projects list */
+  hiddenProjects?: string[];
   /** Last import from ChatGPT or another assistant */
   lastImportAt?: number;
   /** When Hollo first read the whole conversation history */
@@ -935,6 +939,8 @@ export interface DailyBrief {
   at: number;
   lang: 'he' | 'en';
   spokenAt?: number;
+  /** Optional clickable links (AI/tech news & stories) surfaced alongside the brief */
+  links?: Array<{ title: string; url: string }>;
 }
 
 /** One check of a watch: what Hollo found and whether the condition was met */

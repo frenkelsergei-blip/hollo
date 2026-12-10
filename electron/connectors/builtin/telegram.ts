@@ -56,13 +56,22 @@ export const telegramConnector: HolloConnector = {
         if (!chatId || !text) {
           return { ok: false, summary: 'Both chatId and text are required', error: 'Invalid params' };
         }
-        const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
-          signal: AbortSignal.timeout(8000),
-        });
-        const data = (await res.json()) as { ok?: boolean; description?: string; result?: unknown };
+        const sendOnce = async (useMarkdown: boolean) => {
+          const payload: Record<string, unknown> = { chat_id: chatId, text };
+          if (useMarkdown) payload.parse_mode = 'Markdown';
+          const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(8000),
+          });
+          return (await res.json()) as { ok?: boolean; description?: string; result?: unknown };
+        };
+        let data = await sendOnce(true);
+        // Telegram rejects Markdown on unescaped underscores/brackets/URLs — retry cleanly as plain text
+        if (!data.ok && /parse entities|can't parse/i.test(data.description || '')) {
+          data = await sendOnce(false);
+        }
         if (!data.ok) {
           return { ok: false, summary: `Telegram error: ${data.description || 'Failed'}`, error: data.description };
         }

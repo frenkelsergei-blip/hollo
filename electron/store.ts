@@ -563,7 +563,7 @@ function migrateState(state: HolloAppState): HolloAppState {
     );
   }
   // Watches, Reminders, Helpers, Spaces, Activity, Memory, Files and Computer care are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'reminders', 'calendar', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
+  for (const id of ['watches', 'reminders', 'calendar', 'sports', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
   // Its plugin turns it on and off
   state.connectorEnabled.chat_files ??= true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
@@ -641,7 +641,7 @@ function createDefaultState(): HolloAppState {
       weather: { defaultCity: '', units: 'celsius' },
       mac_system: { allowAppleScript: true },
       music: { defaultService: 'youtube_music' },
-      feeds: { youtubeChannels: '', rssFeeds: '', useSignedInYouTube: false, useSignedInX: false, xFeedUrl: 'https://x.com/home' },
+      feeds: { youtubeChannels: '', podcastFeeds: '', newsFeeds: '', rssFeeds: '', useSignedInYouTube: false, useSignedInX: false, xFeedUrl: '' },
       google_workspace: { calendarIcsUrl: '', clientId: '', clientSecret: '', refreshToken: '' },
       home_assistant: { baseUrl: '', apiKey: '' },
       telegram: { botToken: '', defaultChatId: '' },
@@ -653,6 +653,8 @@ function createDefaultState(): HolloAppState {
       web_search: true,
       weather: true,
       mac_system: true,
+      calendar: true,
+      sports: true,
       watches: true,
       reminders: true,
       activity: true,

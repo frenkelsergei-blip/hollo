@@ -436,6 +436,13 @@ export async function routeAndExecute(
       if (model.provider === 'ollama' && (requiresLocal || state.modelRoutingMode === 'local_only') && !allowedOllamaModels?.length) {
         throw new Error('No installed local Ollama model was found');
       }
+      // A local model with a cloud fallback waiting behind it gets a tighter cap (45s) so a
+      // stalled local server never blocks the user for minutes.
+      const hasCloudBackup = !requiresLocal && state.modelRoutingMode === 'auto' && chain.some((id) => {
+        const m = byId.get(id);
+        return m && !isLocalProvider(m.provider) && healthMap[m.provider]?.status === 'online';
+      });
+      const thisAttemptMs = isLocalProvider(model.provider) && hasCloudBackup ? Math.min(attemptMs, 45_000) : attemptMs;
       // A try that runs out of time is left behind: its late words must not reach the chat
       let gaveUp = false;
       const onDelta = options?.onDelta ? (d: string) => { if (!gaveUp) options.onDelta!(d); } : undefined;
@@ -447,7 +454,7 @@ export async function routeAndExecute(
         decision.reasoningEffort || 'medium',
         onDelta,
         options,
-      )), Math.max(5_000, Math.min(attemptMs, answerMs - (Date.now() - routeStarted))), model.modelName || model.id).catch((err) => {
+      )), Math.max(5_000, Math.min(thisAttemptMs, answerMs - (Date.now() - routeStarted))), model.modelName || model.id).catch((err) => {
         gaveUp = true;
         throw err;
       });
@@ -772,23 +779,34 @@ export interface SearchPlan {
 }
 
 /** Turn a chat message into 1–3 sharp search queries (+ a Hebrew one for Israeli topics) and a recency window. */
-export async function planWebSearch(state: HolloAppState, message: string, hint?: string): Promise<SearchPlan | null> {
+export async function planWebSearch(
+  state: HolloAppState,
+  message: string,
+  hint?: string,
+  recentHistory?: Array<{ role: string; content: string }>
+): Promise<SearchPlan | null> {
   const today = new Date();
   const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // local date
   const yesterday = new Date(today.getTime() - 86400000);
+  const contextLines = (recentHistory || [])
+    .slice(-4)
+    .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').replace(/\s+/g, ' ').slice(0, 220)}`)
+    .filter(Boolean);
   const system = [
     `Today is ${fmt(today)} (yesterday was ${fmt(yesterday)}).`,
     state.profile?.teams?.length ? `Followed teams: ${state.profile.teams.map((t) => t.name + (t.nameHe ? ` (${t.nameHe})` : '')).join(', ')}.` : '',
     state.profile?.city ? `The user lives in ${state.profile.city}.` : '',
+    contextLines.length ? `Recent conversation (resolve follow-ups like "the day before", "what about them", "and Tuesday?" from this context):\n${contextLines.join('\n')}` : '',
     'Turn the user request into web search queries. Reply with ONLY a JSON object: {"queries": ["..."], "recencyDays": number or null}.',
     'Rules:',
-    '- 1 to 3 short keyword queries (no filler words, no questions).',
+    '- 1 to 3 short keyword queries (no filler words, no questions, plain text only).',
+    '- If the user is following up on the previous turn (e.g. "the day before", "Tuesday games", "and their price?"), ALWAYS include the actual subject/league/team/entity from the recent conversation.',
     '- If the topic involves Israel (Israeli teams, leagues, places, politicians, companies, news) include one query written in Hebrew.',
-    '- For sports results include words like "result"/"score" ("תוצאה" in Hebrew) and the team names.',
+    '- For sports results include words like "result"/"score" ("תוצאה" in Hebrew) and the team/league names and exact date if asked.',
     '- recencyDays: 2 for today/yesterday/last night/latest, 7 for this week, 30 for this month, otherwise null.',
     '- Prefer queries that land on pages holding the answer itself (schedules, tables, official pages, live scores), not on news about it.',
     hint ? `- ${hint}` : '',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
   const raw = state.modelRoutingMode === 'cloud_only'
     ? await quickComplete(state, system, message)
     : await quickLocalComplete(state, system, message);
@@ -798,7 +816,10 @@ export async function planWebSearch(state: HolloAppState, message: string, hint?
     if (!json) return null;
     const parsed = JSON.parse(json) as { queries?: unknown; recencyDays?: unknown };
     const queries = Array.isArray(parsed.queries)
-      ? parsed.queries.map((q) => String(q).trim()).filter((q) => q.length > 1).slice(0, 3)
+      ? parsed.queries
+          .map((q) => String(q).replace(/<\|?[^<>\s]{1,32}\|?>/g, '').replace(/\s+/g, ' ').trim())
+          .filter((q) => q.length > 1)
+          .slice(0, 3)
       : [];
     if (queries.length === 0) return null;
     const recency = typeof parsed.recencyDays === 'number' && parsed.recencyDays > 0 ? Math.min(30, parsed.recencyDays) : null;

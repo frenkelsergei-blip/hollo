@@ -6,9 +6,9 @@ const num = (v: string | undefined, d: number) => (Number(v) > 0 ? Number(v) : d
 
 export function limits(): { attemptMs: number; answerMs: number; actionMs: number } {
   return {
-    attemptMs: num(process.env.HOLLO_MODEL_ATTEMPT_MS, 4 * 60_000),
-    answerMs: num(process.env.HOLLO_ANSWER_DEADLINE_MS, 6 * 60_000),
-    actionMs: num(process.env.HOLLO_ACTION_DEADLINE_MS, 3 * 60_000),
+    attemptMs: num(process.env.HOLLO_MODEL_ATTEMPT_MS, 90_000),
+    answerMs: num(process.env.HOLLO_ANSWER_DEADLINE_MS, 3 * 60_000),
+    actionMs: num(process.env.HOLLO_ACTION_DEADLINE_MS, 2 * 60_000),
   };
 }
 

@@ -16,6 +16,7 @@ import { describeEventAction } from './calendarWrite';
 import { describeTaskAction } from './tasksWrite';
 import { findMemory } from './memoryTools';
 import { getStore } from '../store';
+import { addLogEntry, shouldLog } from './actionLog';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, resolvePermission } from './permissions';
 import { gateAction, isAccountAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
@@ -56,6 +57,7 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     '[[ORION_ACTION:{"connector":"web_search","action":"search","params":{"query":"Arsenal next match"}}]]',
     'Available connectors & actions:',
     '- connector="web_search", action="search", params={"query":"..."} — Search the live internet (flights, prices, news, facts).',
+    '- connector="web_search", action="fetch_url", params={"url":"https://..."} — Read the main text of a specific public web page URL.',
     `- connector="weather", action="get_weather", params={"city":"${sampleCity}"} — Live weather & 3-day forecast.`,
     ...(isMac
       ? [
@@ -91,15 +93,19 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
     if (ext.actionPrompt) lines.push(...ext.actionPrompt(state));
   }
 
-  // Mac apps plugin: reading Calendar, Reminders, Notes, Contacts and Mail
+  // Computer apps plugin: reading Calendar, Reminders, Notes, Contacts and Mail
   if (state.connectorEnabled.mac_system && !pluginBlockingAction(state, 'mac_system', 'calendar_events')) {
+    const calApp = isMac ? 'Apple Calendar' : 'Outlook Calendar';
+    const remApp = isMac ? 'Apple Reminders' : 'Outlook Tasks / Microsoft To Do';
+    const mailApp = isMac ? 'Apple Mail' : 'Outlook';
+    const contactsApp = isMac ? 'Apple Contacts' : 'Outlook Contacts';
     lines.push(
-      '- connector="mac_system", action="calendar_events", params={"day":"today|tomorrow"} or {"days":7} — Read Apple Calendar (every calendar synced to this computer: iCloud, Google, Exchange). Use it for "what\'s on today/tomorrow/this week", "מה יש לי מחר".',
-      '- connector="mac_system", action="list_reminders", params={"list":"optional"} — Read open Apple Reminders.',
-      '- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.',
-      '- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in Apple Contacts (phones, emails, birthday).',
-      '- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest Apple Mail inbox messages (private: answered by a local model only).',
-      '- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event straight in the computer\'s calendar (Apple Calendar on a Mac, Outlook on Windows), only when the user names that calendar ("in Apple Calendar", "in Outlook"); otherwise use calendar.add_event. Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event.',
+      `- connector="mac_system", action="calendar_events", params={"day":"today|tomorrow"} or {"days":7} — Read ${calApp} (every calendar synced to this computer). Use it for "what's on today/tomorrow/this week", "מה יש לי מחר".`,
+      `- connector="mac_system", action="list_reminders", params={"list":"optional"} — Read open ${remApp}.`,
+      ...(isMac ? ['- connector="mac_system", action="search_notes", params={"query":"..."} — Search Apple Notes by words in the title or text.'] : []),
+      `- connector="mac_system", action="find_contact", params={"name":"..."} — Find a person in ${contactsApp} (phones, emails, birthday).`,
+      `- connector="mac_system", action="read_mail", params={"count":10,"unreadOnly":true} — Read the newest ${mailApp} inbox messages (private: answered by a local model only).`,
+      `- connector="mac_system", action="add_event", params={"title":"...","start":"YYYY-MM-DD HH:mm","durationMinutes":60,"location":"optional"} — Put an event straight in ${calApp}, only when the user names that calendar; otherwise use calendar.add_event. Local time, no Z. A date alone ("YYYY-MM-DD") is an all-day event.`,
       '- connector="mac_system", action="move_event", params={"event":"words of its title","on":"YYYY-MM-DD (its current day, optional)","newStart":"YYYY-MM-DD HH:mm or HH:mm"} — Move an event ("תזיז את הפגישה עם דני ל-15:00"). The length stays unless newEnd or durationMinutes is given.',
       '- connector="mac_system", action="cancel_event", params={"event":"words of its title","on":"YYYY-MM-DD optional"} — Delete an event ("תבטל את הפגישה מחר"). Repeating events are not changed here: say to change them in the calendar app.',
     );
@@ -297,11 +303,18 @@ export async function runParsedActions(actions: ParsedOrionAction[]): Promise<Ex
         }
         const out = await mcpBridge.callTool(srv, act.action, act.params);
         const failed = Boolean(out && typeof out === 'object' && (out as { isError?: boolean }).isError);
+        const summary = `${failed ? 'MCP tool failed' : 'Ran MCP tool'} ${act.action} (${srv.name})`;
+        const perm = actionPermission(act.connector, act.action);
+        if (shouldLog(`mcp:${srv.id}`, act.action, perm)) {
+          store.updateState((d) => {
+            d.actionLog = addLogEntry(d.actionLog, { at: Date.now(), connector: `mcp:${srv.name}`, action: act.action, permission: perm, ok: !failed, summary });
+          });
+        }
         results.push({
           connectorId: `mcp:${srv.name}`,
           action: act.action,
           status: failed ? 'error' : 'ok',
-          summary: `${failed ? 'MCP tool failed' : 'Ran MCP tool'} ${act.action} (${srv.name})`,
+          summary,
           data: out,
         });
         continue;

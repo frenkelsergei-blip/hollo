@@ -99,19 +99,24 @@ async function loadedLmStudioModels(baseUrl: string): Promise<Set<string> | null
 }
 
 /**
- * "The best local model" in LM Studio: the best chat model, unless it could not be loaded lately.
- * After such a refusal the best model already in memory answers, so nothing else gets loaded
- * next to it.
+ * "The best local model" in LM Studio: prefer a good general chat model that is ALREADY loaded
+ * in RAM (no slow model swap, no OOM refusal next to it), unless nothing good is loaded — then
+ * pick the highest-ranked usable model.
  */
 export async function pickBestLmStudioModel(baseUrl: string, available: string[], loaded?: Set<string> | null): Promise<string> {
   const now = Date.now();
   const ranked = rankLocalChatModels(available);
   const refused = ranked.filter((m) => (lmsLoadFailedUntil.get(m) || 0) > now);
   const usable = ranked.filter((m) => !refused.includes(m));
-  if (refused.length) {
-    const inMemory = loaded === undefined ? await loadedLmStudioModels(baseUrl) : loaded;
-    const hit = usable.find((m) => inMemory?.has(m));
-    if (hit) return hit;
+  const inMemory = loaded === undefined ? await loadedLmStudioModels(baseUrl) : loaded;
+  if (inMemory && inMemory.size > 0) {
+    // Prefer an already-loaded non-coder/non-vision chat model first to avoid slow swaps or memory guardrails
+    const loadedGeneral = usable.find((m) => inMemory.has(m) && !/coder|code|-vl\b|-vl-|vision|llava|ocr/i.test(m));
+    if (loadedGeneral) return loadedGeneral;
+    if (refused.length) {
+      const loadedAny = usable.find((m) => inMemory.has(m));
+      if (loadedAny) return loadedAny;
+    }
   }
   if (usable[0]) return usable[0];
   if (ranked[0]) return ranked[0];

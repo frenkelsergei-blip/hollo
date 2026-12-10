@@ -36,11 +36,14 @@ function player(): BrowserWindow {
   wc.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   wc.session.setPermissionCheckHandler(() => false);
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const allowedNav = (url: string) =>
+    url.startsWith(ORIGIN + '/') ||
+    (win.isVisible() && /^https:\/\/(accounts|myaccount|consent)\.google\.com\//i.test(url));
   wc.on('will-navigate', (event, url) => {
-    if (!url.startsWith(ORIGIN + '/')) event.preventDefault();
+    if (!allowedNav(url)) event.preventDefault();
   });
   wc.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
-    if (isMainFrame && !url.startsWith(ORIGIN + '/')) event.preventDefault();
+    if (isMainFrame && !allowedNav(url)) event.preventDefault();
   });
   const release = () => {
     if (playerWindow === win) playerWindow = null;

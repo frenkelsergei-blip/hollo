@@ -53,8 +53,15 @@ export const appleMusicConnector: HolloConnector = {
   ],
   async healthCheck() {
     try {
-      const n = await jxa<number>(`return JSON.stringify(Application('Music').userPlaylists.length);`);
-      return { status: 'online', detail: `Music app · ${n} playlists` };
+      // Never launch the Music app during a passive healthCheck — only query count if already running
+      const res = await jxa<{ running: boolean; count: number }>(`
+        const app = Application('Music');
+        if (!app.running()) return JSON.stringify({ running: false, count: 0 });
+        return JSON.stringify({ running: true, count: app.userPlaylists.length });
+      `);
+      return res.running
+        ? { status: 'online', detail: `Music app · ${res.count} playlists` }
+        : { status: 'online', detail: 'Ready · reads your Music app when asked' };
     } catch {
       return { status: 'error', detail: 'Hollo needs permission to use the Music app (System Settings → Privacy & Security → Automation).' };
     }

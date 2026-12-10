@@ -34,13 +34,17 @@ import {
   Briefcase,
   Users,
   ListChecks,
+  Headphones,
+  Newspaper,
+  Pencil,
+  Star,
 } from 'lucide-react';
 import { Button, Field, Page, PageHeader, SelectInput, Switch, TextArea, TextInput } from '../ui';
 import { parseKeyValueLines } from '../../../electron/engine/mcpProtocol';
 import { ConnectorSummary, McpServerConfig, NavView, HolloAppState } from '../../types/hollo';
 import { assistantNameOf } from '../../utils/assistantName';
 import { extensionConnectorLooks } from '../../extensions';
-import { CONNECTION_GROUPS, GROUPED_IDS, PART_KEYS, PART_TEST, Part, SOURCE_TILES, TILES, TILE_GROUPS, Tile, TileGroup, partIsSet } from '../../utils/connectionGroups';
+import { CONNECTION_GROUPS, GROUPED_IDS, PART_KEYS, PART_TEST, Part, SOURCE_TILES, TILES, TILE_GROUPS, Tile, TileGroup, clearPartConfig, partIsSet, partStatusDetail } from '../../utils/connectionGroups';
 import { SOURCES, featureMode } from '../../../electron/engine/capabilities';
 import { methodsHere, methodsInUse, sourceStatus, viaLine, type SourceContext } from '../../utils/sources';
 import { useCapabilities } from '../settings/CapabilitySettings';
@@ -74,11 +78,53 @@ export const CxPanelHead: React.FC<{ title: React.ReactNode; hint?: React.ReactN
   </div>
 );
 
-/** Dismissable one-line result note (replaces the old glass toast strip). */
-export const CxNote: React.FC<{ children: React.ReactNode; onDismiss: () => void }> = ({ children, onDismiss }) => (
-  <div className="cx-note" role="status">
+/** Extract up to 6 concise, readable preview lines from a connector test payload (`res.data`). */
+function extractPreviewLines(data: unknown): string[] {
+  if (!data) return [];
+  const toLine = (item: unknown): string => {
+    if (typeof item === 'string') return item.trim();
+    if (!item || typeof item !== 'object') return '';
+    const r = item as Record<string, unknown>;
+    const main = String(r.title || r.subject || r.name || r.label || r.summary || r.text || '').replace(/\s+/g, ' ').trim();
+    const sub = [r.author, r.from, r.artist, r.list, r.due, r.date, r.last, r.published]
+      .map((x) => (x ? String(x).replace(/\s+/g, ' ').trim() : ''))
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' · ');
+    if (main) return sub ? `${main} — ${sub}` : main;
+    if (r.url) return String(r.url);
+    return '';
+  };
+  let arr: unknown[] | null = null;
+  if (Array.isArray(data)) arr = data;
+  else if (typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    for (const k of ['items', 'shows', 'messages', 'playlists', 'tracks', 'hits', 'results', 'events', 'candidates']) {
+      const v = obj[k];
+      if (Array.isArray(v)) { arr = v; break; }
+      if (typeof v === 'string' && v.trim() && v !== 'none') {
+        return v.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      }
+    }
+  }
+  if (!arr) return [];
+  return arr.map(toLine).filter(Boolean).slice(0, 6);
+}
+
+/** Dismissable result note with optional structured data preview (red dot on errors). */
+export const CxNote: React.FC<{ children: React.ReactNode; preview?: string[]; isError?: boolean; onDismiss: () => void }> = ({ children, preview, isError, onDismiss }) => (
+  <div className="cx-note" data-err={isError || undefined} role="status">
     <i aria-hidden="true" />
-    <span dir="auto">{children}</span>
+    <div className="cx-note-body">
+      <span dir="auto">{children}</span>
+      {preview && preview.length > 0 && (
+        <ul className="cx-note-preview">
+          {preview.map((line, idx) => (
+            <li key={idx} dir="auto">{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
     <button type="button" className="cx-icon-btn" onClick={onDismiss} title="Dismiss" aria-label="Dismiss">
       <X size={16} strokeWidth={1.6} />
     </button>
@@ -188,7 +234,7 @@ const CORE_ORDER = ['web_search', 'weather', 'mac_system'];
 /** Parts of Hollo itself (core) or already shown as top-level source tiles: keep Advanced focused on MCP, webhooks & extensions. */
 const BUILT_IN_FEATURES = [
   'watches', 'helpers', 'spaces',
-  'calendar', 'files', 'reminders', 'whatsapp', 'telegram',
+  'calendar', 'sports', 'files', 'reminders', 'whatsapp',
   'memory', 'activity', 'computer', 'projects', 'meetings', 'chat_files',
 ];
 /** A Space's own records (data-<id>) live in Hollo: nothing to connect */
@@ -201,6 +247,7 @@ const SIGN_IN: Record<string, { label: string; text: string }> = {
   youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens; it closes by itself when you’re in. If Google asks for a passkey, choose “Try another way” and use your password or your phone: passkeys only work in a full browser.' },
   netflix: { label: 'Sign in to Netflix', text: 'Sign in once in the window that opens; it closes by itself when you’re in. Hollo reads your viewing activity and My List on this computer only.' },
   spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
+  microsoft365: { label: 'Sign in with Microsoft', text: 'Paste your free Azure / Entra App Client ID below, then click Sign in to open the Microsoft device-login page and grant Calendar, To Do and Mail access.' },
 };
 const MCP_ROW = '__mcp';
 /** Sites read in their own signed-in window: Disconnect also signs them out */
@@ -239,8 +286,11 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const [filter, setFilter] = useState<Filter>('all');
   /** Connector id (or MCP_ROW) whose manage dialog is open. */
   const [manageId, setManageId] = useState<string | null>(null);
+  const manageIdRef = useRef<string | null>(null);
+  manageIdRef.current = manageId;
   const [draftConfigs, setDraftConfigs] = useState<Record<string, Record<string, unknown>>>({});
   const [actionResult, setActionResult] = useState<string | null>(null);
+  const [actionPreview, setActionPreview] = useState<string[]>([]);
   const [podcastQuery, setPodcastQuery] = useState('');
   const [podcastResults, setPodcastResults] = useState<Array<{ name: string; artist: string; feedUrl: string; artwork?: string }>>([]);
   const [podcastBusy, setPodcastBusy] = useState(false);
@@ -250,8 +300,10 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const [customDesc, setCustomDesc] = useState('');
   const [customUrl, setCustomUrl] = useState('');
   const [customMethod, setCustomMethod] = useState<'GET' | 'POST' | 'PUT'>('POST');
+  const [customHeaders, setCustomHeaders] = useState('');
 
   // MCP server form
+  const [editingMcpId, setEditingMcpId] = useState<string | null>(null);
   const [mcpName, setMcpName] = useState('');
   const [mcpTransport, setMcpTransport] = useState<'stdio' | 'http'>('stdio');
   const [mcpCommand, setMcpCommand] = useState('npx');
@@ -282,32 +334,49 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     const key = `${c.id}.${actionName}`;
     if ((permission === 'send' || permission === 'destructive') && armedTest !== key) {
       setArmedTest(key);
+      setActionPreview([]);
       setActionResult(permission === 'send'
         ? `${actionName.replace(/_/g, ' ')} sends for real on your behalf. Click it again to run it.`
         : `${actionName.replace(/_/g, ' ')} takes effect for real and may not be undone. Click it again to run it.`);
       return;
     }
     setArmedTest(null);
-    // Persist unsaved draft edits before testing so actions like WhatsApp send_test use the current form values
+    const openedId = manageIdRef.current;
+    // Persist unsaved draft edits before testing so actions like WhatsApp send_test or Tavily test_search use the current form values
     if (draftConfigs[c.id] && actionName !== 'sign_in' && actionName !== 'sign_out') {
       await window.hollo?.updateConnector(c.id, c.enabled, getDraft(c));
     }
-    if (actionName !== 'sign_in') setActionResult(`Running ${actionName.replace(/_/g, ' ')}…`);
+    if (actionName !== 'sign_in') {
+      setActionPreview([]);
+      setActionResult(`Running ${actionName.replace(/_/g, ' ')}…`);
+    }
     const res = await window.hollo?.executeConnector(c.id, actionName, params);
+    if (manageIdRef.current !== openedId) return;
+    setActionPreview(res?.ok ? extractPreviewLines(res.data) : []);
     setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}${res.error ? ` (${res.error})` : ''}` : 'Done');
     onRefreshConnectors();
   };
 
-  const closeAdd = () => setAddStep(null);
+  const closeAdd = () => {
+    setAddStep(null);
+    setEditingMcpId(null);
+  };
   const closeManage = () => {
     setManageId(null);
     setActionResult(null);
+    setActionPreview([]);
     setArmedTest(null);
+    setPodcastQuery('');
+    setPodcastResults([]);
   };
   const openManage = (id: string) => {
     setAddStep(null);
+    setEditingMcpId(null);
     setActionResult(null);
+    setActionPreview([]);
     setArmedTest(null);
+    setPodcastQuery('');
+    setPodcastResults([]);
     setManageId(id);
   };
 
@@ -321,36 +390,61 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       category: 'custom',
       baseUrl: customUrl.trim(),
       method: customMethod,
-      headers: {},
+      headers: parseKeyValueLines(customHeaders, ':'),
       actionName: 'invoke',
       actionDescription: 'Invoke custom endpoint',
       enabled: true,
     });
+    const addedName = customName.trim();
     setCustomName('');
     setCustomDesc('');
     setCustomUrl('');
+    setCustomHeaders('');
     closeAdd();
     onRefreshConnectors();
+    setActionResult(`✓ Added “${addedName}” — find it under Advanced to test or manage.`);
   };
 
   const addMcp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mcpName.trim()) return;
+    const savedName = mcpName.trim();
+    const existing = editingMcpId ? mcpServers.find((s) => s.id === editingMcpId) : undefined;
+    const newEnv = mcpTransport === 'stdio' ? parseKeyValueLines(mcpEnv, '=') : undefined;
+    const newHeaders = mcpTransport === 'http' ? parseKeyValueLines(mcpHeaders, ':') : undefined;
+    if (editingMcpId) {
+      await window.hollo?.removeMcpServer(editingMcpId);
+    }
     await window.hollo?.addMcpServer({
-      name: mcpName.trim(),
+      name: savedName,
       transport: mcpTransport,
       command: mcpTransport === 'stdio' ? mcpCommand.trim() : undefined,
       args: mcpTransport === 'stdio' ? mcpArgs.trim().split(/\s+/).filter(Boolean) : undefined,
       url: mcpTransport === 'http' ? mcpUrl.trim() : undefined,
-      env: mcpTransport === 'stdio' ? parseKeyValueLines(mcpEnv, '=') : undefined,
-      headers: mcpTransport === 'http' ? parseKeyValueLines(mcpHeaders, ':') : undefined,
+      env: mcpTransport === 'stdio' ? (Object.keys(newEnv || {}).length ? newEnv : existing?.env) : undefined,
+      headers: mcpTransport === 'http' ? (Object.keys(newHeaders || {}).length ? newHeaders : existing?.headers) : undefined,
       enabled: true,
     });
     setMcpName('');
     setMcpEnv('');
     setMcpHeaders('');
+    setEditingMcpId(null);
     closeAdd();
-    setActionResult(`${mcpName.trim()} added under MCP servers — open it and click Connect to load its tools.`);
+    openManage(MCP_ROW);
+    setActionResult(`✓ ${savedName} saved — click Connect to load its tools.`);
+  };
+
+  const editMcp = (srv: McpServerConfig) => {
+    setEditingMcpId(srv.id);
+    setMcpName(srv.name);
+    setMcpTransport(srv.transport);
+    setMcpCommand(srv.command || 'npx');
+    setMcpArgs((srv.args || []).join(' '));
+    setMcpUrl(srv.url || 'http://localhost:3333/mcp');
+    setMcpEnv('');
+    setMcpHeaders('');
+    closeManage();
+    setAddStep('mcp');
   };
 
   const loadEmailPreset = (host: string, note: string) => {
@@ -608,8 +702,17 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const renderTile = ({ t, c }: { t: Tile; c: ConnectorSummary }) => {
     const on = isOnTile({ t, c });
     const healthy = c.status === 'online' || c.status === 'configured';
-    const look = t.part === 'youtube' ? { icon: <Play {...ICON} />, tone: 'rose' as CxTone } : t.part === 'x' ? { icon: <span className="cx-x">𝕏</span>, tone: '' as CxTone } : lookOf(c);
+    const look = t.part === 'youtube'
+      ? { icon: <Play {...ICON} />, tone: 'rose' as CxTone }
+      : t.part === 'x'
+        ? { icon: <span className="cx-x">𝕏</span>, tone: '' as CxTone }
+        : t.part === 'podcasts'
+          ? { icon: <Headphones {...ICON} />, tone: 'lilac' as CxTone }
+          : t.part === 'news'
+            ? { icon: <Newspaper {...ICON} />, tone: 'sand' as CxTone }
+            : lookOf(c);
     const attention = on && !t.part ? attentionOf(c) : '';
+    const subtitle = on && t.part ? partStatusDetail(t.part, c.config || {}) : (attention || t.short || c.description);
     return (
       <button key={t.key} type="button" className="cx-tile" data-on={on || undefined} onClick={() => openManage(t.key)}>
         {on && !t.basic && <i className="cx-tile__dot" data-ok={healthy || undefined} aria-label={healthy ? 'Connected' : 'Needs attention'} />}
@@ -618,7 +721,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           <strong dir="auto">{titleOf(t, c)}</strong>
         </span>
         <span className={`cx-tile__text${attention ? ' cx-warn' : ''}`} dir="auto">
-          {attention || t.short || c.description}
+          {subtitle}
         </span>
         {!on || t.basic ? <span className="cx-tile__add" data-basic={t.basic || undefined}>{t.basic ? (c.enabled ? 'On' : 'Off') : addLabel(t, c)}</span> : null}
       </button>
@@ -642,39 +745,80 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     </section>
   );
 
-  // ----- add-connection menu (concept: the not-yet-connected list) -----
-  type AddItem = { key: string; label: string; hint?: string; icon: React.ReactNode; onClick: () => void; group?: string };
-  const addItemOf = (c: ConnectorSummary): AddItem => ({ key: c.id, label: c.name, group: CONNECTION_GROUPS.find((g) => g.ids.includes(c.id))?.title || 'More', icon: React.cloneElement(lookOf(c).icon as React.ReactElement<{ size?: number }>, { size: 17 }), onClick: () => openManage(c.id) });
-  const notYet = connectors.filter((c) => !c.enabled && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id));
+  // ----- add-connection menu (spacious 2-column grid aligned with TILE_GROUPS) -----
+  type AddItem = { key: string; label: string; hint?: string; icon: React.ReactNode; tone?: CxTone; onClick: () => void; group: string };
+  const tileAddItems: AddItem[] = TILE_GROUPS.flatMap((g) =>
+    tiles
+      .filter(({ t, c }) => t.group === g.key && !t.basic && !isOnTile({ t, c }))
+      .map(({ t, c }) => {
+        const look = t.part === 'youtube'
+          ? { icon: <Play size={16} strokeWidth={1.6} />, tone: 'rose' as CxTone }
+          : t.part === 'x'
+            ? { icon: <span className="cx-x">𝕏</span>, tone: '' as CxTone }
+            : t.part === 'podcasts'
+              ? { icon: <Headphones size={16} strokeWidth={1.6} />, tone: 'lilac' as CxTone }
+              : t.part === 'news'
+                ? { icon: <Newspaper size={16} strokeWidth={1.6} />, tone: 'sand' as CxTone }
+                : { icon: React.cloneElement(lookOf(c).icon as React.ReactElement<{ size?: number }>, { size: 16 }), tone: lookOf(c).tone };
+        return {
+          key: t.key,
+          label: titleOf(t, c),
+          hint: t.short || c.description,
+          icon: look.icon,
+          tone: look.tone,
+          group: g.title,
+          onClick: () => openManage(t.key),
+        };
+      })
+  );
+  const extraNotYet = connectors
+    .filter((c) => !c.enabled && !tileIds.has(c.id) && !BUILT_IN_FEATURES.includes(c.id) && !isSpaceRecords(c.id))
+    .map((c): AddItem => ({
+      key: c.id,
+      label: c.name,
+      hint: c.description,
+      icon: React.cloneElement(lookOf(c).icon as React.ReactElement<{ size?: number }>, { size: 16 }),
+      tone: lookOf(c).tone,
+      group: 'More',
+      onClick: () => openManage(c.id),
+    }));
   const addItems: AddItem[] = [
-    ...CONNECTION_GROUPS.flatMap((g) => g.ids.map((id) => notYet.find((c) => c.id === id)).filter(Boolean).map((c) => addItemOf(c!))),
-    ...notYet.filter((c) => !GROUPED_IDS.includes(c.id)).map(addItemOf),
+    ...tileAddItems,
+    ...extraNotYet,
     {
       group: 'For developers',
       key: 'github',
       label: 'GitHub',
-      hint: 'MCP server',
-      icon: <Github size={17} strokeWidth={1.6} />,
-      onClick: async () => {
-        await window.hollo?.addMcpServer({ name: 'GitHub', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], enabled: true });
-        closeAdd();
-        setActionResult('GitHub added under MCP servers — open MCP servers and click Connect to load its tools.');
+      hint: 'MCP server · issues, PRs & repos (needs token)',
+      icon: <Github size={16} strokeWidth={1.6} />,
+      onClick: () => {
+        setEditingMcpId(null);
+        setMcpName('GitHub');
+        setMcpTransport('stdio');
+        setMcpCommand('npx');
+        setMcpArgs('-y @modelcontextprotocol/server-github');
+        setMcpEnv('GITHUB_PERSONAL_ACCESS_TOKEN=');
+        setAddStep('mcp');
       },
     },
     {
       group: 'For developers',
       key: 'files',
       label: 'Files on this computer',
-      hint: 'MCP server',
-      icon: <FolderOpen size={17} strokeWidth={1.6} />,
-      onClick: async () => {
-        await window.hollo?.addMcpServer({ name: 'Local files', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '~/Documents'], enabled: true });
-        closeAdd();
-        setActionResult('Local files added under MCP servers — open MCP servers and click Connect to load its tools.');
+      hint: 'MCP server · expose ~/Documents',
+      icon: <FolderOpen size={16} strokeWidth={1.6} />,
+      onClick: () => {
+        setEditingMcpId(null);
+        setMcpName('Local files');
+        setMcpTransport('stdio');
+        setMcpCommand('npx');
+        setMcpArgs('-y @modelcontextprotocol/server-filesystem ~/Documents');
+        setMcpEnv('');
+        setAddStep('mcp');
       },
     },
-    { group: 'For developers', key: 'mcp', label: 'Any MCP server', hint: 'Local command or URL', icon: <Server size={17} strokeWidth={1.6} />, onClick: () => setAddStep('mcp') },
-    { group: 'For developers', key: 'custom', label: 'Webhook / REST', hint: 'Your own endpoint', icon: <Webhook size={17} strokeWidth={1.6} />, onClick: () => setAddStep('custom') },
+    { group: 'For developers', key: 'mcp', label: 'Any MCP server', hint: 'Local stdio command or HTTP URL', icon: <Server size={16} strokeWidth={1.6} />, onClick: () => { setEditingMcpId(null); setAddStep('mcp'); } },
+    { group: 'For developers', key: 'custom', label: 'Webhook / REST', hint: 'Call your own HTTP endpoint with optional auth headers', icon: <Webhook size={16} strokeWidth={1.6} />, onClick: () => setAddStep('custom') },
   ];
 
   const [managedId, managedPart] = (manageId || '').split(':') as [string, FeedPart | undefined];
@@ -683,7 +827,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const managedChat = managedId === 'msg' ? (managedPart as string as 'whatsapp' | 'telegram') : undefined;
 
   const dialogNote = actionResult && (
-    <CxNote onDismiss={() => setActionResult(null)}>{actionResult}</CxNote>
+    <CxNote preview={actionPreview} isError={actionResult.startsWith('✕')} onDismiss={() => { setActionResult(null); setActionPreview([]); }}>
+      {actionResult}
+    </CxNote>
   );
 
   const renderManage = (c: ConnectorSummary, part?: FeedPart) => {
@@ -786,10 +932,44 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       Boolean(a.paramsSchema && Object.values(a.paramsSchema).some((t) => typeof t === 'string' && !t.trim().endsWith('?')));
     const visibleTests = c.actions.filter((a) => (part ? PART_TEST[part] === a.name : !hiddenTestActions.has(a.name) && !hasRequiredParam(a)));
 
-    const currentFeedsList = String(draft.rssFeeds || '')
+    const currentPodcastFeeds = String(draft.podcastFeeds || '')
       .split(/[\n,]/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const appleShows: Array<{ name: string; feedUrl: string; priority?: boolean }> = Array.isArray(draft.applePodcastShows)
+      ? (draft.applePodcastShows as Array<{ name: string; feedUrl: string; priority?: boolean }>)
+      : String(draft.applePodcastFeeds || '')
+          .split(/[\n,]/)
+          .map((u) => u.trim())
+          .filter(Boolean)
+          .map((u) => ({ name: u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42), feedUrl: u, priority: false }));
+    const priorityNames = String(draft.preferredPodcastShows || '')
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const togglePriorityShow = async (name: string) => {
+      const exists = priorityNames.some((p) => p.toLowerCase() === name.toLowerCase());
+      const next = exists ? priorityNames.filter((p) => p.toLowerCase() !== name.toLowerCase()) : [...priorityNames, name];
+      const nextCfg = { ...draft, preferredPodcastShows: next.join(', ') };
+      setDraftConfigs((prev) => ({ ...prev, [c.id]: nextCfg }));
+      await window.hollo?.updateConnector(c.id, true, nextCfg);
+      onRefreshConnectors();
+    };
+
+    const removePodcastFeed = async (feedUrl: string, fromApple: boolean) => {
+      const nextCfg = { ...draft };
+      if (fromApple) {
+        const remaining = appleShows.filter((s) => s.feedUrl !== feedUrl);
+        nextCfg.applePodcastShows = remaining;
+        nextCfg.applePodcastFeeds = remaining.map((s) => s.feedUrl).join(', ');
+      } else {
+        nextCfg.podcastFeeds = currentPodcastFeeds.filter((u) => u !== feedUrl).join(', ');
+      }
+      setDraftConfigs((prev) => ({ ...prev, [c.id]: nextCfg }));
+      await window.hollo?.updateConnector(c.id, true, nextCfg);
+      onRefreshConnectors();
+    };
 
     const searchPodcastsNow = async () => {
       const q = podcastQuery.trim();
@@ -806,8 +986,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     };
 
     const followPodcast = async (p: { name: string; feedUrl: string }) => {
-      const merged = Array.from(new Set([...currentFeedsList, p.feedUrl]));
-      const nextCfg = { ...draft, rssFeeds: merged.join(', ') };
+      const merged = Array.from(new Set([...currentPodcastFeeds, p.feedUrl]));
+      const nextCfg = { ...draft, podcastFeeds: merged.join(', ') };
       setDraftConfigs((prev) => ({ ...prev, [c.id]: nextCfg }));
       await window.hollo?.updateConnector(c.id, true, nextCfg);
       if (!hasFeedsWidget && state.home) {
@@ -819,14 +999,15 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
         });
       }
       onRefreshConnectors();
-      setActionResult(`Following “${p.name}” — new episodes will show up on your Dashboard and For You.`);
+      setActionResult(`✓ Following “${p.name}” — new episodes will appear in Discover and For You.`);
     };
 
     const syncApplePodcasts = async () => {
       setPodcastBusy(true);
       try {
         const res = await window.hollo?.executeConnector('feeds', 'sync_apple_podcasts', {});
-        setActionResult(res?.summary || 'Checked Apple Podcasts.');
+        setActionPreview(res?.ok ? extractPreviewLines(res.data) : []);
+        setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}` : 'Checked Apple Podcasts.');
         if (res?.ok) {
           if (!hasFeedsWidget && state.home) {
             const widgets = state.home.widgets || [];
@@ -843,6 +1024,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       }
     };
 
+    const statusDetailText = part ? partStatusDetail(part, draft) : (c.enabled && c.statusDetail ? c.statusDetail : '');
+    const partActive = part ? (c.enabled && partIsSet(part, draft)) : c.enabled;
+
     return (
       <StudioDialog key={manageId || c.id} title={tile?.title || c.name} onClose={closeManage} wide={hasFields} focusField={false}>
         <div className="cx-dialog-stack">
@@ -850,11 +1034,11 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
             {tile?.lead || c.description}
           </p>
           <div className="cx-status-line">
-            <CxChip tone={st.tone}>{st.label}</CxChip>
-            {c.enabled && c.statusDetail && <span dir="auto">{c.statusDetail}</span>}
+            <CxChip tone={part ? (partActive ? 'sage' : '') : st.tone}>{part ? (partActive ? 'Connected' : 'Not set up') : st.label}</CxChip>
+            {statusDetailText && <span dir="auto">{statusDetailText}</span>}
           </div>
 
-          {isFeeds && (
+          {isFeeds && part !== 'news' && (
             <div className="cx-quickbox">
               {part !== 'podcasts' && (
               <>
@@ -883,9 +1067,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
               )}
 
               {(!part || part === 'podcasts') && (
-              <div className={part ? undefined : 'cx-where'}>
+              <div className={part ? 'cx-where cx-where--top' : 'cx-where'}>
                 <strong>Follow podcasts</strong>
-                <span>{onMac ? 'Connect the Apple Podcasts library on this Mac, or add a show by name or Apple Podcasts link.' : 'Add a show by name or Apple Podcasts link.'}</span>
+                <span>{onMac ? 'Connect the Apple Podcasts library on this Mac, or search any show by name or Apple Podcasts link.' : 'Search any podcast by name or paste its RSS link below.'}</span>
                 <div className="cx-pod-bar">
                   <TextInput
                     value={podcastQuery}
@@ -911,7 +1095,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                 {podcastResults.length > 0 && (
                   <div className="cx-pod-results">
                     {podcastResults.map((p) => {
-                      const followed = currentFeedsList.includes(p.feedUrl);
+                      const followed = currentPodcastFeeds.includes(p.feedUrl) || appleShows.some((s) => s.feedUrl === p.feedUrl);
                       return (
                         <div key={p.feedUrl} className="cx-pod-item">
                           {p.artwork && <img src={p.artwork} alt="" className="cx-pod-art" />}
@@ -927,8 +1111,37 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                     })}
                   </div>
                 )}
+                {(appleShows.length > 0 || currentPodcastFeeds.length > 0) && (
+                  <div className="cx-where">
+                    <strong>Followed shows ({appleShows.length + currentPodcastFeeds.length})</strong>
+                    <span>Star a show to prioritize its new episodes in Discover and your Morning Brief.</span>
+                    <div className="cx-pod-chips">
+                      {appleShows.slice(0, 24).map((s) => {
+                        const starred = priorityNames.some((p) => p.toLowerCase() === s.name.toLowerCase()) || Boolean(s.priority);
+                        return (
+                          <span key={`ap-${s.feedUrl}`} className="cx-pod-chip" data-star={starred || undefined}>
+                            <button type="button" title="Toggle priority" onClick={() => void togglePriorityShow(s.name)}>
+                              <Star size={12} strokeWidth={1.8} fill={starred ? 'currentColor' : 'none'} />
+                            </button>
+                            <span dir="auto">{s.name}</span>
+                            <button type="button" title="Remove show" onClick={() => void removePodcastFeed(s.feedUrl, true)}>
+                              <X size={12} strokeWidth={1.8} />
+                            </button>
+                          </span>
+                        );
+                      })}
+                      {currentPodcastFeeds.map((u) => (
+                        <span key={`rss-${u}`} className="cx-pod-chip">
+                          <span dir="ltr">{u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 36)}</span>
+                          <button type="button" title="Remove feed" onClick={() => void removePodcastFeed(u, false)}>
+                            <X size={12} strokeWidth={1.8} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-
               )}
 
               {!part && (
@@ -1055,7 +1268,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           )}
           {dialogNote}
           <div className="cx-actions">
-            {c.enabled ? (
+            {partActive ? (
               <>
                 {hasFields && (
                   <Button variant="primary" onClick={() => saveConnector(c, true)}>
@@ -1066,13 +1279,22 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   variant="danger"
                   icon={<Power className="w-4 h-4" strokeWidth={1.7} />}
                   onClick={async () => {
+                    if (part && isFeeds) {
+                      const nextCfg = clearPartConfig(part, draft);
+                      const othersStillOn = (['youtube', 'x', 'podcasts', 'news'] as Part[]).some((p) => p !== part && partIsSet(p, nextCfg));
+                      setDraftConfigs((prev) => ({ ...prev, [c.id]: nextCfg }));
+                      await window.hollo?.updateConnector(c.id, othersStillOn, nextCfg);
+                      onRefreshConnectors();
+                      closeManage();
+                      return;
+                    }
                     // Always clear signed-in site session on disconnect so stale cookies cannot linger
                     if (SIGNED_IN_SITES.includes(c.id)) await window.hollo?.executeConnector(c.id, 'sign_out', {});
                     await saveConnector(c, false);
                     closeManage();
                   }}
                 >
-                  {c.status === 'online' || SIGNED_IN_SITES.includes(c.id) ? 'Disconnect' : 'Turn off'}
+                  {part ? `Disconnect ${tile?.title || part}` : (c.status === 'online' || SIGNED_IN_SITES.includes(c.id) ? 'Disconnect' : 'Turn off')}
                 </Button>
               </>
             ) : !SIGN_IN[c.id] ? (
@@ -1088,7 +1310,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   closeManage();
                 }}
               >
-                Connect
+                {part ? 'Save & connect' : 'Connect'}
               </Button>
             ) : null}
             {dashboards.includes(c.id) && onOpenDashboard && (
@@ -1155,6 +1377,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                       <CxChip tone={chip.tone}>{chip.label}</CxChip>
                       <button type="button" className="cx-quiet" onClick={() => connectMcp(srv)}>
                         {srv.status === 'connected' ? 'Reconnect' : 'Connect'}
+                      </button>
+                      <button type="button" className="cx-icon-btn" title="Edit this MCP server" aria-label={`Edit ${srv.name}`} onClick={() => editMcp(srv)}>
+                        <Pencil size={15} strokeWidth={1.6} />
                       </button>
                       <button type="button" className="cx-icon-btn" title="Remove this MCP server" aria-label={`Remove ${srv.name}`} onClick={() => window.hollo?.removeMcpServer(srv.id)}>
                         <Trash2 size={16} strokeWidth={1.6} />
@@ -1311,9 +1536,13 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
             }
             onSetUp={(id) => openManage(id)}
             onTry={async (connector, action) => {
+              const openedId = manageIdRef.current;
+              setActionPreview([]);
               setActionResult('Checking…');
               const res = await window.hollo?.executeConnector(connector, action, {});
-              setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}` : 'Done');
+              if (manageIdRef.current !== openedId) return;
+              setActionPreview(res?.ok ? extractPreviewLines(res.data) : []);
+              setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}${res.error ? ` (${res.error})` : ''}` : 'Done');
             }}
           />
         </StudioDialog>
@@ -1333,18 +1562,24 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       {manageId === MCP_ROW && mcpDialog}
 
       {addStep && (
-        <StudioDialog key={`add-${addStep}`} title={addTitle} onClose={closeAdd} wide={addStep !== 'menu'}>
+        <StudioDialog key={`add-${addStep}`} title={editingMcpId && addStep === 'mcp' ? 'Edit MCP server' : addTitle} onClose={closeAdd} wide>
           {addStep === 'menu' && (
-            <div className="cx-add-list">
-              {addItems.map((item, i) => (
-                <React.Fragment key={item.key}>
-                  {item.group && item.group !== addItems[i - 1]?.group && <span className="cx-add-group">{item.group}</span>}
-                  <button type="button" onClick={item.onClick}>
-                    {item.icon}
-                    <span>{item.label}</span>
-                    {item.hint && <small>{item.hint}</small>}
-                  </button>
-                </React.Fragment>
+            <div className="cx-add-sections">
+              {Array.from(new Set(addItems.map((x) => x.group))).map((grp) => (
+                <div key={grp} className="cx-add-sec">
+                  <span className="cx-add-group">{grp}</span>
+                  <div className="cx-add-grid">
+                    {addItems.filter((x) => x.group === grp).map((item) => (
+                      <button key={item.key} type="button" className="cx-add-card" onClick={item.onClick}>
+                        <CxGlyph tone={item.tone || ''}>{item.icon}</CxGlyph>
+                        <span className="cx-add-card__copy">
+                          <strong dir="auto">{item.label}</strong>
+                          {item.hint && <small dir="auto">{item.hint}</small>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           )}
@@ -1353,7 +1588,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
             <form onSubmit={addCustom} className="cx-form">
               <div className="cx-form-row">
                 <Field label="Name">
-                  <TextInput value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="e.g. Home Assistant" required autoFocus />
+                  <TextInput value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="e.g. n8n workflow or Slack hook" required autoFocus />
                 </Field>
                 <Field label="Method">
                   <SelectInput value={customMethod} onChange={(e) => setCustomMethod(e.target.value as 'GET' | 'POST' | 'PUT')}>
@@ -1365,6 +1600,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
               </div>
               <Field label="Endpoint URL">
                 <TextInput value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="https://…" dir="ltr" required />
+              </Field>
+              <Field label="Headers / API key (optional)" hint="One Name: value per line. Stored encrypted on this computer.">
+                <TextArea value={customHeaders} onChange={(e) => setCustomHeaders(e.target.value)} placeholder="Authorization: Bearer …" className="font-mono cx-secret-lines" dir="ltr" rows={2} spellCheck={false} autoComplete="off" />
               </Field>
               <Field label="What does it do?">
                 <TextInput value={customDesc} onChange={(e) => setCustomDesc(e.target.value)} placeholder={`Short description, so ${assistant} knows when to use it`} />
@@ -1385,7 +1623,7 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
             <form onSubmit={addMcp} className="cx-form">
               <div className="cx-form-row">
                 <Field label="Name">
-                  <TextInput value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="e.g. Apple Notes" required autoFocus />
+                  <TextInput value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="e.g. Notion or GitHub" required autoFocus />
                 </Field>
                 <Field label="Type">
                   <SelectInput value={mcpTransport} onChange={(e) => setMcpTransport(e.target.value as 'stdio' | 'http')}>
@@ -1402,8 +1640,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   <Field label="Arguments">
                     <TextInput value={mcpArgs} onChange={(e) => setMcpArgs(e.target.value)} placeholder="Space-separated arguments" className="font-mono" dir="ltr" />
                   </Field>
-                  <Field label="Environment variables (optional)" hint="One KEY=value per line. Values are stored encrypted and never shown again.">
-                    <TextArea value={mcpEnv} onChange={(e) => setMcpEnv(e.target.value)} placeholder="GITHUB_TOKEN=…" className="font-mono cx-secret-lines" dir="ltr" rows={2} spellCheck={false} autoComplete="off" />
+                  <Field label="Environment variables (optional)" hint={editingMcpId ? 'Leave blank to keep existing saved secrets, or enter KEY=value lines to replace.' : 'One KEY=value per line. Values are stored encrypted and never shown again.'}>
+                    <TextArea value={mcpEnv} onChange={(e) => setMcpEnv(e.target.value)} placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=…" className="font-mono cx-secret-lines" dir="ltr" rows={2} spellCheck={false} autoComplete="off" />
                   </Field>
                 </>
               ) : (
@@ -1411,18 +1649,18 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   <Field label="URL">
                     <TextInput value={mcpUrl} onChange={(e) => setMcpUrl(e.target.value)} placeholder="http://localhost:3333/mcp" dir="ltr" />
                   </Field>
-                  <Field label="Headers (optional)" hint="One Name: value per line. Values are stored encrypted and never shown again.">
+                  <Field label="Headers (optional)" hint={editingMcpId ? 'Leave blank to keep existing saved headers, or enter Name: value lines to replace.' : 'One Name: value per line. Values are stored encrypted and never shown again.'}>
                     <TextArea value={mcpHeaders} onChange={(e) => setMcpHeaders(e.target.value)} placeholder="Authorization: Bearer …" className="font-mono cx-secret-lines" dir="ltr" rows={2} spellCheck={false} autoComplete="off" />
                   </Field>
                 </>
               )}
               <div className="cx-actions">
-                <button type="button" className="cx-back" onClick={() => setAddStep('menu')}>
+                <button type="button" className="cx-back" onClick={() => { setEditingMcpId(null); setAddStep('menu'); }}>
                   <ChevronLeft size={15} strokeWidth={1.7} /> All options
                 </button>
                 <span style={{ flex: 1 }} />
                 <Button type="submit" variant="primary">
-                  Add MCP server
+                  {editingMcpId ? 'Save MCP server' : 'Add MCP server'}
                 </Button>
               </div>
             </form>

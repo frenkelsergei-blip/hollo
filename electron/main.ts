@@ -2718,7 +2718,8 @@ function registerIpcHandlers(): void {
         const plan = await planWebSearch(
           store.getState(),
           userMsg.content,
-          deep ? 'A first search did not find the answer. Use different wording and likely site names (official sites, schedule/table/live pages).' : undefined
+          deep ? 'A first search did not find the answer. Use different wording and likely site names (official sites, schedule/table/live pages).' : undefined,
+          history
         );
         const webRes = await executeConnectorAction('web_search', 'search', {
           query: userMsg.content,
@@ -2741,6 +2742,9 @@ function registerIpcHandlers(): void {
           '- Base your answer only on these sources and cite them like [1].',
           '- For "today/yesterday/latest" questions, only state a result, score or event if a source clearly shows it happened on that date (check "published" dates and dates in the text). Today is ' + new Date().toDateString() + '.',
           '- If the sources do not show it clearly, say plainly what you could and could not find (e.g. "I found reports from yesterday saying it was a bad result, but none of the pages I could read shows the exact score") — never guess a score and never contradict yourself.',
+          payload.voiceMode
+            ? '- Spoken voice reply: keep it natural and concise (no markdown tables or symbols).'
+            : '- Formatting (text reply): make it scannable and pleasant to read — never a dense wall of text. For sports scores, schedules, rankings, news roundups or comparisons, group by day/category with clear bullet points and **bold** team names, scores, prices or key highlights (e.g. "- **Real Madrid 4–2 Arsenal** — Mbappé brace [1]").',
           '',
           data.formatted,
         ].join('\n');
@@ -2754,8 +2758,15 @@ function registerIpcHandlers(): void {
           toolTrace.push({ connectorId: 'packages', action: 'track', status: 'error', summary: err instanceof Error ? err.message : String(err) });
         }
       }
+      // Follow-up to a web-searched reply ("yes, search", "what about the day before?", "ומה עם אתמול?")
+      const prevAssistant = [...(conv.messages || [])].reverse().find((m) => m.role === 'assistant');
+      const isWebFollowUp =
+        !isPrivate &&
+        Boolean(prevAssistant?.sources?.length) &&
+        userMsg.content.trim().length <= 140 &&
+        /^(yes|yeah|sure|please|search|searching|check|look|try|go ahead|what about|and |how about|also|כן|תבדוק|תחפש|חפש|ומה|מה עם|בדוק|נסה)/i.test(userMsg.content.trim());
       let answeringFromWeb = false;
-      if (classification.suggestedConnectors.includes('web_search') && !isPrivate) {
+      if ((classification.suggestedConnectors.includes('web_search') || isWebFollowUp) && !isPrivate) {
         const block = await runWebSearch();
         if (block) {
           contextBlocks.push(block);
@@ -2937,7 +2948,7 @@ function registerIpcHandlers(): void {
         // the results and answers, in any language (a Hebrew lead-in used to end the reply there)
         const needsFollowup = needsToolFollowup(executed, finalReplyText, {
           readAction: READ_ACTION,
-          alwaysFollow: (r) => r.connectorId === 'web_search' || r.connectorId === 'weather' || r.connectorId.startsWith('mcp:'),
+          alwaysFollow: (r) => r.connectorId === 'web_search' || r.connectorId === 'weather' || r.connectorId === 'sports' || r.connectorId.startsWith('mcp:'),
           dataAlreadyInPrompt: (r) => {
             const ext = extensionForConnector(r.connectorId);
             return Boolean(ext && extensionsInPrompt.has(ext));

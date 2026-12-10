@@ -49,7 +49,7 @@ const KNOWN_TEAMS: CanonicalTeam[] = [
   {
     name: 'Portland Trail Blazers',
     nameHe: 'פורטלנד טרייל בלייזרס',
-    aliases: ['portland trail blazers', 'portland trail blazzers', 'portland blazers', 'trail blazers', 'portland', 'פורטלנד', 'פורטלנד טרייל בלייזרס', 'טרייל בלייזרס', 'בלייזרס'],
+    aliases: ['portland trail blazers', 'portland trail blazzers', 'portland blazers', 'trail blazers', 'portland', 'פורטלנד', 'פורטלנד טרייל בלייזרס', 'טרייל בלייזרס', 'בלייזרס', 'deni avdija', 'avdija', 'דני אבדיה', 'אבדיה'],
   },
   { name: 'Los Angeles Lakers', nameHe: 'לוס אנג׳לס לייקרס', aliases: ['los angeles lakers', 'la lakers', 'lakers', 'לייקרס', 'לוס אנגלס לייקרס'] },
   { name: 'Golden State Warriors', nameHe: 'גולדן סטייט ווריורס', aliases: ['golden state warriors', 'warriors', 'גולדן סטייט', 'ווריורס'] },

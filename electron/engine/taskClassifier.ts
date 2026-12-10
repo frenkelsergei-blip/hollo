@@ -168,7 +168,7 @@ export function classifyTask(prompt: string): TaskClassification {
     /הלו"ז שלי|ביומן שלי|המשימות שלי|רשימת קניות|בבית שלנו/.test(trimmed);
 
   const needsLiveWeb =
-    /\b(search|search the web|google|look up|find online|latest|news|current|score|game|match|nba|nfl|mlb|nhl|ufc|f1|soccer|football|basketball|premier league|champions league|who won|what happened|price|stock|bitcoin|btc|eth|crypto|exchange rate|release date|how much|benchmark|compare latest|standings|playoffs|yesterday|last night|this morning|today morning|tonight|right now|2025|2026|league|table|ranking|ranked|position|place in|top scorer|fixture|fixtures|lineup|line-up|injur(y|ed|ies)|transfer|coach|manager of|president of|ceo of|weather in|forecast|open now|opening hours|release|launched|announced|election|polls?|vs\.?|versus|flights?|airfare|hotels?|booking)\b/i.test(
+    /\b(search|searching|search the web|google|look up|find online|latest|news|current|scores?|games?|match(?:es)?|results?|nba|nfl|mlb|nhl|ufc|f1|soccer|football|basketball|premier league|champions league|who won|what happened|price|prices|stock|bitcoin|btc|eth|crypto|exchange rate|release date|how much|benchmark|compare latest|standings|playoffs|yesterday|the day before|two days ago|last night|this morning|today morning|tonight|right now|2025|2026|league|table|ranking|ranked|position|place in|top scorer|fixtures?|lineup|line-up|injur(y|ed|ies)|transfer|coach|manager of|president of|ceo of|weather in|forecast|open now|opening hours|release|launched|announced|election|polls?|vs\.?|versus|flights?|airfare|hotels?|booking)\b/i.test(
       trimmed
     );
 
@@ -202,8 +202,12 @@ export function classifyTask(prompt: string): TaskClassification {
       /^(אתה שומע אותי|אתה שם|שומע אותי|בדיקה)/.test(trimmed) ||
       // The whole message, not its start: "מה קורה בבורסה היום" is a question for the web
       /^(שלום|היי|הי|תודה(?: רבה)?|בוקר טוב|לילה טוב|ערב טוב|מה נשמע|מה קורה|מה שלומך|מה המצב|מה העניינים|מה איתך|מה הולך|אחלה|סבבה|יופי)(?:\s+\S+)?\s*[?!.]*$/.test(trimmed));
+  const assistantMeta =
+    /\b(can you (hear|see|help|add|do|remind|set|send|track|remember|answer|talk|chat|work)|what can you do|how do you work|are you (able|ready|working)|tell me what you can)\b/i.test(trimmed) ||
+    /אתה יכול (להוסיף|לעזור|להזכיר|לשלוח|לעקוב|לזכור|לענות|לעבוד)|מה אתה יכול לעשות|איך אתה עובד/.test(trimmed);
   const localTopic =
     isPersonalOnly ||
+    assistantMeta ||
     /\b(remember|you know about me|about me|my (projects?|files?|notes?|brain|tasks?|calendar|schedule|day|family|wife|kids))\b/i.test(trimmed) ||
     /תזכור|מה אתה יודע עליי|עליי|הפרויקטים שלי|הקבצים שלי|לו"ז|לוז|יומן|משימות|יש לי |שלי(?=[\s?.!,]|$)|אשתי|הילדים|בבית/.test(trimmed);
   const selfContained =

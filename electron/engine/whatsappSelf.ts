@@ -144,7 +144,11 @@ async function ask(text: string): Promise<void> {
   const pending = (reply.pendingActions || []).filter((a) => a.status === 'pending');
   const he = /[֐-׿]/.test(text);
   let out = reply.content;
-  if (reply.sources?.length) out += `\n\n${reply.sources.slice(0, 3).map((s, i) => `[${i + 1}] ${s.url}`).join('\n')}`;
+  // Only attach source URLs when the reply actually cited them ([1], [2]…), preventing spurious link previews on casual replies
+  const cited = /\[\d+\]/.test(out);
+  if (cited && reply.sources?.length) {
+    out += `\n\n${reply.sources.slice(0, 3).map((s, i) => `[${i + 1}] ${s.url}`).join('\n')}`;
+  }
   if (pending.length) {
     waiting = { conversationId, messageId: reply.id, actions: pending, at: Date.now() };
     out += `\n\n${pending.map((a) => `— ${a.label}${a.preview ? `\n${a.preview}` : ''}`).join('\n')}\n\n${he ? 'לאשר? כתוב "כן" או "לא".' : 'OK? Write "yes" or "no".'}`;
@@ -226,6 +230,7 @@ export function syncWhatsappSelf(d?: Deps): void {
     timer = null;
   }
   lastSeen = Date.now(); // only messages from now on
+  void poll(); // check access immediately so status/errors show right away instead of waiting 5s
   timer = setInterval(() => void poll(), POLL_MS);
 }
 

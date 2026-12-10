@@ -41,24 +41,129 @@ export function buildSearchQuery(message: string, assistantName?: string): strin
   return q.slice(0, 160);
 }
 
+/** Strip corrupted special tokens (e.g. Gemma `<image|>`, `<|...|>`), excess punctuation and whitespace. */
+export function sanitizeSearchQuery(q: string): string {
+  return String(q || '')
+    .replace(/<\|?[^<>\s]{1,32}\|?>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+}
+
+/** True when a search result is predominantly CJK (Chinese/Japanese/Korean) while the query is not. */
+const CJK_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/g;
+const CJK_DOMAINS = /(^|\.)(dongqiudi\.com|sina\.com\.cn|sohu\.com|163\.com|qq\.com|baidu\.com|zhihu\.com|bilibili\.com|hupu\.com|weibo\.com|yahoo\.co\.jp)$/i;
+
+export function isWrongScriptHit(hit: Pick<WebSearchHit, 'title' | 'url' | 'snippet'>, queries: string[]): boolean {
+  const joinedQueries = queries.join(' ');
+  if (CJK_RE.test(joinedQueries)) {
+    CJK_RE.lastIndex = 0;
+    return false;
+  }
+  CJK_RE.lastIndex = 0;
+  const host = domainOf(hit.url);
+  if (CJK_DOMAINS.test(host)) return true;
+  const title = hit.title || '';
+  const cjkTitle = (title.match(CJK_RE) || []).length;
+  // Reject Chinese/Japanese/Korean headlines or publishers like "… - 懂球帝" for EN/HE queries
+  if (cjkTitle >= 2) return true;
+  const snip = (hit.snippet || '').slice(0, 200);
+  const cjkSnip = (snip.match(CJK_RE) || []).length;
+  if (cjkSnip >= 8 && cjkSnip > snip.replace(/\s/g, '').length * 0.2) return true;
+  return false;
+}
+
 // ---------- Optional higher-quality providers ----------
 
-async function searchTavily(query: string, apiKey: string, limit: number): Promise<WebSearchHit[]> {
-  const res = await fetch('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ query, max_results: limit, search_depth: 'basic', include_answer: false }),
+let lastProviderError: { engine: string; error: string; at: number } | null = null;
+
+async function searchTavily(
+  query: string,
+  apiKey: string,
+  limit: number,
+  opts: { timeSensitive?: boolean; recencyDays?: number | null; deep?: boolean } = {}
+): Promise<WebSearchHit[]> {
+  const run = async (topic: 'news' | 'general') => {
+    const body: Record<string, unknown> = {
+      query,
+      max_results: limit,
+      search_depth: opts.deep ? 'advanced' : 'basic',
+      topic,
+      include_answer: 'basic',
+      include_raw_content: 'markdown',
+    };
+    if (topic === 'news') {
+      body.days = opts.recencyDays ? Math.max(1, Math.min(30, opts.recencyDays)) : 5;
+    } else if (opts.recencyDays) {
+      body.time_range = opts.recencyDays <= 1 ? 'day' : opts.recencyDays <= 7 ? 'week' : 'month';
+    }
+    const res = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(opts.deep ? 14000 : 10000),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 120);
+      throw new Error(`Tavily HTTP ${res.status}${detail ? `: ${detail}` : ''}`);
+    }
+    return (await res.json()) as {
+      answer?: string;
+      results?: Array<{ title: string; url: string; content?: string; raw_content?: string; published_date?: string }>;
+    };
+  };
+
+  let data = await run(opts.timeSensitive ? 'news' : 'general');
+  if (opts.timeSensitive && (!data.results || data.results.length === 0)) {
+    data = await run('general');
+  }
+  const hits: WebSearchHit[] = (data.results || []).map((r) => {
+    const full = (r.raw_content || r.content || '').trim();
+    return {
+      title: r.title,
+      url: r.url,
+      snippet: (r.content || full).slice(0, 320),
+      content: full.slice(0, 6000),
+      published: r.published_date,
+    };
+  });
+  if (data.answer && hits.length > 0 && !hits[0].content?.includes(data.answer.slice(0, 60))) {
+    hits[0].content = `Summary: ${data.answer}\n\n${hits[0].content || hits[0].snippet}`.slice(0, 6000);
+  }
+  return hits;
+}
+
+async function searchBrave(
+  query: string,
+  apiKey: string,
+  limit: number,
+  opts: { recencyDays?: number | null } = {}
+): Promise<WebSearchHit[]> {
+  const params = new URLSearchParams({
+    q: query,
+    count: String(Math.max(3, Math.min(10, limit))),
+    search_lang: isHebrew(query) ? 'he' : 'en',
+  });
+  if (opts.recencyDays) {
+    params.set('freshness', opts.recencyDays <= 1 ? 'pd' : opts.recencyDays <= 7 ? 'pw' : 'pm');
+  }
+  const res = await fetch(`https://api.search.brave.com/res/v1/web/search?${params.toString()}`, {
+    headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey },
     signal: AbortSignal.timeout(9000),
   });
-  if (!res.ok) throw new Error(`Tavily HTTP ${res.status}`);
-  const data = (await res.json()) as { results?: Array<{ title: string; url: string; content?: string; published_date?: string }> };
-  return (data.results || []).map((r) => ({
-    title: r.title,
-    url: r.url,
-    snippet: (r.content || '').slice(0, 300),
-    content: r.content,
-    published: r.published_date,
-  }));
+  if (!res.ok) throw new Error(`Brave Search HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    web?: { results?: Array<{ title?: string; url?: string; description?: string; page_age?: string; extra_snippets?: string[] }> };
+  };
+  return (data.web?.results || [])
+    .filter((r) => r.title && r.url)
+    .map((r) => ({
+      title: decodeHtml(r.title || ''),
+      url: String(r.url),
+      snippet: decodeHtml(r.description || ''),
+      content: r.extra_snippets?.length ? [decodeHtml(r.description || ''), ...r.extra_snippets.map(decodeHtml)].join('\n') : undefined,
+      published: r.page_age,
+    }));
 }
 
 async function searchSearxng(baseUrl: string, query: string, limit: number): Promise<WebSearchHit[]> {
@@ -516,7 +621,8 @@ export const webSearchConnector: HolloConnector = {
   description: 'Searches the web, reads the top articles and answers with numbered sources. Works without a key; add Tavily or SearXNG for better results.',
   configSchema: [
     { key: 'maxResults', label: 'Results per search', type: 'number', placeholder: '5' },
-    { key: 'tavilyApiKey', label: 'Tavily API key (optional — better results, 1,000 free searches/month)', type: 'password', placeholder: 'tvly-…' },
+    { key: 'tavilyApiKey', label: 'Tavily API key (optional — AI-grade search & page extract, 1,000 free/month)', type: 'password', placeholder: 'tvly-…' },
+    { key: 'braveApiKey', label: 'Brave Search API key (optional — 2,000 free/month, clean regional results)', type: 'password', placeholder: 'BSA…' },
     { key: 'deepResearchModel', label: 'Model for “research it in depth” (haiku = cheapest)', type: 'select', options: ['haiku', 'sonnet', 'opus'] },
     { key: 'deepResearchMaxUsd', label: 'Most one deep research may cost, in $ (default 0.25 on Haiku, 0.75 otherwise)', type: 'number', placeholder: '0.25' },
     { key: 'noDeepResearch', label: 'Keep “research it in depth” off the cloud (otherwise Claude Code researches it with its own web search)', type: 'boolean' },
@@ -534,41 +640,116 @@ export const webSearchConnector: HolloConnector = {
       description: 'Read text content from a public web URL',
       paramsSchema: { url: 'string' },
     },
+    {
+      name: 'test_search', permission: 'read',
+      description: 'Run a quick live check of your configured search engine (Tavily / Brave / SearXNG / DuckDuckGo)',
+    },
   ],
-  async healthCheck() {
-    return { status: 'online', detail: 'Live Web Search ready (No API key needed)' };
+  async healthCheck(config) {
+    const active: string[] = [];
+    if (String(config.tavilyApiKey || '').trim()) active.push('Tavily');
+    if (String(config.braveApiKey || '').trim()) active.push('Brave');
+    if (String(config.searxngUrl || '').trim()) active.push('SearXNG');
+    if (lastProviderError && Date.now() - lastProviderError.at < 15 * 60_000 && active.includes(lastProviderError.engine)) {
+      return { status: 'error', detail: `${lastProviderError.engine} failed (${lastProviderError.error}) · using fallback` };
+    }
+    if (active.length) {
+      return { status: 'online', detail: `Using ${active.join(' → ')} (with DuckDuckGo backup)` };
+    }
+    return { status: 'online', detail: 'DuckDuckGo + Google News (add Tavily or Brave key for much better results)' };
   },
   async execute(action, params, config) {
+    if (action === 'test_search') {
+      const tavilyKey = String(config.tavilyApiKey || '').trim();
+      const braveKey = String(config.braveApiKey || '').trim();
+      const searxUrl = String(config.searxngUrl || '').trim();
+      const probe = 'UEFA Champions League latest results';
+      const checks: string[] = [];
+      let sampleHits: WebSearchHit[] = [];
+      if (tavilyKey) {
+        try {
+          sampleHits = await searchTavily(probe, tavilyKey, 3, { timeSensitive: true, recencyDays: 5 });
+          lastProviderError = null;
+          checks.push(`Tavily OK (${sampleHits.length} results)`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          lastProviderError = { engine: 'Tavily', error: msg, at: Date.now() };
+          return { ok: false, summary: `Tavily key failed: ${msg}` };
+        }
+      }
+      if (braveKey) {
+        try {
+          const bh = await searchBrave(probe, braveKey, 3, { recencyDays: 7 });
+          if (!sampleHits.length) sampleHits = bh;
+          checks.push(`Brave OK (${bh.length} results)`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          lastProviderError = { engine: 'Brave', error: msg, at: Date.now() };
+          return { ok: false, summary: `Brave key failed: ${msg}` };
+        }
+      }
+      if (searxUrl) {
+        try {
+          const sh = await searchSearxng(searxUrl, probe, 3);
+          if (!sampleHits.length) sampleHits = sh;
+          checks.push(`SearXNG OK (${sh.length} results)`);
+        } catch (err) {
+          return { ok: false, summary: `SearXNG failed: ${err instanceof Error ? err.message : String(err)}` };
+        }
+      }
+      if (!checks.length) {
+        sampleHits = await searchDuckDuckGoHtml(probe, 3);
+        checks.push(`DuckDuckGo OK (${sampleHits.length} results)`);
+      }
+      return {
+        ok: sampleHits.length > 0,
+        summary: checks.join(' · '),
+        data: sampleHits.map((h) => ({ title: h.title, url: h.url, snippet: h.snippet })),
+      };
+    }
+
     if (action === 'search') {
-      const raw = String(params.query || '').trim();
+      const raw = sanitizeSearchQuery(String(params.query || ''));
       if (!raw) return { ok: false, summary: 'Search query is required' };
       // A search plan (from the model) may provide several sharp queries and a recency window
-      const planned = Array.isArray(params.queries) ? (params.queries as unknown[]).map((q) => String(q).trim()).filter(Boolean) : [];
+      const planned = Array.isArray(params.queries)
+        ? (params.queries as unknown[]).map((q) => sanitizeSearchQuery(String(q))).filter((q) => q.length > 1)
+        : [];
       const queries = (planned.length > 0 ? planned : [buildSearchQuery(raw, getStore().getState().assistantName)]).slice(0, 3);
       const recencyDays = typeof params.recencyDays === 'number' && params.recencyDays > 0 ? params.recencyDays : null;
       const timeSensitive =
         Boolean(recencyDays) ||
-        /\b(score|game|match|news|today|yesterday|last night|latest|won|election|price)\b|היום|אתמול|חדשות|תוצאה|מחיר|משחק/i.test(raw);
+        /\b(score|scores|game|games|match|matches|news|today|yesterday|last night|latest|won|election|price|results?)\b|היום|אתמול|חדשות|תוצא(ה|ות)|מחיר|משחק/i.test(raw);
+      const deep = params.deep === true;
       const limit = Math.max(3, Math.min(8, Number(config.maxResults || 5)));
       const tavilyKey = String(config.tavilyApiKey || '').trim();
+      const braveKey = String(config.braveApiKey || '').trim();
       const searxUrl = String(config.searxngUrl || '').trim();
 
       const engines: string[] = [];
+      const providerWarnings: string[] = [];
       const webSearch = async (query: string): Promise<WebSearchHit[]> => {
         const tries: Array<[string, () => Promise<WebSearchHit[]>]> = [];
-        if (tavilyKey) tries.push(['Tavily', () => searchTavily(query, tavilyKey, limit)]);
+        if (tavilyKey) tries.push(['Tavily', () => searchTavily(query, tavilyKey, limit, { timeSensitive, recencyDays, deep })]);
+        if (braveKey) tries.push(['Brave', () => searchBrave(query, braveKey, limit, { recencyDays })]);
         if (searxUrl) tries.push(['SearXNG', () => searchSearxng(searxUrl, query, limit)]);
         tries.push(['DuckDuckGo', () => searchDuckDuckGoHtml(query, limit)]);
         tries.push(['DuckDuckGo Lite', () => searchDuckDuckGoLite(query, limit)]);
         for (const [name, fn] of tries) {
           try {
-            const hits = await fn();
+            const hits = (await fn()).filter((h) => !isWrongScriptHit(h, queries));
             if (hits.length > 0) {
+              if (name === 'Tavily' || name === 'Brave') lastProviderError = null;
               engines.push(name);
               return hits;
             }
-          } catch {
-            // next engine
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (name === 'Tavily' || name === 'Brave' || name === 'SearXNG') {
+              lastProviderError = { engine: name, error: msg, at: Date.now() };
+              providerWarnings.push(`${name}: ${msg.slice(0, 80)}`);
+              console.warn(`[Hollo web_search] ${name} failed, falling back:`, msg);
+            }
           }
         }
         return [];
@@ -579,14 +760,14 @@ export const webSearchConnector: HolloConnector = {
         timeSensitive ? Promise.all(queries.map((q) => searchGoogleNewsRss(q, 4, recencyDays || 3).catch(() => []))) : Promise.resolve([] as WebSearchHit[][]),
       ]);
 
-      // Interleave results from each query so every angle is represented; dedupe by URL
+      // Interleave results from each query so every angle is represented; dedupe by URL & drop wrong-script (e.g. CJK) hits
       const seen = new Set<string>();
       let hits: WebSearchHit[] = [];
       const take = (lists: WebSearchHit[][], perList: number) => {
         for (let i = 0; i < perList; i++) {
           for (const list of lists) {
             const h = list[i];
-            if (h && !seen.has(h.url)) {
+            if (h && !seen.has(h.url) && !isWrongScriptHit(h, queries)) {
               seen.add(h.url);
               hits.push(h);
             }
@@ -608,22 +789,24 @@ export const webSearchConnector: HolloConnector = {
       hits = hits.slice(0, limit + 4);
 
       // Read the pages so the answer comes from the pages, not one-line snippets.
-      // 1) plain read  2) pages that came back as menus/boilerplate are usually JavaScript-built
-      // (guides, live scores, tables) → render them in a real browser  3) pick passages by meaning.
-      const deep = params.deep === true;
+      // Tavily already returns clean raw_content markdown on many results — only fetch pages that still lack rich content.
       const terms = queryTerms([raw, ...queries]);
-      const toRead = hits.filter((h) => /^https?:/i.test(h.url) && !SKIP_READ.test(h.url)).slice(0, deep ? 10 : 7);
-      const texts = await Promise.all(toRead.map((h) => readPage(h.url, 20000)));
       const pageTexts = new Map<WebSearchHit, string>();
+      for (const h of hits) {
+        if (h.content && h.content.length >= 450 && !lowSignal(h.content, terms)) {
+          pageTexts.set(h, h.content);
+        }
+      }
+      const toRead = hits.filter((h) => !pageTexts.has(h) && /^https?:/i.test(h.url) && !SKIP_READ.test(h.url)).slice(0, deep ? 10 : 6);
+      const texts = await Promise.all(toRead.map((h) => readPage(h.url, 20000)));
       toRead.forEach((h, i) => {
         if (texts[i] && !lowSignal(texts[i], terms)) pageTexts.set(h, texts[i]);
       });
       if (config.renderJsPages !== false) {
-        const toRender = toRead.filter((h) => deep || !pageTexts.has(h)).slice(0, deep ? 6 : 4);
+        const toRender = toRead.filter((h) => deep || !pageTexts.has(h)).slice(0, deep ? 6 : 3);
         const rendered = await Promise.all(toRender.map((h) => readPageRendered(h.url, 20000)));
         toRender.forEach((h, i) => {
           if (rendered[i] && !lowSignal(rendered[i], terms)) {
-            // keep whichever read of the page says more about the question
             const prev = pageTexts.get(h);
             if (!prev || rendered[i].length > prev.length * 1.2) pageTexts.set(h, rendered[i]);
           }
@@ -634,9 +817,10 @@ export const webSearchConnector: HolloConnector = {
       hits = hits.slice(0, limit + 2);
 
       const engine = Array.from(new Set(engines)).join(' + ');
+      const warnSuffix = providerWarnings.length ? ` (${providerWarnings[0]})` : '';
       return {
         ok: true,
-        summary: `Searched ${engine} for ${queries.map((q) => `"${q}"`).join(', ')} — ${hits.length} results${readCount ? `, read ${readCount} pages` : ''}`,
+        summary: `Searched ${engine} for ${queries.map((q) => `"${q}"`).join(', ')} — ${hits.length} results${readCount ? `, read ${readCount} pages` : ''}${warnSuffix}`,
         data: {
           query: queries.join(' | '),
           engine,

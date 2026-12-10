@@ -157,7 +157,11 @@ export async function runAutomationRule(ruleId: string, opts: { manual?: boolean
   let usedOfflineFallback = false;
   try {
   if (isMorningBriefRule(rule)) {
-    output = (await getTodayBrief()).text;
+    const brief = await getTodayBrief();
+    const linkLines = brief.links?.length
+      ? `\n\n**${brief.lang === 'he' ? 'כתבות מומלצות' : 'Worth reading'}:**\n${brief.links.map((l) => `- [${l.title}](${l.url})`).join('\n')}`
+      : '';
+    output = `${brief.text}${linkLines}`;
   } else {
     const { blocks, privateData } = await gatherContext(rule);
     const result = await routeAndExecute(rule.promptTemplate, [], store.getState(), {

@@ -154,25 +154,33 @@ export async function signOut(site: SignedInSite): Promise<void> {
   await session.fromPartition(site.partition).clearStorageData({ storages: ['cookies', 'localstorage', 'serviceworkers', 'cachestorage'] }).catch(() => undefined);
 }
 
+const readLocks = new Map<string, Promise<unknown>>();
+
 /**
  * Load `path` in the hidden window and run `fn` in the page until it returns something that isn't
- * null (pages render after load), or give up after `waitMs`.
+ * null (pages render after load), or give up after `waitMs`. Serialized per partition so two
+ * concurrent reads (e.g. history + my_list) never clobber each other's navigation.
  */
 export async function readSignedInPage<T>(site: SignedInSite, path: string, fn: (input: string) => T | null, input = '', waitMs = 12000): Promise<T | null> {
-  const win = windowFor(site, false);
-  const url = site.origin + path;
-  await Promise.race([win.loadURL(url).catch(() => undefined), delay(15000)]);
-  const started = Date.now();
-  while (Date.now() - started < waitMs) {
-    if (win.isDestroyed()) return null;
-    if (!win.webContents.getURL().startsWith(site.origin + '/')) return null;
-    const value = await win.webContents
-      .executeJavaScript(`location.origin === ${JSON.stringify(site.origin)} ? (${fn.toString()})(${JSON.stringify(input)}) : null`, true)
-      .catch(() => null);
-    if (value !== null && value !== undefined) return value as T;
-    await delay(600);
-  }
-  return null;
+  const prev = readLocks.get(site.partition) || Promise.resolve();
+  const run = prev.catch(() => undefined).then(async () => {
+    const win = windowFor(site, false);
+    const url = site.origin + path;
+    await Promise.race([win.loadURL(url).catch(() => undefined), delay(15000)]);
+    const started = Date.now();
+    while (Date.now() - started < waitMs) {
+      if (win.isDestroyed()) return null;
+      if (!win.webContents.getURL().startsWith(site.origin + '/')) return null;
+      const value = await win.webContents
+        .executeJavaScript(`location.origin === ${JSON.stringify(site.origin)} ? (${fn.toString()})(${JSON.stringify(input)}) : null`, true)
+        .catch(() => null);
+      if (value !== null && value !== undefined) return value as T;
+      await delay(600);
+    }
+    return null;
+  });
+  readLocks.set(site.partition, run);
+  return run;
 }
 
 /** Where the hidden window ended up, e.g. a login page after a signed-out read. */

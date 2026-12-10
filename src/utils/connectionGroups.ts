@@ -23,8 +23,8 @@ export const groupOf = (connectorId: string): ConnectionGroup | undefined => CON
 export const GROUPED_IDS = CONNECTION_GROUPS.flatMap((g) => g.ids);
 
 /* ---------- Connections page: tiles in three groups (plus Advanced, folded) ---------- */
-/** Parts of one connector shown as connections of their own (Feeds is YouTube, X and podcasts) */
-export type Part = 'youtube' | 'x' | 'podcasts';
+/** Parts of one connector shown as connections of their own (Feeds is YouTube, X, Podcasts and News) */
+export type Part = 'youtube' | 'x' | 'podcasts' | 'news';
 export type TileGroup = 'mail' | 'media' | 'home';
 
 export interface Tile {
@@ -52,6 +52,7 @@ export const TILES: Tile[] = [
   { key: 'google_workspace', connectorId: 'google_workspace', group: 'mail', title: 'Google account', short: 'Gmail and Google Calendar directly, even when the computer is off.' },
   { key: 'microsoft365', connectorId: 'microsoft365', group: 'mail', short: 'Outlook mail, calendar and To Do. Best on Windows.' },
   { key: 'whatsapp_self', connectorId: 'whatsapp_self', group: 'mail', title: 'Talk to Hollo in WhatsApp', short: 'Write “Hollo, …” in your Message-yourself chat.' },
+  { key: 'telegram', connectorId: 'telegram', group: 'mail', title: 'Telegram bot', short: 'Chat with Hollo or receive alerts through your own Telegram bot.' },
   { key: 'email', connectorId: 'email', group: 'mail', title: 'Send email (SMTP)', short: 'Send from Hollo with an app password.' },
   { key: 'music', connectorId: 'music', group: 'media', short: 'Plays and controls music on this computer.' },
   { key: 'youtube_music', connectorId: 'youtube_music', group: 'media', short: 'History, likes and playlists.' },
@@ -61,7 +62,8 @@ export const TILES: Tile[] = [
   { key: 'streaming_guide', connectorId: 'streaming_guide', group: 'media', title: 'What’s new to watch', short: 'New on your services, and where to watch.' },
   { key: 'feeds:youtube', connectorId: 'feeds', part: 'youtube', group: 'media', title: 'YouTube', short: 'Your subscriptions and channels you add.', lead: 'New videos from your YouTube subscriptions and the channels you add, for Discover and chat.' },
   { key: 'feeds:x', connectorId: 'feeds', part: 'x', group: 'media', title: 'X', short: 'Accounts you follow, or a List.', lead: 'Posts from the accounts you follow on X, a List or profiles you add.' },
-  { key: 'feeds:podcasts', connectorId: 'feeds', part: 'podcasts', group: 'media', title: 'Podcasts & news feeds', short: 'Shows you follow, and any site with a feed.', lead: 'New episodes from the podcasts you follow, and new posts from news sites, blogs and Substacks.' },
+  { key: 'feeds:podcasts', connectorId: 'feeds', part: 'podcasts', group: 'media', title: 'Podcasts', short: 'Apple Podcasts, RSS shows & priority picks.', lead: 'Follow podcasts from your Apple Podcasts library, by show name, or via RSS link.' },
+  { key: 'feeds:news', connectorId: 'feeds', part: 'news', group: 'media', title: 'News & blogs', short: 'News sites, blogs and Substacks (RSS).', lead: 'Follow news sites, blogs and Substack publications via their RSS feed URLs.' },
   { key: 'home_assistant', connectorId: 'home_assistant', group: 'home', short: 'Lights, devices and scenes.' },
   { key: 'mac_system', connectorId: 'mac_system', group: 'home', title: 'This computer', short: 'Open apps, timers, volume and system controls.' },
   { key: 'web_search', connectorId: 'web_search', group: 'home', title: 'Web search', short: 'Live answers with sources.', basic: true },
@@ -72,9 +74,15 @@ export const TILES: Tile[] = [
 export const PART_KEYS: Record<Part, string[]> = {
   youtube: ['useSignedInYouTube', 'youtubeChannels'],
   x: ['useSignedInX', 'xFeedUrl'],
-  podcasts: ['rssFeeds', 'preferredPodcastShows'],
+  podcasts: ['podcastFeeds', 'preferredPodcastShows', 'applePodcastFeeds'],
+  news: ['newsFeeds', 'rssFeeds'],
 };
-export const PART_TEST: Record<Part, string> = { youtube: 'fetch_youtube', x: 'fetch_x', podcasts: 'get_digest' };
+export const PART_TEST: Record<Part, string> = {
+  youtube: 'fetch_youtube',
+  x: 'fetch_x',
+  podcasts: 'fetch_podcasts',
+  news: 'fetch_news',
+};
 
 /**
  * Sources (electron/engine/capabilities.ts SOURCES) and your own chats: each is a tile of its own,
@@ -90,8 +98,72 @@ export const SOURCE_TILES: Array<{ key: string; group: TileGroup }> = [
   { key: 'source:files', group: 'home' },
 ];
 
+const splitEntries = (v: unknown) =>
+  String(v || '')
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 /** A part is "connected" once something of it is set up. Pure, for tests. */
 export function partIsSet(part: Part, config: Record<string, unknown>): boolean {
+  if (part === 'x') {
+    const url = String(config.xFeedUrl || '').trim();
+    const curated = Boolean(url && !/^https?:\/\/(www\.)?(x|twitter)\.com\/home\/?$/i.test(url));
+    return Boolean(config.useSignedInX) || curated;
+  }
   const has = (k: string) => Boolean(config[k] && String(config[k]).trim());
   return PART_KEYS[part].some(has);
+}
+
+/** Focused status line for a single split tile (never leaks YouTube/X status into Podcasts or News). */
+export function partStatusDetail(part: Part, config: Record<string, unknown>): string {
+  if (part === 'youtube') {
+    const parts: string[] = [];
+    if (config.useSignedInYouTube) parts.push('Signed-in YouTube account');
+    const ch = splitEntries(config.youtubeChannels).length;
+    if (ch) parts.push(`${ch} channel${ch === 1 ? '' : 's'}`);
+    return parts.join(' · ') || 'Not set up yet';
+  }
+  if (part === 'x') {
+    const parts: string[] = [];
+    if (config.useSignedInX) parts.push('Signed-in X account');
+    const url = String(config.xFeedUrl || '').trim();
+    if (url && !/^https?:\/\/(www\.)?(x|twitter)\.com\/home\/?$/i.test(url)) parts.push('Curated List / URL');
+    return parts.join(' · ') || 'Not set up yet';
+  }
+  if (part === 'podcasts') {
+    const apple = splitEntries(config.applePodcastFeeds).length;
+    const manual = splitEntries(config.podcastFeeds).length;
+    const prio = splitEntries(config.preferredPodcastShows).length;
+    const parts: string[] = [];
+    if (apple) parts.push(`${apple} from Apple Podcasts`);
+    if (manual) parts.push(`${manual} added via RSS`);
+    if (prio) parts.push(`${prio} priority`);
+    return parts.join(' · ') || 'No podcasts followed yet';
+  }
+  const news = new Set([...splitEntries(config.newsFeeds), ...splitEntries(config.rssFeeds)]).size;
+  return news ? `${news} feed${news === 1 ? '' : 's'} active` : 'No news or blog feeds yet';
+}
+
+/** Patch config to disconnect only one part of `feeds` without turning off the others. */
+export function clearPartConfig(part: Part, config: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...config };
+  if (part === 'youtube') {
+    next.useSignedInYouTube = false;
+    next.youtubeChannels = '';
+  } else if (part === 'x') {
+    next.useSignedInX = false;
+    next.xFeedUrl = '';
+  } else if (part === 'podcasts') {
+    next.podcastFeeds = '';
+    next.preferredPodcastShows = '';
+    next.applePodcastFeeds = '';
+    next.applePodcastShows = [];
+    next.applePriorityFeeds = '';
+    next.applePodcastsSyncedAt = 0;
+  } else if (part === 'news') {
+    next.newsFeeds = '';
+    next.rssFeeds = '';
+  }
+  return next;
 }

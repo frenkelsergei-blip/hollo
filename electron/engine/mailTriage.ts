@@ -137,6 +137,13 @@ export function ruleVerdict(m: RawMail, ctx: TriageContext = {}): RuleResult {
 
   if (address && me.includes(address)) return { verdict: 'noise', category: 'other', sure: true };
   if (vip) return ASKS.test(text) ? { verdict: 'reply', category: 'personal', sure: true } : { verdict: 'important', category: category || 'personal', sure: false };
+  // Keep LinkedIn Job Alerts & recruiter/interview messages out of social noise so job tracking works cleanly via Mail
+  if (/@(?:[\w-]+\.)*linkedin\.com$/i.test(address)) {
+    const isJobAlert =
+      /jobalerts|jobs-listings/i.test(address) ||
+      /\b(job alert|new jobs?|is hiring|recruiter|inmail|interview|application (?:viewed|update)|role match)\b|משרה|משרות|התראת משרות|מגייס|ראיון/i.test(text);
+    if (isJobAlert) return { verdict: 'important', category: 'work', sure: true };
+  }
   if (SOCIAL_DOMAIN.test(address)) return { verdict: 'noise', category: 'social', sure: true };
   if (category === 'code') return { verdict: 'noise', category, sure: true };
   if (category === 'security' || category === 'bill') return { verdict: 'important', category, sure: !/unsubscribe|הסר(?:ה)? מרשימת/i.test(text) || category === 'security' };

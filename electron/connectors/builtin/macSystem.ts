@@ -373,7 +373,14 @@ export async function computerCalendarDay(config: Record<string, unknown> | unde
       const d = new Date(e.start);
       return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: e.allDay ? undefined : `${pad(d.getHours())}:${pad(d.getMinutes())}`, title: e.title };
     });
-  const day = { source: isMac ? 'Apple Calendar' : 'Outlook', live: true, events, tasks: [] };
+  const tasks = await (isMac
+    ? jxa(remindersScript('', 12), 12000)
+        .then((out) => parseScriptJson<{ title: string; due?: string }>(out).map((r) => ({ title: r.due ? `${r.title} (${r.due.slice(0, 10)})` : r.title })))
+        .catch(() => [] as Array<{ title: string }>)
+    : powershell(outlookTasksScript(12), 12000)
+        .then((out) => parseOutlookJson<{ title: string; due?: string }>(out).map((r) => ({ title: r.due ? `${r.title} (${r.due.slice(0, 10)})` : r.title })))
+        .catch(() => [] as Array<{ title: string }>));
+  const day = { source: isMac ? 'Apple Calendar' : 'Outlook', live: true, events, tasks };
   calendarDayCache = { at: Date.now(), day };
   return day;
 }

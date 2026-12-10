@@ -15,6 +15,8 @@ import { mailNeedsYou } from './mailTriage';
 import { assistantNameOf, userLabel, userNameOf } from './persona';
 import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
+import { morningSportsHighlights } from '../connectors/builtin/sports';
+import { searchGoogleNewsRss } from '../connectors/builtin/webSearch';
 
 export function localDay(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -50,22 +52,25 @@ const timeOf = (iso: string) => {
 };
 
 /** Everything the brief can mention, as plain facts. Includes private message metadata → local model only. */
-async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] } }> {
+async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] }; links: Array<{ title: string; url: string }> }> {
   const state = getStore().getState();
   const today = localDay();
   const tomorrow = localDay(new Date(Date.now() + 86400000));
   const facts: string[] = [];
   const he: string[] = [];
   const en: string[] = [];
+  const links: Array<{ title: string; url: string }> = [];
 
   // Suggestions take a model call (often a minute with a cold local model): the brief uses the
   // ones already computed and never waits for them
   const recs = cachedRecommendations();
-  const [weather, day, sportsRes, newsRes] = await Promise.all([
+  const [weather, day, sportsRes, newsRes, recentSports, aiNews] = await Promise.all([
     state.connectorEnabled.weather !== false ? executeConnectorAction('weather', 'get_weather', {}).catch(() => null) : null,
     myDay(state, true),
     getWidgetData('sports_next', {}).catch(() => null),
     getWidgetData('news', {}).catch(() => null),
+    morningSportsHighlights(state.profile?.teams || []).catch(() => [] as string[]),
+    searchGoogleNewsRss('AI artificial intelligence OpenAI Anthropic Gemini', 4, 2).catch(() => []),
   ]);
 
   if (weather?.ok) facts.push(`Weather: ${weather.summary}`);
@@ -116,14 +121,27 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
     en.push(`${soon[0].title} at ${timeOf(soon[0].when).hm}${localDay(timeOf(soon[0].when).d) === today ? ' today' : ' tomorrow'}.`);
   }
 
-  const headlines = ((newsRes?.ok ? newsRes.data : []) as Array<{ title: string }>) || [];
-  if (headlines.length) facts.push(`Top headlines: ${headlines.slice(0, 3).map((h) => h.title).join(' | ')}`);
+  if (recentSports.length) {
+    facts.push(`Recent sports results (last 36h): ${recentSports.join('; ')}`);
+    he.push(`תוצאות ספורט אחרונות: ${recentSports[0]}.`);
+    en.push(`Recent sports: ${recentSports[0]}.`);
+  }
+
+  const headlines = ((newsRes?.ok ? newsRes.data : []) as Array<{ title: string; url?: string }>) || [];
+  if (headlines.length) {
+    facts.push(`Top headlines: ${headlines.slice(0, 3).map((h) => h.title).join(' | ')}`);
+    for (const h of headlines.slice(0, 2)) if (h.url) links.push({ title: h.title, url: h.url });
+  }
+  if (aiNews.length) {
+    facts.push(`AI & tech news: ${aiNews.slice(0, 3).map((a) => a.title).join(' | ')}`);
+    for (const a of aiNews.slice(0, 3)) if (a.url) links.push({ title: a.title, url: a.url });
+  }
   // What your helpers found (Zip, Moss…): Hollo passes it on in the brief
   const fromHelpers = briefFacts(fresh.helpers || []);
   if (fromHelpers.length) facts.push(`From his helpers (say the helper's name): ${fromHelpers.join('; ')}`);
   if (recs?.items?.length) facts.push(`Suggestions for him today: ${recs.items.slice(0, 2).map((r) => `${r.title} — ${r.why}`).join('; ')}`);
 
-  return { facts, plain: { he, en } };
+  return { facts, plain: { he, en }, links: links.slice(0, 5) };
 }
 
 let inflight: Promise<DailyBrief> | null = null;
@@ -137,7 +155,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
     const state = getStore().getState();
     const he = userWritesHebrew();
     const name = (he ? state.persona?.addressAsHe?.trim() : '') || userNameOf(state);
-    const { facts, plain } = await gatherFacts();
+    const { facts, plain, links } = await gatherFacts();
     const greeting = he ? (name ? `בוקר טוב ${name}.` : 'בוקר טוב.') : name ? `Good morning, ${name}.` : 'Good morning.';
     let text = '';
     try {
@@ -150,8 +168,8 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
           privateData: true, // it mentions who wrote to him — stays on local models
           extraSystemContext: [
             `You are ${assistantNameOf(state)}, ${userLabel(state)}'s personal assistant, speaking his morning brief out loud. Language: ${he ? 'Hebrew (address him in masculine)' : 'English'}.`,
-            `Start with "${greeting}" Then, in natural spoken sentences (no lists, no markdown, no emoji), 70–120 words:`,
-            'the weather in one short line; what is HIS today (calendar, tasks); who is waiting for his reply (names only); a team match if today or tomorrow; one or two headlines worth knowing; end with one helpful suggestion or a question like whether to remind him about something.',
+            `Start with "${greeting}" Then, in natural spoken sentences (no lists, no markdown, no emoji), 80–140 words:`,
+            'the weather in one short line; what is HIS today (calendar, tasks); who is waiting for his reply or LinkedIn job alerts if any; recent sports results or upcoming team match if any; one or two AI or top news headlines worth knowing; end with one helpful suggestion or question.',
             'Use only the facts below. Skip anything that is empty. Never mention other family members’ routines. No action tags.',
             `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.`,
             'FACTS:',
@@ -165,7 +183,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
     }
     // No local model answered: still give a short, factual brief
     if (!text || text.length < 30) text = [greeting, ...(he ? plain.he : plain.en)].join(' ');
-    const brief: DailyBrief = { date: localDay(), text, at: Date.now(), lang: he ? 'he' : 'en' };
+    const brief: DailyBrief = { date: localDay(), text, at: Date.now(), lang: he ? 'he' : 'en', ...(links.length ? { links } : {}) };
     getStore().updateState((d) => {
       d.dailyBrief = { ...brief, spokenAt: d.dailyBrief?.date === brief.date ? d.dailyBrief.spokenAt : undefined };
     });

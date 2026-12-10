@@ -576,6 +576,7 @@ function syncAppleLibrary() {
         draft.connectorEnabled.feeds = true;
         config.applePodcastsSyncedAt = Date.now();
         config.applePodcastFeeds = [...new Set(result.podcasts.map((show) => show.feedUrl))].join(', ');
+        config.applePodcastShows = result.podcasts.map((show) => ({ name: show.title, feedUrl: show.feedUrl, priority: Boolean(show.priority) }));
         config.applePriorityFeeds = result.podcasts.filter((show) => show.priority).map((show) => show.feedUrl).join('\n');
       }
     });
@@ -634,7 +635,7 @@ export async function fetchFeedsDigest(
       const priorityFeeds = new Set(updated?.ok ? updated.podcasts.filter((show) => show.priority).map((show) => show.feedUrl) : String(config.applePriorityFeeds || '').split('\n'));
       const preferredShows = opts.filter ? splitList(config.preferredPodcastShows).slice(0, 15) : [];
       const favoriteShows = preferredShows.map(normalizeShowName).filter(Boolean);
-      const manual = new Set(splitList(config.rssFeeds));
+      const manual = new Set([...splitList(config.rssFeeds), ...splitList(config.podcastFeeds), ...splitList(config.newsFeeds)]);
       const configured = new Set([...manual, ...appleFeeds]);
       const preferredFeeds = new Set((await Promise.all(preferredShows.map(preferredPodcastUrl)))
         .filter((url): url is string => Boolean(url)));
@@ -686,34 +687,42 @@ export const feedsConnector: HolloConnector = {
   configSchema: [
     { key: 'youtubeChannels', label: 'YouTube channels (@handle or URL, comma separated)', type: 'text', placeholder: '@MKBHD, @3blue1brown, @Fireship' },
     { key: 'preferredPodcastShows', label: 'Priority podcast shows (comma separated)', type: 'text', placeholder: 'Show names from your library' },
-    { key: 'rssFeeds', label: 'Podcasts / RSS / Substack URLs (comma separated)', type: 'text', placeholder: 'https://...' },
+    { key: 'podcastFeeds', label: 'Podcast RSS / Apple / Spotify show URLs (comma separated)', type: 'text', placeholder: 'https://feeds.simplecast.com/…' },
+    { key: 'newsFeeds', label: 'News, blogs & Substack RSS URLs (comma separated)', type: 'text', placeholder: 'https://example.substack.com/feed' },
+    { key: 'rssFeeds', label: 'Additional RSS URLs (legacy, comma separated)', type: 'text', placeholder: 'https://...' },
     { key: 'useSignedInYouTube', label: 'Include subscriptions from my signed-in YouTube account', type: 'boolean' },
     { key: 'useSignedInX', label: 'Include Following and watched profiles from my signed-in X account', type: 'boolean' },
     { key: 'xFeedUrl', label: 'Optional curated X List, bookmarks, or profile URL', type: 'url', placeholder: 'https://x.com/i/lists/…' },
   ],
   actions: [
-    { name: 'get_digest', permission: 'read', description: 'Fetch latest items from YouTube, X, podcasts, and RSS feeds' },
+    { name: 'get_digest', permission: 'read', description: 'Fetch latest items from YouTube, X, podcasts, and news feeds' },
     { name: 'open_youtube', permission: 'write', description: 'Open YouTube sign-in window on this computer so Hollo can read your personal feed' },
     { name: 'open_x', permission: 'write', description: 'Open X sign-in window on this computer so Hollo can read your personal feed or bookmarks' },
-    { name: 'fetch_youtube', permission: 'read', description: 'Read recommendations from your signed-in YouTube account or channels' },
+    { name: 'fetch_youtube', permission: 'read', description: 'Read videos from your signed-in YouTube account or channels' },
     { name: 'fetch_x', permission: 'read', description: 'Read posts from your signed-in X feed, list, or bookmarks' },
+    { name: 'fetch_podcasts', permission: 'read', description: 'Fetch latest episodes from your followed podcasts (Apple Podcasts & RSS)' },
+    { name: 'fetch_news', permission: 'read', description: 'Fetch latest posts from your followed news sites, blogs and Substacks' },
     { name: 'search_podcasts', permission: 'read', description: 'Search Apple Podcasts directory by name to follow a podcast without needing its RSS URL' },
     { name: 'sync_apple_podcasts', permission: 'write', description: 'Import subscribed podcasts from the Apple Podcasts app on this computer' },
   ],
   promptInstructions: () => [
-    '- connector="feeds", action="get_digest", params={} — Fetch posts, videos and podcasts from account subscriptions and the sources followed in Hollo.',
+    '- connector="feeds", action="get_digest", params={} — Fetch posts, videos, podcasts and news from account subscriptions and followed sources.',
     '- connector="feeds", action="fetch_youtube", params={} — Fetch videos from YouTube subscriptions and channels followed in Hollo. Set includeAccountHome=true only if the user explicitly asks for their YouTube Home recommendations.',
     '- connector="feeds", action="fetch_x", params={} — Fetch posts from X Following, watched profiles and the configured X List. Set includeAccountHome=true only if the user explicitly asks for X Home.',
+    '- connector="feeds", action="fetch_podcasts", params={} — Fetch latest episodes from the user\'s followed podcasts.',
+    '- connector="feeds", action="fetch_news", params={} — Fetch latest articles from the user\'s followed news/blog/Substack feeds.',
   ],
   async healthCheck(config) {
     const parts: string[] = [];
     const ytCount = splitList(config.youtubeChannels).length;
-    const rssCount = new Set([...splitList(config.rssFeeds), ...splitList(config.applePodcastFeeds)]).size;
+    const podCount = new Set([...splitList(config.podcastFeeds), ...splitList(config.applePodcastFeeds), ...splitList(config.preferredPodcastShows)]).size;
+    const newsCount = new Set([...splitList(config.newsFeeds), ...splitList(config.rssFeeds)]).size;
     if (config.useSignedInYouTube) parts.push('YouTube session');
     if (ytCount) parts.push(`${ytCount} YT channel${ytCount === 1 ? '' : 's'}`);
-    if (config.useSignedInX) parts.push('X session');
-    if (rssCount) parts.push(`${rssCount} RSS/podcast${rssCount === 1 ? '' : 's'}`);
-    if (parts.length === 0) return { status: 'configured', detail: 'Add channels/RSS or click Test → open youtube / open x to sign in' };
+    if (config.useSignedInX || curatedXUrl(config.xFeedUrl)) parts.push('X session');
+    if (podCount) parts.push(`${podCount} podcast${podCount === 1 ? '' : 's'}`);
+    if (newsCount) parts.push(`${newsCount} news feed${newsCount === 1 ? '' : 's'}`);
+    if (parts.length === 0) return { status: 'configured', detail: 'Add channels, podcasts, or news feeds to get started' };
     return { status: 'online', detail: parts.join(' · ') };
   },
   async execute(action, params, config) {
@@ -734,7 +743,35 @@ export const feedsConnector: HolloConnector = {
         ok: true,
         summary: count ? `Synced ${count} followed shows from Apple Podcasts.`
           : 'Apple Podcasts has no followed shows with an RSS feed on this computer. Check that Sync Library is enabled in Apple Podcasts.',
-        data: { count },
+        data: res.podcasts.map((p) => ({ title: p.title, url: p.feedUrl, priority: Boolean(p.priority) })),
+      };
+    }
+    if (action === 'fetch_podcasts') {
+      const podOnlyConfig = { ...config, newsFeeds: '', rssFeeds: '' };
+      const items = await fetchFeedsDigest(podOnlyConfig, { source: 'rss' });
+      if (items.length === 0) {
+        return { ok: false, summary: 'No podcast episodes found yet. Search for a show or import your Apple Podcasts library.' };
+      }
+      return {
+        ok: true,
+        summary: `Loaded ${items.length} recent podcast episodes.`,
+        data: items.slice(0, 12).map((i) => ({ title: i.title, author: i.author, published: i.published, url: i.url })),
+      };
+    }
+    if (action === 'fetch_news') {
+      const newsUrls = [...splitList(config.newsFeeds), ...splitList(config.rssFeeds)];
+      if (newsUrls.length === 0) {
+        return { ok: false, summary: 'No news or blog RSS feeds added yet. Paste a Substack, blog or news RSS URL below.' };
+      }
+      const newsOnlyConfig = { ...config, podcastFeeds: '', applePodcastFeeds: '', preferredPodcastShows: '', applePodcastsSyncedAt: 0 };
+      const items = await fetchFeedsDigest(newsOnlyConfig, { source: 'rss' });
+      if (items.length === 0) {
+        return { ok: false, summary: 'Could not load articles from those RSS feeds — check the feed URLs.' };
+      }
+      return {
+        ok: true,
+        summary: `Loaded ${items.length} recent articles from ${newsUrls.length} feed${newsUrls.length === 1 ? '' : 's'}.`,
+        data: items.slice(0, 12).map((i) => ({ title: i.title, author: i.author, published: i.published, url: i.url })),
       };
     }
     if (action === 'open_youtube') {

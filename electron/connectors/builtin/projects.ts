@@ -2,7 +2,7 @@ import { HolloConnector } from '../types';
 import { getStore } from '../../store';
 import { CodingTool } from '../../engine/codingAgents';
 import {
-  askProject, availableTools, continueJob, listLocalProjects, listProjects, removeWorktree, startJob, stopJob,
+  askProject, availableTools, continueJob, listLocalProjects, listProjects, removeWorktree, renameProject, rescanProject, setProjectVisibility, startJob, stopJob,
 } from '../../engine/codingJobs';
 
 const TOOL_OPTIONS = ['claude', 'codex', 'antigravity', 'local'];
@@ -31,6 +31,9 @@ export const projectsConnector: HolloConnector = {
     { name: 'continue_job', permission: 'write', description: 'Give a finished or stopped coding job another instruction', paramsSchema: { jobId: 'string', message: 'string' } },
     { name: 'stop_job', permission: 'write', description: 'Stop a running coding job', paramsSchema: { jobId: 'string' } },
     { name: 'remove_worktree', permission: 'write', description: 'Remove a finished job’s folder (its branch stays)', paramsSchema: { jobId: 'string' } },
+    { name: 'rename_project', permission: 'write', description: 'Set a custom display name for a project', paramsSchema: { folder: 'string', name: 'string' } },
+    { name: 'set_project_visibility', permission: 'write', description: 'Include or hide a local folder in your Projects view', paramsSchema: { folder: 'string', visible: 'boolean' } },
+    { name: 'rescan_project', permission: 'write', description: 'Re-analyze a project with AI and refresh its summary', paramsSchema: { folder: 'string' } },
   ],
   promptInstructions: () => {
     const names = listLocalProjects().slice(0, 30).map((p) => (p.title && p.title !== p.folder ? `${p.title} (${p.folder})` : p.folder));
@@ -74,6 +77,12 @@ export const projectsConnector: HolloConnector = {
         return stopJob(str('jobId'));
       case 'remove_worktree':
         return removeWorktree(str('jobId'));
+      case 'rename_project':
+        return renameProject(str('folder'), str('name'));
+      case 'set_project_visibility':
+        return setProjectVisibility(str('folder'), params.visible !== false);
+      case 'rescan_project':
+        return rescanProject(str('folder'));
       default:
         return { ok: false, summary: `Unknown action ${action}` };
     }
