@@ -545,8 +545,10 @@ export interface BrainSettings {
   lastProjectsScan?: number;
   /** Per project folder: a fingerprint of its last scan (commit + newest file), so only changed projects are re-read */
   projectStamps?: Record<string, string>;
-  /** Per project folder: the page title (custom rename or README title) */
+  /** Per project folder: the Brain wiki page title (scraped from README or set by Brain scan) */
   projectTitles?: Record<string, string>;
+  /** Per project folder: explicit display name chosen by the user via Rename (takes precedence over GitHub repo name) */
+  customProjectNames?: Record<string, string>;
   /** Local-only folders the user explicitly opted into Projects */
   includedLocalProjects?: string[];
   /** Project folders the user hid from the main Projects list */

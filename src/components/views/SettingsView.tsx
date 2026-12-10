@@ -77,7 +77,7 @@ const GROUPS: Array<{ id: string; label: string; icon: IconType; tabs: SettingsT
 ];
 
 /** Sections that change what Hollo may touch on the computer: changed there, not from a paired phone. */
-const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device', 'updates'];
+const MAC_ONLY_TABS: SettingsTab[] = ['models', 'routing', 'private', 'device'];
 const ON_PHONE = typeof window !== 'undefined' && Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 const MENU = ON_PHONE ? TABS.filter((t) => !MAC_ONLY_TABS.includes(t.id)) : TABS;
 const MENU_GROUPS = GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((id) => MENU.some((m) => m.id === id)) })).filter((g) => g.tabs.length);
@@ -135,7 +135,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             );
           })}
         </nav>
-        {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy, This computer and Updates: change these on your computer.</p>}
+        {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy and This computer: change these on your computer.</p>}
 
         <div className="st-content" key={tab}>
           {groupOf(tab).tabs.length > 1 && (

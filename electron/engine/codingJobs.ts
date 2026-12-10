@@ -79,6 +79,7 @@ export function listLocalProjects(state: HolloAppState = getStore().getState()):
   const folder = state.brain?.projectsFolder;
   if (!folder || !fs.existsSync(folder)) return [];
   const titles = state.brain.projectTitles || {};
+  const customNames = state.brain.customProjectNames || {};
   try {
     return fs
       .readdirSync(folder, { withFileTypes: true })
@@ -87,7 +88,7 @@ export function listLocalProjects(state: HolloAppState = getStore().getState()):
         const g = path.join(folder, d.name, '.git');
         return !(fs.existsSync(g) && fs.statSync(g).isFile());
       })
-      .map((d) => ({ folder: d.name, title: titles[d.name], path: path.join(folder, d.name) }));
+      .map((d) => ({ folder: d.name, title: customNames[d.name] || titles[d.name], path: path.join(folder, d.name) }));
   } catch {
     return [];
   }
@@ -167,7 +168,7 @@ function brainSummary(title: string): string | undefined {
 }
 
 /** One project's state: git branch, uncommitted files, last commit, GitHub, Hollo jobs. */
-async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[]): Promise<ProjectInfo> {
+async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[], customNames: Record<string, string>): Promise<ProjectInfo> {
   const isGit = fs.existsSync(path.join(ref.path, '.git'));
   const [branch, porcelain, last, remote, upstream] = isGit
     ? await Promise.all([
@@ -183,13 +184,14 @@ async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[])
   const norm = normalizeRemote(remote);
   const repo = norm ? gh.find((r) => normalizeRemote(r.url) === norm) : undefined;
   const ghName = repo?.fullName.split('/')[1] || (norm.startsWith('github.com/') ? norm.split('/').pop() : undefined);
-  const name = ref.title || ghName || ref.folder;
+  // Display priority: explicit user Rename → clean GitHub repo name → folder name (never auto-scraped README headings)
+  const name = customNames[ref.folder] || ghName || ref.folder;
   return {
     id: ref.folder,
     name,
     folder: ref.folder,
     path: ref.path,
-    summary: brainSummary(name) || (ref.title ? brainSummary(ref.folder) : undefined) || repo?.description,
+    summary: brainSummary(name) || (ref.title ? brainSummary(ref.title) : undefined) || brainSummary(ref.folder) || repo?.description,
     isGit,
     branch: branch || undefined,
     changedFiles: porcelain ? porcelain.split('\n').filter(Boolean).length : 0,
@@ -221,7 +223,8 @@ export async function listProjects(force = false): Promise<{
   const refs = listLocalProjects(state);
   const { repos, error } = await githubRepos(force);
   const jobs = state.codingJobs || [];
-  const allLocal = (await Promise.all(refs.map((r) => projectInfo(r, repos, jobs)))).sort(
+  const customNames = state.brain?.customProjectNames || {};
+  const allLocal = (await Promise.all(refs.map((r) => projectInfo(r, repos, jobs, customNames)))).sort(
     (a, b) => Math.max(b.lastCommitAt || 0, b.jobs[0]?.startedAt || 0) - Math.max(a.lastCommitAt || 0, a.jobs[0]?.startedAt || 0)
   );
   const included = new Set(state.brain?.includedLocalProjects || []);
@@ -273,12 +276,13 @@ export async function listProjects(force = false): Promise<{
   return { projects, otherLocal, githubOnly, githubError: error, tools: availableTools(state) };
 }
 
-/** Rename a project's display title (persisted in brain.projectTitles). */
+/** Rename a project's display title (persisted in brain.customProjectNames so README scans never overwrite it). */
 export function renameProject(folder: string, title: string): { ok: boolean; summary: string } {
   const f = folder.trim();
   const next = title.trim().slice(0, 60);
   if (!f || !next) return { ok: false, summary: 'Project folder and new name are required.' };
   getStore().updateState((d) => {
+    d.brain.customProjectNames = { ...(d.brain.customProjectNames || {}), [f]: next };
     d.brain.projectTitles = { ...(d.brain.projectTitles || {}), [f]: next };
   });
   return { ok: true, summary: `Renamed “${f}” to “${next}”.` };
