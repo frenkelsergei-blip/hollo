@@ -1,7 +1,7 @@
 import { cleanCharacter, cleanWardrobeItem, slugId, type UserCharacter, type WardrobeItem } from '../../electron/engine/characterData';
 import { sampleChats } from './sampleChats';
 import { applyAutomationSettings } from '../../electron/engine/automationSettings';
-import { BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
+import { BECAME_APPS, BUILTIN_PLUGINS, pluginStatuses } from '../../electron/engine/plugins';
 import { addRendererExtensions, extensionPlugins } from '../extensions';
 import { SAMPLE_DATA, SAMPLE_MANIFEST, SAMPLE_SCREEN, SAMPLE_SPACE, samplePlugin, sampleRuns, sampleSpace } from './samplePlugin';
 import { applyRecordsOp, parseRecordsOp, type RecordsStore } from '../../electron/engine/pluginRecords';
@@ -150,6 +150,8 @@ export function installMockBridge(): void {
   // Preview counts as set up unless the URL asks for the first-run flow (?onboarding=1).
   const wantsSetup = typeof location !== 'undefined' && new URLSearchParams(location.search).has('onboarding');
   (state as { setupCompletedAt?: number }).setupCompletedAt = wantsSetup ? undefined : Date.now();
+  // The preview is someone who added every app; ?fresh=1 shows a new install, with none
+  state.pluginsAdded = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh') ? [] : [...BECAME_APPS];
   const hr = 3600_000;
   state.privacy = state.privacy || { whatsappEnabled: true, telegramEnabled: true, pickChannels: [], pickInterests: '', replyNudgeHours: 3, importantChats: ['mom@s.whatsapp.net'], watchedGroups: ['g1@g.us', 'g4@g.us'], notify: true, quietFrom: '22:30', quietTo: '07:30' };
   state.inbox = state.inbox || {

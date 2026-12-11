@@ -236,7 +236,7 @@ const CORE_ORDER = ['web_search', 'weather', 'mac_system'];
 /** Parts of Hollo itself (core) or already shown as top-level source tiles: keep Advanced focused on MCP, webhooks & extensions. */
 const BUILT_IN_FEATURES = [
   'watches', 'helpers', 'spaces',
-  'calendar', 'sports', 'files', 'reminders', 'whatsapp',
+  'calendar', 'sports', 'discover', 'files', 'reminders', 'whatsapp',
   'memory', 'activity', 'computer', 'projects', 'meetings', 'chat_files',
 ];
 /** A Space's own records (data-<id>) live in Hollo: nothing to connect */

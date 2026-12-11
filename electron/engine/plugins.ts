@@ -68,8 +68,9 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     apiVersion: 1,
     // The id stays 'needs-you' (it was called that), so whether you turned it on or off carries over
     id: 'needs-you',
+    inStore: true,
     name: 'Inbox',
-    description: 'Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in the groups you follow, picks from your channels, and the photos and documents people sent you (save them on their own, or ask you first, chat by chat). Read on this computer by local models only. Telegram files work on Mac and Windows; WhatsApp files on a Mac.',
+    description: 'Your WhatsApp and Telegram in one place: who is waiting for your reply, and what came up in your groups. Read by local models only. WhatsApp needs a Mac.',
     version: '1.0.0',
     icon: 'inbox',
     defaultEnabled: true,
@@ -91,8 +92,9 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
   {
     apiVersion: 1,
     id: 'projects',
+    inStore: true,
     name: 'Projects',
-    description: 'All your projects in one place (this computer and GitHub) with their status. Ask about any project, and hand coding jobs to Claude Code, Codex, Antigravity or a local model; each works on a new branch in its own folder.',
+    description: 'Your projects and their status, from this computer and GitHub. Hand coding jobs to Claude Code, Codex or a local model.',
     version: '1.0.0',
     icon: 'folder',
     defaultEnabled: true,
@@ -102,9 +104,10 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
   {
     apiVersion: 1,
     id: 'meetings',
+    inStore: true,
     name: 'Meetings',
     icon: 'mic',
-    description: 'Records a meeting on this computer (your microphone and the call’s sound), or takes a recording you import, turns it into text with local Whisper, and writes the notes: summary, decisions and action items, into the Brain. Ask about any meeting in chat. Nothing leaves this computer unless you allow it.',
+    description: 'Records or imports a meeting and writes the summary, decisions and to-dos. Stays on this computer unless you allow otherwise.',
     version: '1.0.0',
     defaultEnabled: true,
     nav: [{ view: 'meetings', label: 'Meetings' }],
@@ -114,8 +117,9 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
   {
     apiVersion: 1,
     id: 'mac-apps',
+    inStore: true,
     name: 'Computer apps',
-    description: 'Lets Hollo read the calendar, reminders, contacts and mail on this computer when you ask (“what’s on tomorrow?”): Apple’s apps on a Mac (and Notes), the Outlook app on Windows. Mail is answered by local models only. It changes only what you ask: adds, moves or deletes a calendar event (deleting always asks you first).',
+    description: 'Ask about the calendar, reminders, contacts and mail on this computer: Apple’s apps on a Mac, Outlook on Windows.',
     version: '1.0.0',
     icon: 'laptop',
     defaultEnabled: true,
@@ -125,6 +129,51 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     waitingFor: 'Shows when Computer Control is on (Connections).',
     waitingShort: 'Computer Control',
   },
+  {
+    apiVersion: 1,
+    id: 'discover',
+    inStore: true,
+    name: 'Discover',
+    description: 'News and picks on the topics you care about, on their own screen and on Today.',
+    version: '1.0.0',
+    icon: 'globe',
+    defaultEnabled: true,
+    nav: [{ view: 'discover', label: 'Discover' }],
+    widgets: ['discover', 'news'],
+    connectors: ['discover'],
+  },
+  {
+    apiVersion: 1,
+    id: 'this-computer',
+    inStore: true,
+    name: 'This computer',
+    description: 'How this computer is doing: storage, memory and battery, and what could be cleaned up.',
+    version: '1.0.0',
+    icon: 'zap',
+    defaultEnabled: true,
+    nav: [{ view: 'computer', label: 'This computer' }],
+    widgets: ['system'],
+  },
+  {
+    apiVersion: 1,
+    id: 'sports',
+    inStore: true,
+    name: 'Sports',
+    description: 'Your teams: results, next matches and tables, on Today and in chat.',
+    version: '1.0.0',
+    icon: 'trophy',
+    defaultEnabled: true,
+    widgets: ['sports'],
+    connectors: ['sports'],
+  },
+];
+
+/** These were always there before they became apps you add: whoever already uses Hollo keeps them. */
+export const BECAME_APPS = ['needs-you', 'projects', 'meetings', 'mac-apps', 'discover', 'this-computer', 'sports'];
+
+/** The added-apps list of someone who used Hollo before: all of those, except the ones they removed */
+export const keptApps = (state: Pick<PluginStateLike, 'pluginsAdded' | 'pluginsRemoved'>): string[] => [
+  ...new Set([...(state.pluginsAdded || []), ...BECAME_APPS.filter((id) => !state.pluginsRemoved?.includes(id))]),
 ];
 
 /** The parts of Hollo's state that decide whether a plugin shows. */

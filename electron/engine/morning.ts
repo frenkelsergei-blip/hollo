@@ -17,7 +17,9 @@ import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
 import { morningSportsHighlights } from '../connectors/builtin/sports';
 import { searchGoogleNewsRss } from '../connectors/builtin/webSearch';
-import { selectBriefGroupItems, splitBriefMatches } from './briefFacts';
+import { selectBriefCodingJobs, selectBriefGroupItems, selectBriefMeetingActions, splitBriefMatches } from './briefFacts';
+import { BUILTIN_PLUGINS, pluginActive } from './plugins';
+import { listMeetings } from './meetings';
 
 export function localDay(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -106,6 +108,26 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
 
   const pk = (fresh.packages || []).filter((p) => !p.delivered && p.lastEventAt > Date.now() - 36 * 3600_000);
   if (pk.length) facts.push(`Package updates: ${pk.slice(0, 3).map((p) => `${p.label || p.number}: ${p.status}`).join('; ')}`);
+
+  // Meetings & Projects: surface recent action items and active/recent coding jobs when those apps are active
+  const meetingsManifest = BUILTIN_PLUGINS.find((p) => p.id === 'meetings');
+  if (meetingsManifest && pluginActive(fresh, meetingsManifest)) {
+    const meetingActions = selectBriefMeetingActions(listMeetings(6));
+    if (meetingActions.length) {
+      facts.push(`Action items from recent meetings: ${meetingActions.join('; ')}`);
+      he.push(`מפגישות אחרונות: ${meetingActions.slice(0, 2).join(', ')}.`);
+      en.push(`From recent meetings: ${meetingActions.slice(0, 2).join(', ')}.`);
+    }
+  }
+  const projectsManifest = BUILTIN_PLUGINS.find((p) => p.id === 'projects');
+  if (projectsManifest && pluginActive(fresh, projectsManifest)) {
+    const jobNotes = selectBriefCodingJobs(fresh.codingJobs || []);
+    if (jobNotes.length) {
+      facts.push(`Project coding jobs: ${jobNotes.join('; ')}`);
+      he.push(`פרויקטים: ${jobNotes[0]}.`);
+      en.push(`Projects: ${jobNotes[0]}.`);
+    }
+  }
 
   const matches = ((sportsRes?.ok ? sportsRes.data : []) as Array<{ team: string; title: string; when: string }>) || [];
   const { todayList, tomorrowList } = splitBriefMatches(matches);

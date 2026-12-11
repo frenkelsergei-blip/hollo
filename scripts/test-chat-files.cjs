@@ -92,7 +92,7 @@ test('Chat files is part of Inbox: one plugin, files off until you turn them on'
   assert.equal(m.name, 'Inbox');
   assert.ok(m.connectors.includes('chat_files'));
   assert.ok(m.phoneMethods.includes('chatFiles'));
-  const on = { privacy: { telegramEnabled: true }, hostPlatform: 'win32' };
+  const on = { privacy: { telegramEnabled: true }, hostPlatform: 'win32', pluginsAdded: ['needs-you'] };
   assert.equal(plugins.pluginActive(on, m), true);
   assert.equal(plugins.pluginBlockingAction(on, 'chat_files', 'list'), null);
   assert.ok(plugins.pluginBlockingAction({ ...on, pluginsRemoved: ['needs-you'] }, 'chat_files', 'list'), 'Inbox removed: its file tools are off too');
