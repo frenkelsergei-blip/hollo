@@ -320,6 +320,7 @@ export const DEFAULT_BRAIN: BrainSettings = {
   folder: path.join(os.homedir(), 'Documents', 'Hollo Brain'),
   projectsFolder: defaultProjectsFolder(),
   autoLearn: true,
+  learningMode: 'local_only',
   interviewDone: [],
 };
 

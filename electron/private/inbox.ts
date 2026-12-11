@@ -25,6 +25,7 @@ import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
 import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
+import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -414,7 +415,7 @@ function notifyNew(state: HolloAppState, items: InboxItem[]): void {
     return;
   }
   holloNotification({
-    title: shown.length === 1 ? (first.kind === 'reply_nudge' ? SOURCE_NAME[first.source] : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
+    title: shown.length === 1 ? (first.kind === 'reply_nudge' ? sourceMetaFor(first.source).label : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
     body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),
     silent: false,
     onClick: () => onOpen?.(),
@@ -465,7 +466,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
     if (chats.length === 0) return;
   }
   const byId = new Map(allChats.map((c) => [c.id, c]));
-  const live = new Set(chats.map((c) => c.source));
+  const live = new Set<string>(chats.map((c) => c.source));
   store.updateState((d) => {
     d.inbox.chats = allChats;
     // You answered (or a newer message replaced it): the reminder is done
@@ -540,11 +541,41 @@ export async function chatRepliedSince(chatId: string, since: number): Promise<b
   }
 }
 
+async function pollRegisteredProviders(): Promise<void> {
+  const providers = listInboxProviders().filter((p) => typeof p.poll === 'function');
+  if (!providers.length) return;
+  const state = getStore().getState();
+  const collected: InboxItem[] = [];
+  for (const p of providers) {
+    if (!p.isConnected(state)) continue;
+    try {
+      const res = await p.poll!(state);
+      for (const item of res?.items || []) {
+        if (item && item.id) collected.push({ ...item, source: item.source || p.id });
+      }
+    } catch (err) {
+      console.warn(`[inbox] provider ${p.id} poll failed:`, err);
+    }
+  }
+  if (!collected.length) return;
+  getStore().updateState((d) => {
+    const existing = new Map((d.inbox.items || []).map((i) => [i.id, i]));
+    for (const item of collected) {
+      const prev = existing.get(item.id);
+      if (prev?.status === 'dismissed' || prev?.status === 'done') continue;
+      existing.set(item.id, prev ? { ...prev, ...item } : item);
+    }
+    d.inbox.items = [...existing.values()];
+  });
+  onChange?.();
+}
+
 export function scanPrivateInbox(opts: { notify?: boolean; byYou?: boolean } = {}): Promise<void> {
   if (scanning) return scanning;
   // Inbox may read your chats only as Settings → Permissions → Read your messages says
   if (!inboxMayRead(getStore().getState().capabilities, Boolean(opts.byYou)).ok) return Promise.resolve();
   scanning = scanInner({ notify: opts.notify !== false })
+    .then(() => pollRegisteredProviders())
     .catch((err) => console.warn('[inbox] scan failed:', err))
     .finally(() => {
       scanning = null;
@@ -606,7 +637,7 @@ export async function privateContextFor(state: HolloAppState, prompt: string): P
   const chats = state.inbox.chats.filter(readable(state));
   if (chats.length === 0) return lines.join('\n');
   const waiting = state.inbox.items.filter((i) => i.kind === 'reply_nudge' && isRelevant(i, now));
-  lines.push('', 'Waiting for your reply:', ...(waiting.length ? waiting.map((i) => `- ${i.chatName} (${SOURCE_NAME[i.source]}): last message ${ago(i.at)}`) : ['- nobody']));
+  lines.push('', 'Waiting for your reply:', ...(waiting.length ? waiting.map((i) => `- ${i.chatName} (${sourceMetaFor(i.source).label}): last message ${ago(i.at)}`) : ['- nobody']));
   const recent = chats.filter((c) => now - c.lastAt < 2 * DAY).slice(0, 25);
   lines.push(
     '',

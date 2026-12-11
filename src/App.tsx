@@ -19,7 +19,7 @@ import { MeetingRecordingBar, MeetingsView } from './components/views/MeetingsVi
 import { startRecording, stopRecording } from './hooks/meetingRecorder';
 import { pendingInbox } from './components/PrivateInboxCard';
 import { mailNeedsCount } from './components/MailNeeds';
-import { BUILTIN_PLUGINS, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
+import { BUILTIN_PLUGINS, pluginActive, pluginHiddenViews, pluginIcon } from '../electron/engine/plugins';
 import { catalogEntry } from '../electron/engine/pluginCatalog';
 import { pluginIconDrawing } from './components/settings/pluginIcons';
 import { isPluginIcon } from '../electron/engine/pluginIcons';
@@ -623,7 +623,9 @@ export const App: React.FC = () => {
     const opts = continuing(givenOpts);
     // A picture goes straight to a model that can see (no practice / tracking commands)
     if (opts?.images?.length || opts?.files?.length) return sendRegularPrompt(text, opts);
-    const intent = englishPracticeIntent(text, assistantName);
+    const englishManifest = BUILTIN_PLUGINS.find((p) => p.id === 'english-practice');
+    const englishEnabled = !englishManifest || !state || pluginActive(state, englishManifest);
+    const intent = englishEnabled ? englishPracticeIntent(text, assistantName) : null;
     if (!isWidgetMode && intent?.action === 'start') {
       const fresh = opts?.fromHome ? await window.hollo?.createConversation() : undefined;
       await conversationCall.startPractice(intent.topic, fresh?.id ?? opts?.conversationId);

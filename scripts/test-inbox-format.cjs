@@ -30,7 +30,16 @@ const {
   filterByInboxLayers,
   collectTrackedInboxEntries,
   inboxCategoriesKicker,
+  registerInboxProvider,
+  unregisterInboxProvider,
 } = require('../dist-electron/engine/inboxSources.js');
+const {
+  parseUserPlugin,
+  pluginAuthHeader,
+} = require('../dist-electron/engine/userPluginManifest.js');
+const {
+  brainAllowsCloudFallback,
+} = require('../dist-electron/engine/brain.js');
 
 describe('generic Core Inbox Source Registry', () => {
   it('supports future messaging and social sources (Signal, Viber, Threads, custom) without UI hardcoding', () => {
@@ -249,6 +258,56 @@ describe('briefFacts', () => {
   it('gates discover chat actions behind the Discover app', () => {
     assert.ok(pluginBlockingAction({ pluginsAdded: [] }, 'discover', 'get_stories'));
     assert.equal(pluginBlockingAction({ pluginsAdded: ['discover'] }, 'discover', 'get_stories'), null);
+  });
+
+  it('supports custom API-key headers for HTTP plugins while keeping Bearer as default', () => {
+    assert.deepEqual(pluginAuthHeader({}, 'abc123'), { Authorization: 'Bearer abc123' });
+    assert.deepEqual(pluginAuthHeader({ authHeader: 'X-API-Key' }, 'abc123'), { 'X-API-Key': 'abc123' });
+    assert.deepEqual(pluginAuthHeader({ authHeader: 'X-Token', authPrefix: 'Token ' }, 'abc123'), { 'X-Token': 'Token abc123' });
+    const ok = parseUserPlugin({
+      apiVersion: 1,
+      id: 'api-key-demo',
+      name: 'API Key Demo',
+      http: { baseUrl: 'https://api.example.com', authHeader: 'X-API-Key', actions: [{ name: 'ping', description: 'Ping', method: 'GET', path: '/ping' }] },
+    }, 'f');
+    assert.ok(ok.plugin);
+    assert.equal(ok.plugin.http.authHeader, 'X-API-Key');
+    const bad = parseUserPlugin({
+      apiVersion: 1,
+      id: 'bad-header-demo',
+      name: 'Bad Header',
+      http: { baseUrl: 'https://api.example.com', authHeader: 'Cookie', actions: [{ name: 'ping', description: 'Ping', method: 'GET', path: '/ping' }] },
+    }, 'f');
+    assert.ok(bad.error);
+  });
+
+  it('registers external Inbox providers dynamically without editing core', () => {
+    registerInboxProvider({
+      id: 'signal-custom',
+      label: 'Signal Custom',
+      labelHe: 'סיגנל',
+      category: 'messages',
+      color: '#3a76f0',
+      isConnected: () => true,
+      followedCount: () => 2,
+    });
+    try {
+      const meta = sourceMetaFor('signal-custom');
+      assert.equal(meta.label, 'Signal Custom');
+      const discovered = discoverInboxSources({ privacy: {}, inbox: { chats: [], items: [] }, automations: [] });
+      const found = discovered.find((s) => s.id === 'signal-custom');
+      assert.ok(found);
+      assert.equal(found.connected, true);
+      assert.equal(found.followedCount, 2);
+    } finally {
+      unregisterInboxProvider('signal-custom');
+    }
+  });
+
+  it('respects Brain learningMode privacy rules for cloud fallback', () => {
+    assert.equal(brainAllowsCloudFallback({ brain: { autoLearn: true, learningMode: 'local_only' }, modelRoutingMode: 'auto' }), false);
+    assert.equal(brainAllowsCloudFallback({ brain: { autoLearn: true, learningMode: 'local_first' }, modelRoutingMode: 'auto' }), true);
+    assert.equal(brainAllowsCloudFallback({ brain: { autoLearn: true, learningMode: 'local_first' }, modelRoutingMode: 'local_only' }), false);
   });
 });
 

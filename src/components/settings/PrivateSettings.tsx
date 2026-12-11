@@ -185,9 +185,12 @@ const TelegramLogin: React.FC = () => {
               <TextInput value={apiHash} onChange={(e) => setApiHash(e.target.value)} placeholder="32 letters/digits" autoComplete="off" />
             </Field>
             <Field label="Your phone">
-              <TextInput value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+972501234567" inputMode="tel" />
+              <TextInput value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+15551234567" inputMode="tel" />
             </Field>
           </div>
+          <p className="text-xs opacity-70" style={{ margin: 0 }}>
+            Your session stays on this computer. Telegram asks open-source clients to supply a free personal API ID &amp; hash once.
+          </p>
           <Button size="sm" variant="primary" onClick={() => void sendCode()} disabled={busy || !apiId || !apiHash || phone.length < 9}>
             {busy ? 'Sending…' : 'Send me a login code'}
           </Button>
@@ -326,7 +329,11 @@ const MessagesPage: React.FC<{ state: HolloAppState; onOpenChat?: () => void; on
             icon={<SOURCE_ICON.whatsapp {...IC} />}
             tone="sage"
             title="WhatsApp"
-            hint={`${wa.detail || 'Uses the WhatsApp app on this computer. No new linked device.'}${p.whatsappEnabled && wa.checkedAt ? ` · ${checkedText(wa.checkedAt)}` : ''}`}
+            hint={
+              state.hostPlatform && state.hostPlatform !== 'darwin'
+                ? 'Mac only (not yet on Windows). Uses the macOS WhatsApp desktop database locally.'
+                : `${wa.detail || 'Uses the WhatsApp app on this computer. No new linked device.'}${p.whatsappEnabled && wa.checkedAt ? ` · ${checkedText(wa.checkedAt)}` : ''}`
+            }
             below={
               !remote && p.whatsappEnabled && wa.status === 'needs_access' ? (
                 <Note tone="sand">
@@ -355,8 +362,8 @@ const MessagesPage: React.FC<{ state: HolloAppState; onOpenChat?: () => void; on
               ) : undefined
             }
           >
-            <Chip tone={toneChip(apps[0].st.tone)} title={wa.detail}>
-              {apps[0].st.label}
+            <Chip tone={state.hostPlatform && state.hostPlatform !== 'darwin' ? 'plain' : toneChip(apps[0].st.tone)} title={wa.detail}>
+              {state.hostPlatform && state.hostPlatform !== 'darwin' ? 'Mac only · not yet on Windows' : apps[0].st.label}
               {p.whatsappEnabled && apps[0].count ? ` · ${apps[0].count} chats` : ''}
             </Chip>
             {!remote && (state.hostPlatform === 'darwin' || p.whatsappEnabled) && <Toggle checked={p.whatsappEnabled} onChange={(v) => updateSource({ whatsappEnabled: v })} label="Read WhatsApp on this computer" />}

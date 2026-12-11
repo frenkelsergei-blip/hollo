@@ -5,11 +5,13 @@ import { HolloAppState } from '../../types/hollo';
 import { Button } from '../ui';
 import { Chip, IC, ICs, Panel, Row, Rows, Toggle } from './SettingsKit';
 import { assistantNameOf } from '../../utils/assistantName';
+import { useI18n } from '../../i18n';
 
 const tilde = (p?: string) => (p || '').replace(/^\/Users\/[^/]+/, '~');
 
 /** How Hollo learns about you, where it keeps its brain, and when it tends it. */
 export const BrainSettings: React.FC<{ state: HolloAppState; onOpenBrain: () => void }> = ({ state, onOpenBrain }) => {
+  const { t } = useI18n();
   const name = assistantNameOf(state);
   const brain = state.brain;
   const [projectsFolder, setProjectsFolder] = useState(brain?.projectsFolder || '');
@@ -20,25 +22,42 @@ export const BrainSettings: React.FC<{ state: HolloAppState; onOpenBrain: () => 
 
   const interviewDone = brain?.interviewDone?.length || 0;
   const autoLearn = brain?.autoLearn !== false;
+  const learningMode = brain?.learningMode === 'local_first' ? 'local_first' : 'local_only';
 
   return (
     <div className="s2-stack">
-      <Panel title="Learning" aside={<Chip tone="sage">Runs on this computer</Chip>}>
+      <Panel title={t('Learning')} aside={<Chip tone={learningMode === 'local_only' ? 'sage' : 'sand'}>{t(learningMode === 'local_only' ? 'Local models only' : 'Local first, cloud fallback')}</Chip>}>
         <Rows>
           <Row
             icon={<MessagesSquare {...IC} />}
             tone={autoLearn ? 'sage' : 'plain'}
-            title="Learn from our conversations"
-            hint={`When you mention something lasting about yourself — family, work, routines, preferences — ${name} saves it. Questions and one-off requests are ignored.`}
+            title={t('Learn from our conversations')}
+            hint={t('When you mention something lasting about yourself — family, work, routines, preferences — {name} saves it. Questions and one-off requests are ignored.', { name })}
           >
-            <Toggle checked={autoLearn} onChange={(v) => window.hollo?.updateBrain({ autoLearn: v })} label="Learn from our conversations" />
+            <Toggle checked={autoLearn} onChange={(v) => window.hollo?.updateBrain({ autoLearn: v })} label={t('Learn from our conversations')} />
           </Row>
-          <Row icon={<MessageCircleQuestion {...IC} />} tone="lilac" title="“Get to know me” interview" hint={`${interviewDone} of 14 questions answered`}>
+          <Row
+            icon={<Sparkles {...IC} />}
+            tone={learningMode === 'local_only' ? 'sage' : 'sand'}
+            title={t('Memory learning model')}
+            hint={t('Private messages (WhatsApp, Telegram, mail) always stay on local models. Cloud fallback lets cloud-only users learn facts from chat automatically.')}
+          >
+            <select
+              className="s2-select"
+              aria-label={t('Memory learning model')}
+              value={learningMode}
+              onChange={(e) => window.hollo?.updateBrain({ learningMode: e.target.value as 'local_only' | 'local_first' })}
+            >
+              <option value="local_only">{t('Local only (most private)')}</option>
+              <option value="local_first">{t('Local first, cloud fallback')}</option>
+            </select>
+          </Row>
+          <Row icon={<MessageCircleQuestion {...IC} />} tone="lilac" title={t('“Get to know me” interview')} hint={t('{done} of 14 questions answered', { done: interviewDone })}>
             <Button size="sm" variant="ghost" onClick={() => window.hollo?.updateBrain({ interviewDone: [] })} disabled={interviewDone === 0}>
-              Reset
+              {t('Reset')}
             </Button>
             <Button size="sm" variant="ghost" icon={<BookOpen {...ICs} />} onClick={onOpenBrain}>
-              Open Brain
+              {t('Open Brain')}
             </Button>
           </Row>
         </Rows>

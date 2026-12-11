@@ -38,6 +38,7 @@ import { BrainGlyph, BrainModal, BrainTone, CATEGORY_LABEL, INTERVIEW_TOTAL, Kno
 import { Button, Page, PageHeader, ResponsiveMenu, TextArea } from '../ui';
 import { assistantNameOf, useAssistantName } from '../../utils/assistantName';
 import { extensionSourceLabels } from '../../extensions';
+import { useI18n } from '../../i18n';
 
 /** 'map' is the Graph tab (kept as the id other screens already link to). */
 export type BrainTab = 'overview' | 'notes' | 'people' | 'projects' | 'map' | 'journal' | 'sources';
@@ -69,6 +70,7 @@ export const BrainHub: React.FC<{
   /** Optional: opens Settings → Profile ("Edit profile" in About me) */
   onOpenProfile?: () => void;
 }> = ({ state, initialTab, onOpenBrainSettings, onOpenProfile }) => {
+  const { t } = useI18n();
   const assistant = assistantNameOf(state);
   const [tab, setTab] = useState<BrainTab>(initialTab || 'overview');
   const [teachOpen, setTeachOpen] = useState(false);
@@ -112,24 +114,24 @@ export const BrainHub: React.FC<{
   return (
     <Page wide className="brain-page">
       <PageHeader
-        title="Brain"
-        subtitle={`What ${assistant} remembers and where it learned it.`}
+        title={t('Brain')}
+        subtitle={t('What {assistant} remembers and where it learned it.', { assistant })}
         actions={
           <div className="brain-head-actions">
             <button type="button" className="brain-quiet" onClick={onOpenBrainSettings}>
-              Learning settings
+              {t('Learning settings')}
             </button>
             <div className="relative" ref={menuRef}>
               <Button variant="ghost" icon={<Sparkles className="w-4 h-4" strokeWidth={1.6} />} onClick={() => setTeachOpen((v) => !v)} aria-expanded={teachOpen}>
-                Teach {assistant} <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.6} />
+                {t('Teach {assistant}', { assistant })} <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.6} />
               </Button>
               {teachOpen && (
-                <ResponsiveMenu className="brain-menu" title={`Teach ${assistant}`} onClose={() => setTeachOpen(false)}>
+                <ResponsiveMenu className="brain-menu" title={t('Teach {assistant}', { assistant })} onClose={() => setTeachOpen(false)}>
                   {[
-                    { kind: 'interview' as const, icon: MessageCircleQuestion, tone: 'lilac' as BrainTone, title: 'Get to know me', hint: 'Short interview — answer what you like' },
-                    { kind: 'add' as const, icon: Plus, tone: 'rose' as BrainTone, title: 'Add a note', hint: `Something ${assistant} should always know` },
-                    { kind: 'projects' as const, icon: FolderGit2, tone: 'sand' as BrainTone, title: 'Learn from my projects', hint: 'Reads the READMEs in your projects folder' },
-                    { kind: 'import' as const, icon: Download, tone: 'sage' as BrainTone, title: 'Import from ChatGPT', hint: 'Bring what ChatGPT knows about you — so it is yours' },
+                    { kind: 'interview' as const, icon: MessageCircleQuestion, tone: 'lilac' as BrainTone, title: t('Get to know me'), hint: t('Short interview — answer what you like') },
+                    { kind: 'add' as const, icon: Plus, tone: 'rose' as BrainTone, title: t('Add a note'), hint: t('Something {assistant} should always know', { assistant }) },
+                    { kind: 'projects' as const, icon: FolderGit2, tone: 'sand' as BrainTone, title: t('Learn from my projects'), hint: t('Reads the READMEs in your projects folder') },
+                    { kind: 'import' as const, icon: Download, tone: 'sage' as BrainTone, title: t('Import from ChatGPT'), hint: t('Bring what ChatGPT knows about you — so it is yours') },
                   ].map((item) => {
                     const Icon = item.icon;
                     return (
@@ -146,19 +148,19 @@ export const BrainHub: React.FC<{
               )}
             </div>
             <Button variant="primary" icon={<Plus className="w-4 h-4" strokeWidth={1.8} />} onClick={() => teach('add')}>
-              Add note
+              {t('Add note')}
             </Button>
           </div>
         }
       />
 
       <div className="brain-body">
-        <div className="brain-tabs" role="tablist" aria-label="Brain sections">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} aria-pressed={t.id === tab} onClick={() => setTab(t.id)}>
-              <t.icon size={15} strokeWidth={1.8} aria-hidden="true" />
-              {t.label}
-              {t.id === 'notes' && state.memories.length > 0 && <span>{state.memories.length}</span>}
+        <div className="brain-tabs" role="tablist" aria-label={t('Brain sections')}>
+          {TABS.map((item) => (
+            <button key={item.id} type="button" role="tab" aria-selected={item.id === tab} aria-pressed={item.id === tab} onClick={() => setTab(item.id)}>
+              <item.icon size={15} strokeWidth={1.8} aria-hidden="true" />
+              {t(item.label)}
+              {item.id === 'notes' && state.memories.length > 0 && <span>{state.memories.length}</span>}
             </button>
           ))}
         </div>
@@ -222,6 +224,10 @@ const STEP_LABEL: Record<string, string> = {
 const BrainHealth: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const failing = Object.entries(state.brain?.status || {}).filter(([, s]) => s && !s.ok);
   if (failing.length === 0) return null;
+  const needsCloudOffer =
+    failing.some(([step]) => step === 'extraction' || step === 'portrait') &&
+    state.brain?.learningMode !== 'local_first' &&
+    state.modelRoutingMode !== 'local_only';
   return (
     <section className="brain-health" role="status" aria-label="Brain problems">
       {failing.map(([step, s]) => (
@@ -229,6 +235,20 @@ const BrainHealth: React.FC<{ state: HolloAppState }> = ({ state }) => {
           <strong>{STEP_LABEL[step] || step}:</strong> {s!.note} <span className="brain-muted">· {relativeDay(s!.at)}</span>
         </p>
       ))}
+      {needsCloudOffer && (
+        <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void window.hollo?.updateBrain({ learningMode: 'local_first' })}
+          >
+            Allow cloud fallback for chat learning
+          </Button>
+          <span className="brain-muted" style={{ fontSize: 12 }}>
+            Private messages (WhatsApp, Telegram, mail) always stay local.
+          </span>
+        </div>
+      )}
     </section>
   );
 };

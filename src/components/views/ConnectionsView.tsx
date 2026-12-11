@@ -245,12 +245,41 @@ const OFFICIAL_ORDER = GROUPED_IDS;
 /** Filter chips over the page: everything, what's on, then one per group */
 type Filter = 'all' | 'connected' | string;
 /** Opens a sign-in window or the browser for accounts that have no API key to paste */
-const SIGN_IN: Record<string, { label: string; text: string }> = {
+const SIGN_IN: Record<string, { label: string; text: string; steps?: string[]; link?: { label: string; url: string }; copyUri?: string }> = {
   youtube_music: { label: 'Sign in to YouTube Music', text: 'Sign in once in the window that opens; it closes by itself when you’re in. If Google asks for a passkey, choose “Try another way” and use your password or your phone: passkeys only work in a full browser.' },
   netflix: { label: 'Sign in to Netflix', text: 'Sign in once in the window that opens; it closes by itself when you’re in. Hollo reads your viewing activity and My List on this computer only.' },
-  spotify: { label: 'Sign in with Spotify', text: 'Spotify asks for your own free app: open developer.spotify.com → Dashboard → Create app, add the redirect URI http://127.0.0.1:43821/callback, paste its Client ID below, then sign in. Spotify needs Premium for this since 2026.' },
-  google_workspace: { label: 'Sign in with Google', text: 'For full Gmail (read & send) and two-way Google Calendar: create a free Desktop OAuth Client in Google Cloud Console with redirect URI http://127.0.0.1:43822/callback, paste Client ID (and Secret) below, save, then click Sign in with Google.' },
-  microsoft365: { label: 'Sign in with Microsoft', text: 'Paste your free Azure / Entra App Client ID below, then click Sign in to open the Microsoft device-login page and grant Calendar, To Do and Mail access.' },
+  spotify: {
+    label: 'Sign in with Spotify',
+    text: 'Spotify requires your own free app and a Spotify Premium account:',
+    steps: [
+      'Open Spotify Developer Dashboard → Create app.',
+      'Add the Redirect URI below and select Web API.',
+      'Copy the Client ID into the field above, then click Sign in with Spotify.',
+    ],
+    link: { label: 'Open Spotify Developer Dashboard', url: 'https://developer.spotify.com/dashboard' },
+    copyUri: 'http://127.0.0.1:43821/callback',
+  },
+  google_workspace: {
+    label: 'Sign in with Google',
+    text: 'For read-only Google Calendar, pasting your Secret iCal URL above works immediately. For two-way Calendar & direct Gmail search:',
+    steps: [
+      'Open Google Cloud Console → Credentials → Create OAuth Client ID (Desktop app).',
+      'Enable the Google Calendar API (and Gmail API if you want direct Gmail).',
+      'Paste Client ID and Client Secret below, then click Sign in with Google. (Tip: for quick Gmail without Google Cloud, use Email → Gmail preset with a Google App Password.)',
+    ],
+    link: { label: 'Open Google Cloud Credentials', url: 'https://console.cloud.google.com/apis/credentials' },
+    copyUri: 'http://127.0.0.1:43822/callback',
+  },
+  microsoft365: {
+    label: 'Sign in with Microsoft',
+    text: 'Connect Outlook Mail, Calendar, and Microsoft To Do with a free personal app registration:',
+    steps: [
+      'Open Azure Portal → App registrations → New registration (choose Personal & organizational accounts).',
+      'Under Authentication, enable “Allow public client flows”.',
+      'Paste the Application (client) ID above, then click Sign in with Microsoft.',
+    ],
+    link: { label: 'Open Azure App Registrations', url: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade' },
+  },
 };
 const MCP_ROW = '__mcp';
 /** Sites and OAuth connectors with their own sign-out action: Disconnect also signs them out */
@@ -450,10 +479,13 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     setAddStep('mcp');
   };
 
-  const loadEmailPreset = (host: string, note: string) => {
+  const loadEmailPreset = (smtpHost: string, imapHost: string, note: string) => {
     const emailConn = connectors.find((x) => x.id === 'email');
     if (!emailConn) return;
-    setDraftConfigs((prev) => ({ ...prev, email: { ...(prev.email || emailConn.config || {}), smtpHost: host, smtpPort: 587 } }));
+    setDraftConfigs((prev) => ({
+      ...prev,
+      email: { ...(prev.email || emailConn.config || {}), smtpHost, smtpPort: 587, imapHost },
+    }));
     setActionResult(note);
   };
 
@@ -1185,14 +1217,23 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           {c.id === 'streaming_guide' && <p className="cx-hint">Get a free key at themoviedb.org → Settings → API. List the services you pay for, and your country, so “what’s new” only shows what you can watch.</p>}
 
           {c.id === 'email' && (
-            <div className="cx-tests">
-              <span className="studio-label">Quick setup</span>
-              <button type="button" className="cx-test" onClick={() => loadEmailPreset('smtp.gmail.com', 'Gmail preset loaded — enter your Gmail address and a Google App Password, then Save.')}>
-                Gmail
-              </button>
-              <button type="button" className="cx-test" onClick={() => loadEmailPreset('smtp.mail.me.com', 'iCloud Mail preset loaded — enter your Apple ID and an app-specific password, then Save.')}>
-                iCloud Mail
-              </button>
+            <div className="cx-quickbox" style={{ marginBottom: 8 }}>
+              <strong>Quick setup (no developer app needed)</strong>
+              <div className="cx-tests" style={{ margin: '6px 0' }}>
+                <button type="button" className="cx-test" onClick={() => loadEmailPreset('smtp.gmail.com', 'imap.gmail.com', 'Gmail IMAP + SMTP preset loaded — enter your Gmail address and a 16-character Google App Password, then Save.')}>
+                  Gmail (App Password)
+                </button>
+                <button type="button" className="cx-test" onClick={() => loadEmailPreset('smtp.mail.me.com', 'imap.mail.me.com', 'iCloud Mail preset loaded — enter your Apple ID and an app-specific password, then Save.')}>
+                  iCloud Mail
+                </button>
+              </div>
+              <p className="cx-hint" style={{ margin: 0 }}>
+                For Gmail in 60 seconds: create a free App Password at{' '}
+                <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer" className="studio-link">
+                  myaccount.google.com/apppasswords
+                </a>{' '}
+                (requires 2-Step Verification), paste it as Password, and click Save.
+              </p>
             </div>
           )}
           {c.id === 'telegram' && <p className="cx-hint">In Telegram, open @BotFather → /newbot, then paste the token below.</p>}
@@ -1224,6 +1265,11 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
             <div className="cx-quickbox">
               <strong>{c.status === 'online' ? 'Connected' : 'Connect your account'}</strong>
               <p dir="auto">{SIGN_IN[c.id].text}</p>
+              {SIGN_IN[c.id].steps && (
+                <ol style={{ margin: '6px 0 10px', paddingInlineStart: 18, fontSize: 13, lineHeight: 1.5, opacity: 0.9 }}>
+                  {SIGN_IN[c.id].steps!.map((s) => <li key={s}>{s}</li>)}
+                </ol>
+              )}
               <div className="cx-actions">
                 <Button
                   variant={c.status === 'online' ? 'ghost' : 'primary'}
@@ -1238,6 +1284,23 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                 >
                   {c.status === 'online' ? 'Switch account' : SIGN_IN[c.id].label}
                 </Button>
+                {SIGN_IN[c.id].link && (
+                  <a href={SIGN_IN[c.id].link!.url} target="_blank" rel="noreferrer" className="cx-test" style={{ textDecoration: 'none' }}>
+                    {SIGN_IN[c.id].link!.label} ↗
+                  </a>
+                )}
+                {SIGN_IN[c.id].copyUri && (
+                  <button
+                    type="button"
+                    className="cx-test"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(SIGN_IN[c.id].copyUri!);
+                      setActionResult(`Copied redirect URI: ${SIGN_IN[c.id].copyUri}`);
+                    }}
+                  >
+                    Copy redirect URI
+                  </button>
+                )}
                 {c.id === 'youtube_music' && ytOpts.youtube && !ytOpts.signedIn && (
                   <Button variant="ghost" size="sm" onClick={() => void allowYtMusic()} title="Copies the YouTube sign-in to YouTube Music only. Each keeps its own from then on.">
                     Use my YouTube sign-in

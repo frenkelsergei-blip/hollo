@@ -33,6 +33,10 @@ export interface PluginHttp {
   sites?: Record<string, string>;
   healthEndpoint?: string;
   headers?: Record<string, string>;
+  /** Custom header name for the plugin's API key (e.g. "X-API-Key", "Api-Key"). Defaults to "Authorization" with "Bearer ". */
+  authHeader?: string;
+  /** Optional prefix before the API key value (defaults to "Bearer " when authHeader is omitted, or "" for custom headers). */
+  authPrefix?: string;
   /** Up to MAX_IMAGE_SITES https sites its screen may show pictures from (team logos, covers),
    *  fetched by Hollo with hollo.image(url): the screen itself still has no network */
   images?: string[];
@@ -76,6 +80,20 @@ export const pluginDataConnectorId = (id: string) => `data-${id}`;
 
 const ACTION_NAME = /^[a-z][a-z0-9_]{0,40}$/;
 const SITE_NAME = /^[a-z][a-z0-9_-]{0,20}$/;
+const AUTH_HEADER_NAME = /^[A-Za-z][A-Za-z0-9-]{1,39}$/;
+const FORBIDDEN_AUTH_HEADER = /^(host|cookie|content-length|transfer-encoding)$/i;
+
+/** Builds the auth header entry for an HTTP plugin request using Bearer by default or a declared API-key header. */
+export function pluginAuthHeader(http: Pick<PluginHttp, 'authHeader' | 'authPrefix'>, apiKey: unknown): Record<string, string> {
+  const key = String(apiKey || '').trim();
+  if (!key) return {};
+  if (http.authHeader) {
+    const prefix = http.authPrefix ?? '';
+    return { [http.authHeader]: `${prefix}${key}` };
+  }
+  const prefix = http.authPrefix ?? 'Bearer ';
+  return { Authorization: `${prefix}${key}` };
+}
 export const MAX_EXTRA_SITES = 3;
 /** Sites a screen may show pictures from (http.images) */
 export const MAX_IMAGE_SITES = 4;
@@ -211,7 +229,25 @@ export function parseUserPlugin(input: unknown, file: string): ParsedPlugin {
       }
     }
     const health = typeof h.healthEndpoint === 'string' && !/^[a-z]+:|^\/\/|\.\./i.test(h.healthEndpoint) ? h.healthEndpoint : undefined;
-    http = { baseUrl, sites, healthEndpoint: health, headers, ...(images?.length ? { images } : {}), actions };
+    let authHeader: string | undefined;
+    if (h.authHeader !== undefined) {
+      const ah = String(h.authHeader).trim();
+      if (!AUTH_HEADER_NAME.test(ah) || FORBIDDEN_AUTH_HEADER.test(ah)) {
+        return fail('http.authHeader must be a valid HTTP header name like "X-API-Key"');
+      }
+      authHeader = ah;
+    }
+    const authPrefix = typeof h.authPrefix === 'string' ? h.authPrefix.slice(0, 32) : undefined;
+    http = {
+      baseUrl,
+      sites,
+      healthEndpoint: health,
+      headers,
+      ...(authHeader ? { authHeader } : {}),
+      ...(authPrefix !== undefined ? { authPrefix } : {}),
+      ...(images?.length ? { images } : {}),
+      actions,
+    };
   }
 
   let data: PluginData | undefined;

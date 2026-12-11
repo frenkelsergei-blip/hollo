@@ -540,6 +540,27 @@ const EXTRACT_SYSTEM = [
   'Write the fact in the same language the user used.',
 ].join('\n');
 
+/** True when the user explicitly opted into cloud fallback for chat/wiki memory learning (never used for private messages). */
+export function brainAllowsCloudFallback(state: Pick<HolloAppState, 'brain' | 'modelRoutingMode'>): boolean {
+  return state.brain?.learningMode === 'local_first' && state.modelRoutingMode !== 'local_only';
+}
+
+/** Runs a Brain completion on a local model first; falls back to the active cloud model only when opted in and allowed. */
+async function brainComplete(
+  state: HolloAppState,
+  system: string,
+  userText: string,
+  timeoutMs: number,
+  opts?: { allowCloud?: boolean },
+): Promise<string | null> {
+  const local = await quickLocalComplete(state, system, userText, timeoutMs);
+  if (local) return local;
+  if (opts?.allowCloud !== false && brainAllowsCloudFallback(state)) {
+    return quickComplete(state, system, userText, timeoutMs).catch(() => null);
+  }
+  return null;
+}
+
 export async function learnFromMessage(userText: string): Promise<number> {
   const state = getStore().getState();
   // Settings → Features → Memory off, or Permissions → Remember things about you: Never
@@ -547,9 +568,15 @@ export async function learnFromMessage(userText: string): Promise<number> {
   const text = userText.trim();
   // Cheap pre-filter: most messages are requests, not facts about the user
   if (text.length < 12 || !/\b(i|i'm|im|my|me|we|our|i've|i'd)\b|אני|שלי|אשתי|הילדים|הבן|הבת|אנחנו|שלנו|עובד|גר /i.test(text)) return 0;
-  const raw = await quickLocalComplete(state, EXTRACT_SYSTEM, text, 15000);
+  const raw = await brainComplete(state, EXTRACT_SYSTEM, text, 15000);
   if (!raw) {
-    noteBrainStep('extraction', false, "The local model didn't answer, so facts from chat aren't being learned right now.");
+    noteBrainStep(
+      'extraction',
+      false,
+      brainAllowsCloudFallback(state)
+        ? 'No model answered, so facts from chat are paused right now.'
+        : "The local model didn't answer, so facts from chat aren't being learned right now. You can allow cloud fallback in Brain settings.",
+    );
     return 0;
   }
   noteBrainStep('extraction', true, 'Learning from chat');
@@ -557,7 +584,7 @@ export async function learnFromMessage(userText: string): Promise<number> {
     let facts = parseFacts(raw).slice(0, 5);
     // A small model often translates Hebrew into English facts: ask once more, insisting
     if (lostLanguage(text, facts)) {
-      const again = parseFacts(await quickLocalComplete(state, `${EXTRACT_SYSTEM}\n${KEEP_HEBREW}`, text, 15000));
+      const again = parseFacts(await brainComplete(state, `${EXTRACT_SYSTEM}\n${KEEP_HEBREW}`, text, 15000));
       if (again.length && !lostLanguage(text, again)) facts = again.slice(0, 5);
     }
     if (facts.length === 0) return 0;
@@ -599,12 +626,13 @@ function parseFacts(raw: string | null | undefined): NewFact[] {
 }
 
 async function extractFacts(material: string, system = IMPORT_SYSTEM, timeoutMs = 45000, retry = true): Promise<NewFact[]> {
-  const raw = await quickLocalComplete(getStore().getState(), system, material, timeoutMs);
+  const state = getStore().getState();
+  const raw = await brainComplete(state, system, material, timeoutMs);
   if (raw === null) noteBrainStep('extraction', false, "The local model didn't answer, so imports and today's conversations weren't read.");
   else noteBrainStep('extraction', true, 'Learning from chat and imports');
   let facts = parseFacts(raw).slice(0, 12);
   if (lostLanguage(material, facts)) {
-    const again = parseFacts(await quickLocalComplete(getStore().getState(), `${system}\n${KEEP_HEBREW}`, material, timeoutMs)).slice(0, 12);
+    const again = parseFacts(await brainComplete(getStore().getState(), `${system}\n${KEEP_HEBREW}`, material, timeoutMs)).slice(0, 12);
     if (again.length && !lostLanguage(material, again)) facts = again;
   }
   // Small local models sometimes return nothing on a first pass — one more try for material that is clearly personal
@@ -1339,7 +1367,7 @@ export async function generatePortrait(): Promise<{ text: string; gaps: string[]
     p.about && `In their words: ${p.about}`,
     ...state.memories.slice(0, 60).map((m) => `${m.title}: ${m.content}`),
   ].filter(Boolean);
-  const raw = await quickLocalComplete(state, portraitSystem(state), facts.join('\n'), 40000);
+  const raw = await brainComplete(state, portraitSystem(state), facts.join('\n'), 40000);
   if (!raw) {
     noteBrainStep('portrait', false, "The local model didn't answer, so the portrait wasn't refreshed.");
     return null;

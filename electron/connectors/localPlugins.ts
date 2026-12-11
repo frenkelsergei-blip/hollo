@@ -11,7 +11,7 @@ import path from 'path';
 import { HolloConnector } from './types';
 import { BUILTIN_PLUGINS, type PluginManifest } from '../engine/plugins';
 import { extensions } from '../extensions';
-import { parseUserPlugin, pluginActionUrl, pluginConnectorId, pluginDataConnectorId, type UserPlugin } from '../engine/userPluginManifest';
+import { parseUserPlugin, pluginActionUrl, pluginAuthHeader, pluginConnectorId, pluginDataConnectorId, type UserPlugin } from '../engine/userPluginManifest';
 import { localDate, type DataField } from '../engine/pluginRecords';
 import { pluginRecordsOp } from '../engine/pluginRecordsStore';
 import { getStore } from '../store';
@@ -148,7 +148,12 @@ function connectorFor(plugin: UserPlugin): HolloConnector {
     description: plugin.description || 'A plugin you added (~/.hollo/plugins)',
     configSchema: [
       ...(http.baseUrl ? [] : [{ key: 'baseUrl', label: 'Address', type: 'url' as const, placeholder: 'http://localhost:8080' }]),
-      { key: 'apiKey', label: 'API key / token (optional)', type: 'password' as const, placeholder: 'Sent as a Bearer token' },
+      {
+        key: 'apiKey',
+        label: http.authHeader ? `API key (${http.authHeader})` : 'API key / token (optional)',
+        type: 'password' as const,
+        placeholder: http.authHeader ? `Sent in ${http.authHeader} header` : 'Sent as a Bearer token',
+      },
     ],
     actions: http.actions.map((a) => ({ name: a.name, description: a.description, paramsSchema: a.paramsSchema })),
     promptInstructions: () =>
@@ -159,8 +164,7 @@ function connectorFor(plugin: UserPlugin): HolloConnector {
       const probe = pluginActionUrl(http, { name: 'health', description: '', method: 'GET', path: http.healthEndpoint || '' }, config.baseUrl);
       if (typeof probe !== 'string') return { status: 'error', detail: probe.error };
       try {
-        const headers: Record<string, string> = { ...(http.headers || {}) };
-        if (config.apiKey) headers.Authorization = `Bearer ${String(config.apiKey)}`;
+        const headers: Record<string, string> = { ...(http.headers || {}), ...pluginAuthHeader(http, config.apiKey) };
         const res = await fetch(probe, { headers, signal: AbortSignal.timeout(2500) });
         return res.ok ? { status: 'online', detail: `Connected (${new URL(probe).host})` } : { status: 'error', detail: `HTTP ${res.status}` };
       } catch (err) {
@@ -174,9 +178,12 @@ function connectorFor(plugin: UserPlugin): HolloConnector {
       const url = pluginActionUrl(http, spec, config.baseUrl, params);
       if (typeof url !== 'string') return { ok: false, summary: `${plugin.name}: ${url.error}` };
       const method = spec.method || 'POST';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(spec.site ? {} : http.headers || {}) };
-      // The key belongs to the main site: never sent to the other sites a plugin names
-      if (config.apiKey && !spec.site) headers.Authorization = `Bearer ${String(config.apiKey)}`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(spec.site ? {} : http.headers || {}),
+        // The key belongs to the main site: never sent to the other sites a plugin names
+        ...(spec.site ? {} : pluginAuthHeader(http, config.apiKey)),
+      };
       try {
         const res = await fetch(url, { method, headers, body: method === 'GET' ? undefined : JSON.stringify(params || {}), signal: AbortSignal.timeout(10000), redirect: 'error' });
         // Up to 3 MB: a season's schedule or a league table is a few hundred KB (what the model sees is cut later)

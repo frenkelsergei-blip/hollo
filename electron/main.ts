@@ -125,7 +125,7 @@ import { invalidateRecommendations, startRecommendationRefresher, userWritesHebr
 import { getMacInfo } from './engine/macInfo';
 import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
 import { transcribeSpeech } from './voice/stt';
-import { beginEnglishPractice, englishPracticeTurn, finishEnglishPractice, saveEnglishNotes } from './engine/englishPractice';
+import { registerEnglishPracticeIpc, registerMeetingsIpc } from './ipc/builtinAppsIpc';
 import { installLocalWhisper, localWhisperStatus, restartLocalWhisper, startLocalWhisper, stopLocalWhisper } from './voice/localWhisper';
 import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBroadcaster, setPrivateChatMode, updateMessagePreferences, answerChatTracking, answerTeamTracking } from './engine/skills';
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
@@ -1321,7 +1321,7 @@ function registerIpcHandlers(): void {
           return { ok: true, summary: `Opened in ${appName}` };
         }
         // 2. Direct 1-on-1 chat deep link (WhatsApp phone or Telegram user)
-        const url = chatOpenUrl(item.chatId, item.source);
+        const url = chatOpenUrl(item.chatId, item.source === 'whatsapp' ? 'whatsapp' : item.source === 'telegram' ? 'telegram' : undefined);
         if (url) {
           await shell.openExternal(url);
           return { ok: true, summary: `Opened ${item.chatName} in ${appName}` };
@@ -1627,67 +1627,8 @@ function registerIpcHandlers(): void {
       default: return null;
     }
   });
-  // ---------- Meetings plugin ----------
-  handleIpc('orion:meetings:list', () => listMeetings());
-  handleIpc('orion:meetings:get', (_e, id: string) => getMeeting(String(id)));
-  handleIpc('orion:meetings:begin', (_e, opts: { title?: string; source?: string; file?: string; startedAt?: number }) => {
-    const source = (['live', 'import', 'folder', 'phone'] as const).find((s) => s === opts?.source) || 'import';
-    return beginMeeting({ title: typeof opts?.title === 'string' ? opts.title : undefined, source, file: typeof opts?.file === 'string' ? opts.file : undefined, startedAt: Number(opts?.startedAt) || undefined });
-  });
-  handleIpc('orion:meetings:audio', (_e, id: string, pcm: Uint8Array, at: number) => {
-    if (!(pcm instanceof Uint8Array) || pcm.byteLength > 8 * 1024 * 1024) throw new Error('Bad audio');
-    return addMeetingAudio(String(id), pcm, Number(at) || 0);
-  });
-  handleIpc('orion:meetings:finish', (_e, id: string, duration?: number) => {
-    // Answer at once; the notes are written in the background and arrive as a change
-    void finishMeeting(String(id), Number(duration) || undefined).catch((err) => console.error('[meetings] finish', err));
-    return true;
-  });
-  handleIpc('orion:meetings:summarize', (_e, id: string) => {
-    void summarizeMeeting(String(id)).catch((err) => console.error('[meetings] summarize', err));
-    return true;
-  });
-  handleIpc('orion:meetings:rename', (_e, id: string, title: string) => renameMeeting(String(id), String(title || '')));
-  handleIpc('orion:meetings:delete', (_e, id: string, withNote?: boolean) => deleteMeeting(String(id), Boolean(withNote)));
-  handleIpc('orion:meetings:addTasks', (_e, id: string, indexes: number[]) => addActionItems(String(id), Array.isArray(indexes) ? indexes.map(Number) : []));
-  handleIpc('orion:meetings:settings', (_e, patch?: Record<string, unknown>) => (patch && typeof patch === 'object' ? updateMeetingSettings(patch) : meetingSettingsNow()));
-  handleIpc('orion:meetings:pickFiles', async () => {
-    const res = await dialog.showOpenDialog({
-      title: 'Import a recording',
-      properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Recordings', extensions: AUDIO_EXTENSIONS.map((x) => x.slice(1)) }],
-    });
-    if (res.canceled) return [];
-    return res.filePaths.map((f) => {
-      allowFile(f);
-      return { path: f, name: path.basename(f), size: fs.statSync(f).size };
-    });
-  });
-  handleIpc('orion:meetings:pickFolder', async () => {
-    const res = await dialog.showOpenDialog({ title: 'A folder for new recordings', properties: ['openDirectory', 'createDirectory'] });
-    if (res.canceled || !res.filePaths[0]) return meetingSettingsNow();
-    return updateMeetingSettings({ watchFolder: res.filePaths[0] });
-  });
-  handleIpc('orion:meetings:pendingFiles', () => meetingPendingFiles());
-  handleIpc('orion:meetings:readFile', (_e, file: string) => readRecording(String(file)));
-  handleIpc('orion:meetings:skipFile', (_e, file: string) => {
-    skipMeetingFile(String(file));
-    return true;
-  });
-  handleIpc('orion:meetings:showNote', (_e, id: string) => {
-    const m = getMeeting(String(id))?.meeting;
-    if (m?.notePath && fs.existsSync(m.notePath)) shell.showItemInFolder(m.notePath);
-    return Boolean(m?.notePath);
-  });
-  // What recording the computer's sound needs: macOS asks for Screen Recording (ScreenCaptureKit)
-  handleIpc('orion:meetings:captureStatus', () => ({
-    platform: process.platform,
-    microphone: isMac || isWindows ? systemPreferences.getMediaAccessStatus('microphone') : 'granted',
-    screen: isMac ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
-  }));
-  handleIpc('orion:meetings:openCaptureSettings', () =>
-    shell.openExternal(isWindows ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture')
-  );
+  // ---------- Meetings plugin (registered in electron/ipc/builtinAppsIpc.ts) ----------
+  registerMeetingsIpc(handleIpc, allowFile);
 
   handleIpc('orion:openMicSettings', () =>
     shell.openExternal(isWindows ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone')
@@ -1839,11 +1780,9 @@ function registerIpcHandlers(): void {
     }
   );
 
-  handleIpc('orion:beginEnglishPractice', (_e, conversationId: string, topic?: string) => beginEnglishPractice(conversationId, topic, broadcastState));
-  handleIpc('orion:englishPracticeTurn', (_e, sessionId: string, text: string, spoken: boolean, requestId: string) =>
-    englishPracticeTurn(sessionId, text, spoken, requestId, broadcastState, (event) => broadcast('orion:stream', { ...event, text: visibleStreamText(event.text) })));
-  handleIpc('orion:finishEnglishPractice', (_e, sessionId: string) => finishEnglishPractice(sessionId, broadcastState));
-  handleIpc('orion:saveEnglishNotes', (_e, notes: string) => saveEnglishNotes(notes, broadcastState));
+  registerEnglishPracticeIpc(handleIpc, broadcastState, (event) =>
+    broadcast('orion:stream', { ...event, text: visibleStreamText(String(event.text || '')) }),
+  );
 
   handleIpc('orion:createConversation', (_e, title?: string) => {
     const conv = {

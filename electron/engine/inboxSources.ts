@@ -65,8 +65,51 @@ export const KNOWN_INBOX_SOURCES: Record<string, KnownSourceMeta> = {
 
 const FALLBACK_COLORS = ['#6d5bd0', '#0e7490', '#b45309', '#be185d', '#3f6212'];
 
+export type InboxStateSlice = Pick<HolloAppState, 'privacy' | 'inbox' | 'mailInbox' | 'automations' | 'connectorEnabled' | 'connectorConfigs'>;
+
+/**
+ * Pluggable Inbox provider interface so extensions, future messaging connectors (Signal, Viber,
+ * Slack, Threads), or custom integrations can register themselves into Inbox without editing core.
+ */
+export interface InboxProvider {
+  id: string;
+  label: string;
+  labelHe?: string;
+  category: InboxSourceCategory;
+  color?: string;
+  isConnected: (state: InboxStateSlice) => boolean;
+  followedCount?: (state: InboxStateSlice) => number;
+  detail?: (state: InboxStateSlice, lang: 'en' | 'he') => string | undefined;
+  poll?: (state: HolloAppState) => Promise<{ items?: InboxItem[] }>;
+}
+
+const registeredProviders = new Map<string, InboxProvider>();
+
+export function registerInboxProvider(provider: InboxProvider): void {
+  const key = provider.id.trim().toLowerCase();
+  if (!key) return;
+  registeredProviders.set(key, { ...provider, id: key });
+}
+
+export function unregisterInboxProvider(id: string): void {
+  registeredProviders.delete(id.trim().toLowerCase());
+}
+
+export function listInboxProviders(): InboxProvider[] {
+  return [...registeredProviders.values()];
+}
+
 export function sourceMetaFor(id: string): KnownSourceMeta {
   const key = id.toLowerCase();
+  const custom = registeredProviders.get(key);
+  if (custom) {
+    return {
+      label: custom.label,
+      labelHe: custom.labelHe || custom.label,
+      category: custom.category,
+      color: custom.color || FALLBACK_COLORS[0],
+    };
+  }
   if (KNOWN_INBOX_SOURCES[key]) return KNOWN_INBOX_SOURCES[key];
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
@@ -110,7 +153,7 @@ function splitList(raw: unknown): string[] {
  * (connected messaging apps, mail, X/social watches, YouTube, Podcasts, RSS, Routines,
  * plus any future messaging source present in `inbox.chats`).
  */
-export function discoverInboxSources(state: Pick<HolloAppState, 'privacy' | 'inbox' | 'mailInbox' | 'automations' | 'connectorEnabled' | 'connectorConfigs'>): InboxSourceDescriptor[] {
+export function discoverInboxSources(state: InboxStateSlice): InboxSourceDescriptor[] {
   const hidden = new Set((state.privacy?.hiddenSources || []).map((s) => s.toLowerCase()));
   const shown = (id: string) => !hidden.has(id.toLowerCase());
   const sources: InboxSourceDescriptor[] = [];
@@ -122,6 +165,25 @@ export function discoverInboxSources(state: Pick<HolloAppState, 'privacy' | 'inb
     seen.add(k);
     sources.push(desc);
   };
+
+  // 0. Dynamically registered pluggable Inbox providers (extensions, custom connectors, future sources)
+  for (const p of registeredProviders.values()) {
+    const connected = Boolean(p.isConnected(state));
+    const count = p.followedCount ? p.followedCount(state) : 0;
+    const meta = sourceMetaFor(p.id);
+    push({
+      id: p.id,
+      label: meta.label,
+      labelHe: meta.labelHe,
+      category: meta.category,
+      color: meta.color,
+      connected,
+      shownInInbox: shown(p.id),
+      followedCount: count,
+      detail: p.detail ? p.detail(state, 'en') : connected ? 'Connected' : 'Off',
+      detailHe: p.detail ? p.detail(state, 'he') : connected ? 'מחובר' : 'כבוי',
+    });
+  }
 
   // 1. Messaging sources (WhatsApp, Telegram, plus any future chat source in inbox.chats)
   const chats = state.inbox?.chats || [];
