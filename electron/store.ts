@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { keptApps } from './engine/plugins';
 import { hostAppName } from './hostApp';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -253,7 +254,7 @@ const INITIAL_CONVERSATION: Conversation = {
 
 const INITIAL_MISSIONS: Mission[] = [];
 
-export const STATE_SCHEMA_VERSION = 20;
+export const STATE_SCHEMA_VERSION = 21;
 
 export const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -276,19 +277,12 @@ export const DEFAULT_VOICE: VoiceSettings = {
 
 export const DEFAULT_HOME: HomeLayout = {
   hero: 'compact',
+  // A new Today is short: the day, what is for you, the weather. Apps bring their own cards.
   widgets: [
     { id: 'w-briefing', type: 'briefing', size: 'l', grid: { x: 0, y: 0, w: 12, h: 2 } },
-    { id: 'w-foryou', type: 'foryou', size: 'm', grid: { x: 0, y: 0, w: 6, h: 6 } },
-    { id: 'w-inbox', type: 'inbox', size: 'm', grid: { x: 6, y: 0, w: 6, h: 6 } },
-    { id: 'w-weather', type: 'weather', size: 's', grid: { x: 0, y: 6, w: 4, h: 6 } },
-    { id: 'w-memory', type: 'memory', size: 's', grid: { x: 4, y: 6, w: 4, h: 6 } },
-    { id: 'w-quick', type: 'quick_actions', size: 's', grid: { x: 8, y: 6, w: 4, h: 6 } },
-    { id: 'w-news', type: 'news', size: 's', grid: { x: 0, y: 12, w: 4, h: 6 } },
-    { id: 'w-sports', type: 'sports', size: 's', grid: { x: 4, y: 12, w: 4, h: 6 } },
-    { id: 'w-markets', type: 'markets', size: 's', grid: { x: 8, y: 12, w: 4, h: 6 } },
-    { id: 'w-automations', type: 'automations', size: 's', grid: { x: 0, y: 18, w: 4, h: 5 } },
-    { id: 'w-system', type: 'system', size: 's', grid: { x: 4, y: 18, w: 4, h: 5 } },
-    { id: 'w-conversations', type: 'conversations', size: 's', grid: { x: 8, y: 18, w: 4, h: 5 } },
+    { id: 'w-foryou', type: 'foryou', size: 'm', grid: { x: 0, y: 2, w: 12, h: 6 } },
+    { id: 'w-weather', type: 'weather', size: 's', grid: { x: 0, y: 8, w: 6, h: 6 } },
+    { id: 'w-automations', type: 'automations', size: 's', grid: { x: 6, y: 8, w: 6, h: 6 } },
   ],
 };
 
@@ -562,8 +556,11 @@ function migrateState(state: HolloAppState): HolloAppState {
         : r
     );
   }
+  // v21: a lean start. Inbox, Projects, Meetings and the rest became apps you add; whoever already
+  // uses Hollo keeps what they had
+  if (version < 21) state.pluginsAdded = keptApps(state);
   // Watches, Reminders, Helpers, Spaces, Activity, Memory, Files and Computer care are part of Hollo (core): always on, never a switch in Connections
-  for (const id of ['watches', 'reminders', 'calendar', 'sports', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
+  for (const id of ['watches', 'reminders', 'calendar', 'sports', 'discover', 'helpers', 'spaces', 'activity', 'memory', 'files', 'computer']) state.connectorEnabled[id] = true;
   // Its plugin turns it on and off
   state.connectorEnabled.chat_files ??= true;
   state.schemaVersion = STATE_SCHEMA_VERSION;
@@ -655,6 +652,7 @@ function createDefaultState(): HolloAppState {
       mac_system: true,
       calendar: true,
       sports: true,
+      discover: true,
       watches: true,
       reminders: true,
       activity: true,

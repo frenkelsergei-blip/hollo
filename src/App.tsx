@@ -193,8 +193,10 @@ export const App: React.FC = () => {
     setOpenThreadOnEntry(false);
     setActiveView(view);
   }, []);
-  // Screens of plugins that are off or waiting for their source (Inbox is now a Core feature like Calendar, never hidden just because one messaging app is off)
-  const pluginHidden = state ? pluginHiddenViews(state, allPlugins()).filter((v) => v !== 'needs') : [];
+  // Screens of apps that aren't added, are off, or wait for their source. An added Inbox stays even
+  // before WhatsApp or Telegram is on, so you can set them up from it
+  const inboxAdded = Boolean(state?.pluginsAdded?.includes('needs-you')) && state?.plugins?.['needs-you'] !== false;
+  const pluginHidden = state ? pluginHiddenViews(state, allPlugins()).filter((v) => v !== 'needs' || !inboxAdded) : [];
   const pluginHiddenKey = pluginHidden.join(',');
   useEffect(() => {
     // 'chatfiles' was the old Chat files screen: it is Inbox → Files now, so it hides with Inbox
@@ -896,7 +898,8 @@ export const App: React.FC = () => {
   }
 
   // The same list Needs you shows (sources that are on, picks still fresh), so the badge matches the page
-  const needsCount = pendingInbox(state).length + mailNeedsCount(state);
+  // Without the Inbox app there is nothing to count
+  const needsCount = hiddenNavigation.includes('needs') ? 0 : pendingInbox(state).length + mailNeedsCount(state);
   // Each plugin screen wears its plugin's icon (the one you picked in Settings → Plugins, else its own)
   const pluginScreens = [
     ...allPluginScreens().map((x) => {

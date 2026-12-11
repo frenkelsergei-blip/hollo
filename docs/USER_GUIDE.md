@@ -50,7 +50,8 @@ on the computer only). You can turn automatic updates off, choose **Stable** or 
 **Check now**, and read **What's new** before you update.
 On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
 signed by Apple, macOS doesn't let an app replace itself, so Hollo downloads the new DMG, checks it
-and opens it for you to drag to Applications. Your settings are copied to a backup before every
+and opens it for you to drag to Applications. If macOS blocks the new version when you open it,
+go to **System Settings → Privacy & Security** and press **Open Anyway**. Your settings are copied to a backup before every
 update, and **Go back** reinstalls the version before, with the settings you had then. If a new
 version fails to start twice in a row, Hollo offers to go back by itself. A copy run from source
 updates with `git pull`, `npm install` and `npm start`.
@@ -252,7 +253,7 @@ To use a speech server, enter its address (and model name, if it needs one) unde
 Voice → Listening → Speech server.
 
 **Speaking** (text to speech): your system's voices, Microsoft Edge voices (free, online), Azure,
-OpenAI, Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
+Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
 
 **Local English voice (Kokoro)**: under Settings → Voice → On this computer, press **Download**
 (334 MB, once). [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open voice model
@@ -394,8 +395,8 @@ Tap a tile to open the app. Its **···** menu pins it to the tabs on top, shar
 opens its settings. The first time, a short **How apps work** box explains the three steps (get one, make
 one, share one); close it with its ×. Each tile says where the app came from:
 
-- **Came with Hollo**: Inbox, Projects, Meetings and the other built-in apps. You can remove one;
-  it goes back to the Gallery.
+- **Came with Hollo**: Inbox, Projects, Meetings, Computer apps, Discover, This computer and Sports.
+  Add the ones you want; remove one and it goes back to the Gallery.
 - **From the Gallery**: one you added.
 - **Built by you** (purple): one you made in Hollo. Only these can be changed and shared.
 - **Added from a file**: one someone shared with you, or one with its own code (like a family calendar
@@ -404,8 +405,10 @@ one, share one); close it with its ×. Each tile says where the app came from:
 An app without a screen of its own (Hacker News, say: it works in chat and Discover) has a tile too,
 which opens its settings.
 
-Some apps come with Hollo but wait in the Gallery until you add them: removed one by mistake? Add it
-back from **Gallery → Came with Hollo**, and its settings are still there.
+Hollo starts small: chat, Today, Calendar, Routines and Memory. Everything else is an app you add from
+**Apps → Gallery → Came with Hollo**. Nothing to download. Turning on WhatsApp or Telegram adds Inbox
+for you. If you used Hollo before version 1.3, you keep everything you had. Removed one by mistake?
+Add it back there; its settings are kept.
 
 ### Make an app
 

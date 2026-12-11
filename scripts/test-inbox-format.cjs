@@ -13,7 +13,12 @@ const {
 const {
   splitBriefMatches,
   selectBriefGroupItems,
+  selectBriefMeetingActions,
+  selectBriefCodingJobs,
 } = require('../dist-electron/engine/briefFacts.js');
+const {
+  pluginBlockingAction,
+} = require('../dist-electron/engine/plugins.js');
 const {
   parseXHandleList,
   applyAutomationSettings,
@@ -193,6 +198,57 @@ describe('briefFacts', () => {
     assert.ok(selected[0].includes('posted today'));
     assert.ok(selected[1].includes('מסיבת חנוכה'));
     assert.ok(selected[1].includes('TOMORROW'));
+  });
+
+  it('surfaces recent meeting action items (last 48h) and ignores older or incomplete meetings', () => {
+    const now = new Date(2026, 11, 11, 8, 0).getTime();
+    const actions = selectBriefMeetingActions(
+      [
+        {
+          title: 'Product Sync',
+          startedAt: now - 12 * 3600_000,
+          status: 'done',
+          summary: { actionItems: [{ text: 'Send launch checklist', owner: 'Sergei', due: 'Friday' }] },
+        },
+        {
+          title: 'Old Retro',
+          startedAt: now - 72 * 3600_000,
+          status: 'done',
+          summary: { actionItems: [{ text: 'Stale item' }] },
+        },
+        {
+          title: 'In Progress Call',
+          startedAt: now - 1 * 3600_000,
+          status: 'recording',
+          summary: { actionItems: [{ text: 'Not done yet' }] },
+        },
+      ],
+      now,
+    );
+    assert.equal(actions.length, 1);
+    assert.ok(actions[0].includes('Send launch checklist'));
+    assert.ok(actions[0].includes('Sergei, Friday'));
+    assert.ok(actions[0].includes('Product Sync'));
+  });
+
+  it('surfaces running and recently finished coding jobs (last 24h) and skips older ones', () => {
+    const now = new Date(2026, 11, 11, 8, 0).getTime();
+    const notes = selectBriefCodingJobs(
+      [
+        { project: 'hollo', tool: 'claude', status: 'running', task: 'Fix gallery layout', startedAt: now - 36 * 3600_000 },
+        { project: 'bayit', tool: 'codex', status: 'done', task: 'Add widget tests', startedAt: now - 6 * 3600_000, finishedAt: now - 5 * 3600_000 },
+        { project: 'old-app', tool: 'codex', status: 'done', task: 'Ancient refactor', startedAt: now - 48 * 3600_000, finishedAt: now - 47 * 3600_000 },
+      ],
+      now,
+    );
+    assert.equal(notes.length, 2);
+    assert.ok(notes[0].includes('hollo (claude, running)'));
+    assert.ok(notes[1].includes('bayit (codex, done)'));
+  });
+
+  it('gates discover chat actions behind the Discover app', () => {
+    assert.ok(pluginBlockingAction({ pluginsAdded: [] }, 'discover', 'get_stories'));
+    assert.equal(pluginBlockingAction({ pluginsAdded: ['discover'] }, 'discover', 'get_stories'), null);
   });
 });
 
