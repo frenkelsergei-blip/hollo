@@ -35,7 +35,8 @@ export function GalleryBrowser({ items, phone, searching }: { items: GalleryItem
   const tags = [...new Set(items.flatMap((i) => i.info.tags))];
   // A filter whose last app you just added goes back to All
   const active = tags.includes(tag) ? tag : '';
-  const shown = active ? items.filter((i) => i.info.tags.includes(active)) : items;
+  const featured = !searching && !active && items.length > 1 ? (items.find((i) => i.why) || items[0]) : null;
+  const shown = (active ? items.filter((i) => i.info.tags.includes(active)) : items).filter((i) => !featured || i.id !== featured.id);
   const open = items.find((i) => i.id === openId);
 
   const pick = (v: 'cards' | 'list') => {
@@ -45,11 +46,34 @@ export function GalleryBrowser({ items, phone, searching }: { items: GalleryItem
   const add = (i: GalleryItem) =>
     phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__add" onClick={i.onAdd}>{i.addLabel || 'Add'}</button>;
 
-  if (open) return <AppPage item={open} add={add(open)} onBack={() => setOpenId('')} />;
+  if (open) return <AppDetailPage name={open.name} icon={open.icon} by={open.by} info={open.info} actions={add(open)} onBack={() => setOpenId('')} />;
   if (!items.length) return <p className="pm-empty">{searching ? 'No app matches that.' : 'You have every app in the Gallery already.'}</p>;
 
   return (
     <>
+      {featured && (() => {
+        const HeroIcon = pluginIconDrawing(featured.icon);
+        return (
+          <section className="gal__hero" aria-label={`Featured: ${featured.name}`}>
+            <div className="gal__hero-body">
+              <span className="gal__label"><Sparkles size={12} strokeWidth={2} /> Featured{featured.info.tags[0] ? ` · ${featured.info.tags[0]}` : ''}</span>
+              <span className="gal__hero-icon"><HeroIcon size={26} strokeWidth={1.7} /></span>
+              <h3 dir="auto">{featured.name}</h3>
+              {featured.why && <span className="gal__why"><Sparkles size={13} strokeWidth={1.8} /> {featured.why}</span>}
+              <p dir="auto">{featured.info.summary}</p>
+              <div className="gal__meta">
+                {phone ? (
+                  <span className="pm-phone-hint">Add it on your computer</span>
+                ) : (
+                  <button type="button" className="gal__get" onClick={featured.onAdd}>{featured.addLabel || 'Add'}</button>
+                )}
+                <button type="button" className="gal__hero-more" onClick={() => setOpenId(featured.id)}>Learn more</button>
+                <span>by {featured.by}</span>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
       <div className="gal__filters">
         <div className="gal__chips" role="group" aria-label="Filter by kind">
           {['', ...tags].map((t) => (
@@ -85,19 +109,34 @@ export function GalleryBrowser({ items, phone, searching }: { items: GalleryItem
   );
 }
 
-function AppPage({ item, add, onBack }: { item: GalleryItem; add: React.ReactNode; onBack: () => void }) {
-  const Icon = pluginIconDrawing(item.icon);
-  const { info } = item;
+export function AppDetailPage({
+  name,
+  icon,
+  by,
+  info,
+  actions,
+  backLabel = 'All apps',
+  onBack,
+}: {
+  name: string;
+  icon?: string;
+  by: string;
+  info: AppInfo;
+  actions?: React.ReactNode;
+  backLabel?: string;
+  onBack: () => void;
+}) {
+  const Icon = pluginIconDrawing(icon);
   return (
     <article className="gal__page">
-      <button type="button" className="pm-link gal__back" onClick={onBack}><ArrowLeft size={14} /> All apps</button>
+      <button type="button" className="pm-link gal__back" onClick={onBack}><ArrowLeft size={14} /> {backLabel}</button>
       <header>
         <span className="gal__icon"><Icon size={24} strokeWidth={1.7} /></span>
         <div>
-          <h3 dir="auto">{item.name}</h3>
-          <span className="gal__by">by {item.by} · {info.tags.join(', ')}</span>
+          <h3 dir="auto">{name}</h3>
+          <span className="gal__by">{by}{info.tags.length ? ` · ${info.tags.join(', ')}` : ''}</span>
         </div>
-        {add}
+        {actions && <div className="gal__page-acts">{actions}</div>}
       </header>
       <p dir="auto">{info.summary}</p>
       {info.connects.length > 0 && (

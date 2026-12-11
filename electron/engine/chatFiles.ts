@@ -155,22 +155,24 @@ const IMPORTANT = [
   /(?:טופס|טפסים|חשבונית|קבלה|קבלות|כרטיס|כרטיסים|חוזה|הסכם|אישור|אישורים|תעודה|לוח זמנים|לוח מבחנים|מערכת שעות|תלוש|ביטוח|מרשם|הפניה|תור|הזמנה|שובר|אחריות|דרכון|ויזה|הרשמה|רישום|חתימה|לחתום|תשלום|דוח|דו"ח|מסמך|מסמכים|הצהרה|ייפוי כוח|תאריך אחרון|עד יום)/,
 ];
 const PROMO = [
-  /\b(?:sale|deal|deals|discount|coupon|promo|offer|% ?off|subscribe|newsletter|giveaway|black friday|cyber monday|sticker|meme|good morning|happy birthday)\b/i,
-  /(?:מבצע|מבצעים|הנחה|הנחות|קופון|קופונים|פרסומת|מתנה לכל|הגרלה|בלאק פריידיי|סטיקר|בוקר טוב|שבת שלום|מזל טוב|חג שמח|לייק|שתפו)/,
+  /\b(?:sale|deal|deals|discount|coupon|coupons|promo|promo code|use code|offer|% ?off|subscribe|newsletter|giveaway|black friday|cyber monday|sticker|meme|good morning|happy birthday|aliexpress|amazon|temu|shein|catalog|free shipping|order now|buy now|shop now)\b/i,
+  /(?:price\s*:|\$\d+(?:\.\d{2})?)/i,
+  /(?:מבצע|מבצעים|הנחה|הנחות|קופון|קופונים|פרסומת|מתנה לכל|הגרלה|בלאק פריידיי|סטיקר|בוקר טוב|שבת שלום|מזל טוב|חג שמח|לייק|שתפו|אליאקספרס|אמזון|אמאזון|טמו|שיין|דיל|דילים|קטלוג|קנייה שווה|מחיר\s*:|רמת גימור|להזמנה|משלוח חינם|קוד קופון|לרכישה|הזמינו עכשיו)/,
 ];
 
 /**
- * Should a file from a chat you don't follow come up? Rules on its name and caption only (they are
- * private: nothing leaves this computer). Ads, greetings, stickers and memes never come up.
+ * Should a file from a chat you don't follow come up? Rules on its chat name, file name and caption
+ * only (private: nothing leaves this computer). Ads, deal groups, greetings, stickers and memes never come up.
  * - important: documents whose name or caption says what they are (a form, a ticket, a receipt…)
  * - balanced: any document, and photos whose caption says that
  * - lots: also documents and photos with no words at all (never ads)
  * Returns why, in a few words, or null.
  */
-export function noticeWhy(item: Pick<ChatFileItem, 'kind' | 'name' | 'caption' | 'size'>, level: 'off' | 'important' | 'balanced' | 'lots'): string | null {
+export function noticeWhy(item: Pick<ChatFileItem, 'kind' | 'name' | 'caption' | 'size'> & { chatName?: string }, level: 'off' | 'important' | 'balanced' | 'lots'): string | null {
   if (level === 'off') return null;
   const words = `${item.name || ''} ${item.caption || ''}`.trim();
-  if (PROMO.some((r) => r.test(words))) return null;
+  const full = `${item.chatName || ''} ${words}`.trim();
+  if (PROMO.some((r) => r.test(full))) return null;
   const isDoc = item.kind === 'document' || DOC_EXT.test(item.name || '');
   const hit = IMPORTANT.map((r) => words.match(r)?.[0]).find(Boolean);
   if (hit && (isDoc || level !== 'important')) return isDoc ? `A document that says "${hit.trim()}"` : `The caption says "${hit.trim()}"`;
@@ -183,7 +185,7 @@ export function noticeWhy(item: Pick<ChatFileItem, 'kind' | 'name' | 'caption' |
  * Where each found file goes: kept on its own, waiting for you, or dropped. Chats set to Off and
  * kinds you didn't pick never get here. Pure, so it can be tested.
  */
-export function sortFound<T extends Pick<ChatFileItem, 'chatId' | 'kind' | 'name' | 'caption' | 'size'>>(
+export function sortFound<T extends Pick<ChatFileItem, 'chatId' | 'kind' | 'name' | 'caption' | 'size'> & { chatName?: string }>(
   found: T[],
   modeOf: (chatId: string) => ChatFilesMode | 'important',
   kindsOf: (chatId: string) => ChatFileKind[],
@@ -215,7 +217,11 @@ export function dropUnwanted(state: ChatFilesState, modeOf: (chatId: string) => 
   const items = state.items.map((i) => {
     if (i.status !== 'new') return i;
     const mode = modeOf(i.chatId);
-    if (mode === 'ask' || mode === 'auto' || (mode === 'important' && i.noticed)) return i;
+    const stillValidNoticed =
+      mode === 'important' &&
+      Boolean(i.noticed) &&
+      !PROMO.some((r) => r.test(`${i.chatName || ''} ${i.name || ''} ${i.caption || ''}`));
+    if (mode === 'ask' || mode === 'auto' || stillValidNoticed) return i;
     dropped += 1;
     return { ...i, status: 'skipped' as const, decidedAt: now };
   });

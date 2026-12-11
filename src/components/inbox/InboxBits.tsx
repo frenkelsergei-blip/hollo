@@ -51,7 +51,7 @@ export const SectionLabel: React.FC<{ icon: React.ReactNode; label: string; note
 export const Swipe: React.FC<{ label: string; onSwipe: () => void; disabled?: boolean; children: React.ReactNode }> = ({ label, onSwipe, disabled, children }) => {
   const [dx, setDx] = React.useState(0);
   const [gone, setGone] = React.useState(false);
-  const start = React.useRef<{ x: number; y: number; id: number; locked?: 'x' | 'y'; w: number } | null>(null);
+  const start = React.useRef<{ x: number; y: number; id: number; locked?: 'x' | 'y'; w: number; dx: number } | null>(null);
   const reset = () => { start.current = null; setDx(0); setGone(false); };
   React.useEffect(() => {
     if (!gone) return;
@@ -61,13 +61,14 @@ export const Swipe: React.FC<{ label: string; onSwipe: () => void; disabled?: bo
   }, [gone]);
   return (
     <div className="ib-swipe" data-moving={dx ? '' : undefined} data-gone={gone ? '' : undefined}>
-      <div className="ib-swipe__under" aria-hidden="true" style={{ opacity: Math.min(1, -dx / 80) }}>{label}</div>
+      <div className="ib-swipe__under" aria-hidden="true" style={{ opacity: Math.min(1, Math.abs(dx) / 72) }}>{label}</div>
       <div
         className="ib-swipe__top"
         style={dx ? { transform: `translateX(${dx}px)` } : undefined}
         onPointerDown={(e) => {
           if (disabled || e.pointerType === 'mouse') return;
-          start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth };
+          if ((e.target as HTMLElement | null)?.closest('button, a, input, select')) return;
+          start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, w: e.currentTarget.offsetWidth || 320, dx: 0 };
         }}
         onPointerMove={(e) => {
           const s = start.current;
@@ -76,16 +77,23 @@ export const Swipe: React.FC<{ label: string; onSwipe: () => void; disabled?: bo
           const my = e.clientY - s.y;
           if (!s.locked && (Math.abs(mx) > 8 || Math.abs(my) > 8)) {
             s.locked = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
-            if (s.locked === 'x') e.currentTarget.setPointerCapture(e.pointerId);
+            if (s.locked === 'x') {
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+            }
           }
-          if (s.locked === 'x') setDx(Math.min(0, mx));
+          if (s.locked === 'x') {
+            const next = Math.min(0, mx);
+            s.dx = next;
+            setDx(next);
+          }
         }}
         onPointerUp={() => {
           const s = start.current;
-          if (s?.locked === 'x' && -dx > s.w / 3) {
+          const threshold = s ? Math.min(88, Math.max(56, s.w * 0.24)) : 88;
+          if (s?.locked === 'x' && -s.dx >= threshold) {
             setGone(true);
             setDx(-s.w);
-            window.setTimeout(onSwipe, 180);
+            window.setTimeout(onSwipe, 160);
             start.current = null;
             return;
           }
