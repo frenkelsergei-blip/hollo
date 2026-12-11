@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { BrainGraph, BrainJournalEntry, MemoryCategory, MemoryItem, HolloAppState } from '../../types/hollo';
 import { resolveAccentColors } from '../../utils/themeColors';
-import { Button, TextArea, TextInput } from '../ui';
+import { Button, ResponsiveMenu, TextArea, TextInput } from '../ui';
 import { MarkdownText } from '../MarkdownText';
 import { BrainGlyph, SOURCE_LABEL as NOTE_SOURCE_LABEL } from './KnowledgeView';
 import {
@@ -1008,7 +1008,7 @@ function GraphDisplayMenu({
     </button>
   );
   return (
-    <div ref={ref} className="brain-display" role="dialog" aria-label="Display" style={style}>
+    <ResponsiveMenu contentRef={ref} className="brain-display" role="dialog" title="Display" style={style} onClose={onClose}>
       <div className="brain-display__head">
         <strong>Display</strong>
         <button type="button" onClick={onClose} title="Close" aria-label="Close display options">
@@ -1055,6 +1055,6 @@ function GraphDisplayMenu({
         <Toggle label="Stars in the background" on={display.stars} set={(v) => onChange({ stars: v })} />
         <Toggle label="Turn slowly" on={autoRotate} set={onAutoRotate} disabled={rotateDisabled} />
       </div>
-    </div>
+    </ResponsiveMenu>
   );
 }

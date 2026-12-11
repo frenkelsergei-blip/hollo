@@ -86,22 +86,61 @@ async function checkXProfile(rule: AutomationRule, profile: NonNullable<Automati
   if (readingX.has(rule.id)) return { ok: false, error: 'This X profile is already being checked.' };
   readingX.add(rule.id);
   const wasEnabled = rule.enabled;
+  const watched = profile.handles?.length ? profile.handles : [profile.handle];
   try {
-    const items = await readXProfile(profile.handle);
-    const previousId = profile.latestPostId ?? '0';
-    const latestKnown = /^\d+$/.test(previousId) ? BigInt(previousId) : 0n;
-    const posts = items.flatMap((item) => {
-      const id = item.url.match(/\/status\/(\d+)$/)?.[1];
-      return id && item.published && Number.isFinite(Date.parse(item.published))
-        ? [{ ...item, id: BigInt(id), time: Date.parse(item.published) }] : [];
-    }).sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
-    const fresh = posts.filter((post) => post.id > latestKnown && post.time >= profile.since);
-    const error = !posts.length ? (profile.hebrew ? `לא הצלחתי לקרוא פוסטים מ-@${profile.handle}. בדוק את החיבור ואת הגישה לפרופיל.`
-      : `Could not read posts from @${profile.handle}. Check your X sign-in and profile access.`) : undefined;
-    const summary = fresh.length ? (profile.hebrew
-      ? `${fresh.length === 1 ? 'פוסט חדש' : `${fresh.length} פוסטים חדשים`} מאת @${profile.handle} ב-X.`
-      : `${fresh.length} new ${fresh.length === 1 ? 'post' : 'posts'} from @${profile.handle} on X.`)
-      : profile.hebrew ? `אין פוסטים חדשים מאת @${profile.handle}.` : `No new posts from @${profile.handle}.`;
+    type ParsedPost = { title: string; url: string; author: string; published?: string; excerpt?: string; thumb?: string; id: bigint; time: number; handle: string };
+    const allPosts: ParsedPost[] = [];
+    const fresh: ParsedPost[] = [];
+    const nextLatestIds: Record<string, string> = { ...(profile.latestPostIds || {}) };
+    const failedHandles: string[] = [];
+
+    for (const h of watched) {
+      const items = await readXProfile(h).catch(() => []);
+      const key = h.toLowerCase();
+      const prevStr = nextLatestIds[key] ?? (key === profile.handle.toLowerCase() ? profile.latestPostId : undefined) ?? '0';
+      const latestKnown = /^\d+$/.test(prevStr) ? BigInt(prevStr) : 0n;
+      const posts = items.flatMap((item) => {
+        const id = item.url.match(/\/status\/(\d+)$/)?.[1];
+        return id && item.published && Number.isFinite(Date.parse(item.published))
+          ? [{ ...item, author: item.author || `@${h}`, id: BigInt(id), time: Date.parse(item.published), handle: h }] : [];
+      }).sort((a, b) => a.id > b.id ? -1 : a.id < b.id ? 1 : 0);
+      if (!posts.length) {
+        failedHandles.push(h);
+        continue;
+      }
+      if (posts[0].id > latestKnown) nextLatestIds[key] = String(posts[0].id);
+      for (const p of posts) {
+        allPosts.push(p);
+        if (p.id > latestKnown && p.time >= profile.since) fresh.push(p);
+      }
+    }
+
+    allPosts.sort((a, b) => b.time - a.time);
+    fresh.sort((a, b) => b.time - a.time);
+    const labelTarget = watched.length === 1 ? `@${watched[0]}` : `${watched.length} חשבונות X`;
+    const labelTargetEn = watched.length === 1 ? `@${watched[0]}` : `${watched.length} X profiles`;
+    const error = !allPosts.length
+      ? (profile.hebrew
+        ? `לא הצלחתי לקרוא פוסטים מ-${labelTarget}. בדוק את החיבור ואת הגישה לפרופיל.`
+        : `Could not read posts from ${labelTargetEn}. Check your X sign-in and profile access.`)
+      : undefined;
+    const summary = fresh.length
+      ? (profile.hebrew
+        ? `${fresh.length === 1 ? 'פוסט חדש' : `${fresh.length} פוסטים חדשים`} מ-${watched.length === 1 ? `@${watched[0]}` : [...new Set(fresh.map((p) => `@${p.handle}`))].join(', ')} ב-X.`
+        : `${fresh.length} new ${fresh.length === 1 ? 'post' : 'posts'} from ${watched.length === 1 ? `@${watched[0]}` : [...new Set(fresh.map((p) => `@${p.handle}`))].join(', ')} on X.`)
+      : profile.hebrew
+        ? `אין פוסטים חדשים מ-${labelTarget}.`
+        : `No new posts from ${labelTargetEn}.`;
+    const postLines = fresh.slice(0, 12).map((post) => {
+      const body = (post.excerpt || post.title || '').replace(/\s+/g, ' ').trim();
+      const whenStr = post.published
+        ? ` (${new Date(post.published).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })})`
+        : '';
+      const label = profile.hebrew ? 'פתח ב-X' : 'Open on X';
+      const who = watched.length > 1 ? `**@${post.handle}**: ` : '';
+      return `- ${who}${body || `@${post.handle}`}${whenStr} — [${label}](${post.url})`;
+    }).join('\n');
+    const fullOutput = fresh.length ? `${summary}\n\n${postLines}` : summary;
     const timestamp = Date.now();
     let saved = false;
     store.updateState((draft) => {
@@ -110,24 +149,26 @@ async function checkXProfile(rule: AutomationRule, profile: NonNullable<Automati
         current !== rule || !current.xProfile || current.xProfile.since !== profile.since || (wasEnabled && !current.enabled)) return;
       saved = true;
       current.lastRunAt = timestamp;
-      current.lastResult = error ? undefined : summary;
+      current.lastResult = error ? undefined : fullOutput.slice(0, 1200);
       current.lastError = error;
-      recordRun(current, { at: timestamp, ok: !error, output: error ? undefined : summary, error, manual });
-      if (posts.length) {
-        current.xProfile.items = posts.slice(0, 12).map(({ title, url, author, published, excerpt, thumb }) => ({ title, url, author, published, excerpt, thumb }));
-        if (posts[0].id > latestKnown) current.xProfile.latestPostId = String(posts[0].id);
+      recordRun(current, { at: timestamp, ok: !error, output: error ? undefined : fullOutput, error, manual });
+      if (allPosts.length) {
+        current.xProfile.items = allPosts.slice(0, 24).map(({ title, url, author, published, excerpt, thumb }) => ({ title, url, author, published, excerpt, thumb }));
+        current.xProfile.latestPostIds = nextLatestIds;
+        const primaryId = nextLatestIds[current.xProfile.handle.toLowerCase()];
+        if (primaryId) current.xProfile.latestPostId = primaryId;
       }
       if (fresh.length) {
         const sources = fresh.map((post, index) => ({
-          title: post.title || `@${profile.handle} · ${index + 1}`,
+          title: post.title || `@${post.handle} · ${index + 1}`,
           url: post.url,
         }));
-        saveBriefing(draft, rule.name, summary, timestamp, { sources });
+        saveBriefing(draft, rule.name, fullOutput, timestamp, { sources });
       }
     });
     if (!saved || error) return { ok: false, error };
     clearWidgetCache();
-    return { ok: true, output: summary, rule: fresh.length ? rule : undefined };
+    return { ok: true, output: fullOutput, rule: fresh.length ? rule : undefined };
   } finally {
     readingX.delete(rule.id);
   }
@@ -204,7 +245,7 @@ export async function runAutomationRule(ruleId: string, opts: { manual?: boolean
       return;
     }
     r.lastRunAt = Date.now();
-    r.lastResult = output.slice(0, 600);
+    r.lastResult = output.slice(0, 1200);
     r.lastError = undefined;
     const model = routing?.selectedModel;
     recordRun(r, { at: r.lastRunAt, ok: true, output, model: model ? model.displayName || model.modelName : undefined, manual: opts.manual });

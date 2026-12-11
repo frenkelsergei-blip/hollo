@@ -3,6 +3,7 @@ import { CalendarPlus, Check, ChevronRight, ExternalLink, Inbox, Lock, Megaphone
 import { InboxItem, InboxKind, HolloAppState } from '../types/hollo';
 import { assistantNameOf } from '../utils/assistantName';
 import { chatOpenUrl } from '../../electron/engine/replyRules';
+import { nativePostUrl } from '../../electron/engine/inboxFormat';
 import { isRelevant } from '../../electron/engine/relevance';
 import { extensionCalendarEvents } from '../extensions';
 
@@ -147,17 +148,39 @@ export function splitByAge<T extends { at: number }>(items: T[], now = Date.now(
   return { recent, older };
 }
 
-/** Opens the chat itself: on the phone in its app there, on the computer through Hollo */
-export function openInboxChat(item: InboxItem): void {
+/** Opens the chat or post directly in its app (native tg:// / whatsapp:// on both desktop and phone) */
+export async function openInboxChat(item: InboxItem): Promise<{ ok: boolean; summary?: string }> {
   const remote = Boolean((window as Window & { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+  const appName = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
   if (remote) {
+    if (item.link) {
+      const native = nativePostUrl(item.link);
+      if (native && /^(tg|whatsapp):\/\//i.test(native)) {
+        window.location.href = native;
+        return { ok: true, summary: `Opening in ${appName}…` };
+      }
+      window.open(item.link, '_blank', 'noopener,noreferrer');
+      return { ok: true };
+    }
     const url = chatOpenUrl(item.chatId, item.source, true);
     if (url) {
       window.location.href = url;
-      return;
+      return { ok: true, summary: `Opening ${item.chatName} in ${appName}…` };
     }
+    // WhatsApp/Telegram group without a direct URL scheme: copy name and launch the app
+    if (item.chatName && navigator.clipboard?.writeText) {
+      try { await navigator.clipboard.writeText(item.chatName); } catch { /* ignore */ }
+    }
+    window.location.href = item.source === 'telegram' ? 'tg://' : 'whatsapp://';
+    return {
+      ok: true,
+      summary: item.chatName
+        ? `Opened ${appName} — "${item.chatName}" copied (paste in Search)`
+        : `Opened ${appName}`,
+    };
   }
-  void window.hollo?.inboxAction(item.id, 'open');
+  const res = await window.hollo?.inboxAction(item.id, 'open');
+  return res || { ok: true };
 }
 
 /** One person waiting for you: name, their last message (if read on this computer), one time. Tap opens the chat. */

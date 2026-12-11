@@ -72,6 +72,7 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean; /** Ma
             {typeof job.costUsd === 'number' && job.costUsd > 0 ? ` · $${job.costUsd.toFixed(2)}` : ''}
             {job.turns > 1 ? ` · ${job.turns} rounds` : ''}
           </small>
+          {!tidy && (job.model || job.reasoningEffort) && <small>{[job.model, job.reasoningEffort && `${job.reasoningEffort} effort`].filter(Boolean).join(' · ')}</small>}
         </div>
         {live && (
           <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => run('stop_job', { jobId: job.id })} icon={<Square size={12} />}>
@@ -83,6 +84,7 @@ export const CodingJobCard: React.FC<{ job: CodingJob; compact?: boolean; /** Ma
       {job.branch && !tidy && (
         <div className="job-card__branch"><GitBranch size={12} /> <code>{job.branch}</code></div>
       )}
+      {job.sessionId && !compact && !tidy && <div className="job-card__branch">Session <code>{job.sessionId}</code></div>}
       {steps.length > 0 && (
         <ol className="job-card__steps">
           {steps.map((s, i) => (

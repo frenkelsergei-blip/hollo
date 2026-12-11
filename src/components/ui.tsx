@@ -3,6 +3,7 @@
  * status badges look and behave the same everywhere.
  */
 import React, { useLayoutEffect, useRef } from 'react';
+import { useIsPhone } from '../hooks/useIsPhone';
 
 export const ModalOverlay: React.FC<{ title: string; className: string; onClose: () => void; children: React.ReactNode }> = ({ title, className, onClose, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
@@ -10,8 +11,10 @@ export const ModalOverlay: React.FC<{ title: string; className: string; onClose:
     const dialog = ref.current;
     if (!dialog) return;
     const trigger = document.activeElement;
+    const initialFocus = dialog.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ?? dialog;
+    initialFocus.setAttribute('autofocus', '');
     dialog.showModal();
-    dialog.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)')?.focus({ preventScroll: true });
+    initialFocus.focus({ preventScroll: true });
     return () => {
       dialog.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -25,6 +28,26 @@ export const ModalOverlay: React.FC<{ title: string; className: string; onClose:
       {children}
     </dialog>
   );
+};
+
+export const ResponsiveMenu: React.FC<{
+  title: string;
+  className: string;
+  children: React.ReactNode;
+  onClose: () => void;
+  style?: React.CSSProperties;
+  contentRef?: React.Ref<HTMLDivElement>;
+  role?: 'menu' | 'dialog';
+}> = ({ title, className, children, onClose, style, contentRef, role = 'menu' }) => {
+  const phone = useIsPhone();
+  const contentRole = phone && role === 'dialog' ? undefined : role;
+  const menu = (
+    <div ref={contentRef} className={`${className}${phone ? ' phone-sheet' : ''}`}
+      role={contentRole} aria-label={contentRole ? title : undefined} style={phone ? undefined : style}>
+      {children}
+    </div>
+  );
+  return phone ? <ModalOverlay title={title} className="phone-menu-scrim" onClose={onClose}>{menu}</ModalOverlay> : menu;
 };
 
 // ---------- Page layout ----------

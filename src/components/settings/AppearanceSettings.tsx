@@ -5,7 +5,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { AppearanceSettings as Appearance, HolloAppState } from '../../types/hollo';
+import type { AppearanceSettings as Appearance, HolloAppState, VoiceSettings } from '../../types/hollo';
+import { useI18n, type UiLang } from '../../i18n';
 import { ExperienceScenes } from './ExperienceScenes';
 import { holidayBackgroundsOn, nightStyleOf } from '../avatar/companion/holidayScenes';
 import { Switch } from '../ui';
@@ -137,6 +138,7 @@ const RangeRow: React.FC<{
 // ---------------------------------------------------------------------------------------
 
 export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }) => {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<Appearance>(() => normalizeAppearance(state.appearance));
   const lastLocalEdit = useRef(0);
   const pending = useRef<Partial<Appearance>>({});
@@ -192,25 +194,84 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
   const activeTry = weatherScene.previewing ? weatherScene.kind : null;
   const activeTryLabel = WEATHER_TRY.find((w) => w.kind === activeTry)?.label;
   const mode = draft.mode || 'dark';
+  const uiLang: UiLang = draft.uiLanguage === 'he' ? 'he' : 'en';
+  const sttLang = state.voice?.sttLang || 'auto';
+  const chooseUiLang = (next: UiLang) => {
+    update({ uiLanguage: next }, true);
+    if (next === 'he') {
+      if (state.profile?.newsEdition !== 'he') void window.hollo?.updateProfile?.({ newsEdition: 'he' });
+      if (state.voice?.sttLang === 'en-US') void window.hollo?.updateVoice?.({ sttLang: 'he-IL' });
+    }
+  };
+  const chooseSttLang = (next: VoiceSettings['sttLang']) => {
+    void window.hollo?.updateVoice?.({ sttLang: next });
+  };
   return (
     <div className="st-stack">
+      {/* ---------- Interface language & default speech ---------- */}
+      <section className="st-panel">
+        <div className="st-head">
+          <h2>{t('Language')}</h2>
+        </div>
+        <div className="st-list">
+          <Row
+            title={t('App language')}
+            hint={t('Switches menus, buttons and layout direction (RTL for Hebrew). Also sets Hebrew as default for briefings and replies.')}
+            wide
+          >
+            <div className="st-seg" role="radiogroup" aria-label={t('App language')}>
+              {([['en', 'English'], ['he', 'עברית']] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={uiLang === id}
+                  onClick={() => chooseUiLang(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row title={t('Default speech recognition')} wide>
+            <div className="st-seg" role="radiogroup" aria-label={t('Default speech recognition')}>
+              {([
+                ['auto', t('Auto (English + Hebrew)')],
+                ['he-IL', 'עברית'],
+                ['en-US', 'English'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={sttLang === id}
+                  onClick={() => chooseSttLang(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </Row>
+        </div>
+      </section>
+
       <ExperienceScenes state={state} draft={draft} onChange={(patch) => update(patch, true)} />
       {/* ---------- Light or dark, and the background ---------- */}
       <section className="st-panel">
         <div className="st-head">
-          <h2>Display</h2>
+          <h2>{t('Appearance')}</h2>
           <div className="st-head__end">
             <button
               type="button"
               className="st-btn st-btn--quiet"
               disabled={isDefault}
               onClick={() => {
-                update({ ...DEFAULT_APPEARANCE, canvas: 'ember', weather: 'moments',
+                update({ ...DEFAULT_APPEARANCE, uiLanguage: uiLang, canvas: 'ember', weather: 'moments',
                   companionHolidayBackgrounds: true, companionNightStyle: 'moonlit' }, true);
               }}
             >
               <RotateCcw strokeWidth={1.6} />
-              Reset to defaults
+              {t('Reset appearance')}
             </button>
           </div>
         </div>
@@ -227,8 +288,8 @@ export const AppearanceSettings: React.FC<{ state: HolloAppState }> = ({ state }
             >
               <ModeSample canvas={draft.canvas} mode={m.id} />
               <span>
-                {modeLabel(m).label}
-                <small>{modeLabel(m).hint}</small>
+                {t(modeLabel(m).label)}
+                <small>{t(modeLabel(m).hint)}</small>
               </span>
             </button>
           ))}

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowDown, ArrowUp, Check, CircleDot, ExternalLink, EyeOff, FolderGit2, FolderPlus, GitBranch, Github, Loader2, Lock, MessageSquareText,
   Pencil, RefreshCw, Search, Sparkles, Wrench, X,
 } from 'lucide-react';
-import type { CodingJob, HolloAppState, ProjectInfo } from '../../types/hollo';
+import type { CodingJob, HolloAppState, ProjectInfo, ProjectJobRequest, ReasoningEffort } from '../../types/hollo';
 import { Button, Page, PageHeader } from '../ui';
 import { MarkdownText } from '../MarkdownText';
 import { CodingJobCard, TOOL_NAME } from '../CodingJobCard';
@@ -29,9 +29,6 @@ function ago(t?: number): string {
 }
 
 const rtl = (s?: string) => (s && /^[^A-Za-z֐-׿]*[֐-׿]/.test(s) ? 'rtl' : 'auto');
-
-/** Words the chat understands for each agent (the phone starts jobs through the chat, with a card) */
-const TOOL_WORD: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', local: 'Codex' };
 
 const ProjectCard: React.FC<{ p: ProjectInfo; onOpen: () => void }> = ({ p, onOpen }) => {
   const running = p.jobs.find((j) => j.status === 'running' || j.status === 'starting');
@@ -64,15 +61,27 @@ const ProjectDetail: React.FC<{
   tools: Record<string, boolean>;
   onBack: () => void;
   onRefresh: () => void;
-  onSendPrompt?: (text: string) => void;
-}> = ({ p, jobs, tools, onBack, onRefresh, onSendPrompt }) => {
+  refreshing: boolean;
+  models: HolloAppState['models'];
+  localCodingModel: string;
+  onApproveInChat: (task: string, request: ProjectJobRequest) => Promise<void>;
+}> = ({ p, jobs, tools, onBack, onRefresh, refreshing, models, localCodingModel, onApproveInChat }) => {
   const phone = useIsPhone();
+  const approveInChat = phone || Boolean((window as Window & { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
   const [question, setQuestion] = useState('');
   const [via, setVia] = useState('local');
   const [answer, setAnswer] = useState<{ text: string; ok: boolean } | null>(null);
   const [asking, setAsking] = useState(false);
   const installed = (['claude', 'codex', 'antigravity', 'local'] as const).filter((t) => tools[t]);
-  const [tool, setTool] = useState<string>(installed[0] || 'claude');
+  const [chosenTool, setTool] = useState<CodingJob['tool']>();
+  const tool = chosenTool && installed.includes(chosenTool) ? chosenTool : installed[0];
+  const [chosenModel, setChosenModel] = useState('');
+  const [effort, setEffort] = useState<ReasoningEffort | ''>('');
+  const offersEffort = tool === 'claude' || tool === 'codex';
+  const modelOptions = new Map(models
+    .filter((m) => m.enabled && m.provider === (tool === 'local' ? 'lmstudio' : tool))
+    .map((m) => [m.modelName, m.displayName]));
+  const selectedModel = modelOptions.has(chosenModel) ? chosenModel : '';
   const [task, setTask] = useState('');
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState('');
@@ -130,18 +139,21 @@ const ProjectDetail: React.FC<{
   };
 
   const start = async () => {
-    if (!task.trim()) return;
+    if (!task.trim() || !tool) return;
     setNote('');
-    if (phone) {
-      // From the phone a job is started through the chat, where you OK it on a card
-      onSendPrompt?.(`${task.trim()}\n\nבפרויקט ${p.folder} עם ${TOOL_WORD[tool] || tool}`);
-      setTask('');
-      setNote('Sent to the chat. OK it there to start.');
-      return;
-    }
     setStarting(true);
     try {
-      const r = await window.hollo?.executeConnector('projects', 'start_job', { project: p.folder, task, tool });
+      const request: ProjectJobRequest = {
+        project: p.folder,
+        tool,
+        model: selectedModel || (tool === 'local' ? localCodingModel || undefined : undefined),
+        reasoningEffort: offersEffort ? effort || undefined : undefined,
+      };
+      if (approveInChat) {
+        await onApproveInChat(task.trim(), request);
+        return;
+      }
+      const r = await window.hollo?.executeConnector('projects', 'start_job', { ...request, task: task.trim() });
       if (r?.ok) setTask('');
       setNote(r?.summary || '');
     } catch (err) {
@@ -172,6 +184,7 @@ const ProjectDetail: React.FC<{
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <h2>{p.name}</h2>
               <Button size="sm" variant="ghost" onClick={() => setRenaming(true)} title="Rename project" icon={<Pencil size={12} />}>Rename</Button>
+              {p.isGit && <Button size="sm" variant="ghost" onClick={onRefresh} disabled={refreshing} icon={<RefreshCw size={12} />}>Refresh status</Button>}
               <Button size="sm" variant="ghost" onClick={() => void rescanNow()} disabled={rescanning} title="Re-analyze project with AI" icon={rescanning ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}>
                 {rescanning ? 'Analyzing…' : 'Re-analyze'}
               </Button>
@@ -187,6 +200,14 @@ const ProjectDetail: React.FC<{
             {p.behind > 0 && <span className="proj-chip"><ArrowDown size={11} /> {p.behind} to pull</span>}
             {p.lastCommitAt && <span className="proj-chip">Last commit {ago(p.lastCommitAt)}</span>}
           </div>
+          {p.isGit && (p.localChanges?.length ? (
+            <details className="proj-local-changes">
+              <summary>View local changes</summary>
+              <pre className="job-card__changes orion-scroll" dir="ltr">{p.localChanges.join('\n')}</pre>
+              <small>?? means untracked. Git groups new directories.</small>
+            </details>
+          ) : p.localChanges?.length === 0 ? <small className="proj-muted">Working tree is clean.</small>
+            : <small className="proj-muted">Local changes could not be read. Refresh status to try again.</small>)}
         </div>
         {p.github && (
           <a className="proj-gh" href={p.github.url} target="_blank" rel="noreferrer"><Github size={14} /> {p.github.fullName} <ExternalLink size={12} /></a>
@@ -202,7 +223,7 @@ const ProjectDetail: React.FC<{
               Answer with
               <select value={via} onChange={(e) => setVia(e.target.value)}>
                 <option value="local">Local model (summary of the project)</option>
-                <option value="cloud">Cloud model (summary of the project)</option>
+                <option value="cloud">Prefer cloud (summary of the project)</option>
                 {tools.claude && <option value="claude">Claude Code (reads the code)</option>}
                 {tools.codex && <option value="codex">Codex (reads the code)</option>}
               </select>
@@ -221,20 +242,46 @@ const ProjectDetail: React.FC<{
           <p className="proj-muted">No coding agent is installed on this computer. Install Claude Code, Codex or Antigravity and it shows up here.</p>
         ) : (
           <form onSubmit={(e) => { e.preventDefault(); void start(); }} className="proj-form">
-            <textarea dir="auto" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Describe what to build or fix. It works on a new branch in its own folder, runs the tests, and never pushes." />
+            <textarea dir="auto" rows={3} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Describe what to build or fix." />
             <div className="proj-form__row">
               <div className="proj-tools" role="radiogroup" aria-label="Agent">
                 {installed.map((t) => (
-                  <button key={t} type="button" role="radio" aria-checked={tool === t} data-on={tool === t ? 'true' : undefined} onClick={() => setTool(t)}>
+                  <button key={t} type="button" role="radio" aria-checked={tool === t} data-on={tool === t ? 'true' : undefined} onClick={() => {
+                    if (t === tool) return;
+                    setTool(t);
+                    setChosenModel('');
+                    setEffort('');
+                  }}>
                     {TOOL_NAME[t]}
                   </button>
                 ))}
               </div>
+            </div>
+            {(modelOptions.size > 0 || offersEffort) && <div className="proj-form__row">
+              {modelOptions.size > 0 && <label>
+                Model
+                <select value={selectedModel} onChange={(e) => setChosenModel(e.target.value)}>
+                  <option value="">{tool === 'local' && localCodingModel ? `Default: ${localCodingModel}` : 'Agent default'}</option>
+                  {[...modelOptions].map(([id, name]) => <option key={id} value={id}>{name || id}</option>)}
+                </select>
+              </label>}
+              {offersEffort && <label>
+                Effort
+                <select value={effort} onChange={(e) => setEffort(e.target.value as ReasoningEffort | '')}>
+                  <option value="">Agent default</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </label>}
+            </div>}
+            {tool === 'local' && <p className="proj-muted">Codex runs with LM Studio on this computer.</p>}
+            {p.branch && <p className="proj-muted">The job starts from the current Git commit in a separate folder. It leaves your uncommitted changes in this folder.</p>}
+            <div className="proj-form__row">
               <Button variant="primary" size="sm" type="submit" disabled={starting || !task.trim() || !p.path} icon={starting ? <Loader2 size={12} className="animate-spin" /> : undefined}>
-                Start
+                {approveInChat ? 'Review in chat' : 'Start'}
               </Button>
             </div>
-            {tool === 'local' && <p className="proj-muted">Runs Codex on your LM Studio model. Small models often struggle with real coding work; it is fine for small changes.</p>}
           </form>
         )}
         {note && <p className="proj-muted" role="status">{note}</p>}
@@ -253,28 +300,34 @@ const ProjectDetail: React.FC<{
 };
 
 /** The Projects plugin: every project on this computer and on GitHub, with status, questions and coding jobs. */
-export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text: string) => void }> = ({ state, onSendPrompt }) => {
+export const ProjectsView: React.FC<{ state: HolloAppState; onApproveInChat: (task: string, request: ProjectJobRequest) => Promise<void> }> = ({ state, onApproveInChat }) => {
   const [data, setData] = useState<ProjectsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const load = useCallback(async (refresh = false) => {
+    const id = ++requestId.current;
     setLoading(true);
     setError('');
     try {
       const r = await window.hollo?.executeConnector('projects', 'list_projects', { refresh });
+      if (id !== requestId.current) return;
       if (r?.ok) setData(r.data as ProjectsData);
       else setError(r?.summary || 'Could not read your projects.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === requestId.current) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     void load();
+    const refreshVisible = () => { if (!document.hidden) void load(); };
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => document.removeEventListener('visibilitychange', refreshVisible);
   }, [load]);
   // A job starting or ending changes a project's status: read it again then
   const jobKey = (state.codingJobs || []).map((j) => `${j.id}:${j.status}`).join(',');
@@ -298,8 +351,10 @@ export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text
   if (open) {
     return (
       <Page className="proj-page">
+        {error && <p className="proj-muted" role="alert">{error}</p>}
         <ProjectDetail p={open} tools={data?.tools || {}} jobs={(state.codingJobs || []).filter((j) => j.projectPath === open.path)}
-          onBack={() => setOpenId(null)} onRefresh={() => void load()} onSendPrompt={onSendPrompt} />
+          onBack={() => setOpenId(null)} onRefresh={() => void load()} refreshing={loading}
+          models={state.models} localCodingModel={String(state.connectorConfigs?.projects?.localModel || '').trim()} onApproveInChat={onApproveInChat} />
       </Page>
     );
   }
@@ -331,7 +386,7 @@ export const ProjectsView: React.FC<{ state: HolloAppState; onSendPrompt?: (text
         <p className="proj-muted">{q ? 'No project matches.' : 'No projects yet. Set your projects folder in Settings → Brain.'}</p>
       ) : (
         <div className="proj-grid">
-          {projects.map((p) => <ProjectCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} />)}
+          {projects.map((p) => <ProjectCard key={p.id} p={p} onOpen={() => { setOpenId(p.id); void load(); }} />)}
         </div>
       )}
       {otherLocal.length > 0 && (

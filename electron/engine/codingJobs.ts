@@ -6,6 +6,7 @@
  */
 import { APP_HOME, execCli, spawnCli } from '../platform';
 import { execFile, execFileSync, ChildProcess } from 'child_process';
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -18,7 +19,7 @@ import { recordModelCall } from './usageLog';
 import { normalizeRemote } from './projectNames';
 import {
   AgentEvent, CodingTool, CODING_TOOLS, ProjectRef, TOOL_BINARIES, TOOL_LABEL,
-  branchName, buildAgentArgs, parseAgentLine, wrapTask,
+  branchName, buildAgentArgs, parseAgentLine, projectRunOptions, wrapTask,
 } from './codingAgents';
 
 const execFileAsync = promisify(execFile);
@@ -68,6 +69,17 @@ async function git(args: string[], cwd: string, timeout = 8000): Promise<string>
 async function gitOrThrow(args: string[], cwd: string): Promise<string> {
   const { stdout } = await execFileAsync('git', args, { cwd, timeout: 30000, env: buildExecEnv() });
   return stdout.trim();
+}
+
+async function readLocalChanges(cwd: string): Promise<string[] | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal'], {
+      cwd, timeout: 8000, env: buildExecEnv(), maxBuffer: 4 * 1024 * 1024,
+    });
+    return stdout.split(/\r?\n/).filter(Boolean);
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------- Projects ----------
@@ -170,15 +182,15 @@ function brainSummary(title: string): string | undefined {
 /** One project's state: git branch, uncommitted files, last commit, GitHub, Hollo jobs. */
 async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[], customNames: Record<string, string>): Promise<ProjectInfo> {
   const isGit = fs.existsSync(path.join(ref.path, '.git'));
-  const [branch, porcelain, last, remote, upstream] = isGit
+  const [branch, localChanges, last, remote, upstream] = isGit
     ? await Promise.all([
         git(['rev-parse', '--abbrev-ref', 'HEAD'], ref.path),
-        git(['status', '--porcelain'], ref.path),
+        readLocalChanges(ref.path),
         git(['log', '-1', '--format=%ct%x09%s'], ref.path),
         git(['config', '--get', 'remote.origin.url'], ref.path),
         git(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], ref.path),
       ])
-    : ['', '', '', '', ''];
+    : ['', undefined, '', '', ''] as const;
   const [ts, ...subject] = last.split('\t');
   const [behind, ahead] = upstream.split(/\s+/).map((n) => Number(n) || 0);
   const norm = normalizeRemote(remote);
@@ -194,7 +206,8 @@ async function projectInfo(ref: ProjectRef, gh: GithubRepo[], jobs: CodingJob[],
     summary: brainSummary(name) || (ref.title ? brainSummary(ref.title) : undefined) || brainSummary(ref.folder) || repo?.description,
     isGit,
     branch: branch || undefined,
-    changedFiles: porcelain ? porcelain.split('\n').filter(Boolean).length : 0,
+    changedFiles: localChanges?.length ?? 0,
+    localChanges,
     ahead: ahead || 0,
     behind: behind || 0,
     lastCommitAt: ts ? Number(ts) * 1000 : undefined,
@@ -367,6 +380,7 @@ export function defaultTool(state: HolloAppState = getStore().getState()): Codin
 // ---------- Jobs ----------
 
 const running = new Map<string, ChildProcess>();
+const preparing = new Set<string>();
 
 function updateJob(id: string, patch: (job: CodingJob) => void): CodingJob | undefined {
   let snapshot: CodingJob | undefined;
@@ -422,6 +436,8 @@ export interface StartJobInput {
   project: string;
   task: string;
   tool?: CodingTool | 'local';
+  model?: unknown;
+  reasoningEffort?: unknown;
   conversationId?: string;
   /** Work in the project folder itself instead of a worktree (not recommended) */
   inPlace?: boolean;
@@ -431,14 +447,14 @@ export interface StartJobInput {
   helperId?: string;
 }
 
-async function prepareWorkdir(ref: ProjectRef, task: string): Promise<{ workdir: string; branch?: string; baseCommit?: string; notGit: boolean }> {
+async function prepareWorkdir(ref: ProjectRef, task: string, runId: string): Promise<{ workdir: string; branch?: string; baseCommit?: string; notGit: boolean }> {
   const top = await git(['rev-parse', '--show-toplevel'], ref.path);
   if (!top) return { workdir: ref.path, notGit: true };
   const baseCommit = await git(['rev-parse', 'HEAD'], ref.path);
   if (!baseCommit) return { workdir: ref.path, notGit: true }; // a repository with no commits yet
-  const branch = branchName(task);
+  const branch = `${branchName(task)}-${runId.slice(0, 8)}`;
   fs.mkdirSync(WORKTREES_DIR, { recursive: true });
-  const dir = path.join(WORKTREES_DIR, `${ref.folder.replace(/[^\w.-]+/g, '-')}-${Date.now().toString(36)}`);
+  const dir = path.join(WORKTREES_DIR, `${ref.folder.replace(/[^\w.-]+/g, '-')}-${runId}`);
   await gitOrThrow(['worktree', 'add', '-b', branch, dir, baseCommit], ref.path);
   // Builds and tests need the dependencies: share the project's installed ones (read by the job)
   for (const deps of ['node_modules', '.venv']) {
@@ -479,7 +495,8 @@ function commandFor(job: CodingJob, prompt: string, state: HolloAppState): { bin
     resumeId: job.sessionId,
     notGit: !job.branch,
     allowAll: tool === 'antigravity' && cfg.antigravityAllowAll === true,
-    model: job.tool === 'local' ? String(cfg.localModel || '') || undefined : undefined,
+    model: job.model ?? (job.tool === 'local' ? String(cfg.localModel || '') || undefined : undefined),
+    reasoningEffort: job.reasoningEffort,
     // A worktree's .git lives in the main repository, outside Codex's sandbox: let it commit there
     writableDirs: tool === 'codex' && job.branch ? gitCommonDir(job.workdir) : undefined,
     allowWeb: job.project === 'Plugin workshop',
@@ -526,7 +543,7 @@ function runTurn(jobId: string, prompt: string): void {
     noted = true;
     recordModelCall({
       provider: job.tool === 'local' ? 'local' : job.tool === 'antigravity' ? 'gemini' : job.tool,
-      model: job.tool === 'claude' ? 'claude-cli' : job.tool === 'codex' ? 'codex-cli' : job.tool === 'antigravity' ? 'antigravity-cli' : 'local-model',
+      model: job.model || (job.tool === 'claude' ? 'claude-cli' : job.tool === 'codex' ? 'codex-cli' : job.tool === 'antigravity' ? 'antigravity-cli' : 'local-model'),
       kind: 'agent', feature: job.helperId ? 'helpers' : 'coding', inputText: prompt, outputText: lastText, usage: meter,
       latencyMs: Date.now() - turnStarted, ok, error, viaPlan: job.tool !== 'local',
     });
@@ -621,19 +638,26 @@ export async function startJob(input: StartJobInput): Promise<{ ok: boolean; sum
   const tool = input.tool && (input.tool === 'local' || CODING_TOOLS.includes(input.tool)) ? input.tool : defaultTool(state);
   if (!tool) return { ok: false, summary: 'No coding agent is installed on this computer (Claude Code, Codex or Antigravity).' };
   if (!availableTools(state)[tool]) return { ok: false, summary: `${tool === 'local' ? 'Codex (needed for local models)' : TOOL_LABEL[tool]} is not installed on this computer.` };
+  const model = input.model ?? (tool === 'local' ? String(state.connectorConfigs?.projects?.localModel || '').trim() || undefined : undefined);
+  const options = projectRunOptions(tool, model, input.reasoningEffort);
+  if ('error' in options) return { ok: false, summary: options.error };
   const busy = (state.codingJobs || []).find((j) => j.projectPath === ref.path && (j.status === 'running' || j.status === 'starting'));
-  if (busy) return { ok: false, summary: `A job is already running on ${ref.title || ref.folder}. Stop it or wait for it to finish.` };
+  if (busy || preparing.has(ref.path)) return { ok: false, summary: `A job is already running on ${ref.title || ref.folder}. Stop it or wait for it to finish.` };
 
+  const runId = randomUUID();
   let wd: Awaited<ReturnType<typeof prepareWorkdir>>;
+  preparing.add(ref.path);
   try {
-    wd = input.inPlace ? { workdir: ref.path, notGit: true } : await prepareWorkdir(ref, input.task);
+    wd = input.inPlace ? { workdir: ref.path, notGit: true } : await prepareWorkdir(ref, input.task, runId);
   } catch (err) {
     return { ok: false, summary: `Could not prepare a separate copy of the project: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    preparing.delete(ref.path);
   }
   const hebrew = /[֐-׿]/.test(input.task);
   const now = Date.now();
   const job: CodingJob = {
-    id: `job-${now.toString(36)}`,
+    id: `job-${runId}`,
     tool,
     project: ref.title || ref.folder,
     projectPath: ref.path,
@@ -646,10 +670,11 @@ export async function startJob(input: StartJobInput): Promise<{ ok: boolean; sum
     updatedAt: now,
     steps: [{ at: now, kind: 'info', text: wd.branch ? `Working on branch ${wd.branch}` : 'Working in the project folder (not a git repository)' }],
     turns: 1,
+    ...options,
     ...(input.helperId ? { helperId: input.helperId } : {}),
   };
   const convId = input.conversationId && state.conversations.some((c) => c.id === input.conversationId) ? input.conversationId : state.activeConversationId;
-  const msg: ChatMessage = { id: `msg-job-${now}`, role: 'assistant', timestamp: now, content: jobHeadline(job), codingJob: job };
+  const msg: ChatMessage = { id: `msg-job-${runId}`, role: 'assistant', timestamp: now, content: jobHeadline(job), codingJob: job };
   job.conversationId = convId;
   job.messageId = msg.id;
   getStore().updateState((d) => {
@@ -806,13 +831,15 @@ export async function askProject(project: string, question: string, via: 'local'
       return { ok: false, answer: err instanceof Error ? err.message.split('\n')[0] : String(err), via };
     }
   }
-  const { quickComplete } = await import('./modelRouter');
+  const { quickComplete, quickLocalComplete } = await import('./modelRouter');
   const system = [
     "You answer the owner's questions about one of their software projects, from the material given.",
     'Be concrete: name files, commits and features. If the material does not show it, say so plainly.',
     he ? 'Answer in Hebrew.' : '',
   ].filter(Boolean).join('\n');
   const material = `${await projectContext(ref)}\n\nQuestion: ${q}`;
-  const answer = await quickComplete(state, system, material, 90000, via === 'cloud' ? 'cloud' : 'local', undefined, { internalContext: true });
-  return answer ? { ok: true, answer: answer.trim(), via } : { ok: false, answer: 'No model answered. Check Settings → Models.', via };
+  const answer = via === 'local'
+    ? await quickLocalComplete(state, system, material, 90000)
+    : await quickComplete(state, system, material, 90000, 'cloud', undefined, { internalContext: true });
+  return answer?.trim() ? { ok: true, answer: answer.trim(), via } : { ok: false, answer: via === 'local' ? 'No local model answered. Check Settings → Models.' : 'No model answered. Check Settings → Models.', via };
 }

@@ -504,3 +504,106 @@ body.mode-main
   60% { opacity: 1; transform: translateY(0) scale(1.015); }
   100% { opacity: 1; transform: none; }
 }
+
+/* ---------- Reusable TagChipInput (X handles, YouTube channels, Podcasts, RSS feeds) ---------- */
+.tag-chip-box {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.tag-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 8px 5px 11px;
+  border-radius: 999px;
+  background: var(--cmp-paper-2, var(--pill-bg, rgba(120, 70, 30, 0.09)));
+  border: 1px solid var(--rule, var(--border-subtle, rgba(60, 35, 20, 0.12)));
+  color: var(--ink, var(--text-primary));
+  font-size: 0.81rem;
+  font-weight: 550;
+  line-height: 1.25;
+}
+[dir='rtl'] .tag-chip {
+  padding: 5px 11px 5px 8px;
+}
+.tag-chip bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cmp-app .tag-chip__x,
+.tag-chip__x {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  color: var(--muted, var(--text-secondary));
+  cursor: pointer;
+  transition: background 140ms, color 140ms;
+}
+.cmp-app .tag-chip__x:hover,
+.tag-chip__x:hover {
+  background: color-mix(in srgb, var(--accent-primary, #d9553a) 16%, transparent);
+  color: var(--accent-primary, #d9553a);
+}
+.tag-chip-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted, var(--text-secondary));
+}
+.tag-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tag-chip-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--rule, var(--border-subtle, rgba(60, 35, 20, 0.14)));
+  background: var(--surface, var(--bg-input, var(--bg-panel)));
+  color: var(--ink, var(--text-primary));
+  font-size: 0.85rem;
+  outline: none;
+}
+.tag-chip-input:focus {
+  border-color: var(--accent-primary, #d9603f);
+}
+.cmp-app .tag-chip-add,
+.tag-chip-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  background: var(--accent-soft, rgba(217, 96, 63, 0.14));
+  color: var(--accent-primary, #c24b2c);
+  cursor: pointer;
+  transition: filter 140ms, opacity 140ms;
+}
+.cmp-app .tag-chip-add:disabled,
+.tag-chip-add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cmp-app .tag-chip-add:hover:not(:disabled),
+.tag-chip-add:hover:not(:disabled) {
+  filter: brightness(0.96);
+}

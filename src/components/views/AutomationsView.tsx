@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -6,14 +6,19 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  ChevronRight,
+  Clock,
+  ExternalLink,
   Hand,
   Home,
   Loader2,
+  Maximize2,
   Moon,
   Play,
   Pencil,
   Plus,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   X,
@@ -24,12 +29,16 @@ import { Page, PageHeader, Button, Field, TextInput, TextArea } from '../ui';
 import { automationTimeText, MIN_LLM_INTERVAL_MINUTES, minIntervalMinutes, missedSlot, nextRun, validAutomationSchedule } from '../../../electron/engine/automationSchedule';
 import { assistantNameOf } from '../../utils/assistantName';
 import { repeatText, upcomingReminders, whenText } from '../../../electron/engine/reminders';
+import { parseXHandleList, xHandlesOf } from '../../../electron/engine/automationSettings';
+import { TagChipInput } from '../TagChipInput';
+import { useI18n } from '../../i18n';
 
 interface AutomationsViewProps {
   state: HolloAppState;
 }
 
 type Tone = 'sand' | 'rose' | 'sage' | 'lilac';
+type Tab = 'routines' | 'activity' | 'reminders';
 
 const ICON = { size: 18, strokeWidth: 1.6 } as const;
 
@@ -52,6 +61,7 @@ const connectorName = (id: string) =>
 function ruleLook(rule: AutomationRule): { icon: React.ReactNode; tone: Tone } {
   const text = `${rule.name} ${rule.description}`.toLowerCase();
   const hour = rule.schedule?.trim().split(/\s+/)[1];
+  if (rule.xProfile) return { icon: <Sparkles {...ICON} />, tone: 'lilac' };
   if (/morning|brief|sunrise|breakfast/.test(text) || (hour && /^\d+$/.test(hour) && Number(hour) < 12))
     return { icon: <Sun {...ICON} />, tone: 'sand' };
   if (/evening|night|bed|tomorrow/.test(text) || (hour && /^\d+$/.test(hour) && Number(hour) >= 18))
@@ -65,7 +75,6 @@ function ruleLook(rule: AutomationRule): { icon: React.ReactNode; tone: Tone } {
 
 function triggerText(rule: AutomationRule): string {
   if (rule.schedule) return automationTimeText(rule.schedule);
-  // Event triggers were never implemented: such a rule only runs when you start it
   return 'Runs when you start it';
 }
 
@@ -107,20 +116,137 @@ function formatWhen(ts: number): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
+/** Clean single-line preview (strips markdown bold/links/raw URLs so previews stay readable). */
 const firstLine = (text: string) => {
   const line =
     text
       .split('\n')
-      .map((l) => l.replace(/^[#>*\-\s]+/, '').trim())
+      .map((l) =>
+        l
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/[*_`#>]+/g, '')
+          .replace(/^[\-\s]+/, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+      )
       .find(Boolean) || '';
-  return line.length > 90 ? `${line.slice(0, 88)}…` : line;
+  return line.length > 105 ? `${line.slice(0, 102)}…` : line;
+};
+
+/** Safe inline renderer: turns **bold**, [Title](url), and bare https:// URLs into clean readable elements. */
+function renderInline(line: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const tokenRe = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|(https?:\/\/[^\s)]+))/g;
+  let last = 0;
+  let idx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > last) nodes.push(line.slice(last, m.index));
+    if (m[2] && m[3]) {
+      nodes.push(
+        <a key={`lnk-${idx++}`} className="auto-md-link" href={m[3]} target="_blank" rel="noreferrer">
+          <span>{m[2]}</span>
+          <ExternalLink size={12} strokeWidth={1.9} />
+        </a>
+      );
+    } else if (m[4]) {
+      nodes.push(<strong key={`b-${idx++}`}>{m[4]}</strong>);
+    } else if (m[5]) {
+      let label = m[5];
+      try { label = new URL(m[5]).hostname.replace(/^www\./, ''); } catch { /* keep raw */ }
+      nodes.push(
+        <a key={`u-${idx++}`} className="auto-md-link" href={m[5]} target="_blank" rel="noreferrer">
+          <span>{label}</span>
+          <ExternalLink size={12} strokeWidth={1.9} />
+        </a>
+      );
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < line.length) nodes.push(line.slice(last));
+  return nodes;
+}
+
+/** Formats automation output cleanly with paragraphs, bullet lists, bold labels, and clickable links (zero raw URL overflow). */
+const FormattedRunText: React.FC<{ text: string }> = ({ text }) => {
+  const lines = text.split('\n');
+  const blocks: React.ReactNode[] = [];
+  let bullets: string[] = [];
+  let key = 0;
+
+  const flushBullets = () => {
+    if (!bullets.length) return;
+    blocks.push(
+      <ul key={`ul-${key++}`} className="auto-md-list">
+        {bullets.map((b, i) => (
+          <li key={i} dir="auto">{renderInline(b)}</li>
+        ))}
+      </ul>
+    );
+    bullets = [];
+  };
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushBullets();
+      continue;
+    }
+    const bulletMatch = /^[-*•]\s+(.+)$/.exec(line);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+      continue;
+    }
+    flushBullets();
+    const headingMatch = /^#{1,3}\s+(.+)$/.exec(line);
+    if (headingMatch) {
+      blocks.push(<h4 key={`h-${key++}`} className="auto-md-heading" dir="auto">{renderInline(headingMatch[1])}</h4>);
+    } else {
+      blocks.push(<p key={`p-${key++}`} className="auto-md-p" dir="auto">{renderInline(line)}</p>);
+    }
+  }
+  flushBullets();
+
+  return <div className="auto-md">{blocks}</div>;
+};
+
+const XPostsList: React.FC<{ handles: string[]; items?: NonNullable<AutomationRule['xProfile']>['items'] }> = ({ handles, items }) => {
+  const { t, lang } = useI18n();
+  if (!items || !items.length) return null;
+  const heading = handles.length <= 1
+    ? (lang === 'he' ? `פוסטים אחרונים מאת @${handles[0]}` : `Latest posts from @${handles[0]}`)
+    : (lang === 'he' ? `פוסטים אחרונים (${handles.map((h) => `@${h}`).join(', ')})` : `Latest posts (${handles.map((h) => `@${h}`).join(', ')})`);
+  return (
+    <div className="auto-xposts">
+      <span className="auto-label">{heading}</span>
+      <ul>
+        {items.slice(0, 10).map((post, idx) => (
+          <li key={post.url || idx} className="auto-xpost">
+            <div className="auto-xpost__body" dir="auto">
+              {handles.length > 1 && post.author && <strong className="auto-xpost__who">{post.author} · </strong>}
+              {post.excerpt || post.title || `Post from @${handles[0]}`}
+            </div>
+            <div className="auto-xpost__foot">
+              {post.published && (
+                <time>{formatWhen(Date.parse(post.published))}</time>
+              )}
+              <a className="auto-md-link" href={post.url} target="_blank" rel="noreferrer">
+                <span>{t('Open on X')}</span>
+                <ExternalLink size={12} strokeWidth={1.9} />
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 };
 
 const PRESETS: Array<{ label: string; cron: string }> = [
   { label: 'Every day at 07:30', cron: '30 7 * * *' },
   { label: 'Every day at 08:00', cron: '0 8 * * *' },
   { label: 'Every day at 09:00', cron: '0 9 * * *' },
-  // The Israeli work week
   { label: 'Sunday–Thursday at 08:00', cron: '0 8 * * 0-4' },
   { label: 'Monday–Friday at 08:00', cron: '0 8 * * 1-5' },
   { label: 'Every Friday at 09:00', cron: '0 9 * * 5' },
@@ -137,18 +263,51 @@ const CUSTOM = '__custom';
 
 const DATA_SOURCES = ['calendar', 'weather', 'feeds', 'sports', 'web_search'];
 
-const IDEAS = [
+interface IdeaTemplate {
+  name: string;
+  tagline: string;
+  schedule: string;
+  connectors: string[];
+  prompt: string;
+  xWatch?: boolean;
+}
+
+const IDEAS: IdeaTemplate[] = [
   {
-    name: 'Tomorrow at a glance', schedule: '0 21 * * *', connectors: ['calendar', 'weather'],
-    prompt: 'Summarize tomorrow’s calendar and weather. List open tasks that need my attention, if the connection reports their status.',
+    name: 'Tomorrow at a glance',
+    tagline: 'Daily 21:00 · Calendar + weather + open tasks',
+    schedule: '0 21 * * *',
+    connectors: ['calendar', 'weather'],
+    prompt: 'Summarize tomorrow’s calendar, weather, and any open tasks that need my attention. Clearly separate tomorrow from today.',
   },
   {
-    name: 'Weekend fixtures', schedule: '0 9 * * 5', connectors: ['sports'],
-    prompt: 'Show this weekend’s upcoming matches for the teams I follow, with kickoff times. Use only the supplied fixture data.',
+    name: 'Weekend sports fixtures',
+    tagline: 'Fridays 09:00 · Kickoff times for your teams',
+    schedule: '0 9 * * 5',
+    connectors: ['sports'],
+    prompt: 'Show this weekend’s upcoming matches for the teams I follow, with exact day and kickoff time. Use only the supplied fixture data.',
   },
   {
-    name: 'Weekly followed-media digest', schedule: '0 9 * * 5', connectors: ['feeds'],
+    name: 'Daily AI & tech radar',
+    tagline: 'Sun–Thu 08:30 · Top 3 AI releases & links',
+    schedule: '30 8 * * 0-4',
+    connectors: ['web_search', 'feeds'],
+    prompt: 'Find the 3 most important AI and developer news updates from the last 24 hours. Keep each to one crisp bullet with a clickable link.',
+  },
+  {
+    name: 'Weekly followed-media digest',
+    tagline: 'Fridays 09:00 · Best items from your feeds',
+    schedule: '0 9 * * 5',
+    connectors: ['feeds'],
     prompt: 'Pick up to three recent items from the sources I follow. Prefer different creators, topics, and platforms. Include links and one line on why each is worth my time.',
+  },
+  {
+    name: 'Watch an X profile',
+    tagline: 'Every 2 hours · Instant log of new X posts',
+    schedule: '0 */2 * * *',
+    connectors: ['feeds'],
+    prompt: '',
+    xWatch: true,
   },
 ];
 
@@ -163,8 +322,25 @@ interface RunFailure {
   error: string;
 }
 
+interface ActivityEntry {
+  key: string;
+  rule: AutomationRule;
+  at: number;
+  ok: boolean;
+  manual?: boolean;
+  model?: string;
+  preview: string;
+  full: string;
+}
+
 export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
+  const { t, lang } = useI18n();
   const assistant = assistantNameOf(state);
+  const [tab, setTab] = useState<Tab>('routines');
+  const [actFilter, setActFilter] = useState<'all' | 'ok' | 'fail'>('all');
+  const [actRuleId, setActRuleId] = useState<string>('all');
+  const [viewing, setViewing] = useState<ActivityEntry | null>(null);
+
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [promptTemplate, setPromptTemplate] = useState('');
@@ -173,7 +349,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const [startsAt, setStartsAt] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [xWatch, setXWatch] = useState(false);
-  const [xHandle, setXHandle] = useState('');
+  const [xHandles, setXHandles] = useState<string[]>([]);
   const [connectorIds, setConnectorIds] = useState<string[]>([]);
   const [modelId, setModelId] = useState('');
   const [helperId, setHelperId] = useState('');
@@ -183,7 +359,6 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  /** Delete takes a second click on the same button, so one stray click can't remove a rule */
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, RunFailure>>({});
 
@@ -205,7 +380,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
     setStartsAt(asLocalInput(rule?.startsAt));
     setEnabled(rule?.enabled ?? true);
     setXWatch(Boolean(rule?.xProfile));
-    setXHandle(rule?.xProfile?.handle ? `@${rule.xProfile.handle}` : '');
+    setXHandles(xHandlesOf(rule?.xProfile).map((h) => `@${h}`));
     setFormError('');
     setCreating(true);
   };
@@ -213,11 +388,15 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const closeCreate = () => setCreating(false);
 
   useEffect(() => {
-    if (!creating || saving) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeCreate();
+    if (!creating && !viewing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (viewing) setViewing(null);
+      else if (creating && !saving) closeCreate();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [creating, saving]);
+  }, [creating, saving, viewing]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,7 +411,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
       return;
     }
     const settings: AutomationSettings = {
-      name: name.trim() || (xWatch ? `X · ${xHandle.trim()}` : ''),
+      name: name.trim() || (xWatch ? `X · ${xHandles.slice(0, 2).join(', ')}${xHandles.length > 2 ? ` +${xHandles.length - 2}` : ''}` : ''),
       description: description.trim(),
       trigger: timing ? 'schedule' : 'manual',
       schedule: timing || undefined,
@@ -240,7 +419,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
       connectorIds,
       promptTemplate,
       enabled,
-      xHandle: xWatch ? xHandle.trim() : undefined,
+      xHandles: xWatch ? xHandles : undefined,
       preferredModelId: xWatch ? undefined : modelId,
       helperId: xWatch ? undefined : helperId,
     };
@@ -291,367 +470,599 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
 
   const schedulePreview = automationTimeText(schedule.trim() || undefined);
 
-  // Recent activity: every rule's last run, plus failed runs from this session — newest first.
-  const activity = (() => {
-    const items: Array<{
-      key: string;
-      at: number;
-      ok: boolean;
-      title: string;
-      detail: string;
-      full?: string;
-    }> = [];
+  // Full activity log: every saved run across all rules + any in-session failures, newest first.
+  const allActivity = useMemo<ActivityEntry[]>(() => {
+    const items: ActivityEntry[] = [];
+    const seen = new Set<string>();
     rules.forEach((rule) => {
-      const failure = failures[rule.id] ?? (rule.lastError ? { error: rule.lastError, at: rule.lastRunAt ?? 0 } : undefined);
-      if (failure)
+      const fail = failures[rule.id];
+      if (fail) {
+        const key = `${rule.id}-fail-${fail.at}`;
+        seen.add(key);
         items.push({
-          key: `${rule.id}-fail`,
-          at: failure.at,
+          key,
+          rule,
+          at: fail.at,
           ok: false,
-          title: `${rule.name} didn’t finish`,
-          detail: failure.error,
-          full: failure.error,
+          preview: firstLine(fail.error),
+          full: fail.error,
         });
-      if (!failure && (rule.lastRunAt || rule.lastResult)) {
+      }
+      if (rule.runs && rule.runs.length > 0) {
+        for (const run of rule.runs) {
+          const key = `${rule.id}-${run.at}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const full = run.ok ? (run.output || 'Run completed') : (run.error || 'Didn’t finish');
+          items.push({
+            key,
+            rule,
+            at: run.at,
+            ok: run.ok,
+            manual: run.manual,
+            model: run.model,
+            preview: firstLine(full),
+            full,
+          });
+        }
+      } else if (rule.lastError) {
         const at = rule.lastRunAt || 0;
         items.push({
-          key: `${rule.id}-ok`,
+          key: `${rule.id}-err`,
+          rule,
+          at,
+          ok: false,
+          preview: firstLine(rule.lastError),
+          full: rule.lastError,
+        });
+      } else if (rule.lastRunAt || rule.lastResult) {
+        const at = rule.lastRunAt || 0;
+        const full = rule.lastResult || 'Run completed';
+        items.push({
+          key: `${rule.id}-last`,
+          rule,
           at,
           ok: true,
-          title: `${rule.name} ran`,
-          detail: [at ? formatWhen(at) : 'Just now', rule.lastResult ? firstLine(rule.lastResult) : 'Run completed']
-            .filter(Boolean)
-            .join(' · '),
-          full: rule.lastResult,
+          preview: firstLine(full),
+          full,
         });
       }
     });
-    return items.sort((a, b) => b.at - a.at).slice(0, 6);
-  })();
+    return items.sort((a, b) => b.at - a.at);
+  }, [rules, failures]);
+
+  const filteredActivity = useMemo(
+    () =>
+      allActivity.filter((item) => {
+        if (actFilter === 'ok' && !item.ok) return false;
+        if (actFilter === 'fail' && item.ok) return false;
+        if (actRuleId !== 'all' && item.rule.id !== actRuleId) return false;
+        return true;
+      }),
+    [allActivity, actFilter, actRuleId]
+  );
+
+  const rulesWithRuns = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of allActivity) map.set(a.rule.id, a.rule.name);
+    return Array.from(map.entries());
+  }, [allActivity]);
 
   return (
     <Page wide className="auto-page">
       <PageHeader
-        title="Reminders & routines"
-        subtitle="Reminders you set, and jobs that run on a schedule. For something that keeps watching or works on its own, make a helper."
+        title={t('Reminders & routines')}
+        subtitle={t('Reminders you set, scheduled jobs, and a readable log of every run.')}
         actions={
           <Button variant="primary" icon={<Plus size={17} strokeWidth={1.8} />} onClick={() => showEditor()}>
-            New routine
+            {t('New routine')}
           </Button>
         }
       />
 
-      {reminders.length > 0 && (
-        <section className="auto-panel" aria-labelledby="auto-reminders-title">
-          <div className="auto-head">
-            <h2 id="auto-reminders-title">Upcoming reminders</h2>
-            <span className="auto-chip auto-chip--rose">{reminders.length}</span>
-          </div>
-          <div className="auto-list">
-            {reminders.map((r) => (
-              <div key={r.id} className="auto-item">
-                <div className="auto-row">
-                  <span className="auto-row__main auto-row__main--static">
-                    <span className="auto-glyph auto-glyph--rose"><Bell {...ICON} /></span>
-                    <span className="auto-row__copy">
-                      <strong dir="auto">{r.text}</strong>
-                      <span>
-                        {r.repeat ? `${repeatText(r.repeat, r.at, false)} · next ${whenText(r.at, false)}` : whenText(r.at, false)}
-                        {r.eventAt && <> · {Math.round((r.eventAt - r.at) / 60000)} min before {whenText(r.eventAt, false).replace(/^.* at /, '')}</>}
-                      </span>
-                    </span>
-                  </span>
-                  <div className="auto-row__end">
-                    <button
-                      type="button"
-                      className="auto-icon-btn"
-                      aria-label={`Cancel reminder: ${r.text}`}
-                      title="Cancel reminder"
-                      onClick={() => void window.hollo?.executeConnector('reminders', 'cancel_reminder', { id: r.id })}
-                    >
-                      <Trash2 {...ICON} />
-                    </button>
-                  </div>
-                </div>
+      <nav className="auto-tabs" role="tablist" aria-label={t('Reminders & routines')}>
+        <button type="button" role="tab" aria-selected={tab === 'routines'} data-on={tab === 'routines' ? '' : undefined} onClick={() => setTab('routines')}>
+          {t('Routines')} {rules.length > 0 && <small>{activeCount}/{rules.length}</small>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'activity'} data-on={tab === 'activity' ? '' : undefined} onClick={() => setTab('activity')}>
+          {t('Activity')} {allActivity.length > 0 && <small>{allActivity.length}</small>}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'reminders'} data-on={tab === 'reminders' ? '' : undefined} onClick={() => setTab('reminders')}>
+          {t('Reminders')} {reminders.length > 0 && <small>{reminders.length}</small>}
+        </button>
+      </nav>
+
+      {tab === 'routines' && (
+        <>
+          <section className="auto-panel" aria-labelledby="auto-rules-title">
+            <div className="auto-head">
+              <h2 id="auto-rules-title">{t('Scheduled rules')}</h2>
+              {rules.length > 0 && <span className="auto-chip auto-chip--sage">{activeCount} {t('active')}</span>}
+            </div>
+
+            {rules.length === 0 ? (
+              <div className="auto-empty">
+                <span className="auto-glyph auto-glyph--sage">
+                  <Zap {...ICON} />
+                </span>
+                <strong>{t('No rules yet')}</strong>
+                <span>{t('Create a routine, like a morning summary, X profile watch, or a weekly sports digest.')}</span>
+                <Button variant="ghost" icon={<Plus size={16} strokeWidth={1.8} />} onClick={() => showEditor()}>
+                  {t('New routine')}
+                </Button>
               </div>
-            ))}
+            ) : (
+              <div className="auto-list">
+                {rules.map((rule) => {
+                  const running = runningId === rule.id;
+                  const failure = failures[rule.id] ?? (rule.lastError ? { error: rule.lastError, at: rule.lastRunAt ?? 0 } : undefined);
+                  const open = openId === rule.id;
+                  const look = ruleLook(rule);
+                  const trigger = triggerText(rule);
+                  const next = nextRunOf(rule);
+                  const missed = missedSlot(rule, new Date());
+                  const rawCron = rule.schedule && trigger !== rule.schedule ? rule.schedule : null;
+                  const lastRun = running
+                    ? 'Running…'
+                    : failure
+                      ? `${formatWhen(failure.at)} · Didn’t finish`
+                      : rule.lastRunAt
+                        ? `${formatWhen(rule.lastRunAt)} · ${rule.lastResult ? 'Done' : 'Ran'}`
+                        : rule.lastResult
+                          ? 'Last run · Done'
+                          : 'Not run yet';
+                  return (
+                    <div key={rule.id} className="auto-item" data-open={open} data-enabled={rule.enabled}>
+                      <div className="auto-row">
+                        <button
+                          type="button"
+                          className="auto-row__main"
+                          aria-expanded={open}
+                          aria-controls={`auto-detail-${rule.id}`}
+                          onClick={() => setOpenId(open ? null : rule.id)}
+                          title={rule.description || undefined}
+                        >
+                          <span className={`auto-glyph auto-glyph--${look.tone}`}>{look.icon}</span>
+                          <span className="auto-row__copy">
+                            <strong dir="auto">{rule.name}</strong>
+                            <span>
+                              {trigger}
+                              {!rule.enabled && <> · Paused</>}
+                              {next && <> · Next run: {formatNext(next)}</>}
+                              {missed && (
+                                <span className="auto-chip auto-chip--rose auto-missed" title={`The ${formatWhen(missed)} run didn’t happen (the computer was asleep or ${assistant} was closed)`}>
+                                  Missed
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="auto-row__end">
+                          <button type="button" className="auto-icon-btn" aria-label={`Edit ${rule.name}`} title="Edit rule" onClick={() => showEditor(rule)}>
+                            <Pencil {...ICON} />
+                          </button>
+                          <small
+                            className="auto-last-run"
+                            data-state={running ? 'running' : failure ? 'failed' : undefined}
+                          >
+                            {lastRun}
+                          </small>
+                          <button
+                            type="button"
+                            className="auto-icon-btn"
+                            onClick={() => handleRun(rule.id)}
+                            disabled={running}
+                            aria-label={`Run ${rule.name} now`}
+                            title={running ? 'Running…' : 'Run now'}
+                          >
+                            {running ? (
+                              <Loader2 size={18} strokeWidth={1.6} className="animate-spin" />
+                            ) : (
+                              <Play {...ICON} />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={rule.enabled}
+                            aria-label={`${rule.name} ${rule.enabled ? 'on' : 'off'}`}
+                            className="auto-switch"
+                            onClick={() => window.hollo?.toggleAutomation(rule.id)}
+                          >
+                            <span />
+                          </button>
+                          <button
+                            type="button"
+                            className="auto-icon-btn auto-chevron"
+                            aria-label={open ? 'Hide details' : 'Show details'}
+                            aria-expanded={open}
+                            tabIndex={-1}
+                            onClick={() => setOpenId(open ? null : rule.id)}
+                          >
+                            <ChevronDown {...ICON} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {open && (
+                        <div className="auto-detail" id={`auto-detail-${rule.id}`}>
+                          {rule.description && (
+                            <p className="auto-detail__desc" dir="auto">
+                              {rule.description}
+                            </p>
+                          )}
+                          <div className="auto-detail__grid">
+                            <div>
+                              <span className="auto-label">{t('What {assistant} does', { assistant })}</span>
+                              <p dir="auto">
+                                {rule.xProfile
+                                  ? (lang === 'he'
+                                    ? `עוקב אחרי ${xHandlesOf(rule.xProfile).map((h) => `@${h}`).join(', ')} ב-X ומתעד כל פוסט חדש עם לינק ישיר.`
+                                    : `Checks ${xHandlesOf(rule.xProfile).map((h) => `@${h}`).join(', ')} on X and logs every new post with direct links.`)
+                                  : rule.promptTemplate}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="auto-label">When</span>
+                              <p title={rawCron || undefined}>
+                                {trigger}
+                                {rule.startsAt && rule.startsAt > Date.now() && <><br />Starts {formatWhen(rule.startsAt)}</>}
+                              </p>
+                            </div>
+                          </div>
+                          {(rule.connectorIds.length > 0 || rule.preferredModelId) && (
+                            <div className="auto-chips">
+                              {rule.connectorIds.map((id) => (
+                                <span key={id} className="auto-chip">
+                                  {connectorName(id)}
+                                </span>
+                              ))}
+                              {rule.preferredModelId && (
+                                <span className="auto-chip auto-chip--lilac" title={rule.preferredModelId}>
+                                  {rule.preferredModelId.split(':').pop()}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {rule.xProfile?.items && rule.xProfile.items.length > 0 && (
+                            <XPostsList handles={xHandlesOf(rule.xProfile)} items={rule.xProfile.items} />
+                          )}
+
+                          {failure && (
+                            <div className="auto-result auto-result--failed" role="status">
+                              <span className="auto-label">Last run · {formatWhen(failure.at)}</span>
+                              <p dir="auto">{failure.error}</p>
+                            </div>
+                          )}
+
+                          {rule.runs && rule.runs.length > 0 ? (
+                            <div className="auto-runs">
+                              <span className="auto-label">Last {rule.runs.length === 1 ? 'run' : `${rule.runs.length} runs`}</span>
+                              <ol>
+                                {rule.runs.map((run) => {
+                                  const full = run.ok ? (run.output || 'Run completed') : (run.error || 'Didn’t finish');
+                                  return (
+                                    <li key={run.at} data-ok={run.ok}>
+                                      <details>
+                                        <summary>
+                                          <span className="auto-runs__icon">
+                                            {run.ok ? <Check size={14} strokeWidth={1.9} /> : <AlertCircle size={14} strokeWidth={1.9} />}
+                                          </span>
+                                          <span className="auto-runs__when">{formatWhen(run.at)}</span>
+                                          <span className="auto-runs__preview" dir="auto"><bdi>{firstLine(full)}</bdi></span>
+                                          <button
+                                            type="button"
+                                            className="auto-runs__open"
+                                            title="Open full output"
+                                            onClick={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              setViewing({
+                                                key: `${rule.id}-${run.at}`,
+                                                rule,
+                                                at: run.at,
+                                                ok: run.ok,
+                                                manual: run.manual,
+                                                model: run.model,
+                                                preview: firstLine(full),
+                                                full,
+                                              });
+                                            }}
+                                          >
+                                            <Maximize2 size={13} />
+                                          </button>
+                                        </summary>
+                                        <div className="auto-runs__body">
+                                          {(run.manual || run.model) && (
+                                            <div className="auto-runs__meta">
+                                              {[run.manual ? 'Run by hand' : null, run.model].filter(Boolean).join(' · ')}
+                                            </div>
+                                          )}
+                                          <FormattedRunText text={full} />
+                                        </div>
+                                      </details>
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            </div>
+                          ) : rule.lastResult && (
+                            <div className="auto-result">
+                              <span className="auto-label">
+                                Last result
+                                {rule.lastRunAt ? ` · ${formatWhen(rule.lastRunAt)}` : ''}
+                              </span>
+                              <FormattedRunText text={rule.lastResult} />
+                            </div>
+                          )}
+
+                          <div className="auto-detail__actions">
+                            <div className="auto-detail__actions-left">
+                              <Button variant="soft" size="sm" icon={<Pencil size={15} />} onClick={() => showEditor(rule)}>{t('Edit rule')}</Button>
+                              <Button
+                                variant="soft"
+                                size="sm"
+                                onClick={() => handleRun(rule.id)}
+                                disabled={running}
+                                icon={running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} strokeWidth={1.8} />}
+                              >
+                                {running ? t('Running…') : t('Run now')}
+                              </Button>
+                            </div>
+                            <button
+                              type="button"
+                              className="auto-delete"
+                              onClick={() => {
+                                if (confirmDelete !== rule.id) {
+                                  setConfirmDelete(rule.id);
+                                  window.setTimeout(() => setConfirmDelete((id) => (id === rule.id ? null : id)), 4000);
+                                  return;
+                                }
+                                setConfirmDelete(null);
+                                setOpenId(null);
+                                window.hollo?.deleteAutomation(rule.id);
+                              }}
+                            >
+                              <Trash2 size={15} strokeWidth={1.6} />
+                              {confirmDelete === rule.id ? t('Click again to delete') : t('Delete rule')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {allActivity.length > 0 && (
+            <section className="auto-panel auto-activity" aria-labelledby="auto-recent-preview-title">
+              <div className="auto-head">
+                <h2 id="auto-recent-preview-title">{t('Latest runs')}</h2>
+                <button type="button" className="auto-head-link" onClick={() => setTab('activity')}>
+                  {t('All activity')} ({allActivity.length}) <ChevronRight size={14} />
+                </button>
+              </div>
+              <div className="auto-list auto-list--quiet">
+                {allActivity.slice(0, 3).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="auto-act-row"
+                    onClick={() => setViewing(item)}
+                  >
+                    <span className={`auto-glyph auto-glyph--${item.ok ? 'sage' : 'rose'}`}>
+                      {item.ok ? <Check {...ICON} /> : <AlertCircle {...ICON} />}
+                    </span>
+                    <span className="auto-act-row__copy">
+                      <span className="auto-act-row__top">
+                        <strong dir="auto"><bdi>{item.rule.name}</bdi></strong>
+                        <time className="auto-act-row__time">{item.at ? formatWhen(item.at) : 'Just now'}</time>
+                      </span>
+                      <span className="auto-act-row__preview" dir="auto"><bdi>{item.preview}</bdi></span>
+                    </span>
+                    <ChevronRight size={16} className="auto-act-row__chev" />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="auto-panel" aria-labelledby="auto-ideas-title">
+            <div className="auto-head">
+              <h2 id="auto-ideas-title">{t('Start from a template')}</h2>
+            </div>
+            <div className="auto-ideas-grid">
+              {IDEAS.map((idea) => (
+                <button
+                  key={idea.name}
+                  type="button"
+                  className="auto-idea-card"
+                  onClick={() => {
+                    showEditor();
+                    setXWatch(Boolean(idea.xWatch));
+                    setName(idea.xWatch ? '' : t(idea.name));
+                    setPromptTemplate(idea.prompt);
+                    setConnectorIds(idea.connectors);
+                    pickWhen(idea.schedule);
+                  }}
+                >
+                  <strong>{t(idea.name)}</strong>
+                  <span>{t(idea.tagline)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      {tab === 'activity' && (
+        <section className="auto-panel" aria-labelledby="auto-activity-title">
+          <div className="auto-head">
+            <h2 id="auto-activity-title">{t('Run history')}</h2>
+            <span className="auto-chip">{filteredActivity.length}</span>
           </div>
+
+          {allActivity.length > 0 && (
+            <div className="auto-act-filters">
+              {([['all', t('All')], ['ok', t('Done')], ['fail', t('Didn’t finish')]] as const).map(([id, label]) => (
+                <button key={id} type="button" className="auto-filter-chip" aria-pressed={actFilter === id} onClick={() => setActFilter(id)}>
+                  {label}
+                </button>
+              ))}
+              {rulesWithRuns.length > 1 && (
+                <select className="auto-filter-select" aria-label={t('All routines')} value={actRuleId} onChange={(e) => setActRuleId(e.target.value)}>
+                  <option value="all">{t('All routines')}</option>
+                  {rulesWithRuns.map(([id, rName]) => (
+                    <option key={id} value={id}>{rName}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          {filteredActivity.length === 0 ? (
+            <div className="auto-empty auto-empty--quiet">
+              <span className="auto-glyph auto-glyph--sage">
+                <Check {...ICON} />
+              </span>
+              <strong>{allActivity.length === 0 ? t('Nothing has run yet') : t('No matching runs')}</strong>
+              <span>{allActivity.length === 0 ? t('Press play on a rule in Routines to run it now.') : t('Try switching the filter above.')}</span>
+            </div>
+          ) : (
+            <div className="auto-list auto-list--quiet">
+              {filteredActivity.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="auto-act-row"
+                  onClick={() => setViewing(item)}
+                >
+                  <span className={`auto-glyph auto-glyph--${item.ok ? 'sage' : 'rose'}`}>
+                    {item.ok ? <Check {...ICON} /> : <AlertCircle {...ICON} />}
+                  </span>
+                  <span className="auto-act-row__copy">
+                    <span className="auto-act-row__top">
+                      <strong dir="auto"><bdi>{item.rule.name}</bdi></strong>
+                      <time className="auto-act-row__time">{item.at ? formatWhen(item.at) : 'Just now'}</time>
+                    </span>
+                    <span className="auto-act-row__preview" dir="auto"><bdi>{item.preview}</bdi></span>
+                  </span>
+                  <ChevronRight size={16} className="auto-act-row__chev" />
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      <section className="auto-panel" aria-labelledby="auto-rules-title">
-        <div className="auto-head">
-          <h2 id="auto-rules-title">Scheduled rules</h2>
-          {rules.length > 0 && <span className="auto-chip auto-chip--sage">{activeCount} active</span>}
-        </div>
-
-        {rules.length === 0 ? (
-          <div className="auto-empty">
-            <span className="auto-glyph auto-glyph--sage">
-              <Zap {...ICON} />
-            </span>
-            <strong>No rules yet</strong>
-            <span>Create a routine, like a morning summary or a weekly reminder.</span>
-            <Button variant="ghost" icon={<Plus size={16} strokeWidth={1.8} />} onClick={() => showEditor()}>
-              New routine
-            </Button>
+      {tab === 'reminders' && (
+        <section className="auto-panel" aria-labelledby="auto-reminders-title">
+          <div className="auto-head">
+            <h2 id="auto-reminders-title">{t('Upcoming reminders')}</h2>
+            {reminders.length > 0 && <span className="auto-chip auto-chip--rose">{reminders.length}</span>}
           </div>
-        ) : (
-          <div className="auto-list">
-            {rules.map((rule) => {
-              const running = runningId === rule.id;
-              const failure = failures[rule.id] ?? (rule.lastError ? { error: rule.lastError, at: rule.lastRunAt ?? 0 } : undefined);
-              const open = openId === rule.id;
-              const look = ruleLook(rule);
-              const trigger = triggerText(rule);
-              const next = nextRunOf(rule);
-              const missed = missedSlot(rule, new Date());
-              const rawCron = rule.schedule && trigger !== rule.schedule ? rule.schedule : null;
-              const lastRun = running
-                ? 'Running…'
-                : failure
-                  ? `${formatWhen(failure.at)} · Didn’t finish`
-                  : rule.lastRunAt
-                    ? `${formatWhen(rule.lastRunAt)} · ${rule.lastResult ? 'Done' : 'Ran'}`
-                    : rule.lastResult
-                      ? 'Last run · Done'
-                      : 'Not run yet';
-              return (
-                <div key={rule.id} className="auto-item" data-open={open} data-enabled={rule.enabled}>
+          {reminders.length === 0 ? (
+            <div className="auto-empty auto-empty--quiet">
+              <span className="auto-glyph auto-glyph--rose">
+                <Bell {...ICON} />
+              </span>
+              <strong>{t('No upcoming reminders')}</strong>
+              <span>{t('Ask {assistant} in chat or voice — for example, “Remind me tomorrow at 9am to call the dentist.”', { assistant })}</span>
+            </div>
+          ) : (
+            <div className="auto-list">
+              {reminders.map((r) => (
+                <div key={r.id} className="auto-item">
                   <div className="auto-row">
-                    <button
-                      type="button"
-                      className="auto-row__main"
-                      aria-expanded={open}
-                      aria-controls={`auto-detail-${rule.id}`}
-                      onClick={() => setOpenId(open ? null : rule.id)}
-                      title={rule.description || undefined}
-                    >
-                      <span className={`auto-glyph auto-glyph--${look.tone}`}>{look.icon}</span>
+                    <span className="auto-row__main auto-row__main--static">
+                      <span className="auto-glyph auto-glyph--rose"><Bell {...ICON} /></span>
                       <span className="auto-row__copy">
-                        <strong dir="auto">{rule.name}</strong>
+                        <strong dir="auto">{r.text}</strong>
                         <span>
-                          {trigger}
-                          {!rule.enabled && <> · Paused</>}
-                          {next && <> · Next run: {formatNext(next)}</>}
-                          {missed && (
-                            <span className="auto-chip auto-chip--rose auto-missed" title={`The ${formatWhen(missed)} run didn’t happen (the computer was asleep or ${assistant} was closed)`}>
-                              Missed
-                            </span>
-                          )}
+                          {r.repeat ? `${repeatText(r.repeat, r.at, lang === 'he')} · ${whenText(r.at, lang === 'he')}` : whenText(r.at, lang === 'he')}
+                          {r.eventAt && <> · {Math.round((r.eventAt - r.at) / 60000)}m</>}
                         </span>
                       </span>
-                    </button>
+                    </span>
                     <div className="auto-row__end">
-                      <button type="button" className="auto-icon-btn" aria-label={`Edit ${rule.name}`} title="Edit rule" onClick={() => showEditor(rule)}>
-                        <Pencil {...ICON} />
-                      </button>
-                      <small
-                        className="auto-last-run"
-                        data-state={running ? 'running' : failure ? 'failed' : undefined}
-                      >
-                        {lastRun}
-                      </small>
                       <button
                         type="button"
                         className="auto-icon-btn"
-                        onClick={() => handleRun(rule.id)}
-                        disabled={running}
-                        aria-label={`Run ${rule.name} now`}
-                        title={running ? 'Running…' : 'Run now'}
+                        aria-label={`${t('Cancel reminder')}: ${r.text}`}
+                        title={t('Cancel reminder')}
+                        onClick={() => void window.hollo?.executeConnector('reminders', 'cancel_reminder', { id: r.id })}
                       >
-                        {running ? (
-                          <Loader2 size={18} strokeWidth={1.6} className="animate-spin" />
-                        ) : (
-                          <Play {...ICON} />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={rule.enabled}
-                        aria-label={`${rule.name} ${rule.enabled ? 'on' : 'off'}`}
-                        className="auto-switch"
-                        onClick={() => window.hollo?.toggleAutomation(rule.id)}
-                      >
-                        <span />
-                      </button>
-                      <button
-                        type="button"
-                        className="auto-icon-btn auto-chevron"
-                        aria-label={open ? 'Hide details' : 'Show details'}
-                        aria-expanded={open}
-                        tabIndex={-1}
-                        onClick={() => setOpenId(open ? null : rule.id)}
-                      >
-                        <ChevronDown {...ICON} />
+                        <Trash2 {...ICON} />
                       </button>
                     </div>
                   </div>
-
-                  {open && (
-                    <div className="auto-detail" id={`auto-detail-${rule.id}`}>
-                      {rule.description && (
-                        <p className="auto-detail__desc" dir="auto">
-                          {rule.description}
-                        </p>
-                      )}
-                      <div className="auto-detail__grid">
-                        <div>
-                          <span className="auto-label">What {assistant} does</span>
-                          <p dir="auto">{rule.xProfile ? `Checks @${rule.xProfile.handle} on X and reports new posts.` : rule.promptTemplate}</p>
-                        </div>
-                        <div>
-                          <span className="auto-label">When</span>
-                          <p>
-                            {trigger}
-                            {rule.startsAt && rule.startsAt > Date.now() && <><br />Starts {formatWhen(rule.startsAt)}</>}
-                            {rawCron && (
-                              <code dir="ltr" className="auto-cron">
-                                {rawCron}
-                              </code>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      {(rule.connectorIds.length > 0 || rule.preferredModelId) && (
-                        <div className="auto-chips">
-                          {rule.connectorIds.map((id) => (
-                            <span key={id} className="auto-chip">
-                              {connectorName(id)}
-                            </span>
-                          ))}
-                          {rule.preferredModelId && (
-                            <span className="auto-chip auto-chip--lilac" title={rule.preferredModelId}>
-                              {rule.preferredModelId.split(':').pop()}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {failure && (
-                        <div className="auto-result auto-result--failed" role="status">
-                          <span className="auto-label">Last run · {formatWhen(failure.at)}</span>
-                          <p dir="auto">{failure.error}</p>
-                        </div>
-                      )}
-                      {rule.runs && rule.runs.length > 0 ? (
-                        <div className="auto-runs">
-                          <span className="auto-label">Last {rule.runs.length === 1 ? 'run' : `${rule.runs.length} runs`}</span>
-                          <ol>
-                            {rule.runs.map((run) => (
-                              <li key={run.at} data-ok={run.ok}>
-                                <details>
-                                  <summary>
-                                    {run.ok ? <Check size={14} strokeWidth={1.8} /> : <AlertCircle size={14} strokeWidth={1.8} />}
-                                    <span>{formatWhen(run.at)}</span>
-                                    <span className="auto-runs__meta">
-                                      {[run.manual ? 'Run by hand' : null, run.model].filter(Boolean).join(' · ')}
-                                    </span>
-                                    <span className="auto-runs__preview" dir="auto">{firstLine(run.ok ? run.output || 'Done' : run.error || 'Didn’t finish')}</span>
-                                  </summary>
-                                  <p dir="auto">{run.ok ? run.output : run.error}</p>
-                                </details>
-                              </li>
-                            ))}
-                          </ol>
-                        </div>
-                      ) : rule.lastResult && (
-                        <div className="auto-result">
-                          <span className="auto-label">
-                            Last result
-                            {rule.lastRunAt ? ` · ${formatWhen(rule.lastRunAt)}` : ''}
-                          </span>
-                          <p dir="auto" title={rule.lastResult}>
-                            {rule.lastResult}
-                          </p>
-                        </div>
-                      )}
-                      <div className="auto-detail__actions">
-                        <Button variant="soft" size="sm" icon={<Pencil size={15} />} onClick={() => showEditor(rule)}>Edit rule</Button>
-                        <Button
-                          variant="soft"
-                          size="sm"
-                          onClick={() => handleRun(rule.id)}
-                          disabled={running}
-                          icon={
-                            running ? (
-                              <Loader2 size={15} className="animate-spin" />
-                            ) : (
-                              <Play size={15} strokeWidth={1.8} />
-                            )
-                          }
-                        >
-                          {running ? 'Running…' : 'Run now'}
-                        </Button>
-                        <button
-                          type="button"
-                          className="auto-delete"
-                          onClick={() => {
-                            if (confirmDelete !== rule.id) {
-                              setConfirmDelete(rule.id);
-                              window.setTimeout(() => setConfirmDelete((id) => (id === rule.id ? null : id)), 4000);
-                              return;
-                            }
-                            setConfirmDelete(null);
-                            setOpenId(null);
-                            window.hollo?.deleteAutomation(rule.id);
-                          }}
-                        >
-                          <Trash2 size={15} strokeWidth={1.6} />
-                          {confirmDelete === rule.id ? 'Click again to delete' : 'Delete rule'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      <section className="auto-panel" aria-labelledby="auto-ideas-title">
-        <div className="auto-head"><h2 id="auto-ideas-title">Start from a template</h2></div>
-        <div className="auto-ideas">
-          {IDEAS.map((idea) => (
-            <Button key={idea.name} variant="soft" size="sm" onClick={() => {
-              showEditor();
-              setName(idea.name);
-              setPromptTemplate(idea.prompt);
-              setConnectorIds(idea.connectors);
-              pickWhen(idea.schedule);
-            }}>{idea.name}</Button>
-          ))}
-        </div>
-      </section>
-      <section className="auto-panel auto-activity" aria-labelledby="auto-activity-title">
-        <div className="auto-head">
-          <h2 id="auto-activity-title">Recent activity</h2>
-        </div>
-        {activity.length === 0 ? (
-          <div className="auto-empty auto-empty--quiet">
-            <span className="auto-glyph auto-glyph--sage">
-              <Check {...ICON} />
-            </span>
-            <strong>Nothing has run yet</strong>
-            <span>Press play on a rule to run it now.</span>
-          </div>
-        ) : (
-          <div className="auto-list auto-list--quiet">
-            {activity.map((item) => (
-              <div key={item.key} className="auto-row auto-row--static" title={item.full}>
-                <span className={`auto-glyph auto-glyph--${item.ok ? 'sage' : 'rose'}`}>
-                  {item.ok ? <Check {...ICON} /> : <AlertCircle {...ICON} />}
-                </span>
-                <span className="auto-row__copy">
-                  <strong dir="auto">{item.title}</strong>
-                  <span dir="auto">{item.detail}</span>
-                </span>
+      {viewing &&
+        createPortal(
+          <div className="auto-modal-backdrop phone-sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && setViewing(null)}>
+            <div className="auto-modal auto-run-modal phone-sheet" role="dialog" aria-modal="true" aria-labelledby="auto-run-modal-title">
+              <div className="auto-run-modal__grab" aria-hidden="true" />
+              <header>
+                <div className="auto-run-modal__head">
+                  <h2 id="auto-run-modal-title" dir="auto">{viewing.rule.name}</h2>
+                  <div className="auto-run-modal__meta">
+                    <span className={`auto-chip ${viewing.ok ? 'auto-chip--sage' : 'auto-chip--rose'}`}>
+                      {viewing.ok ? t('Done') : t('Didn’t finish')}
+                    </span>
+                    {viewing.at > 0 && (
+                      <span className="auto-chip">
+                        <Clock size={12} /> {formatWhen(viewing.at)}
+                      </span>
+                    )}
+                    {viewing.model && <span className="auto-chip auto-chip--lilac">{viewing.model}</span>}
+                  </div>
+                </div>
+                <button type="button" className="auto-icon-btn" aria-label={t('Close')} onClick={() => setViewing(null)}>
+                  <X {...ICON} />
+                </button>
+              </header>
+              <div className="auto-run-modal__body">
+                <FormattedRunText text={viewing.full} />
+                {viewing.rule.xProfile?.items && viewing.rule.xProfile.items.length > 0 && (
+                  <XPostsList handles={xHandlesOf(viewing.rule.xProfile)} items={viewing.rule.xProfile.items} />
+                )}
               </div>
-            ))}
-          </div>
+              <div className="auto-run-modal__foot">
+                <Button
+                  variant="soft"
+                  size="sm"
+                  icon={runningId === viewing.rule.id ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                  disabled={runningId === viewing.rule.id}
+                  onClick={() => void handleRun(viewing.rule.id)}
+                >
+                  {runningId === viewing.rule.id ? t('Running…') : t('Run again')}
+                </Button>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  icon={<Pencil size={14} />}
+                  onClick={() => {
+                    const r = viewing.rule;
+                    setViewing(null);
+                    showEditor(r);
+                  }}
+                >
+                  {t('Edit rule')}
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
         )}
-      </section>
 
       {creating &&
         createPortal(
@@ -673,9 +1084,25 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                       </select>
                     </Field>
                   )}
-                  {xWatch && <Field label="X profile">
-                    <TextInput dir="ltr" value={xHandle} onChange={(e) => setXHandle(e.target.value)} placeholder="@handle or profile link" />
-                  </Field>}
+                  {xWatch && (
+                    <Field
+                      label={lang === 'he' ? 'חשבונות X למעקב' : 'X profiles to watch'}
+                      hint={lang === 'he' ? 'אפשר להוסיף כמה חשבונות שתרצה (@handle או קישור). לחץ Enter או הוסף.' : 'Add as many @handles or profile links as you like. Press Enter or click Add.'}
+                    >
+                      <TagChipInput
+                        items={xHandles}
+                        onChange={setXHandles}
+                        placeholder="@sama, @karpathy, @thsottiaux"
+                        addLabel={lang === 'he' ? 'הוסף' : 'Add'}
+                        emptyHint={lang === 'he' ? 'עדיין לא נבחרו חשבונות X.' : 'No X profiles added yet.'}
+                        splitPattern={/[\n,\s]+/}
+                        normalize={(raw) => {
+                          const p = parseXHandleList(raw)[0];
+                          return p ? `@${p}` : '';
+                        }}
+                      />
+                    </Field>
+                  )}
                   <Field label="Rule name">
                     <TextInput
                       value={name}
@@ -754,8 +1181,8 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                   {formError && <p role="alert" className="auto-result auto-result--failed">{formError}</p>}
                 </div>
                 <div className="auto-modal__actions">
-                  <Button type="submit" variant="primary" disabled={saving || (xWatch ? !xHandle.trim() : !name.trim() || !promptTemplate.trim())}>
-                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Create routine'}
+                  <Button type="submit" variant="primary" disabled={saving || (xWatch ? xHandles.length === 0 : !name.trim() || !promptTemplate.trim())}>
+                    {saving ? t('Saving…') : editing ? t('Save changes') : t('Create routine')}
                   </Button>
                 </div>
               </form>

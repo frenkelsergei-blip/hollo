@@ -397,7 +397,12 @@ export function describeAction(act: ParsedOrionAction): { label: string; preview
       const names: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', local: 'a local model (Codex + LM Studio)' };
       return {
         label: `Start ${names[tool] || tool} on ${str(p.project)}`,
-        preview: [`Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`, 'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task)].join('\n'),
+        preview: [
+          `Project: ${str(p.project)}`, `Agent: ${names[tool] || tool}`,
+          ...(p.model ? [`Model: ${str(p.model)}`] : []),
+          ...(p.reasoningEffort ? [`Effort: ${str(p.reasoningEffort)}`] : []),
+          'Works on a new branch in a separate folder. Nothing is pushed.', '', str(p.task),
+        ].join('\n'),
       };
     }
     case 'mac_system.draft_email':

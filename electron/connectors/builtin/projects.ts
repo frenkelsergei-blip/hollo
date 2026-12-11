@@ -27,7 +27,7 @@ export const projectsConnector: HolloConnector = {
     { name: 'list_projects', permission: 'read', description: 'List the user’s projects with git status, GitHub and running coding jobs' },
     { name: 'ask_project', permission: 'read', description: 'Answer a question about one project from its code and history', paramsSchema: { project: 'string', question: 'string', via: 'string? (local|cloud|claude|codex)' } },
     { name: 'list_jobs', permission: 'read', description: 'List recent coding jobs and their status' },
-    { name: 'start_job', permission: 'destructive', description: 'Start a coding agent on a project, on a new branch in a separate folder', paramsSchema: { project: 'string', task: 'string', tool: 'string? (claude|codex|antigravity|local)' } },
+    { name: 'start_job', permission: 'destructive', description: 'Start a coding agent on a project, on a new branch in a separate folder', paramsSchema: { project: 'string', task: 'string', tool: 'string? (claude|codex|antigravity|local)', model: 'string? (agent model ID)', reasoningEffort: 'string? (low|medium|high, Claude Code or Codex)' } },
     { name: 'continue_job', permission: 'write', description: 'Give a finished or stopped coding job another instruction', paramsSchema: { jobId: 'string', message: 'string' } },
     { name: 'stop_job', permission: 'write', description: 'Stop a running coding job', paramsSchema: { jobId: 'string' } },
     { name: 'remove_worktree', permission: 'write', description: 'Remove a finished job’s folder (its branch stays)', paramsSchema: { jobId: 'string' } },
@@ -68,7 +68,10 @@ export const projectsConnector: HolloConnector = {
       }
       case 'start_job': {
         const tool = str('tool') as CodingTool | 'local' | '';
-        const r = await startJob({ project: str('project'), task: str('task'), tool: tool || undefined, conversationId: str('conversationId') || undefined });
+        const r = await startJob({
+          project: str('project'), task: str('task'), tool: tool || undefined, conversationId: str('conversationId') || undefined,
+          model: params.model, reasoningEffort: params.reasoningEffort,
+        });
         return { ok: r.ok, summary: r.summary, data: r.job ? { jobId: r.job.id, branch: r.job.branch } : undefined };
       }
       case 'continue_job':

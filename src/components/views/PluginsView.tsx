@@ -10,7 +10,7 @@ import { BUILTIN_PLUGINS, pluginRemoved, type PluginStatus } from '../../../elec
 import { isPluginIcon } from '../../../electron/engine/pluginIcons';
 import { catalogEntry } from '../../../electron/engine/pluginCatalog';
 import { extensionPlugins } from '../../extensions';
-import { ModalOverlay } from '../ui';
+import { ModalOverlay, ResponsiveMenu } from '../ui';
 
 /**
  * Apps: everything you add to Hollo is an app, in one place (More → Apps), whoever made it.
@@ -228,7 +228,7 @@ const AppTile: React.FC<{ s: AppItem; pinned: boolean; full: boolean; badge: num
         </button>
       </span>
       {menu && (
-        <div className="cmp-apps__menu" role="menu">
+        <ResponsiveMenu className="cmp-apps__menu" title={`More for ${s.label}`} onClose={() => setMenu(false)}>
           {!s.settingsOnly && <button type="button" role="menuitem" onClick={() => { setMenu(false); onOpen(); }}>Open</button>}
           {onPin && (
             <button type="button" role="menuitem" disabled={!pinned && full} title={!pinned && full ? `You can pin up to ${PIN_LIMIT}` : undefined} onClick={() => { setMenu(false); onPin(); }}>
@@ -237,7 +237,7 @@ const AppTile: React.FC<{ s: AppItem; pinned: boolean; full: boolean; badge: num
           )}
           {onShare && <button type="button" role="menuitem" onClick={() => { setMenu(false); onShare(); }}><Link2 size={14} strokeWidth={1.9} /> Share…</button>}
           <button type="button" role="menuitem" onClick={() => { setMenu(false); onSettings(); }}><Settings2 size={14} strokeWidth={1.9} /> On or off, and settings</button>
-        </div>
+        </ResponsiveMenu>
       )}
     </li>
   );

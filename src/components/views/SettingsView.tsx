@@ -22,6 +22,7 @@ import { Panel, Row, Rows, Segmented, Toggle } from '../settings/SettingsKit';
 import { BAR_MAX, BAR_MIN, barItems, type BarCounts } from '../companion/tabBar';
 import { extensionScreens } from '../../extensions';
 import { assistantNameOf } from '../../utils/assistantName';
+import { useI18n } from '../../i18n';
 
 export type SettingsTab = 'general' | 'brain' | 'voice' | 'personality' | 'models' | 'routing' | 'appearance' | 'experience' | 'character' | 'navigation' | 'suggestions' | 'permissions' | 'device' | 'phone' | 'private' | 'plugins' | 'updates';
 
@@ -94,6 +95,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   initialTab,
   onNavigate,
 }) => {
+  const { t } = useI18n();
   const assistant = assistantNameOf(state);
   const [tab, setTab] = useState<SettingsTab>(firstTab(initialTab));
   useEffect(() => {
@@ -113,10 +115,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <Page wide className="st-view">
-      <PageHeader title="Settings" subtitle={`Make ${assistant} feel at home on your computer.`} />
+      <PageHeader title={t('Settings')} subtitle={t('Make {assistant} feel at home on your computer.', { assistant })} />
 
       <div className="st-layout">
-        <nav ref={menuRef} className="st-menu" aria-label="Settings categories">
+        <nav ref={menuRef} className="st-menu" aria-label={t('Settings')}>
           {MENU_GROUPS.map((g) => {
             const Icon = g.icon;
             const active = g.tabs.includes(tab);
@@ -126,25 +128,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={() => setTab(g.tabs[0])}
                 aria-current={active ? 'page' : undefined}
-                title={g.tabs.map((id) => TABS.find((t) => t.id === id)?.label).join(' · ')}
+                title={g.tabs.map((id) => t(TABS.find((x) => x.id === id)?.label || '')).join(' · ')}
                 className="st-menu__item"
               >
                 <Icon strokeWidth={1.6} />
-                <span>{g.label}</span>
+                <span>{t(g.label)}</span>
               </button>
             );
           })}
         </nav>
-        {ON_PHONE && <p className="st-phone-note">AI models, Messages privacy and This computer: change these on your computer.</p>}
+        {ON_PHONE && <p className="st-phone-note">{t('AI models, Messages privacy and This computer: change these on your computer.')}</p>}
 
         <div className="st-content" key={tab}>
           {groupOf(tab).tabs.length > 1 && (
-            <div className="st-subnav" role="tablist" aria-label={groupOf(tab).label}>
+            <div className="st-subnav" role="tablist" aria-label={t(groupOf(tab).label)}>
               {groupOf(tab).tabs.map((id) => {
-                const t = TABS.find((x) => x.id === id)!;
+                const item = TABS.find((x) => x.id === id)!;
                 return (
-                  <button key={id} type="button" role="tab" aria-selected={id === tab} className="st-subnav__item" title={withName(t.description, assistant)} onClick={() => setTab(id)}>
-                    {t.label}
+                  <button key={id} type="button" role="tab" aria-selected={id === tab} className="st-subnav__item" title={t(item.description, { assistant })} onClick={() => setTab(id)}>
+                    {t(item.label)}
                   </button>
                 );
               })}

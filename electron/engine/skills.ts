@@ -407,6 +407,10 @@ export function updateMessagePreferences(input: unknown): PrivacySettings {
         if (typeof value !== 'boolean') throw new Error('Invalid pause setting.');
         patch.replyPaused = value;
         break;
+      case 'mailInbox':
+        if (typeof value !== 'boolean') throw new Error('Invalid mail inbox setting.');
+        patch.mailInbox = value;
+        break;
       case 'replyReminders': {
         const v = value as Record<string, unknown>;
         if (!v || typeof v !== 'object' || Object.entries(v).some(([app, mode]) => !['whatsapp', 'telegram'].includes(app) || !['everyone', 'chosen'].includes(String(mode)))) {

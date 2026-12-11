@@ -35,7 +35,7 @@ import {
 import { MemoryCategory, HolloAppState } from '../../types/hollo';
 import { BrainView } from './BrainView';
 import { BrainGlyph, BrainModal, BrainTone, CATEGORY_LABEL, INTERVIEW_TOTAL, KnowledgeView, NoteDialogById, SOURCE_LABEL, TeachRequest, relativeDay } from './KnowledgeView';
-import { Button, Page, PageHeader, TextArea } from '../ui';
+import { Button, Page, PageHeader, ResponsiveMenu, TextArea } from '../ui';
 import { assistantNameOf, useAssistantName } from '../../utils/assistantName';
 import { extensionSourceLabels } from '../../extensions';
 
@@ -124,7 +124,7 @@ export const BrainHub: React.FC<{
                 Teach {assistant} <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.6} />
               </Button>
               {teachOpen && (
-                <div className="brain-menu" role="menu">
+                <ResponsiveMenu className="brain-menu" title={`Teach ${assistant}`} onClose={() => setTeachOpen(false)}>
                   {[
                     { kind: 'interview' as const, icon: MessageCircleQuestion, tone: 'lilac' as BrainTone, title: 'Get to know me', hint: 'Short interview — answer what you like' },
                     { kind: 'add' as const, icon: Plus, tone: 'rose' as BrainTone, title: 'Add a note', hint: `Something ${assistant} should always know` },
@@ -142,7 +142,7 @@ export const BrainHub: React.FC<{
                       </button>
                     );
                   })}
-                </div>
+                </ResponsiveMenu>
               )}
             </div>
             <Button variant="primary" icon={<Plus className="w-4 h-4" strokeWidth={1.8} />} onClick={() => teach('add')}>

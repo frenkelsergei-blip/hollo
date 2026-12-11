@@ -11,7 +11,7 @@ import { parseXTrackingIntent } from '../electron/engine/xTrackingIntent';
 import { parseModelModeCommand } from '../electron/engine/modelMode';
 import { englishPracticeIntent, useConversationCall } from './hooks/useConversationCall';
 import { mainButtonAction, turnStateOf } from '../electron/engine/turnTaking';
-import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings, ChatImagePayload, ChatFilePayload } from './types/hollo';
+import { NavView, OrbStatus, HolloAppState, ProviderId, ReasoningEffort, SignatureKind, VoiceSettings, ChatImagePayload, ChatFilePayload, type ProjectJobRequest } from './types/hollo';
 import { OnboardingView } from './components/views/OnboardingView';
 import { InboxView } from './components/views/InboxView';
 import { ProjectsView } from './components/views/ProjectsView';
@@ -61,6 +61,7 @@ import { KnowledgeView } from './components/views/KnowledgeView';
 import { VoiceCallDialog } from './components/VoiceCallDialog';
 import { EnglishTracker } from './components/views/EnglishTracker';
 import { AssistantNameContext, assistantNameOf } from './utils/assistantName';
+import { I18nProvider, translateText, type UiLang } from './i18n';
 import { CompanionChat } from './components/companion/CompanionChat';
 import { ChatsScreen } from './components/companion/ChatsScreen';
 import { barItems } from './components/companion/tabBar';
@@ -91,6 +92,7 @@ const DEFAULT_VOICE: VoiceSettings = {
 };
 
 type SendOptions = {
+  projectJob?: ProjectJobRequest;
   overrideModelId?: string;
   overrideProvider?: ProviderId;
   overrideModelName?: string;
@@ -474,6 +476,7 @@ export const App: React.FC = () => {
         const cancelled = new Promise<null>((resolve) => { request.cancel = () => resolve(null); });
         const reply = await Promise.race([cancelled, window.hollo.sendMessage({
           prompt: text.trim(),
+          projectJob: opts?.projectJob,
           conversationId: request.conversationId,
           overrideModelId: opts?.overrideModelId,
           overrideProvider: opts?.overrideProvider,
@@ -934,30 +937,38 @@ export const App: React.FC = () => {
     return lastUser && (!latest || lastUser.timestamp > latest.at) ? { thread, at: lastUser.timestamp } : latest;
   }, undefined)?.thread;
 
+  const uiLang: UiLang = state.appearance?.uiLanguage === 'he' ? 'he' : 'en';
+
   // First run (or after an update that added setup): the onboarding flow, once.
   if (!isWidgetMode && (setupMode === 'force' || (setupMode === 'auto' && !(state as { setupCompletedAt?: number }).setupCompletedAt))) {
-    return <OnboardingView state={state} onDone={() => setSetupMode('done')} />;
+    return (
+      <I18nProvider lang={uiLang}>
+        <OnboardingView state={state} onDone={() => setSetupMode('done')} />
+      </I18nProvider>
+    );
   }
 
   if (isWidgetMode) {
     return (
-      <AssistantNameContext.Provider value={assistantName}>
-        <WidgetView
-          state={state}
-          orbStatus={orbStatus}
-          audioLevel={voice.audioLevel}
-          isListening={voice.isListening}
-          isSpeaking={voice.isSpeaking}
-          interimTranscript={voice.interimTranscript}
-          spokenLine={voice.spokenLine}
-          sttError={voiceNotice || voice.sttError}
-          onToggleListen={handleOrbTap}
-          onToggleTts={handleToggleTts}
-          onStopSpeaking={voice.stopSpeaking}
-          onSendPrompt={(t) => handleSendPrompt(t, { voiceMode: true })}
-          streamingText={streaming?.text}
-        />
-      </AssistantNameContext.Provider>
+      <I18nProvider lang={uiLang}>
+        <AssistantNameContext.Provider value={assistantName}>
+          <WidgetView
+            state={state}
+            orbStatus={orbStatus}
+            audioLevel={voice.audioLevel}
+            isListening={voice.isListening}
+            isSpeaking={voice.isSpeaking}
+            interimTranscript={voice.interimTranscript}
+            spokenLine={voice.spokenLine}
+            sttError={voiceNotice || voice.sttError}
+            onToggleListen={handleOrbTap}
+            onToggleTts={handleToggleTts}
+            onStopSpeaking={voice.stopSpeaking}
+            onSendPrompt={(t) => handleSendPrompt(t, { voiceMode: true })}
+            streamingText={streaming?.text}
+          />
+        </AssistantNameContext.Provider>
+      </I18nProvider>
     );
   }
 
@@ -1005,7 +1016,10 @@ export const App: React.FC = () => {
           {ExtensionScreen && <ExtensionScreen state={state} connectors={connectors} onRefreshConnectors={refreshConnectors} onNavigate={navigate} />}
           {userScreenId && <PluginScreenFrame key={`${userScreenId}-${screenNonce}`} id={userScreenId} night={state.appearance.mode === 'dark' || (state.appearance.mode !== 'light' && typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark')} />}
           {(activeView === 'needs' || activeView === 'chatfiles') && <InboxView state={state} onNavigate={navigate} initialTab={activeView === 'chatfiles' ? 'files' : undefined} onOpenChat={() => navigate('conversations')} />}
-          {activeView === 'projects' && <ProjectsView state={state} onSendPrompt={(text) => void handleSendPrompt(text, { fromHome: true }).catch((error) => setVoiceNotice(String(error)))} />}
+          {activeView === 'projects' && <ProjectsView state={state} onApproveInChat={async (task, projectJob) => {
+            await sendRegularPrompt(task, continuing({ fromHome: true, projectJob }));
+            navigate('home');
+          }} />}
           {activeView === 'meetings' && <MeetingsView state={state} />}
           {(activeView === 'automations' || activeView === 'watches' || activeView === 'helpers') && <RunsOnItsOwnTabs view={activeView} onNavigate={navigate} hidden={hiddenNavigation} helpers={state.helpers} />}
           {activeView === 'automations' && <AutomationsView state={state} />}
@@ -1049,6 +1063,7 @@ export const App: React.FC = () => {
       : typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark';
     const chatConv = activeConv && activeConv.id !== 'conv-briefings' ? activeConv : undefined;
     return (
+      <I18nProvider lang={uiLang}>
       <AssistantNameContext.Provider value={assistantName}>
         <div className={`cmp-app${isPhone ? ' cmp-app--phone' : ''}`} data-booting={!booted ? 'true' : undefined} data-panel={panelView ? 'open' : undefined}
           data-size={panelView && !isPhone && panelSize !== 'half' ? panelSize : undefined}
@@ -1060,7 +1075,7 @@ export const App: React.FC = () => {
           <CompanionChat
             weather={weatherScene}
             state={state}
-            sheetNames={panelTabs(hiddenNavigation, pinned).slice(0, 3).map((t) => t.label).join(' · ')}
+            sheetNames={panelTabs(hiddenNavigation, pinned).slice(0, 3).map((t) => translateText(t.label, uiLang)).join(' · ')}
             name={assistantName}
             conversation={chatConv}
             streamingText={streaming && (!chatConv || streaming.conversationId === chatConv.id) ? streaming.text : undefined}
@@ -1119,6 +1134,7 @@ export const App: React.FC = () => {
           )}
         </div>
       </AssistantNameContext.Provider>
+      </I18nProvider>
   );
 };
 

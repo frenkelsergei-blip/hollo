@@ -1,0 +1,71 @@
+/**
+ * Pure date-accurate fact helpers for the Morning Brief so both runtime and unit tests
+ * verify that tomorrow's games are never called "today" and stale undated group notes are dropped.
+ */
+
+export function localYmd(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function briefTimeOf(iso: string): { d: Date; hm: string } {
+  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
+  return { d, hm: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) };
+}
+
+/**
+ * Splits upcoming sports fixtures cleanly into TODAY vs TOMORROW so the local model
+ * never confuses tomorrow's match (e.g. Saturday 17:30) with today (Friday).
+ */
+export function splitBriefMatches(
+  matches: Array<{ team: string; title: string; when: string }>,
+  now = Date.now(),
+): {
+  todayList: Array<{ title: string; hm: string }>;
+  tomorrowList: Array<{ title: string; hm: string; weekday: string }>;
+} {
+  const todayStr = localYmd(new Date(now));
+  const tomorrowDate = new Date(now + 86_400_000);
+  const tomorrowStr = localYmd(tomorrowDate);
+  const tomorrowWeekday = tomorrowDate.toLocaleDateString('en-GB', { weekday: 'long' });
+  const todayList: Array<{ title: string; hm: string }> = [];
+  const tomorrowList: Array<{ title: string; hm: string; weekday: string }> = [];
+  for (const m of matches) {
+    const { d, hm } = briefTimeOf(m.when);
+    if (!Number.isFinite(d.getTime())) continue;
+    if (d.getTime() < now - 2 * 3600_000) continue;
+    const dayStr = localYmd(d);
+    if (dayStr === todayStr) todayList.push({ title: m.title, hm });
+    else if (dayStr === tomorrowStr) tomorrowList.push({ title: m.title, hm, weekday: tomorrowWeekday });
+  }
+  return { todayList, tomorrowList };
+}
+
+/**
+ * Filters group events & notes for the Morning Brief so stale undated messages
+ * (e.g. a 3-day-old "bring vegetables" note) don't keep repeating every morning.
+ */
+export function selectBriefGroupItems(
+  items: Array<{ kind: string; title: string; chatName: string; at: number; event?: { date?: string; time?: string }; due?: string }>,
+  now = Date.now(),
+): string[] {
+  const todayStr = localYmd(new Date(now));
+  const tomorrowStr = localYmd(new Date(now + 86_400_000));
+  const out: string[] = [];
+  for (const i of items) {
+    if (i.kind !== 'group_event' && i.kind !== 'group_note') continue;
+    const targetDate = i.event?.date || i.due;
+    if (targetDate) {
+      if (targetDate < todayStr || targetDate > tomorrowStr) continue;
+      const dayLbl = targetDate === todayStr ? 'TODAY' : 'TOMORROW (not today)';
+      const timeLbl = i.event?.time ? ` at ${i.event.time}` : '';
+      out.push(`${i.title} (${i.chatName}, ${dayLbl}${timeLbl})`);
+    } else {
+      // Undated note: only mention in the brief if posted within the last 24 hours
+      if (!i.at || now - i.at > 24 * 3600_000) continue;
+      const postedLbl = localYmd(new Date(i.at)) === todayStr ? 'posted today' : 'posted yesterday';
+      out.push(`${i.title} (${i.chatName}, ${postedLbl}, no specific date)`);
+    }
+    if (out.length >= 4) break;
+  }
+  return out;
+}

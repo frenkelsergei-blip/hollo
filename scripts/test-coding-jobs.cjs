@@ -26,6 +26,8 @@ const fake = path.join(tmp, 'fake-claude.js');
 fs.writeFileSync(fake, `#!/usr/bin/env node
 const fs = require('fs');
 const resumed = process.argv.includes('--resume');
+if (process.argv[process.argv.indexOf('--model') + 1] !== 'sonnet' ||
+    process.argv[process.argv.indexOf('--effort') + 1] !== 'high') process.exit(9);
 fs.writeFileSync(resumed ? 'second.txt' : 'feature.txt', 'made by the agent\\n');
 const out = (o) => console.log(JSON.stringify(o));
 out({ type: 'system', subtype: 'init', session_id: 'sess-1' });
@@ -35,7 +37,7 @@ out({ type: 'result', subtype: 'success', is_error: false, result: resumed ? 'Se
 fs.chmodSync(fake, 0o755);
 
 let state = {
-  brain: { projectsFolder: projectsDir, folder: path.join(tmp, 'brain') },
+  brain: { projectsFolder: projectsDir, folder: path.join(tmp, 'brain'), includedLocalProjects: ['demo'] },
   credentials: { claudeCliPath: fake, codexCliPath: '', lmstudioUrl: '' },
   connectorConfigs: {},
   conversations: [{ id: 'c1', messages: [], updatedAt: 0 }],
@@ -60,7 +62,7 @@ const waitFor = async (fn, ms = 8000) => {
 };
 
 test('a job runs on its own branch and reports back', async () => {
-  const r = await jobs.startJob({ project: 'demo', task: 'Add the feature', tool: 'claude', conversationId: 'c1' });
+  const r = await jobs.startJob({ project: 'demo', task: 'Add the feature', tool: 'claude', model: 'sonnet', reasoningEffort: 'high', conversationId: 'c1' });
   assert.equal(r.ok, true, r.summary);
   const job = state.codingJobs[0];
   assert.match(job.branch, /^orion\/feature-/);
@@ -70,6 +72,8 @@ test('a job runs on its own branch and reports back', async () => {
   assert.equal(done.status, 'done', JSON.stringify(done.steps));
   assert.equal(done.summary, 'Added the feature');
   assert.equal(done.sessionId, 'sess-1');
+  assert.equal(done.model, 'sonnet');
+  assert.equal(done.reasoningEffort, 'high');
   assert.match(done.changes, /1 file changed/);
   assert.ok(done.steps.some((s) => s.text === 'Write feature.txt' || s.text.startsWith('Write')));
   // the user's folder is untouched; the work is a commit on the job's branch
@@ -106,4 +110,34 @@ test('jobs cut off by a quit are marked stopped', () => {
   state.codingJobs.unshift({ ...state.codingJobs[0], id: 'job-old', status: 'running', steps: [] });
   jobs.markInterruptedJobs();
   assert.equal(state.codingJobs[0].status, 'stopped');
+});
+
+test('Projects reports current Git status with untracked directories grouped', async () => {
+  const original = await jobs.listProjects();
+  assert.deepEqual(original.projects[0].localChanges, []);
+  fs.appendFileSync(path.join(repo, 'README.md'), 'More detail\n');
+  fs.mkdirSync(path.join(repo, 'drafts'));
+  fs.writeFileSync(path.join(repo, 'drafts', 'one.md'), 'One');
+  fs.writeFileSync(path.join(repo, 'drafts', 'two.md'), 'Two');
+  const refreshed = await jobs.listProjects();
+  assert.deepEqual(refreshed.projects[0].localChanges, [' M README.md', '?? drafts/']);
+  assert.equal(refreshed.projects[0].changedFiles, 2);
+});
+
+test('asking with a local model reports local unavailability without a cloud fallback', async (t) => {
+  const routerPath = require.resolve('../dist-electron/engine/modelRouter');
+  const prior = require.cache[routerPath];
+  let material;
+  require.cache[routerPath] = { exports: {
+    quickLocalComplete: async (_state, _system, context) => { material = context; return null; },
+    quickComplete: async () => assert.fail('A local project question must not fall back to cloud'),
+  } };
+  t.after(() => {
+    if (prior) require.cache[routerPath] = prior;
+    else delete require.cache[routerPath];
+  });
+  const result = await jobs.askProject('demo', 'What is this project?', 'local');
+  assert.equal(result.ok, false);
+  assert.match(result.answer, /No local model answered/);
+  assert.match(material, /Question: What is this project\?/);
 });

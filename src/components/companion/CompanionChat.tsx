@@ -19,6 +19,7 @@ import { quickActionsOf } from '../../utils/quickActions';
 import { isBriefRequest, playTodayBrief } from '../../utils/brief';
 import type { ChatFilePayload, ChatMessage, ChatImagePayload, Conversation, OrbStatus, HolloAppState } from '../../types/hollo';
 import { FILE_ACCEPT, MAX_FILES, MAX_PICTURES, isReadableFile, readDocument, readPicture } from '../../utils/pictures';
+import { useI18n } from '../../i18n';
 
 /** A failed message that a working model would fix: no model, a missing or wrong key, a local server that's off */
 const MODEL_PROBLEM = /\b(model|api key|key|ollama|lm ?studio|provider|openrouter|anthropic|openai|gemini|401|403|unauthori[sz]ed|quota|credit)/i;
@@ -111,6 +112,8 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   state, name, conversation, streamingText, busy, delegating, orbStatus, audioLevel, isListening, voiceActive, interimTranscript,
   sttError, notice, sendError, night, panelOpen, folded = false, onUnfold, onSend, onCancel, onToggleListen, onNewChat, onToggleNight, onEverything, onSuggestionSettings, onOpenModels, sheetNames = 'Today · Discover · Routines', weather,
 }) => {
+  const { t, lang } = useI18n();
+  const isHe = lang === 'he';
   const [draft, setDraft] = useState('');
   const [quickAskOpen, setQuickAskOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -199,18 +202,23 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
     const apply = () => {
       // Only while the keyboard is up: iOS (home-screen app especially) can report a visual viewport a
       // status bar shorter than the screen otherwise, which left an empty strip under the app
-      const kb = vv.height < window.innerHeight * 0.8;
+      const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+      const kb = editing && vv.height < window.innerHeight * 0.8;
       if (kb) root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
       else root.style.removeProperty('--vvh');
       root.toggleAttribute('data-kb', kb); // the keyboard is up
-      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
+      if (kb && (window.scrollY || vv.offsetTop)) window.scrollTo(0, 0);
     };
     apply();
     vv.addEventListener('resize', apply);
     vv.addEventListener('scroll', apply);
+    document.addEventListener('focusin', apply);
+    document.addEventListener('focusout', apply);
     return () => {
       vv.removeEventListener('resize', apply);
       vv.removeEventListener('scroll', apply);
+      document.removeEventListener('focusin', apply);
+      document.removeEventListener('focusout', apply);
       root.style.removeProperty('--vvh');
       root.removeAttribute('data-kb');
     };
@@ -462,13 +470,13 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         <div className="cmp-top__actions">
           {/* how much Hollo suggests on its own: a setting for the whole chat, so it lives up here */}
           <SuggestLevelButton level={nudges.level} onLevel={nudges.setLevel} onSettings={onSuggestionSettings} />
-          <button type="button" className="cmp-ghost cmp-ghost--icon" onClick={onNewChat} title="New conversation" aria-label="New conversation">
+          <button type="button" className="cmp-ghost cmp-ghost--icon" onClick={onNewChat} title={t('New chat')} aria-label={t('New chat')}>
             <Plus size={19} strokeWidth={1.7} />
           </button>
           {!panelOpen && (
             <button type="button" className="cmp-ghost" onClick={onEverything}>
               <svg viewBox="0 0 24 24" aria-hidden><circle cx="8.5" cy="12" r="5.5" /><circle cx="15.5" cy="12" r="5.5" /></svg>
-              <span>Everything</span>
+              <span>{t('Everything')}</span>
             </button>
           )}
         </div>
@@ -480,7 +488,7 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
         onTouchMove={() => { stick.current = false; }}
         onScroll={(e) => { const el = e.currentTarget; if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) stick.current = true; }}>
         {messages.length === 0 && !streamingText && (
-          <HolloLine text={`${greeting()}${firstName ? `, ${firstName}` : ''}. What's on your mind?`} />
+          <HolloLine text={isHe ? `${t(greeting())}${firstName ? `, ${firstName}` : ''}. מה על הפרק?` : `${greeting()}${firstName ? `, ${firstName}` : ''}. What's on your mind?`} />
         )}
         {messages.length === 0 && nudgeLines(0, Infinity, false)}
         {messages.map((m, i) => {
@@ -627,8 +635,14 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
                 const files = Array.from(e.clipboardData?.files || []);
                 if (files.length) { e.preventDefault(); void addPictures(files); }
               }}
-              placeholder={pics.length ? 'Ask about the picture…' : docs.length ? 'Ask about the file…' : `Talk to ${name}…`}
-              aria-label={`Talk to ${name}`}
+              placeholder={
+                pics.length
+                  ? (isHe ? 'שאל על התמונה…' : 'Ask about the picture…')
+                  : docs.length
+                    ? (isHe ? 'שאל על הקובץ…' : 'Ask about the file…')
+                    : (isHe ? `דבר עם ${name}…` : `Talk to ${name}…`)
+              }
+              aria-label={isHe ? `דבר עם ${name}` : `Talk to ${name}`}
               autoComplete="off"
               dir="auto"
             />
@@ -638,21 +652,21 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
             <div className="cmp-ask__tools">
               {panelOpen && (
                 <button type="button" className="cmp-ask__expand" onClick={() => setQuickAskOpen(true)}
-                  aria-label={`Expand composer (⌘K)`} title={`Open larger text box (⌘K)`}>
+                  aria-label={t('Expand composer')} title={`${t('Expand composer')} (⌘K)`}>
                   <Maximize2 size={16} strokeWidth={1.85} />
                 </button>
               )}
               <button type="button" className="cmp-ask__pic" onClick={() => fileRef.current?.click()} disabled={busy}
-                aria-label="Add a picture or file" title="Add a picture or a file: PDF, Excel, Word… (you can also paste or drop one)">
+                aria-label={t('Attach image or file')} title={t('Attach image or file')}>
                 <Paperclip size={21} strokeWidth={1.7} />
               </button>
               {/* While Hollo listens, talks or is in a call this is a Stop button, like in other chat apps */}
               <button type="button" className="cmp-ask__mic" data-on={isListening ? 'true' : undefined} data-stop={voiceActive || isListening ? 'true' : undefined}
-                onClick={onToggleListen} aria-label={voiceActive || isListening ? 'Stop' : `Talk to ${name}`} title={voiceActive || isListening ? 'Stop' : `Talk to ${name}`}>
+                onClick={onToggleListen} aria-label={voiceActive || isListening ? t('Stop') : t('Start voice')} title={voiceActive || isListening ? t('Stop') : t('Start voice')}>
                 {voiceActive || isListening ? <Square size={19} fill="currentColor" strokeWidth={0} /> : <Mic size={24} strokeWidth={1.65} />}
               </button>
               {(draft.trim() || pics.length > 0 || docs.length > 0) && (
-                <button type="submit" className="cmp-ask__send" disabled={busy} aria-label="Send">
+                <button type="submit" className="cmp-ask__send" disabled={busy} aria-label={t('Send')}>
                   <ArrowUp size={20} strokeWidth={2.1} />
                 </button>
               )}
