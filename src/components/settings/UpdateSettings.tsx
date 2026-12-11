@@ -154,7 +154,8 @@ export const UpdateSettings: React.FC = () => {
             {assisted && IS_MAC && (
               <Note>
                 This Mac copy of Hollo is not signed by Apple, so macOS won&apos;t let it replace itself. Hollo downloads each
-                update, checks it, and opens the installer for you.
+                update, checks it, and opens the installer for you. If macOS blocks the new version when you open it, go to
+                System Settings → Privacy &amp; Security and press Open Anyway.
               </Note>
             )}
           </Rows>

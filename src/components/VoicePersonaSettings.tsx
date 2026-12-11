@@ -34,7 +34,6 @@ const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
   { id: 'azure', label: 'Azure Speech', hint: 'Official Microsoft neural voices · free F0 tier' },
   { id: 'edge', label: 'Edge neural voices', hint: 'Same voices, free, no key — unofficial endpoint' },
   { id: 'elevenlabs', label: 'ElevenLabs', hint: 'Most expressive, but the free tier (~10 min/month) runs out fast when every reply uses it. Ignores speed and pitch, and uses one voice for Hebrew and English.' },
-  { id: 'openai', label: 'OpenAI voices', hint: 'Natural, steerable tone (gpt-4o-mini-tts). Uses your OpenAI API key; paid per character. OpenAI retires this model on 6 Jan 2027; after that, replies use Azure or the free Edge voices.' },
   { id: 'gemini', label: 'Google Gemini voices', hint: 'Expressive voices that follow a tone instruction. Uses your Gemini API key.' },
   { id: 'voicestudio', label: 'VoiceStudio (local)', hint: 'A VoiceStudio app running on this computer. Free and private, but slower than Azure (3–4 s a sentence) and its Hebrew is less exact. Model licences: personal use.' },
   { id: 'system', label: 'System voice', hint: 'The computer’s built-in voice. Offline, robotic — last resort' },
@@ -472,7 +471,7 @@ export const VoicePersonaSettings: React.FC<Props> = ({ state, onTestVoice, part
               <Row title="Voice engine" hint={PROVIDERS.find((p) => p.id === (voice.ttsProvider || 'auto'))?.hint}>
                 <Select
                   label="Voice engine"
-                  value={voice.ttsProvider || 'auto'}
+                  value={voice.ttsProvider === 'openai' ? 'auto' : voice.ttsProvider || 'auto'}
                   options={PROVIDERS.map((p) => ({ id: p.id, label: p.label }))}
                   onChange={(v) => setVoice({ ttsProvider: v })}
                 />
@@ -674,17 +673,11 @@ export const VoicePersonaSettings: React.FC<Props> = ({ state, onTestVoice, part
                 />
               </Row>
               <Row
-                title="OpenAI and Gemini voices"
-                hint="Used when the voice engine above is OpenAI or Gemini. They use the API keys from Settings → Models."
+                title="Gemini voices"
+                hint="Used when the voice engine above is Gemini. It uses the API key from Settings → AI models."
                 wide
               >
                 <div className="st-keyrow">
-                  <Select
-                    label="OpenAI voice"
-                    value={voice.openaiTtsVoice || 'coral'}
-                    options={['coral', 'sage', 'ash', 'alloy', 'ballad', 'verse', 'shimmer', 'nova', 'onyx', 'echo', 'fable', 'marin', 'cedar'].map((v) => ({ id: v, label: `OpenAI · ${v}` }))}
-                    onChange={(v) => setVoice({ openaiTtsVoice: v })}
-                  />
                   <Select
                     label="Gemini voice"
                     value={voice.geminiTtsVoice || 'Kore'}
@@ -692,9 +685,6 @@ export const VoicePersonaSettings: React.FC<Props> = ({ state, onTestVoice, part
                     onChange={(v) => setVoice({ geminiTtsVoice: v })}
                   />
                   <div className="flex gap-2">
-                    <button type="button" className="st-btn" onClick={() => run('openai-test', () => window.hollo!.ttsTest('openai'))} disabled={busy !== null || !creds.openaiApiKey}>
-                      Test OpenAI
-                    </button>
                     <button type="button" className="st-btn" onClick={() => run('gemini-test', () => window.hollo!.ttsTest('gemini'))} disabled={busy !== null || !creds.geminiApiKey}>
                       Test Gemini
                     </button>
