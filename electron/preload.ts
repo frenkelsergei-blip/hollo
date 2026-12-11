@@ -163,6 +163,7 @@ const holloApi = {
   },
   sttStatus: () => ipcRenderer.invoke('orion:stt:status'),
   sttRestart: () => ipcRenderer.invoke('orion:stt:restart'),
+  sttInstall: () => ipcRenderer.invoke('orion:stt:install'),
   ensureMic: () => ipcRenderer.invoke('orion:ensureMic'),
   openMicSettings: () => ipcRenderer.invoke('orion:openMicSettings'),
   updateRoutingPolicy: (policy: RoutingPolicy) => ipcRenderer.invoke('orion:updateRoutingPolicy', policy),

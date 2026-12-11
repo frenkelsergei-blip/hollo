@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 /**
  * Boot splash: the app bundle is big, and evaluating it holds the main thread for a moment, which used
@@ -24,8 +27,31 @@ function deferEntryUntilSplashDrawn(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), deferEntryUntilSplashDrawn()],
+/**
+ * Installers never carry your private extensions: `vite build --mode dist` replaces src/personal with
+ * nothing. Any other build keeps them and leaves a marker, so packaging it fails (scripts/before-pack.cjs).
+ */
+function personalExtensions(mode: string): Plugin {
+  let included = false;
+  return {
+    name: 'hollo-personal-extensions',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!id.replace(/\\/g, '/').includes('/src/personal/')) return null;
+      if (mode === 'dist') return 'export const extensions = [];';
+      included = true;
+      return null;
+    },
+    generateBundle() {
+      if (included) this.emitFile({ type: 'asset', fileName: 'includes-personal.txt', source: 'This build has private extensions: do not package it.\n' });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  define: { __APP_VERSION__: JSON.stringify(version) },
+  plugins: [personalExtensions(mode), react(), tailwindcss(), deferEntryUntilSplashDrawn()],
   base: './',
   server: {
     port: 5173,
@@ -38,4 +64,4 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 900,
   },
-});
+}));

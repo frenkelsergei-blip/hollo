@@ -68,7 +68,7 @@ export const MAC_ONLY_METHODS: ReadonlySet<string> = new Set([
   'status', 'check', 'download', 'install', 'rollback', 'setPrefs', 'openBackups', 'onStatus',
   'ensureMic', 'openMicSettings', 'toggleWidget', 'hideWidget', 'setWidgetPinned', 'openMainWindow',
   // Offline voice models (downloads to this computer) and "Hey Hollo" (this computer's microphone)
-  'localModelsStatus', 'localModelDownload', 'localModelRemove', 'onLocalModelProgress',
+  'localModelsStatus', 'localModelDownload', 'localModelRemove', 'onLocalModelProgress', 'sttInstall',
   'wakeStart', 'wakeReset', 'wakeStop', 'wakeAudio', 'onWakeHeard',
 ]);
 

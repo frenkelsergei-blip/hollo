@@ -1551,6 +1551,7 @@ export interface HolloBridge {
   wakeAudio?: (samples: Float32Array) => void;
   onWakeHeard?: (cb: (ev: { phrase: string }) => void) => () => void;
   sttRestart?: () => Promise<LocalWhisperStatus>;
+  sttInstall?: () => Promise<LocalWhisperStatus>;
   updateRoutingPolicy: (policy: RoutingPolicy) => Promise<HolloAppState>;
   setModelRoutingMode: (mode: ModelRoutingMode) => Promise<ModelRoutingMode>;
   updateRoutingRule: (rule: RoutingRule) => Promise<HolloAppState>;
@@ -1708,6 +1709,9 @@ export interface LocalWhisperStatus {
   restarts: number;
   lastError?: string;
   home: string;
+  supported?: boolean;
+  installing?: { step: 'python' | 'models'; progress: number };
+  installError?: string;
 }
 
 /** Settings → Plugins: every plugin's status, and the plugins you added that couldn't load. */

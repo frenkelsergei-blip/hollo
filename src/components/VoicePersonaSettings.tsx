@@ -34,7 +34,7 @@ const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
   { id: 'azure', label: 'Azure Speech', hint: 'Official Microsoft neural voices · free F0 tier' },
   { id: 'edge', label: 'Edge neural voices', hint: 'Same voices, free, no key — unofficial endpoint' },
   { id: 'elevenlabs', label: 'ElevenLabs', hint: 'Most expressive, but the free tier (~10 min/month) runs out fast when every reply uses it. Ignores speed and pitch, and uses one voice for Hebrew and English.' },
-  { id: 'openai', label: 'OpenAI voices', hint: 'Natural, steerable tone (gpt-4o-mini-tts). Uses your OpenAI API key; paid per character. OpenAI retires this model on 6 Jan 2027.' },
+  { id: 'openai', label: 'OpenAI voices', hint: 'Natural, steerable tone (gpt-4o-mini-tts). Uses your OpenAI API key; paid per character. OpenAI retires this model on 6 Jan 2027; after that, replies use Azure or the free Edge voices.' },
   { id: 'gemini', label: 'Google Gemini voices', hint: 'Expressive voices that follow a tone instruction. Uses your Gemini API key.' },
   { id: 'voicestudio', label: 'VoiceStudio (local)', hint: 'A VoiceStudio app running on this computer. Free and private, but slower than Azure (3–4 s a sentence) and its Hebrew is less exact. Model licences: personal use.' },
   { id: 'system', label: 'System voice', hint: 'The computer’s built-in voice. Offline, robotic — last resort' },
@@ -44,13 +44,28 @@ const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
 const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name: string }> = ({ azureConnected, onMac, name }) => {
   const [status, setStatus] = useState<LocalWhisperStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     let alive = true;
     const load = () => window.hollo?.sttStatus?.().then((s) => { if (alive) setStatus(s); }).catch(() => undefined);
     void load();
-    const t = window.setInterval(load, 10_000);
+    // Every second while downloading, so the percentage moves
+    const t = window.setInterval(load, downloading ? 1000 : 10_000);
     return () => { alive = false; window.clearInterval(t); };
-  }, []);
+  }, [downloading]);
+  const install = async () => {
+    setDownloading(true);
+    try {
+      const s = await window.hollo?.sttInstall?.();
+      if (s) setStatus(s);
+    } finally {
+      setDownloading(false);
+    }
+  };
+  // The download installs on the computer, so the paired phone has no button for it
+  const onPhone = Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+  // Also true when the download was started before this screen was opened
+  const inProgress = downloading || Boolean(status?.installing);
   const restart = async () => {
     setBusy(true);
     try {
@@ -71,9 +86,17 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
     if (status.running) {
       chip = 'Running';
       tone = 'st-chip--sage';
+    } else if (!status.installed && status.supported === false) {
+      chip = 'Apple silicon only';
+      hint = `Local Whisper needs an Apple silicon Mac. ${backup}`;
+    } else if (inProgress) {
+      chip = status.installing?.step === 'models' ? `Downloading ${Math.round(status.installing.progress * 100)}%` : 'Setting up…';
+      hint = 'This takes a few minutes. You can keep using Hollo meanwhile.';
     } else if (!status.installed) {
       chip = 'Not installed';
-      hint = `Local Whisper isn’t set up in ${status.home}. ${backup}`;
+      hint = status.installError
+        ? `Download failed: ${status.installError}. ${backup}`
+        : `Free, private speech recognition on this Mac. A one-time download of about 3.5 GB; needs Python 3. ${backup}`;
     } else {
       chip = 'Stopped';
       hint = `${status.lastError ? `${status.lastError}. ` : ''}${backup}`;
@@ -84,6 +107,12 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
       title={<span className="inline-flex items-center gap-2 flex-wrap">Listening engine<span className={`st-chip ${tone}`}>{chip}</span></span>}
       hint={hint}
     >
+      {onMac && !onPhone && status && !status.running && !status.installed && status.supported !== false && (
+        <button type="button" className="st-btn" onClick={() => void install()} disabled={inProgress}>
+          {inProgress ? <Loader2 className="animate-spin" strokeWidth={1.8} /> : null}
+          Download (3.5 GB)
+        </button>
+      )}
       {status && !status.running && status.installed && (
         <button type="button" className="st-btn" onClick={() => void restart()} disabled={busy}>
           {busy ? 'Starting…' : 'Restart'}

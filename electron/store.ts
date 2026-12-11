@@ -237,7 +237,7 @@ const DEFAULT_AUTOMATIONS: AutomationRule[] = [
 
 const INITIAL_CONVERSATION: Conversation = {
   id: 'conv-welcome',
-  title: 'Hollo Command Session',
+  title: 'Welcome',
   createdAt: Date.now(),
   updatedAt: Date.now(),
   messages: [
@@ -245,7 +245,7 @@ const INITIAL_CONVERSATION: Conversation = {
       id: 'msg-welcome',
       role: 'assistant',
       content:
-        'Welcome! Hollo is online with voice, local-first memory, a multi-model router (**Ollama, LM Studio, Claude, Codex, Gemini, OpenRouter**), and extensible plugins.\n\nAsk me anything, play music, set timers, search the web, or turn on plugins like **YouTube & X Feeds**, **Google Calendar & Gmail**, **Home Assistant**, or **MCP servers** in **Connections**.',
+        'Hi, I’m Hollo. Type or talk to me, in English or Hebrew.\n\nA few things to try:\n- “Remind me to call Dana tomorrow at 10”\n- “What’s the weather today?”\n- “What can you do?”',
       timestamp: Date.now(),
     },
   ],
@@ -295,7 +295,7 @@ export const DEFAULT_HOME: HomeLayout = {
 export const DEFAULT_PROFILE: UserProfile = {
   city: '',
   teams: [],
-  newsEdition: 'he',
+  newsEdition: 'en',
   interests: '',
 };
 

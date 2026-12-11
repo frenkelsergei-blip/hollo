@@ -38,6 +38,13 @@ npm start
 use the buttons on the [website](https://frenkelsergei-blip.github.io/hollo/#start). To make one yourself, run
 `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
 
+**The first time you open it**, your computer warns you, because the installers aren't signed yet.
+On a Mac, open **System Settings → Privacy & Security** and press **Open Anyway**. On Windows, press
+**More info → Run anyway**.
+
+**Something not working?** **Help → Report a problem** opens a GitHub issue with your version filled
+in. Nothing is sent until you press Submit.
+
 **Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → About & updates,
 on the computer only). You can turn automatic updates off, choose **Stable** or **Beta**, press
 **Check now**, and read **What's new** before you update.
@@ -233,14 +240,10 @@ before you said anything just closes the mic.
 | Azure Speech | Cloud | Needs an Azure Speech key |
 | OpenAI | Cloud | Needs an OpenAI key |
 
-To install local Whisper on a Mac with Apple Silicon:
-
-```bash
-python3 -m venv ~/.hollo/whisper/.venv
-~/.hollo/whisper/.venv/bin/pip install mlx-whisper numpy
-```
-
-Then press **Restart** under Settings → Voice → Listening. The first start downloads the models.
+To install local Whisper on a Mac with Apple Silicon, press **Download** under Settings → Voice →
+Listening. It is a one-time download of about 3.5 GB (the speech engine, an English model and a
+Hebrew model), and it needs Python 3.9 or newer, for example from
+[python.org](https://www.python.org/downloads/). It starts by itself when the download is done.
 
 To use a speech server, enter its address (and model name, if it needs one) under Settings →
 Voice → Listening → Speech server.
