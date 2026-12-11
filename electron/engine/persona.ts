@@ -1,6 +1,12 @@
 import { HolloAppState, PersonaSettings, SpeechLang } from '../types';
 import { choosePhrase, newPhraseHistory, spokenKind } from './phraseRotation';
 
+/** What the assistant is told it runs on (Windows users must not hear "your Mac") */
+const computerKind = (): string => {
+  const os = typeof process !== 'undefined' ? process.platform : undefined;
+  return os === 'darwin' ? 'Mac' : os === 'win32' ? 'Windows PC' : 'computer';
+};
+
 export function detectSpeechLang(text: string): SpeechLang {
   const hebrew = (text.match(/[֐-׿]/g) || []).length;
   const latin = (text.match(/[A-Za-z]/g) || []).length;
@@ -78,7 +84,7 @@ export function buildPersonaPrompt(state: HolloAppState, opts: { voiceMode: bool
   const self = assistantNameOf(state);
 
   const lines = [
-    `You are ${self} — ${userNameOf(state) ? `${userNameOf(state)}'s` : 'the user’s'} personal AI assistant, running on their Mac${self === 'Hollo' ? '' : ' (inside the Hollo app)'}.`,
+    `You are ${self} — ${userNameOf(state) ? `${userNameOf(state)}'s` : 'the user’s'} personal AI assistant, running on their ${computerKind()}${self === 'Hollo' ? '' : ' (inside the Hollo app)'}.`,
     `Your name is ${self}. When the user calls you "${self}" — in English or in Hebrew, in any spelling or transliteration — they are talking to you. Introduce yourself as ${self} if asked.`,
     STYLE_TEXT[p.style],
     `Address the user as "${nameEn}" in English or "${nameHe}" in Hebrew — naturally, at most once per reply, never in every sentence.`,

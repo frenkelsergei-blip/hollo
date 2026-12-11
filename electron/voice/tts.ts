@@ -274,7 +274,8 @@ async function synthVoiceStudio(state: HolloAppState, text: string, lang: Speech
 
 /** The engine for a reply in `lang`. Auto: Kokoro for English once it's downloaded (free, offline), else Azure, else Edge. */
 export function resolveTtsProvider(state: HolloAppState, lang?: SpeechLang): Exclude<TtsProviderId, 'auto'> {
-  const chosen = state.voice.ttsProvider || 'auto';
+  // OpenAI shuts its speech voices down on 6 January 2027: whoever chose them gets Auto
+  const chosen = state.voice.ttsProvider === 'openai' ? 'auto' : state.voice.ttsProvider || 'auto';
   // Kokoro has no Hebrew: Hebrew replies go to the cloud voices even when Kokoro is chosen
   if (chosen === 'kokoro' && lang === 'he') return resolveTtsProvider({ ...state, voice: { ...state.voice, ttsProvider: 'auto' } }, lang);
   if (chosen !== 'auto') return chosen;

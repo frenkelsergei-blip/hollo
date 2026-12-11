@@ -24,14 +24,28 @@ macOS · Windows · your phone, privately over your own network
 ## Start here
 
 1. **Download** the [Mac or Windows installer](https://github.com/frenkelsergei-blip/hollo/releases/latest).
-   Mac needs Apple silicon and macOS 13 or later; Windows needs 64-bit Windows 10 or 11.
+   Check the [requirements](#requirements) first.
 2. **Open it.** The installers aren't signed yet, so your computer warns you the first time.
    - Mac: open **System Settings → Privacy & Security** and press **Open Anyway**.
    - Windows: press **More info → Run anyway**.
+
+   A Mac may ask again after you install a new version. Same step: **Open Anyway**.
 3. **Give it a model.** The free and private way is [LM Studio](https://lmstudio.ai): install it,
    download a small chat model, and Hollo finds it. Or paste a cloud key during setup.
 
 Then try: *"Remind me to call Dana tomorrow at 10"*. Hollo works in English and Hebrew.
+
+## Requirements
+
+| Your computer | Supported? |
+|---|---|
+| Mac with Apple silicon (M1 or newer), macOS 13 or later | ✓ Installer |
+| Windows 10 or 11, 64-bit | ✓ Installer. [WhatsApp and Apple's apps are Mac only](#platforms) |
+| Mac with an Intel processor | No installer. You can [run it from source](#getting-started) |
+| Linux | No installer. You can [run it from source](#getting-started); most features work |
+
+You also need an AI model: one on your computer (free, through LM Studio or Ollama; a computer with
+more memory runs better models) or a cloud key. Voice features are optional one-time downloads.
 
 ## What it is
 
@@ -59,7 +73,7 @@ connected stays out of sight.
 | **Inbox** | Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved to a folder chat by chat. Read on your computer by local models only. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
-| **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Free speech recognition on your own computer (Whisper), any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
+| **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Free speech recognition on your own computer (Whisper), any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, Gemini or ElevenLabs. Hebrew and English. |
 | **A Brain you can read** | Facts from your conversations, projects from your code folder, and imports from ChatGPT or notes, written as linked Markdown pages (Obsidian-friendly), and shown as a 3D graph you can explore. |
 | **Usage** | Every call to every model, local and cloud: tokens, answer time, cost and what ran on your computer. Only numbers are kept, never what you asked. |
 | **Updates you can undo** | Hollo updates itself from GitHub Releases, backs up your settings first, and can go back to the version before. |

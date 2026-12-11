@@ -50,7 +50,8 @@ on the computer only). You can turn automatic updates off, choose **Stable** or 
 **Check now**, and read **What's new** before you update.
 On Windows it downloads in the background and installs when you quit. On a Mac copy that is not
 signed by Apple, macOS doesn't let an app replace itself, so Hollo downloads the new DMG, checks it
-and opens it for you to drag to Applications. Your settings are copied to a backup before every
+and opens it for you to drag to Applications. If macOS blocks the new version when you open it,
+go to **System Settings → Privacy & Security** and press **Open Anyway**. Your settings are copied to a backup before every
 update, and **Go back** reinstalls the version before, with the settings you had then. If a new
 version fails to start twice in a row, Hollo offers to go back by itself. A copy run from source
 updates with `git pull`, `npm install` and `npm start`.
@@ -252,7 +253,7 @@ To use a speech server, enter its address (and model name, if it needs one) unde
 Voice → Listening → Speech server.
 
 **Speaking** (text to speech): your system's voices, Microsoft Edge voices (free, online), Azure,
-OpenAI, Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
+Gemini or ElevenLabs. Each has a Test button. For Hebrew, Azure's Hila and Avri sound best.
 
 **Local English voice (Kokoro)**: under Settings → Voice → On this computer, press **Download**
 (334 MB, once). [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open voice model
