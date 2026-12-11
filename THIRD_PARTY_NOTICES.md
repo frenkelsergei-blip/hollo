@@ -4,7 +4,8 @@ Hollo's own code is under the [MIT license](LICENSE). Some parts it uses are und
 
 ## Local voice and "Hey Hollo"
 
-The local English voice (Kokoro) and the offline wake word run on
+The local English voice (Kokoro), the offline wake word and, on Windows and Intel Macs, speech
+recognition run on
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) through the `sherpa-onnx-node` package
 (Apache-2.0), with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 
@@ -24,6 +25,7 @@ The models are downloaded on first use and are not part of this repository:
 
 - Kokoro v1.0 (Apache-2.0), with its eSpeak NG data (GPL-3.0-or-later)
 - The wake-word model from sherpa-onnx's releases (Apache-2.0)
+- OpenAI's Whisper large-v3-turbo (MIT), converted for sherpa-onnx
 
 ## Holidays and the calendar
 

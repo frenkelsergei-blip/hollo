@@ -145,9 +145,9 @@ const holloApi = {
   sttTranscribe: (wav: Uint8Array, language?: 'en-US') => ipcRenderer.invoke('orion:stt:transcribe', wav, language),
   cancelMessage: (requestId: string) => ipcRenderer.invoke('orion:cancelMessage', requestId),
   localModelsStatus: () => ipcRenderer.invoke('orion:localModels:status'),
-  localModelDownload: (id: 'kokoro' | 'wakeword') => ipcRenderer.invoke('orion:localModels:download', id),
-  localModelRemove: (id: 'kokoro' | 'wakeword') => ipcRenderer.invoke('orion:localModels:remove', id),
-  onLocalModelProgress: (cb: (ev: { id: 'kokoro' | 'wakeword'; installed: boolean; sizeMb: number; progress?: number; error?: string }) => void) => {
+  localModelDownload: (id: 'kokoro' | 'wakeword' | 'whisper') => ipcRenderer.invoke('orion:localModels:download', id),
+  localModelRemove: (id: 'kokoro' | 'wakeword' | 'whisper') => ipcRenderer.invoke('orion:localModels:remove', id),
+  onLocalModelProgress: (cb: (ev: { id: 'kokoro' | 'wakeword' | 'whisper'; installed: boolean; sizeMb: number; progress?: number; error?: string }) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, ev: Parameters<typeof cb>[0]) => cb(ev);
     ipcRenderer.on('orion:localModels:progress', handler);
     return () => ipcRenderer.removeListener('orion:localModels:progress', handler);
