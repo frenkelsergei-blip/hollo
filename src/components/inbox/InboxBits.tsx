@@ -1,4 +1,6 @@
 import React from 'react';
+import { sourceMetaFor } from '../../../electron/engine/inboxSources';
+import { useI18n } from '../../i18n';
 
 /** Small shared pieces of the Inbox screen (styles: styles/inbox.css, .ib-*) */
 
@@ -15,9 +17,22 @@ export const Avatar: React.FC<{ name: string; size?: number }> = ({ name, size }
   );
 };
 
-export const SourceTag: React.FC<{ source?: 'whatsapp' | 'telegram' }> = ({ source }) => (
-  <span className="ib-src" data-src={source === 'telegram' ? 'telegram' : 'whatsapp'}>{source === 'telegram' ? 'Telegram' : 'WhatsApp'}</span>
-);
+export const SourceTag: React.FC<{ source?: string; label?: string }> = ({ source, label }) => {
+  const { lang } = useI18n();
+  const id = (source || 'whatsapp').toLowerCase();
+  const meta = sourceMetaFor(id);
+  const text = label || (lang === 'he' ? meta.labelHe : meta.label);
+  const knownCss = id === 'whatsapp' || id === 'telegram';
+  return (
+    <span
+      className="ib-src"
+      data-src={knownCss ? id : 'custom'}
+      style={knownCss ? undefined : { background: `color-mix(in srgb, ${meta.color} 15%, transparent)`, color: meta.color }}
+    >
+      {text}
+    </span>
+  );
+};
 
 /** A section label: small capitals, an icon, and a note on the right */
 export const SectionLabel: React.FC<{ icon: React.ReactNode; label: string; note?: React.ReactNode; action?: React.ReactNode }> = ({ icon, label, note, action }) => (

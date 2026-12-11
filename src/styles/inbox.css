@@ -551,3 +551,52 @@ body:has(.cmp-app[data-night]) .ib-modal__foot .ib-btn--ghost { color: #cbb5a2; 
   text-transform: uppercase;
   color: var(--ib-faint);
 }
+
+/* ---------- Inbox Layers bar (Calendar-style per-source visibility toggles) ---------- */
+.ib-layers-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--ib-card2);
+  border: 1px solid var(--rule, rgba(60, 35, 20, 0.09));
+}
+.ib-layers-bar__lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ib-muted);
+}
+.ib-layers-bar__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cmp-app .ib-layer-pill,
+.ib-layer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--bg-panel, var(--ib-card));
+  border: 1px solid var(--rule, rgba(60, 35, 20, 0.12));
+  color: var(--ib-ink);
+  cursor: pointer;
+  transition: opacity 140ms ease, border-color 140ms ease;
+}
+.cmp-app .ib-layer-pill[aria-pressed='false'],
+.ib-layer-pill[aria-pressed='false'] {
+  opacity: 0.52;
+}
+.ib-layer-pill i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  flex: none;
+}

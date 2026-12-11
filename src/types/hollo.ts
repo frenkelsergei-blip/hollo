@@ -982,11 +982,13 @@ export interface PrivacySettings {
   mailInbox?: boolean;
   /** People whose mail always matters (names or addresses) */
   mailVips?: string[];
+  /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
+  hiddenSources?: string[];
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
 export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
-export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox'>;
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources'>;
 
 export interface PrivateChatInfo {
   /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */

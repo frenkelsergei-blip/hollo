@@ -6,6 +6,7 @@ import { assistantNameOf } from '../../utils/assistantName';
 import { type ChatFilesApi, onPhone, useFilesModeOf } from './InboxFiles';
 import { Avatar, SectionLabel, SourceTag } from './InboxBits';
 import { FollowingSources, countFollowedSources } from './FollowingSources';
+import { categoryLabel, discoverInboxSources, type InboxSourceCategory } from '../../../electron/engine/inboxSources';
 import { useI18n } from '../../i18n';
 
 /**
@@ -42,14 +43,15 @@ const FILE_LABEL: Record<ChatFilesMode | 'important', string> = { auto: 'Auto-sa
 export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesApi; onOpenSettings: () => void; onOpenConnections?: () => void; onOpenChat?: () => void }> = ({ state, files, onOpenSettings, onOpenConnections, onOpenChat }) => {
   const { lang } = useI18n();
   const isHe = lang === 'he';
-  const [section, setSection] = useState<'chats' | 'sources'>('chats');
+  const [section, setSection] = useState<'layers' | 'chats' | 'sources'>('chats');
   const sourcesCount = useMemo(() => countFollowedSources(state), [state]);
+  const allSources = useMemo(() => discoverInboxSources(state), [state]);
   const name = assistantNameOf(state);
   const phone = onPhone();
   const [saved, setSaved] = useState<{ previous: PrivacySettings; value: PrivacySettings } | null>(null);
   const p = saved?.previous === state.privacy ? saved.value : state.privacy;
   const [filter, setFilter] = useState<Filter>('following');
-  const [source, setSource] = useState<'all' | 'whatsapp' | 'telegram'>('all');
+  const [source, setSource] = useState<string>('all');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState('');
@@ -107,16 +109,92 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
     try { await window.hollo?.inboxScan(); } finally { setChecking(false); }
   };
 
+  const toggleSourceLayer = async (id: string) => {
+    const key = id.toLowerCase();
+    const cur = new Set((p.hiddenSources || []).map((x) => x.toLowerCase()));
+    if (cur.has(key)) cur.delete(key);
+    else cur.add(key);
+    await prefs({ hiddenSources: [...cur] });
+  };
+
   const subSwitcher = (
     <div className="ib-filters">
+      <button type="button" className="ib-chip" aria-pressed={section === 'layers'} onClick={() => setSection('layers')}>
+        {isHe ? 'שכבות אינבוקס' : 'Inbox layers'} <small>{allSources.filter((s) => s.connected).length}</small>
+      </button>
       <button type="button" className="ib-chip" aria-pressed={section === 'chats'} onClick={() => setSection('chats')}>
-        {isHe ? 'שיחות (וואטסאפ וטלגרם)' : 'WhatsApp & Telegram'} <small>{count('following')}</small>
+        {isHe ? 'שיחות וקבוצות' : 'Conversations'} <small>{count('following')}</small>
       </button>
       <button type="button" className="ib-chip" aria-pressed={section === 'sources'} onClick={() => setSection('sources')}>
-        {isHe ? 'X, YouTube, פודקאסטים וחדשות' : 'X, YouTube, Podcasts & News'} <small>{sourcesCount}</small>
+        {isHe ? 'מעקבים ופידים' : 'Feeds & watches'} <small>{sourcesCount}</small>
       </button>
     </div>
   );
+
+  if (section === 'layers') {
+    const groups: InboxSourceCategory[] = ['messages', 'mail', 'feeds', 'automations'];
+    return (
+      <div className="ib-follow">
+        {subSwitcher}
+        {error && <p className="ib-error" role="alert">{error}</p>}
+        <section className="ib-card ib-settings">
+          <h3>{isHe ? 'מה מופיע באינבוקס שלך' : 'What appears in your Inbox'}</h3>
+          <p className="ib-muted" style={{ marginBottom: 8 }}>
+            {isHe
+              ? 'בחר אילו מקורות מחוברים יציגו עדכונים בטאב "בשבילך" — בדיוק כמו שכבות ביומן. כל מקור חדש שתחבר בעתיד יופיע כאן אוטומטית.'
+              : 'Choose which connected sources surface items in For you — just like Calendar layers. Any new service you connect in the future appears here automatically.'}
+          </p>
+          {groups.map((cat) => {
+            const list = allSources.filter((s) => s.category === cat);
+            if (!list.length) return null;
+            return (
+              <React.Fragment key={cat}>
+                <h3>{categoryLabel(cat, lang)}</h3>
+                {list.map((s) => (
+                  <div key={s.id} className="ib-set">
+                    <span>
+                      <b style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <SourceTag source={s.id} />
+                        {!s.connected && <small style={{ fontWeight: 400 }}>{isHe ? '(לא מחובר)' : '(not connected)'}</small>}
+                      </b>
+                      <small>{isHe ? s.detailHe : s.detail}</small>
+                    </span>
+                    {s.id === 'mail' && !s.connected ? (
+                      <button type="button" className="ib-btn" onClick={() => void prefs({ mailInbox: true })}>
+                        {isHe ? 'הפעל' : 'Turn on'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={s.shownInInbox}
+                        aria-label={`Show ${s.label} in Inbox`}
+                        className="ib-switch"
+                        data-on={s.shownInInbox ? '' : undefined}
+                        disabled={!s.connected}
+                        onClick={() => void toggleSourceLayer(s.id)}
+                      >
+                        <i />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </React.Fragment>
+            );
+          })}
+          {onOpenConnections && (
+            <div className="ib-set">
+              <span>
+                <b>{isHe ? 'חבר מקורות נוספים' : 'Connect more sources'}</b>
+                <small>{isHe ? 'הוסף אפליקציות הודעות, חשבונות מייל, פידים, אוטומציות או שרתי MCP.' : 'Add messaging apps, email accounts, feeds, automations, or MCP servers.'}</small>
+              </span>
+              <button type="button" className="ib-btn" onClick={onOpenConnections}>{isHe ? 'פתח חיבורים' : 'Connections'}</button>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   if (section === 'sources') {
     return (
@@ -132,9 +210,9 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
       <div className="ib-follow">
         {subSwitcher}
         <section className="ib-card ib-empty">
-          <h3>{isHe ? 'קריאת הודעות כבויה' : 'Messages are off'}</h3>
-          <p>{isHe ? `הפעל וואטסאפ או טלגרם בהגדרות, ואז בחר כאן אחרי אילו שיחות ${name} יעקוב.` : `Turn on WhatsApp or Telegram in Settings → Messages, then choose here what ${name} follows.`}</p>
-          <button type="button" className="ib-btn ib-btn--pri" onClick={onOpenSettings}>{isHe ? 'פתח הגדרות הודעות' : 'Open Settings → Messages'}</button>
+          <h3>{isHe ? 'אין מקורות הודעות מחוברים' : 'No messaging sources connected'}</h3>
+          <p>{isHe ? `חבר אפליקציית הודעות בהגדרות כדי לבחור כאן אחרי אילו שיחות וקבוצות ${name} יעקוב.` : `Connect a messaging app in Settings to choose which conversations and groups ${name} follows here.`}</p>
+          <button type="button" className="ib-btn ib-btn--pri" onClick={onOpenSettings}>{isHe ? 'פתח הגדרות הודעות' : 'Open Messages settings'}</button>
         </section>
       </div>
     );
@@ -176,9 +254,12 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
           </button>
         ))}
         <span className="ib-filters__gap" />
-        {appsOn.whatsapp && appsOn.telegram && (['whatsapp', 'telegram'] as const).map((s) => (
-          <button key={s} type="button" className="ib-chip ib-chip--src" aria-pressed={source === s} onClick={() => setSource(source === s ? 'all' : s)}><SourceTag source={s} /></button>
-        ))}
+        {(() => {
+          const msgSources = [...new Set(chats.map((c) => c.source))];
+          return msgSources.length > 1 ? msgSources.map((s) => (
+            <button key={s} type="button" className="ib-chip ib-chip--src" aria-pressed={source === s} onClick={() => setSource(source === s ? 'all' : s)}><SourceTag source={s} /></button>
+          )) : null;
+        })()}
         <label className="ib-search">
           <Search size={15} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a chat" aria-label="Find a chat" />
