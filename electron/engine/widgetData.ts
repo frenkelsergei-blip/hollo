@@ -4,7 +4,7 @@
  */
 import { pluginDiscoverTopics } from './plugins';
 import { allPlugins } from '../connectors/localPlugins';
-import { googleNewsLocale, localNewsCountry } from './newsLocale';
+import { googleNewsLocale, localNewsCountry, homeRates } from './newsLocale';
 import { getStore } from '../store';
 import { executeConnectorAction } from '../connectors/registry';
 import { searchGoogleNewsRss } from '../connectors/builtin/webSearch';
@@ -75,7 +75,7 @@ async function weather(config: Json) {
 
 async function news(config: Json, limit = 8) {
   const topic = String(config.topic || '').trim();
-  const lang = String(config.lang || getStore().getState().profile?.newsEdition || 'he');
+  const lang = String(config.lang || getStore().getState().profile?.newsEdition || 'en');
   if (!topic) {
     const locale = googleNewsLocale(lang, localNewsCountry());
     const res = await fetch(`https://news.google.com/rss?${locale}`, { signal: AbortSignal.timeout(7000) });
@@ -133,16 +133,19 @@ type MarketRow = { label: string; value: string; change?: number; group: 'fx' | 
 
 async function markets() {
   const stocks = (getStore().getState().profile?.stocks || []).slice(0, 12);
+  const home = homeRates(localNewsCountry());
+  const symbols = [home.currency, ...home.from].filter((c) => c !== 'USD').join(',');
   const [fx, crypto, quotes] = await Promise.all([
-    getJson('https://api.frankfurter.dev/v1/latest?base=USD&symbols=ILS,EUR').catch(() => null),
+    getJson(`https://api.frankfurter.dev/v1/latest?base=USD&symbols=${symbols}`).catch(() => null),
     getJson('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true').catch(() => null),
     Promise.all(stocks.map((sym) => cached(`quote:${sym}`, 5 * 60_000, () => yahooQuote(sym)).catch(() => null))),
   ]);
-  const rates = ((fx?.rates as Record<string, number>) || {}) as Record<string, number>;
+  const rates: Record<string, number> = { ...((fx?.rates as Record<string, number>) || {}), USD: 1 };
   const c = (crypto || {}) as Record<string, { usd?: number; usd_24h_change?: number }>;
   const rows: MarketRow[] = [];
-  if (rates.ILS) rows.push({ label: 'USD → ₪', value: rates.ILS.toFixed(3), group: 'fx' });
-  if (rates.ILS && rates.EUR) rows.push({ label: 'EUR → ₪', value: (rates.ILS / rates.EUR).toFixed(3), group: 'fx' });
+  for (const from of home.from) {
+    if (rates[home.currency] && rates[from]) rows.push({ label: `${from} → ${home.symbol}`, value: (rates[home.currency] / rates[from]).toFixed(3), group: 'fx' });
+  }
   if (c.bitcoin?.usd) rows.push({ label: 'Bitcoin', value: `$${Math.round(c.bitcoin.usd).toLocaleString('en-US')}`, change: c.bitcoin.usd_24h_change, group: 'crypto' });
   if (c.ethereum?.usd) rows.push({ label: 'Ethereum', value: `$${Math.round(c.ethereum.usd).toLocaleString('en-US')}`, change: c.ethereum.usd_24h_change, group: 'crypto' });
   stocks.forEach((sym, i) => {

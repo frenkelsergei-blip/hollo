@@ -151,19 +151,23 @@ export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promi
       if (!openaiKey) return res;
     }
   }
-  const res = await transcribeOpenAiCompatible('https://api.openai.com', openaiKey!, 'gpt-4o-mini-transcribe', wav, mode);
+  const res = await transcribeOpenAiCompatible('https://api.openai.com', openaiKey!, OPENAI_STT_MODEL, wav, mode);
   logUtterance(wav, 'openai', Date.now() - t1, res, tried.join('; '));
   return res;
 }
 
 /** POST /v1/audio/transcriptions (OpenAI, or a local server with the same API) */
+/** OpenAI's replacement for gpt-4o-mini-transcribe, which shuts down on 26 February 2027 */
+const OPENAI_STT_MODEL = 'gpt-transcribe';
+
 async function transcribeOpenAiCompatible(baseUrl: string, key: string, model: string, wav: Buffer, mode: 'auto' | 'he-IL' | 'en-US', timeoutMs = 30000): Promise<SttResult> {
   try {
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'speech.wav');
     form.append('model', model);
     form.append('response_format', 'json');
-    if (mode !== 'auto') form.append('language', mode.slice(0, 2));
+    // gpt-transcribe takes no `language` field (it detects the language itself); other servers do
+    if (mode !== 'auto' && model !== OPENAI_STT_MODEL) form.append('language', mode.slice(0, 2));
     const url = `${baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/transcriptions`;
     const res = await fetch(url, { method: 'POST', body: form, headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { ok: false, error: `Speech recognition failed (HTTP ${res.status})` };
@@ -214,7 +218,7 @@ async function transcribeMeetingAudioInner(state: HolloAppState, wav: Buffer, al
     }
     const openaiKey = state.credentials.openaiApiKey?.trim();
     if (openaiKey) {
-      const res = await transcribeOpenAiCompatible('https://api.openai.com', openaiKey, 'gpt-4o-mini-transcribe', wav, mode, 120000);
+      const res = await transcribeOpenAiCompatible('https://api.openai.com', openaiKey, OPENAI_STT_MODEL, wav, mode, 120000);
       if (res.ok || res.error === 'no-speech') return { ...res, engine: 'OpenAI' };
       tried.push(`OpenAI: ${res.error}`);
     }

@@ -587,21 +587,25 @@ export async function routeAndExecute(
     };
   }
 
-  // Graceful assistant response when no configured model is running yet.
-  const summaryLines = [
-    `I routed your request as **${decision.classification.category.replace('_', ' ')}** (${decision.classification.complexity} complexity) and checked all configured engines, but no local LLM daemon or cloud API key is active yet.`,
-    '',
-    '**Quick setup to unlock live AI replies:**',
-    '- **Local (Free & Private):** Start `ollama serve` (e.g. `ollama pull qwen2.5-coder` or `gemma4`) or launch LM Studio.',
-    '- **Cloud / Gateway / CLI:** Add an OpenRouter (free models available), Anthropic, OpenAI or Gemini key in **Settings → AI models**, or sign in to the `claude` CLI.',
-    '',
-    options?.extraSystemContext
-      ? `**Live Ecosystem Context Collected:**\n${options.extraSystemContext}`
-      : 'Meanwhile, voice, connectors and the rest of the app keep working.',
-  ];
+  // No model is connected yet: say so in plain words, and what to do about it.
+  const text = /[\u05D0-\u05EA]/.test(prompt)
+    ? [
+        'אני עוד לא יכול לענות, כי לא מחובר אף מודל בינה מלאכותית.',
+        '',
+        'פותחים **Settings → AI models** ובוחרים אחת מהאפשרויות:',
+        '- **חינם ופרטי:** מתקינים [LM Studio](https://lmstudio.ai) או [Ollama](https://ollama.com) ומורידים מודל.',
+        '- **בענן:** מדביקים מפתח. ב-OpenRouter יש גם מודלים חינמיים.',
+      ].join('\n')
+    : [
+        'I can’t answer yet, because no AI model is connected.',
+        '',
+        'Open **Settings → AI models** and pick one:',
+        '- **Free and private:** install [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com) and download a model.',
+        '- **Cloud:** paste a key. OpenRouter has free models.',
+      ].join('\n');
 
   return {
-    text: summaryLines.join('\n'),
+    text,
     routing: {
       ...decision,
       selectedModel: null,

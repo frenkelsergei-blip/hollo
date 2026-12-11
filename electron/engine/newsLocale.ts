@@ -37,3 +37,14 @@ export function localNewsCountry(): string {
     return 'US';
   }
 }
+
+const HOME_CURRENCY: Record<string, [code: string, symbol: string]> = {
+  IL: ['ILS', '₪'], US: ['USD', '$'], GB: ['GBP', '£'], AU: ['AUD', 'A$'], CA: ['CAD', 'C$'], IN: ['INR', '₹'],
+  DE: ['EUR', '€'], FR: ['EUR', '€'], ES: ['EUR', '€'], IT: ['EUR', '€'], NL: ['EUR', '€'],
+};
+
+/** The exchange rates worth showing in a country: two big currencies, priced in its own. */
+export function homeRates(country: string): { currency: string; symbol: string; from: string[] } {
+  const [currency, symbol] = HOME_CURRENCY[country] ?? HOME_CURRENCY.US;
+  return { currency, symbol, from: ['USD', 'EUR', 'GBP'].filter((c) => c !== currency).slice(0, 2) };
+}

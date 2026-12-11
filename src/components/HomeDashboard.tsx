@@ -716,16 +716,18 @@ const MarketsWidget: React.FC<{ state: HolloAppState; glance?: boolean }> = ({ s
     );
   };
   if (!data) return <Loading error={error} loading={loading} />;
-  const usd = fx.find((r) => r.label.startsWith('USD'));
-  const eur = fx.find((r) => r.label.startsWith('EUR'));
-  const lead = usd || fx[0] || crypto[0] || mine[0];
+  // Rate rows read "USD → ₪": the first currency, then the symbol of the one it is priced in
+  const [first, second] = fx;
+  const priced = (r: MarketRow) => `${r.label.split('→')[1]?.trim() ?? ''}${r.value}`;
+  const code = (r: MarketRow) => r.label.split(' ')[0];
+  const lead = first || crypto[0] || mine[0];
   const pct = (r?: MarketRow) => (r && typeof r.change === 'number' ? ` ${r.change >= 0 ? '+' : '−'}${Math.abs(r.change).toFixed(1)}%` : '');
   if (glance)
     return lead ? (
       <GlanceBody
-        value={usd ? `₪${usd.value}` : lead.value}
-        detail={usd ? '1 USD' : lead.label}
-        data={[eur ? `EUR ₪${eur.value}` : '', ...crypto.slice(0, 1).map((r) => `${r.label.replace(/\s*\(.*\)/, '')} ${r.value}${pct(r)}`), ...mine.slice(0, 2).map((r) => `${r.label}${pct(r)}`)]}
+        value={first ? priced(first) : lead.value}
+        detail={first ? `1 ${code(first)}` : lead.label}
+        data={[second ? `${code(second)} ${priced(second)}` : '', ...crypto.slice(0, 1).map((r) => `${r.label.replace(/\s*\(.*\)/, '')} ${r.value}${pct(r)}`), ...mine.slice(0, 2).map((r) => `${r.label}${pct(r)}`)]}
       />
     ) : (
       <Muted>No rates yet.</Muted>
@@ -734,8 +736,8 @@ const MarketsWidget: React.FC<{ state: HolloAppState; glance?: boolean }> = ({ s
     <div className="dash-stack">
       {lead && (
         <Figure
-          value={usd ? `₪${usd.value}` : lead.value}
-          detail={usd ? `1 USD${eur ? ` · 1 EUR ₪${eur.value}` : ''}${data.fxDate ? ` · ECB ${data.fxDate}` : ''}` : lead.label}
+          value={first ? priced(first) : lead.value}
+          detail={first ? `1 ${code(first)}${second ? ` · 1 ${code(second)} ${priced(second)}` : ''}${data.fxDate ? ` · ECB ${data.fxDate}` : ''}` : lead.label}
         />
       )}
       {fx.length > 0 && (
@@ -1334,7 +1336,7 @@ function sourceLine(w: HomeWidget, state: HolloAppState): { text: string; fromPr
       if (w.config?.city) return { text: `${w.config.city} · Open-Meteo`, fromProfile: false };
       return p?.city ? { text: `${p.city} · from your profile`, fromProfile: true } : { text: 'Location auto-detected — set your city in your profile', fromProfile: true };
     case 'news': {
-      const edition = (w.config?.lang || p?.newsEdition || 'he') === 'he' ? 'Israel edition' : 'International edition';
+      const edition = (w.config?.lang || p?.newsEdition || 'en') === 'he' ? 'Israel edition' : 'International edition';
       return { text: `${w.config?.topic ? `Topic: ${w.config.topic}` : 'Top stories'} · ${edition} · Google News`, fromProfile: !w.config?.lang };
     }
     case 'feeds':
