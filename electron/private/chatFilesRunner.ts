@@ -140,13 +140,14 @@ export function autoSavedSince(t: number): ChatFileItem[] {
 }
 
 /** Copy (WhatsApp) or download (Telegram) the chosen items into the folder */
-export async function keepChatFiles(keys: string[] | 'all', opts: { auto?: boolean } = {}): Promise<{ kept: ChatFileItem[]; waiting: ChatFileItem[]; failed: ChatFileItem[] }> {
+export async function keepChatFiles(keys: string[] | 'all', opts: { auto?: boolean } = {}): Promise<{ kept: ChatFileItem[]; waiting: ChatFileItem[]; failed: ChatFileItem[]; permissionBlocked: boolean }> {
   const st = chatFilesState();
   const chosen = keys === 'all' ? pending(st) : st.items.filter((i) => keys.includes(i.key) && i.status !== 'kept');
   const base = chatFilesFolder();
   const kept: ChatFileItem[] = [];
   const waiting: ChatFileItem[] = [];
   const failed: ChatFileItem[] = [];
+  let permissionBlocked = false;
   for (const item of chosen) {
     if (!keepable(item)) {
       waiting.push(item);
@@ -155,13 +156,19 @@ export async function keepChatFiles(keys: string[] | 'all', opts: { auto?: boole
     const localExt = item.localFile ? (path.extname(item.localFile).slice(1) || undefined) : undefined;
     const dest = freeName(savePathFor(item, base, localExt), (p) => fs.existsSync(p));
     try {
+      // Verify readability before creating destination folders (avoids empty ghost folders on EPERM/ENOENT)
+      if (item.source === 'whatsapp') {
+        await fs.promises.access(item.localFile!, fs.constants.R_OK);
+      }
       await fs.promises.mkdir(path.dirname(dest), { recursive: true });
       if (item.source === 'whatsapp') await fs.promises.copyFile(item.localFile!, dest, fs.constants.COPYFILE_EXCL);
       else if (!(await telegramDownload(item.chatId, item.msgId, dest))) throw new Error('download failed');
       // Someone else sent it: macOS checks it before anything in it runs
       await markDownloaded(dest);
       kept.push({ ...item, status: 'kept', savedTo: dest, decidedAt: Date.now(), ...(opts.auto ? { auto: true } : {}) });
-    } catch {
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'EPERM' || code === 'EACCES') permissionBlocked = true;
       failed.push(item);
     }
   }
@@ -172,7 +179,7 @@ export async function keepChatFiles(keys: string[] | 'all', opts: { auto?: boole
       d.chatFiles = { ...cur, items: cur.items.map((i) => byKey.get(i.key) || i) };
     });
   }
-  return { kept, waiting, failed };
+  return { kept, waiting, failed, permissionBlocked };
 }
 
 export function skipChatFiles(keys: string[] | 'all'): number {

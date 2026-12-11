@@ -59,9 +59,17 @@ export const chatFilesConnector: HolloConnector = {
         const parts = [
           r.kept.length ? `Kept ${r.kept.length} in ${chatFilesFolder()}` : '',
           r.waiting.length ? `${r.waiting.length} only on the phone so far: open that chat in WhatsApp on this Mac to download, then keep again` : '',
-          r.failed.length ? `${r.failed.length} could not be saved` : '',
+          r.permissionBlocked
+            ? `macOS blocked access to WhatsApp files (Full Disk Access). Toggle Hollo off & back on in System Settings → Privacy & Security → Full Disk Access, then reopen Hollo`
+            : r.failed.length
+              ? `${r.failed.length} could not be saved`
+              : '',
         ].filter(Boolean);
-        return { ok: r.kept.length > 0 || (!r.failed.length && !r.waiting.length), summary: parts.join('. ') || 'Nothing to keep.' };
+        return {
+          ok: r.kept.length > 0 || (!r.failed.length && !r.waiting.length),
+          summary: parts.join('. ') || 'Nothing to keep.',
+          data: r.permissionBlocked ? { permissionBlocked: true } : undefined,
+        };
       }
       case 'skip': {
         const keys = keysOf(params);
