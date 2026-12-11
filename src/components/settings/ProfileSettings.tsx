@@ -33,6 +33,7 @@ import {
 import type { MemoryCategory, MemoryItem, HolloAppState, UserProfile } from '../../types/hollo';
 import { Button, Switch, TextArea, TextInput } from '../ui';
 import { eveningTimeText } from '../../../electron/engine/evening';
+import { MINUTES_PER_DAY, minutesOfDay } from '../../../electron/engine/dailyRhythm';
 import { assistantNameOf, useAssistantName } from '../../utils/assistantName';
 import { extensionSourceLabels } from '../../extensions';
 
@@ -109,13 +110,6 @@ function parseInterests(s: string | undefined): string[] {
     out.push(t);
   }
   return out;
-}
-
-function toMinutes(t?: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})/.exec(t || '');
-  if (!m) return null;
-  const v = Number(m[1]) * 60 + Number(m[2]);
-  return v >= 0 && v < 24 * 60 ? v : null;
 }
 
 const has = (v?: string) => !!v && v.trim().length > 0;
@@ -202,7 +196,7 @@ const ProfileText: React.FC<{
       </div>
     );
   }
-  return <TextInput {...common} type={type} onChange={(e) => draft.onChange(e.target.value)} />;
+  return <TextInput {...common} type={type} className={type === 'time' ? 'st-profile-time' : undefined} onChange={(e) => draft.onChange(e.target.value)} />;
 };
 
 // ---------------------------------------------------------------------------------------
@@ -846,10 +840,16 @@ const PortraitCard: React.FC<{
 // 3. Structured profile pieces
 // ---------------------------------------------------------------------------------------
 
+function rhythmDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? `${hours} h` : '', remainder ? `${remainder} min` : ''].filter(Boolean).join(' ');
+}
+
 const RhythmBar: React.FC<{ wake?: string; sleep?: string }> = ({ wake, sleep }) => {
-  const w = toMinutes(wake);
-  const s = toMinutes(sleep);
-  const DAY = 24 * 60;
+  const w = minutesOfDay(wake);
+  const s = minutesOfDay(sleep);
+  const DAY = MINUTES_PER_DAY;
   const segments: Array<{ from: number; to: number }> = [];
   let awake = 0;
   if (w !== null && s !== null && w !== s) {
@@ -873,8 +873,8 @@ const RhythmBar: React.FC<{ wake?: string; sleep?: string }> = ({ wake, sleep })
       </div>
       <div className="text-[0.76rem]" style={{ color: 'var(--muted, var(--text-muted))' }}>
         {segments.length
-          ? `About ${Math.round(awake / 60)} hours awake, ${Math.round((DAY - awake) / 60)} asleep.`
-          : 'Set both times to see your day at a glance.'}
+          ? `${rhythmDuration(awake)} awake · ${rhythmDuration(DAY - awake)} asleep`
+          : 'Set different wake and sleep times to enable scheduled sleep.'}
       </div>
     </div>
   );
@@ -1247,7 +1247,7 @@ export const ProfileSettings: React.FC<{ state: HolloAppState; onOpenMemory: () 
         </div>
         <p className="st-desc">Pacing for briefings and reminders, and what your dashboard leads with.</p>
         <div className="st-list">
-          <ProfileCard title="Daily rhythm" usedFor="When your day starts and winds down.">
+          <ProfileCard title="Daily rhythm" usedFor="Choose when your companion sleeps.">
             <div className="st-2col st-2col--keep">
               <div className="st-field">
                 <MiniLabel htmlFor={FIELD_ID('wakeTime')}>Wake up</MiniLabel>
