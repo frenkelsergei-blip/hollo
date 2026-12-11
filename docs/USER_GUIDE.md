@@ -395,8 +395,8 @@ Tap a tile to open the app. Its **···** menu pins it to the tabs on top, shar
 opens its settings. The first time, a short **How apps work** box explains the three steps (get one, make
 one, share one); close it with its ×. Each tile says where the app came from:
 
-- **Came with Hollo**: Inbox, Projects, Meetings and the other built-in apps. You can remove one;
-  it goes back to the Gallery.
+- **Came with Hollo**: Inbox, Projects, Meetings, Computer apps, Discover, This computer and Sports.
+  Add the ones you want; remove one and it goes back to the Gallery.
 - **From the Gallery**: one you added.
 - **Built by you** (purple): one you made in Hollo. Only these can be changed and shared.
 - **Added from a file**: one someone shared with you, or one with its own code (like a family calendar
@@ -405,8 +405,10 @@ one, share one); close it with its ×. Each tile says where the app came from:
 An app without a screen of its own (Hacker News, say: it works in chat and Discover) has a tile too,
 which opens its settings.
 
-Some apps come with Hollo but wait in the Gallery until you add them: removed one by mistake? Add it
-back from **Gallery → Came with Hollo**, and its settings are still there.
+Hollo starts small: chat, Today, Calendar, Routines and Memory. Everything else is an app you add from
+**Apps → Gallery → Came with Hollo**. Nothing to download. Turning on WhatsApp or Telegram adds Inbox
+for you. If you used Hollo before version 1.3, you keep everything you had. Removed one by mistake?
+Add it back there; its settings are kept.
 
 ### Make an app
 

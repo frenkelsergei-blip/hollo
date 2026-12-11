@@ -142,9 +142,9 @@ test('settings default to private: nothing to the cloud, audio not kept', () => 
 test('the plugin: its screen hides when off, its chat actions are blocked, its phone methods are allowed', () => {
   const p = BUILTIN_PLUGINS.find((x) => x.id === 'meetings');
   assert.ok(p, 'meetings plugin is built in');
-  assert.deepEqual(pluginHiddenViews({ plugins: { meetings: false } }, BUILTIN_PLUGINS).includes('meetings'), true);
-  assert.equal(pluginHiddenViews({ plugins: {} }, BUILTIN_PLUGINS).includes('meetings'), false);
-  assert.equal(pluginBlockingAction({ plugins: { meetings: false } }, 'meetings', 'search_meetings', BUILTIN_PLUGINS)?.id, 'meetings');
+  assert.deepEqual(pluginHiddenViews({ plugins: { meetings: false }, pluginsAdded: ['meetings'] }, BUILTIN_PLUGINS).includes('meetings'), true);
+  assert.equal(pluginHiddenViews({ plugins: {}, pluginsAdded: ['meetings'] }, BUILTIN_PLUGINS).includes('meetings'), false);
+  assert.equal(pluginBlockingAction({ plugins: { meetings: false }, pluginsAdded: ['meetings'] }, 'meetings', 'search_meetings', BUILTIN_PLUGINS)?.id, 'meetings');
   for (const method of p.phoneMethods) assert.ok(PHONE_METHODS.has(method), method);
   for (const method of ['meetingsSettings', 'meetingsReadFile', 'meetingsPickFiles', 'meetingsDelete', 'meetingsAddTasks']) assert.ok(MAC_ONLY_METHODS.has(method), method);
 });

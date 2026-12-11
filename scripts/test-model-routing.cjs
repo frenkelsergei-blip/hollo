@@ -1025,15 +1025,16 @@ test('plugins: a plugin shows only when it is on and its source is connected', (
     for (const method of m.phoneMethods || []) assert.ok(PHONE_METHODS.has(method), `${m.id}: ${method} is not on the phone allowlist`);
   }
   const needs = BUILTIN_PLUGINS.find((m) => m.id === 'needs-you');
-  // Nothing connected: hidden, nothing turned off
-  const bare = { connectorEnabled: {}, privacy: {} };
+  // Added but nothing connected: hidden, nothing turned off
+  const { BECAME_APPS: added } = require('../dist-electron/engine/plugins');
+  const bare = { connectorEnabled: {}, privacy: {}, pluginsAdded: added };
   // Chat files is Inbox → Files now: one screen
   assert.deepEqual(pluginHiddenViews(bare).sort(), ['needs']);
   assert.deepEqual(pluginHiddenWidgets(bare).sort(), ['inbox']);
   assert.ok(pluginStatuses(bare).filter((p) => p.id === 'needs-you').every((p) => p.enabled && !p.available && /Shows when/.test(p.note)));
   // Telegram alone is enough for Needs you
   assert.ok(pluginAvailable({ privacy: { telegramEnabled: true } }, needs));
-  const connected = { connectorEnabled: {}, privacy: { whatsappEnabled: true } };
+  const connected = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsAdded: added };
   assert.deepEqual(pluginHiddenViews(connected), []);
   assert.deepEqual(pluginHiddenWidgets(connected), []);
   // Turned off: hidden even though connected
@@ -1049,7 +1050,7 @@ test('plugins: a plugin shows only when it is on and its source is connected', (
 test('plugins step 2: actions and Discover topics come and go with their plugin', () => {
   const { pluginBlockingAction, pluginDiscoverTopics, pluginStatuses } = require('../dist-electron/engine/plugins');
   const { discoverTopics } = require('../dist-electron/engine/discoverTopics');
-  const on = { connectorEnabled: { mac_system: true }, privacy: {} };
+  const on = { connectorEnabled: { mac_system: true }, privacy: {}, pluginsAdded: ['mac-apps'] };
   assert.equal(pluginBlockingAction(on, 'mac_system', 'calendar_events'), null);
   assert.equal(pluginBlockingAction(on, 'mac_system', 'open_app'), null, 'actions no plugin owns are never blocked');
   assert.equal(pluginBlockingAction({ ...on, plugins: { 'mac-apps': false } }, 'mac_system', 'read_mail').id, 'mac-apps');
@@ -1075,7 +1076,8 @@ test('plugins that come with Hollo can be removed (back to the store); your own 
   const { BUILTIN_PLUGINS, pluginStatuses, pluginHiddenViews, removedBuiltins } = require('../dist-electron/engine/plugins');
   const { parseUserPlugin } = require('../dist-electron/engine/userPluginManifest');
   const { reviewPlugin } = require('../dist-electron/engine/pluginWizard');
-  const st = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsRemoved: ['projects'] };
+  const { BECAME_APPS } = require('../dist-electron/engine/plugins');
+  const st = { connectorEnabled: {}, privacy: { whatsappEnabled: true }, pluginsAdded: BECAME_APPS, pluginsRemoved: ['projects'] };
   assert.ok(!pluginStatuses(st).some((p) => p.id === 'projects'));
   // Chat files is part of Inbox now: nothing else waits in the store
   assert.deepEqual(removedBuiltins(st).map((m) => m.id), ['projects']);
@@ -1088,6 +1090,20 @@ test('plugins that come with Hollo can be removed (back to the store); your own 
   // A screen alone is enough; a page outside the plugin's folder is refused
   assert.ok(parseUserPlugin({ apiVersion: 1, id: 'notes', name: 'Notes', screen: { label: 'Notes' } }, 'f').plugin);
   assert.match(parseUserPlugin({ apiVersion: 1, id: 'bad', name: 'Bad', screen: { file: '../x.html' } }, 'f').error, /\.html file next to plugin\.json/);
+});
+
+test('a lean start: the apps wait until you add them, and whoever had them keeps them', () => {
+  const { BUILTIN_PLUGINS, BECAME_APPS, keptApps, pluginStatuses, removedBuiltins, pluginHiddenViews, pluginBlockingAction } = require('../dist-electron/engine/plugins');
+  const fresh = { connectorEnabled: {}, privacy: {} };
+  // New install: every built-in app is in the store, none on screen, none in chat
+  assert.deepEqual(pluginStatuses(fresh), []);
+  assert.deepEqual(removedBuiltins(fresh).map((m) => m.id), BUILTIN_PLUGINS.map((m) => m.id));
+  for (const view of ['needs', 'projects', 'meetings', 'discover', 'computer']) assert.ok(pluginHiddenViews(fresh).includes(view), view);
+  assert.equal(pluginBlockingAction(fresh, 'sports', 'league_results').id, 'sports');
+  // Someone who updates keeps them all, except what they had removed
+  assert.deepEqual(keptApps({}), BECAME_APPS);
+  const kept = keptApps({ pluginsRemoved: ['projects'], pluginsAdded: ['x'] });
+  assert.ok(kept.includes('x') && kept.includes('discover') && !kept.includes('projects'));
 });
 
 test('plugin icons and the Personal tag', () => {
@@ -1112,7 +1128,7 @@ test('plugin icons and the Personal tag', () => {
   assert.ok(odd.ignored.some((x) => /icon/.test(x)));
   // Personal: one you made or added from a file; a store plugin and a built-in are not
   const store = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'wikipedia').manifest, 'f').plugin;
-  const st = pluginStatuses({}, [...BUILTIN_PLUGINS, mine, store, { ...needs, id: 'family-hub', source: 'personal' }]);
+  const st = pluginStatuses({ pluginsAdded: ['needs-you'] }, [...BUILTIN_PLUGINS, mine, store, { ...needs, id: 'family-hub', source: 'personal' }]);
   const by = (id) => st.find((p) => p.id === id);
   assert.equal(by('garden').personal, true);
   assert.equal(by('family-hub').personal, true);
@@ -1194,7 +1210,7 @@ test('plugin catalog: every ready-made plugin loads, starts off, and stays on it
   const wiki = parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'wikipedia').manifest, 'f').plugin;
   assert.match(pluginActionUrl(wiki.http, wiki.http.actions[0], undefined, { srsearch: 'Haifa' }), /list=search.*srsearch=Haifa/);
   // Status chip text names the source a built-in plugin waits for
-  assert.equal(pluginStatuses({ connectorEnabled: {}, privacy: {} }).find((p) => p.id === 'needs-you').waitingShort, 'WhatsApp or Telegram');
+  assert.equal(pluginStatuses({ connectorEnabled: {}, privacy: {}, pluginsAdded: ['needs-you'] }).find((p) => p.id === 'needs-you').waitingShort, 'WhatsApp or Telegram');
   const hn = pluginStatuses({}, [parseUserPlugin(PLUGIN_CATALOG.find((e) => e.manifest.id === 'hacker-news').manifest, '~/.hollo/plugins/hacker-news/plugin.json').plugin])[0];
   assert.equal(hn.site, 'hn.algolia.com');
   assert.deepEqual(hn.actions, ['search (GET /search)', 'front_page (GET /search)']);
@@ -1218,7 +1234,7 @@ test('the assistant answers to its own name, its spellings and Hollo', () => {
 test('plugins: "suggest in chat" is on by default, off when you say so, and never for an inactive plugin', () => {
   const { BUILTIN_PLUGINS, pluginSuggests, pluginStatuses } = require('../dist-electron/engine/plugins');
   const needs = BUILTIN_PLUGINS.find((p) => p.id === 'needs-you');
-  const on = { privacy: { whatsappEnabled: true } };
+  const on = { privacy: { whatsappEnabled: true }, pluginsAdded: ['needs-you'] };
   assert.equal(pluginSuggests(on, needs), true);
   assert.equal(pluginSuggests({ ...on, pluginSuggestions: { 'needs-you': false } }, needs), false);
   assert.equal(pluginSuggests({ ...on, plugins: { 'needs-you': false } }, needs), false);

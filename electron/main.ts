@@ -552,6 +552,14 @@ function setupTray(): void {
   });
 }
 
+/** An app that has a card on Today gets it when you add the app */
+function addAppCard(d: HolloAppState, id: string): void {
+  const type = id === 'needs-you' ? 'inbox' : id === 'sports' ? 'sports' : null;
+  if (!type || !d.home?.widgets || d.home.widgets.some((w) => w.type === type)) return;
+  const below = Math.max(0, ...d.home.widgets.map((w) => (w.grid ? w.grid.y + w.grid.h : 0)));
+  d.home.widgets.push({ id: `w-${type}`, type, size: 'm', grid: { x: 0, y: below, w: 6, h: 6 } });
+}
+
 /** Every IPC handler, so the phone (remote server) can call the same code as the window. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ipcHandlers = new Map<string, (event: any, ...args: any[]) => unknown>();
@@ -743,6 +751,7 @@ function registerIpcHandlers(): void {
       d.pluginsAdded = [...added];
       // Installed again, it starts on, like on a new install
       if (installed) d.plugins = { ...(d.plugins || {}), [id]: true };
+      if (installed) addAppCard(d, id);
       // Its screens join your tabs when there is room (a plugin you remove leaves them)
       const views = (BUILTIN_PLUGINS.find((p) => p.id === id)?.nav || []).map((n) => n.view);
       const pins = d.appearance?.pinnedTabs;
@@ -1212,6 +1221,14 @@ function registerIpcHandlers(): void {
     return true;
   });
   handleIpc('orion:updatePrivacy', (_e, patch: Partial<PrivacySettings>) => {
+    // Turning on WhatsApp or Telegram means you want the Inbox they fill
+    if (patch?.whatsappEnabled || patch?.telegramEnabled) {
+      getStore().updateState((d) => {
+        if (d.pluginsAdded?.includes('needs-you') || d.pluginsRemoved?.includes('needs-you')) return;
+        d.pluginsAdded = [...(d.pluginsAdded || []), 'needs-you'];
+        addAppCard(d, 'needs-you');
+      });
+    }
     const out = applyPrivacyPatch(patch || {});
     // Smart inbox switched on (or its people changed): read the mail now
     if (out.mailInbox && ('mailInbox' in (patch || {}) || 'mailVips' in (patch || {}))) void scanMailInbox().then(() => broadcastState());

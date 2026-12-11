@@ -69,3 +69,59 @@ export function selectBriefGroupItems(
   }
   return out;
 }
+
+/**
+ * Surfaces open action items from recent completed meetings (last 48 hours) for the Morning Brief.
+ */
+export function selectBriefMeetingActions(
+  meetings: Array<{
+    title: string;
+    startedAt: number;
+    status: string;
+    summary?: { actionItems?: Array<{ text: string; owner?: string; due?: string }> };
+  }>,
+  now = Date.now(),
+): string[] {
+  const cutoff = now - 48 * 3600_000;
+  const out: string[] = [];
+  for (const m of meetings) {
+    if (m.status !== 'done' || !m.startedAt || m.startedAt < cutoff) continue;
+    const items = m.summary?.actionItems || [];
+    for (const item of items) {
+      const text = String(item?.text || '').trim();
+      if (!text) continue;
+      const meta = [item.owner?.trim(), item.due?.trim()].filter(Boolean).join(', ');
+      out.push(`${text}${meta ? ` [${meta}]` : ''} (from ${m.title || 'meeting'})`);
+      if (out.length >= 4) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * Surfaces currently running or recently finished/failed coding jobs (last 24 hours) for the Morning Brief.
+ */
+export function selectBriefCodingJobs(
+  jobs: Array<{
+    project: string;
+    tool: string;
+    status: string;
+    task: string;
+    startedAt: number;
+    finishedAt?: number;
+  }>,
+  now = Date.now(),
+): string[] {
+  const cutoff = now - 24 * 3600_000;
+  const out: string[] = [];
+  for (const j of jobs) {
+    const running = j.status === 'running' || j.status === 'starting';
+    const ts = j.finishedAt || j.startedAt || 0;
+    if (!running && ts < cutoff) continue;
+    const task = String(j.task || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const label = running ? 'running' : j.status;
+    out.push(`${j.project} (${j.tool}, ${label}): ${task || 'coding job'}`);
+    if (out.length >= 3) break;
+  }
+  return out;
+}

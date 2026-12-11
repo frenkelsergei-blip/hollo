@@ -36,6 +36,7 @@ import { filesConnector } from './builtin/files';
 import { computerConnector } from './builtin/computer';
 import { microsoft365Connector } from './builtin/microsoft365';
 import { sportsConnector } from './builtin/sports';
+import { discoverConnector } from './builtin/discover';
 import { allPlugins, loadLocalPlugins } from './localPlugins';
 import { extensions } from '../extensions';
 
@@ -48,6 +49,7 @@ const CORE_CONNECTORS: HolloConnector[] = [
   remindersConnector,
   calendarConnector,
   sportsConnector,
+  discoverConnector,
   activityConnector,
   memoryConnector,
   filesConnector,
@@ -86,6 +88,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   watches: 'core',
   reminders: 'core',
   sports: 'core',
+  discover: 'core',
   spaces: 'core',
   helpers: 'core',
   projects: 'official',
