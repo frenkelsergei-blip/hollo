@@ -16,6 +16,7 @@ import {
   Cpu,
   Mic,
   Moon,
+  Power,
   Scale,
   Send,
   ShieldCheck,
@@ -78,13 +79,13 @@ const POLICIES: Array<{ id: RoutingPolicy | 'cloud_only'; title: string; detail:
   { id: 'frontier_max', title: 'Best quality', detail: 'Prefer the strongest cloud models for the most accurate answers.', icon: <Cloud {...IC} />, tone: 'lilac' },
 ];
 
-type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'holidays' | 'connect' | 'features' | 'models' | 'voice' | 'wake';
+type StepKey = 'welcome' | 'you' | 'name' | 'character' | 'apps' | 'holidays' | 'connect' | 'features' | 'models' | 'voice' | 'wake' | 'ready';
 /**
- * Five steps, about two minutes: who you are (and my name), a model that is checked to really answer,
- * what I may read, and a voice. The character, connections, plugins and "Hey Hollo" come later, from
- * Settings and from suggestions in chat, once the basics work. (Their screens stay here for reuse.)
+ * Six quick steps plus a live first brief: who you are, a model that works, calendar/services,
+ * local apps & startup, voice, and your first real morning brief so Day 1 shows immediate value.
+ * Holidays, character look and "Hey Hollo" can be customized later in Calendar and Settings.
  */
-const STEPS: StepKey[] = ['welcome', 'you', 'models', 'apps', 'holidays', 'voice'];
+const STEPS: StepKey[] = ['welcome', 'you', 'models', 'connect', 'apps', 'voice', 'ready'];
 const IS_REMOTE = typeof window !== 'undefined' && Boolean((window as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 
 /** Cloud keys you can paste here; OpenRouter first, since it has free models */
@@ -393,6 +394,77 @@ const WakeTest: React.FC<{ self: string; voice: VoiceSettings; onPhase?: (p: Wak
   );
 };
 
+/** Setup's closing step: runs a real first morning brief and offers a one-click sample reminder. */
+const FirstBriefPreview: React.FC<{ self: string }> = ({ self }) => {
+  const { lang, t } = useI18n();
+  const isHe = lang === 'he';
+  const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
+  const [briefText, setBriefText] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [reminderState, setReminderState] = useState<'idle' | 'saving' | 'done'>('idle');
+
+  useEffect(() => {
+    let alive = true;
+    void bridge?.morningBrief?.({ force: true })
+      .then((res) => {
+        if (!alive) return;
+        setBriefText(res?.brief?.text?.trim() || '');
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => { alive = false; };
+  }, [bridge]);
+
+  const setSampleReminder = async () => {
+    if (!bridge?.executeConnector || reminderState !== 'idle') return;
+    setReminderState('saving');
+    try {
+      await bridge.executeConnector('reminders', 'set_reminder', {
+        text: isHe ? `לבדוק את תדריך הבוקר של ${self}` : `Check my morning brief with ${self}`,
+        when: 'tomorrow 09:00',
+      });
+      setReminderState('done');
+    } catch {
+      setReminderState('idle');
+    }
+  };
+
+  return (
+    <div className="ob-list">
+      <div className="ob-row" style={{ alignItems: 'flex-start' }}>
+        <span className="ob-glyph ob-glyph--sage"><Sparkles {...IC} /></span>
+        <div className="ob-row__copy">
+          <strong>{t('Your first morning brief')}</strong>
+          <span dir="auto" style={{ whiteSpace: 'pre-line', marginTop: 4 }}>
+            {loading
+              ? t('Putting together your first brief…')
+              : briefText || t('Your morning brief will appear on Today every morning with weather, calendar and what needs you.')}
+          </span>
+        </div>
+      </div>
+      <div className="ob-row">
+        <span className="ob-glyph ob-glyph--sand"><BellRing {...IC} /></span>
+        <div className="ob-row__copy">
+          <strong>{t('Try your first reminder')}</strong>
+          <span>{t('Tomorrow at 09:00 — change or delete it any time in Routines.')}</span>
+        </div>
+        <div className="ob-row__end">
+          <button
+            type="button"
+            className="ob-btn ob-btn--soft ob-btn--sm"
+            disabled={reminderState !== 'idle'}
+            onClick={() => void setSampleReminder()}
+          >
+            {reminderState === 'done' ? t('Reminder set') : reminderState === 'saving' ? t('Setting…') : t('Set reminder')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void }> = ({ state, onDone }) => {
   const { lang, t } = useI18n();
   const isHe = lang === 'he';
@@ -545,11 +617,12 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
     holidays: [t('Holidays'), t('Which holidays do you keep?'), t('Pick the ones you follow. {name} marks them in your calendar, in English and Hebrew, and says a word the day before. Change it any time in Calendar.', { name: self })],
     apps: [t('Connect your apps'), t('Give {name} a place to start.', { name: self }), t('Choose what {name} can read on this computer. You can change access in Settings any time.', { name: self })],
-    connect: ['Connections', 'What do you use?', `Tap the services you use, and ${self} can answer about them and act on them in chat. Nothing here is required; add more any time in Connections.`],
+    connect: [t('Calendar & services'), t('Connect your calendar and services.'), t('Pick the calendar and services you use so {name} knows your day right away. Nothing here is required — add or change anything later in Connections.', { name: self })],
     features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
     models: [t('Connect a model'), t('Let’s make sure I can answer.'), t('I need an AI model to answer. One on this computer keeps everything private; a cloud one helps with hard questions.')],
     voice: [t('Find your voice'), t('Say hello to {name}.', { name: self }), t('Choose a language and a voice, then try a short preview.')],
     wake: ['Hands-free', `Just say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`, `Start talking to ${self} without a click. Try it now: turn it on and say the phrase.`],
+    ready: [t('All set'), t('Here is your first brief.'), t('{name} is ready. You can open Hollo now or set a first reminder for tomorrow morning.', { name: self })],
   };
   const [eyebrow, title, detail] = COPY[key];
 
@@ -677,6 +750,11 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         <Row icon={<BellRing {...IC} />} tone="sand" title={t('Notifications')} detail={t('Who’s waiting for you, never the message itself')}>
           <Toggle on={privacy.notify} label={t('Notify me on this computer')} onChange={(v) => void bridge?.updatePrivacy({ notify: v })} />
         </Row>
+        {!IS_REMOTE && (
+          <Row icon={<Power {...IC} />} tone="rose" title={t('Start at login')} detail={t('Keep reminders and your morning brief running after a restart')}>
+            <Toggle on={Boolean(state.remote?.openAtLogin)} label={t('Start Hollo when this computer starts')} onChange={(v) => void bridge?.updateRemote?.({ openAtLogin: v })} />
+          </Row>
+        )}
       </div>
     );
   if (key === 'holidays') {
@@ -691,6 +769,16 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       <>
         <LocalModelFinder />
         <ModelCheck self={self} onWorks={setModelWorks} />
+        {state.modelRoutingMode !== 'local_only' && (
+          <label className="ob-inline-switch" style={{ marginTop: 10 }}>
+            <Toggle
+              on={state.brain?.learningMode === 'local_first'}
+              label={t('Allow cloud fallback for Memory learning')}
+              onChange={(v) => void bridge?.updateBrain?.({ learningMode: v ? 'local_first' : 'local_only' })}
+            />
+            {t('Allow cloud fallback for Memory learning (if no local model is running)')}
+          </label>
+        )}
         <details>
         <summary className="ob-note">{t('Advanced: how I choose between models')}</summary>
         <div className="ob-list" role="radiogroup" aria-label={t('How {name} picks a model', { name: self })}>
@@ -781,6 +869,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     );
 
   if (key === 'wake') content = <WakeTest self={self} voice={voice} onPhase={onWakePhase} />;
+  if (key === 'ready') content = <FirstBriefPreview self={self} />;
 
   // What the companion says beside the sheet, step by step
   const chosenPolicy = policies.find((p) => {
@@ -795,7 +884,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     character: 'How do I look?',
     apps: t('I only read what you let me.'),
     holidays: t('Any holiday I should know about?'),
-    connect: connectPicked ? 'Nice. I’ll keep an ear on those.' : 'Music, shows, mail… what’s yours?',
+    connect: connectPicked ? t('Nice. I’ll keep an ear on those.') : t('Calendar, music, mail… what’s yours?'),
     features: 'Pick what helps. You can change it any time.',
     models: modelWorks ? t('I can hear you loud and clear.') : t('Private, or powerful? Your call.'),
     voice: status === 'speaking' ? '' : t('Tap me to hear my voice.'),
@@ -805,6 +894,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         : wakePhase === 'listening'
         ? `I’m listening. Say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`
         : 'Want to try calling me?',
+    ready: t('We’re all set. Ready when you are!'),
   };
   const bubble = BUBBLE[key];
 

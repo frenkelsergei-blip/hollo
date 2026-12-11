@@ -166,10 +166,20 @@ export const BUILTIN_PLUGINS: PluginManifest[] = [
     widgets: ['sports'],
     connectors: ['sports'],
   },
+  {
+    apiVersion: 1,
+    id: 'english-practice',
+    inStore: true,
+    name: 'English Practice',
+    description: 'Voice and text conversation practice in English with gentle feedback and progress notes.',
+    version: '1.0.0',
+    icon: 'graduation',
+    defaultEnabled: true,
+  },
 ];
 
 /** These were always there before they became apps you add: whoever already uses Hollo keeps them. */
-export const BECAME_APPS = ['needs-you', 'projects', 'meetings', 'mac-apps', 'discover', 'this-computer', 'sports'];
+export const BECAME_APPS = ['needs-you', 'projects', 'meetings', 'mac-apps', 'discover', 'this-computer', 'sports', 'english-practice'];
 
 /** The added-apps list of someone who used Hollo before: all of those, except the ones they removed */
 export const keptApps = (state: Pick<PluginStateLike, 'pluginsAdded' | 'pluginsRemoved'>): string[] => [

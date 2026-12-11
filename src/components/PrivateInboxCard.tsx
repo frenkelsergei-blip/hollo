@@ -4,6 +4,7 @@ import { InboxItem, InboxKind, HolloAppState } from '../types/hollo';
 import { assistantNameOf } from '../utils/assistantName';
 import { chatOpenUrl } from '../../electron/engine/replyRules';
 import { nativePostUrl } from '../../electron/engine/inboxFormat';
+import { sourceMetaFor } from '../../electron/engine/inboxSources';
 import { isRelevant } from '../../electron/engine/relevance';
 import { extensionCalendarEvents } from '../extensions';
 
@@ -24,18 +25,19 @@ function when(e?: InboxItem['event']): string {
 }
 
 /** Where a message came from — readable contrast on warm paper + dark surfaces, with distinct icons. */
-export const SOURCE_STYLE: Record<'whatsapp' | 'telegram', { label: string; color: string }> = {
+export const SOURCE_STYLE: Record<string, { label: string; color: string }> = {
   whatsapp: { label: 'WhatsApp', color: '#16794c' },
   telegram: { label: 'Telegram', color: '#0284c7' },
 };
 
-export type InboxSourceFilter = 'all' | 'whatsapp' | 'telegram';
+export type InboxSourceFilter = 'all' | string;
 /** Which app an item came from; older items carry no source, but a Telegram chat id starts with "tg:" */
-export const inboxSource = (i: { source?: 'whatsapp' | 'telegram'; chatId?: string }): 'whatsapp' | 'telegram' =>
+export const inboxSource = (i: { source?: string; chatId?: string }): string =>
   i.source || (i.chatId?.startsWith('tg:') ? 'telegram' : 'whatsapp');
 
-export const SourceBadge: React.FC<{ source?: 'whatsapp' | 'telegram'; compact?: boolean }> = ({ source = 'whatsapp', compact }) => {
-  const s = SOURCE_STYLE[source] || SOURCE_STYLE.whatsapp;
+export const SourceBadge: React.FC<{ source?: string; compact?: boolean }> = ({ source = 'whatsapp', compact }) => {
+  const meta = sourceMetaFor(source);
+  const s = SOURCE_STYLE[source] || { label: meta.label, color: meta.color };
   const Icon = source === 'telegram' ? Send : MessageCircle;
   return (
     <span
@@ -76,7 +78,9 @@ export const pendingInbox = (state: HolloAppState, hidden?: Set<string>, now = D
     .filter((i) => {
       if (i.status !== 'new' || hidden?.has(i.id)) return false;
       // A source you turned off shows nothing, not even what it found earlier (kept, not deleted)
-      if (inboxSource(i) === 'whatsapp' ? !state.privacy?.whatsappEnabled : !state.privacy?.telegramEnabled) return false;
+      const src = inboxSource(i);
+      if (src === 'whatsapp' && !state.privacy?.whatsappEnabled) return false;
+      if (src === 'telegram' && !state.privacy?.telegramEnabled) return false;
       return isRelevant(i, now, calendar);
     })
     .sort((a, b) => {
@@ -162,7 +166,7 @@ export async function openInboxChat(item: InboxItem): Promise<{ ok: boolean; sum
       window.open(item.link, '_blank', 'noopener,noreferrer');
       return { ok: true };
     }
-    const url = chatOpenUrl(item.chatId, item.source, true);
+    const url = chatOpenUrl(item.chatId, item.source === 'whatsapp' ? 'whatsapp' : item.source === 'telegram' ? 'telegram' : undefined, true);
     if (url) {
       window.location.href = url;
       return { ok: true, summary: `Opening ${item.chatName} in ${appName}…` };
@@ -413,7 +417,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
             )}
             <button
               type="button"
-              onClick={() => openMessenger(item.source)}
+              onClick={() => openMessenger(item.source === 'telegram' ? 'telegram' : 'whatsapp')}
               title={`Open ${src.label} on this computer`}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors hover:opacity-100"
               style={{ border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', background: 'var(--paper, var(--pill-bg))' }}

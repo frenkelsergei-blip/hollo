@@ -624,6 +624,7 @@ export interface BrainSettings {
   projectsFolder: string;
   /** Learn facts about you from conversations automatically */
   autoLearn: boolean;
+  learningMode?: 'local_only' | 'local_first';
   lastProjectsScan?: number;
   /** Per project folder: a fingerprint of its last scan (commit + newest file), so only changed projects are re-read */
   projectStamps?: Record<string, string>;
@@ -1007,7 +1008,7 @@ export type InboxKind = 'reply_nudge' | 'group_event' | 'group_note' | 'pick';
 
 export interface InboxItem {
   id: string;
-  source: 'whatsapp' | 'telegram';
+  source: 'whatsapp' | 'telegram' | (string & {});
   kind: InboxKind;
   chatId: string;
   chatName: string;

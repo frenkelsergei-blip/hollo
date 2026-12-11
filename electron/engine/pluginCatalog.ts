@@ -53,6 +53,200 @@ export const PLUGIN_CATALOG: CatalogEntry[] = [
       },
     },
   },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'habits',
+      name: 'Habit Tracker',
+      icon: 'star',
+      description: 'Track daily habits with a simple checklist and weekly check-ins, from its screen or in chat.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'habits',
+            label: 'Habits',
+            fields: [
+              { name: 'date', type: 'date', default: 'today' },
+              { name: 'habit', type: 'text', required: true },
+              { name: 'done', type: 'bool', default: true },
+              { name: 'notes', type: 'text' },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Habits',
+        template: 'tracker',
+        views: [
+          { type: 'checklist', collection: 'habits' },
+          { type: 'table', collection: 'habits' },
+        ],
+      },
+    },
+  },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'expenses',
+      name: 'Expense Log',
+      icon: 'wallet',
+      description: 'Log everyday expenses by category, see weekly totals, and ask Hollo how much you spent.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'expenses',
+            label: 'Expenses',
+            fields: [
+              { name: 'date', type: 'date', default: 'today' },
+              { name: 'item', type: 'text', required: true },
+              { name: 'amount', type: 'number', required: true },
+              { name: 'category', type: 'choice', options: ['food', 'home', 'transport', 'shopping', 'bills', 'other'], default: 'other' },
+              { name: 'notes', type: 'text' },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Expenses',
+        template: 'tracker',
+        views: [
+          { type: 'stat', collection: 'expenses', field: 'amount', agg: 'sum', label: 'Total logged' },
+          { type: 'chart', collection: 'expenses', field: 'amount', agg: 'sum', by: 'week' },
+          { type: 'table', collection: 'expenses' },
+        ],
+      },
+    },
+  },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'groceries',
+      name: 'Grocery List',
+      icon: 'shopping',
+      description: 'A private grocery checklist you can add to by voice or chat and check off from your phone.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'items',
+            label: 'Groceries',
+            fields: [
+              { name: 'item', type: 'text', required: true },
+              { name: 'qty', type: 'text' },
+              { name: 'aisle', type: 'choice', options: ['produce', 'dairy', 'bakery', 'pantry', 'frozen', 'household', 'other'], default: 'other' },
+              { name: 'done', type: 'bool', default: false },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Groceries',
+        template: 'tracker',
+        views: [
+          { type: 'checklist', collection: 'items' },
+          { type: 'table', collection: 'items' },
+        ],
+      },
+    },
+  },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'workouts',
+      name: 'Workout Log',
+      icon: 'dumbbell',
+      description: 'Log runs, gym sessions and stretches with duration and weekly minutes charts, privately on this computer.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'sessions',
+            label: 'Workouts',
+            fields: [
+              { name: 'date', type: 'date', default: 'today' },
+              { name: 'activity', type: 'text', required: true },
+              { name: 'minutes', type: 'number', unit: 'min', required: true },
+              { name: 'feeling', type: 'choice', options: ['great', 'ok', 'tired'], default: 'ok' },
+              { name: 'notes', type: 'text' },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Workouts',
+        template: 'tracker',
+        views: [
+          { type: 'stat', collection: 'sessions', field: 'minutes', agg: 'sum', label: 'Total minutes' },
+          { type: 'chart', collection: 'sessions', field: 'minutes', agg: 'sum', by: 'week' },
+          { type: 'table', collection: 'sessions' },
+        ],
+      },
+    },
+  },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'reading-list',
+      name: 'Reading List',
+      icon: 'leaf',
+      description: 'Save books and articles to read, track what you are reading now, and keep short takeaways.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'reads',
+            label: 'Reading list',
+            fields: [
+              { name: 'title', type: 'text', required: true },
+              { name: 'author', type: 'text' },
+              { name: 'kind', type: 'choice', options: ['book', 'article', 'paper'], default: 'book' },
+              { name: 'status', type: 'choice', options: ['want', 'reading', 'done'], default: 'want' },
+              { name: 'notes', type: 'text' },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Reading',
+        template: 'tracker',
+        views: [{ type: 'table', collection: 'reads' }],
+      },
+    },
+  },
+  {
+    manifest: {
+      apiVersion: 1,
+      id: 'travel-trips',
+      name: 'Trip Packing',
+      icon: 'plane',
+      description: 'Packing checklists and essentials for upcoming trips — ask Hollo to add items before you fly.',
+      version: '1.0.0',
+      data: {
+        collections: [
+          {
+            name: 'packing',
+            label: 'Packing list',
+            fields: [
+              { name: 'trip', type: 'text', required: true },
+              { name: 'item', type: 'text', required: true },
+              { name: 'category', type: 'choice', options: ['clothes', 'tech', 'documents', 'toiletries', 'other'], default: 'other' },
+              { name: 'done', type: 'bool', default: false },
+            ],
+          },
+        ],
+      },
+      screen: {
+        label: 'Trips',
+        template: 'tracker',
+        views: [
+          { type: 'checklist', collection: 'packing' },
+          { type: 'table', collection: 'packing' },
+        ],
+      },
+    },
+  },
 ];
 
 export const catalogEntry = (id: string) => PLUGIN_CATALOG.find((e) => e.manifest.id === id);

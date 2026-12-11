@@ -1,4 +1,5 @@
 import { requestInboxTab } from '../utils/inboxTab';
+import { useI18n } from '../i18n';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_PLUGINS, pluginHiddenWidgets } from '../../electron/engine/plugins';
 import { DndButton } from './DndButton';
@@ -1514,6 +1515,7 @@ const WIDE_ON_PHONE = new Set<WidgetType>(['briefing', 'discover', 'weather', 'q
 const wideOnPhone = (w: HomeWidget) => w.config?.phoneWidth ? w.config.phoneWidth === 'wide' : WIDE_ON_PHONE.has(w.type) || Boolean(extensionWidgets()[w.type]?.wideOnPhone);
 
 export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => void; onOpenConversation: (id: string) => void; discovery?: React.ReactNode; discoveryList?: React.ReactNode }> = ({ state, connectors, onSendPrompt, onNavigate, onOpenProfile, onOpenConversation, discovery, discoveryList }) => {
+  const { t } = useI18n();
   const name = assistantNameOf(state);
   const layout: HomeLayout = state.home;
   const widgets = useMemo(() => dashboardWidgets(layout), [layout]);
@@ -1689,15 +1691,15 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
         <div className={`dash-card__label ${editing && !auto ? 'orion-drag-handle' : ''}`}>
           {editing && !auto && <GripVertical className="dash-card__grip" strokeWidth={SW} />}
           <Glyph icon={meta.icon} tone={meta.tone} />
-          <span className="dash-card__title">{meta.title}</span>
+          <span className="dash-card__title">{t(meta.title)}</span>
           <span className="dash-card__tools">
             {meta.config && (
-              <IconBtn title="Card settings" onClick={() => setConfiguring(configuring === w.id ? null : w.id)}>
+              <IconBtn title={t('Card settings')} onClick={() => setConfiguring(configuring === w.id ? null : w.id)}>
                 <Settings2 strokeWidth={SW} />
               </IconBtn>
             )}
             {editing && (
-              <IconBtn title={`Hide ${meta.title}`} danger onClick={() => remove(w.id)}>
+              <IconBtn title={t('Hide {title}', { title: t(meta.title) })} danger onClick={() => remove(w.id)}>
                 <X strokeWidth={SW} />
               </IconBtn>
             )}
@@ -1740,7 +1742,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
       >
         <div className="dash-card__label">
           <Glyph icon={meta.icon} tone={meta.tone} />
-          <span className="dash-card__title">{meta.title}</span>
+          <span className="dash-card__title">{t(meta.title)}</span>
         </div>
         {renderBody(w, true)}
         {editing && (
@@ -1792,13 +1794,13 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
         </>
       ) : (
       <PageHeader
-        title="Your dashboard"
+        title={t('Your dashboard')}
         subtitle={
           editing
             ? stacked
-              ? 'Use the arrows to rearrange cards, or choose their width.'
-              : 'Drag a card by its label, resize it from the corner, or add one below.'
-            : 'Your day, updates that need attention, and the stories you follow.'
+              ? t('Use the arrows to rearrange cards, or choose their width.')
+              : t('Drag a card by its label, resize it from the corner, or add one below.')
+            : t('Your day, updates that need attention, and the stories you follow.')
         }
         actions={
           <div className="dash-head-actions">
@@ -1807,11 +1809,11 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
                 {!stacked && (
                   <Button
                     variant="ghost"
-                    title="Align all cards into even rows with no empty gaps"
+                    title={t('Align all cards into even rows with no empty gaps')}
                     icon={<LayoutGrid className="w-4 h-4" strokeWidth={SW} />}
                     onClick={() => void save(packRows(ordered))}
                   >
-                    Align cards
+                    {t('Align cards')}
                   </Button>
                 )}
                 <Button
@@ -1822,15 +1824,15 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
                     addRef.current?.querySelector('button')?.focus({ preventScroll: true });
                   }}
                 >
-                  Add widget
+                  {t('Add widget')}
                 </Button>
               </>
             ) : (
               <>
-                <Button variant="ghost" className="dash-profile-btn" title="Profile & interests" icon={<UserRound className="w-4 h-4" strokeWidth={SW} />} onClick={onOpenProfile}>
-                  <span>Profile & interests</span>
+                <Button variant="ghost" className="dash-profile-btn" title={t('Profile & interests')} icon={<UserRound className="w-4 h-4" strokeWidth={SW} />} onClick={onOpenProfile}>
+                  <span>{t('Profile & interests')}</span>
                 </Button>
-                <Button variant="ghost" title="Refresh all" aria-label="Refresh all" className="dash-square-btn" icon={<RefreshCw className="w-4 h-4" strokeWidth={SW} />} onClick={() => setRefreshKey((k) => k + 1)} />
+                <Button variant="ghost" title={t('Refresh all')} aria-label={t('Refresh all')} className="dash-square-btn" icon={<RefreshCw className="w-4 h-4" strokeWidth={SW} />} onClick={() => setRefreshKey((k) => k + 1)} />
               </>
             )}
             <Button
@@ -1841,7 +1843,7 @@ export const DashboardView: React.FC<DashboardProps & { onOpenProfile: () => voi
                 setConfiguring(null);
               }}
             >
-              {editing ? 'Done' : 'Customize'}
+              {editing ? t('Done') : t('Customize')}
             </Button>
           </div>
         }
