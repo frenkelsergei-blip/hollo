@@ -2,7 +2,30 @@
  * Hollo's shared UI primitives. Every page uses these so headers, cards, fields, switches and
  * status badges look and behave the same everywhere.
  */
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
+
+export const ModalOverlay: React.FC<{ title: string; className: string; onClose: () => void; children: React.ReactNode }> = ({ title, className, onClose, children }) => {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)')?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog ref={ref} className={`modal-overlay phone-sheet-scrim ${className}`} aria-label={title}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      {children}
+    </dialog>
+  );
+};
 
 // ---------- Page layout ----------
 

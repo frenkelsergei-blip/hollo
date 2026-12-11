@@ -8,7 +8,6 @@ import '@fontsource-variable/heebo';
 import '@fontsource-variable/frank-ruhl-libre';
 import '@fontsource-variable/fraunces/full.css';
 import './index.css';
-import './styles/phone.css';
 import '@fontsource/instrument-serif/400.css';
 import '@fontsource/instrument-serif/400-italic.css';
 import '@fontsource-variable/dm-sans';
@@ -31,6 +30,7 @@ import './styles/studio/home.css';
 import './styles/studio/onboarding.css';
 import './styles/studio/subnav.css';
 import './styles/companion.css';
+import './styles/phone.css';
 
 async function boot() {
   // In a plain browser (design preview) there is no Electron bridge: use sample data instead

@@ -254,8 +254,8 @@
 
 /* Phone bottom-sheet for More navigation (portaled to document.body) */
 .cmp-bsheet-scrim { position: fixed; inset: 0; z-index: 95; background: rgba(20, 10, 5, 0.45); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; animation: cmp-fade-in 0.18s ease both; }
-.cmp-bsheet { width: 100%; max-width: 520px; max-height: 82dvh; display: flex; flex-direction: column; background: #fcf6ef; color: #2a1d15; border-radius: 26px 26px 0 0; border-top: 1px solid rgba(60, 35, 20, 0.12); box-shadow: 0 -20px 56px -14px rgba(30, 12, 4, 0.45); padding-bottom: calc(env(safe-area-inset-bottom) + 16px); animation: cmp-bsheet-up 0.24s cubic-bezier(.2, .85, .25, 1) both; }
-body:has(.cmp-app[data-night]) .cmp-bsheet { background: #1e1614; color: #f5e8d8; border-top-color: rgba(255, 224, 196, 0.14); }
+.cmp-bsheet { width: 100%; max-width: 520px; max-height: 82dvh; display: flex; flex-direction: column; background: #fcf6ef; color: #2a1d15; border-radius: 26px 26px 0 0; border-top: 1px solid var(--bottom-sheet-edge); box-shadow: 0 -20px 56px -14px rgba(30, 12, 4, 0.45); padding-bottom: calc(env(safe-area-inset-bottom) + 16px); animation: cmp-bsheet-up 0.24s cubic-bezier(.2, .85, .25, 1) both; }
+body:has(.cmp-app[data-night]) .cmp-bsheet { background: #1e1614; color: #f5e8d8; }
 @keyframes cmp-fade-in { from { opacity: 0; } }
 @keyframes cmp-bsheet-up { from { transform: translateY(100%); } }
 .cmp-bsheet__grab { padding: 10px 0 4px; display: flex; justify-content: center; }
@@ -1376,7 +1376,7 @@ body:has(.cmp-app[data-night]) .cmp-qask__send { color: #1b1210; }
 .cmp-app .cmp-apps__menu button:disabled { opacity: 0.45; cursor: default; }
 .cmp-apps .cmp-plugins__tile { overflow: visible; }
 /* Share: the app goes, your entries stay */
-.cmp-apps__dim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(30, 12, 5, 0.38); }
+.cmp-apps__dim { padding: 20px; background: rgba(30, 12, 5, 0.38); }
 .cmp-app[data-night] .cmp-apps__dim { background: rgba(0, 0, 0, 0.55); }
 .cmp-apps__dlg { width: min(560px, 100%); padding: 24px; border-radius: 26px; background: var(--cmp-paper); color: var(--cmp-ink); box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.6); }
 .cmp-apps__dlg h3 { display: flex; align-items: center; gap: 10px; margin: 0; font: 600 26px/1.15 var(--cmp-serif); }

@@ -10,6 +10,7 @@ import { BUILTIN_PLUGINS, pluginRemoved, type PluginStatus } from '../../../elec
 import { isPluginIcon } from '../../../electron/engine/pluginIcons';
 import { catalogEntry } from '../../../electron/engine/pluginCatalog';
 import { extensionPlugins } from '../../extensions';
+import { ModalOverlay } from '../ui';
 
 /**
  * Apps: everything you add to Hollo is an app, in one place (More → Apps), whoever made it.
@@ -244,8 +245,8 @@ const AppTile: React.FC<{ s: AppItem; pinned: boolean; full: boolean; badge: num
 
 /** Sharing an app you built: the app goes, your entries stay. A file now; the Gallery by a pull request. */
 const ShareDialog: React.FC<{ s: PluginScreen; onClose: () => void; onSaveFile: () => void }> = ({ s, onClose, onSaveFile }) => (
-  <div className="cmp-apps__dim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="cmp-apps__dlg" role="dialog" aria-modal="true" aria-label={`Share ${s.label}`}>
+  <ModalOverlay className="cmp-apps__dim" title={`Share ${s.label}`} onClose={onClose}>
+    <div className="cmp-apps__dlg phone-sheet">
       <h3><Link2 size={20} strokeWidth={1.9} /> Share {s.label}<button type="button" onClick={onClose} aria-label="Close"><X size={18} strokeWidth={2} /></button></h3>
       <p>Your entries never leave your computer. Only the app is shared: its screen, its settings and the sites it calls.</p>
       <div className="cmp-apps__opt">
@@ -257,7 +258,7 @@ const ShareDialog: React.FC<{ s: PluginScreen; onClose: () => void; onSaveFile: 
         <a className="cmp-apps__link" href="https://github.com/frenkelsergei-blip/hollo-gallery/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">How</a>
       </div>
     </div>
-  </div>
+  </ModalOverlay>
 );
 
 /** Helpers, Routines and Watches share one tab: all of them run on their own. Helpers come first and
