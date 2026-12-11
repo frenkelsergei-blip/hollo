@@ -1694,8 +1694,8 @@ function registerIpcHandlers(): void {
     return { ok: res.youtube.length + res.x.length > 0 };
   });
   // ---------- Offline voice models (Kokoro voice, wake word) ----------
-  const isLocalModel = (id: unknown): id is LocalModelId => id === 'kokoro' || id === 'wakeword';
-  handleIpc('orion:localModels:status', () => ({ kokoro: localModelStatus('kokoro'), wakeword: localModelStatus('wakeword') }));
+  const isLocalModel = (id: unknown): id is LocalModelId => id === 'kokoro' || id === 'wakeword' || id === 'whisper';
+  handleIpc('orion:localModels:status', () => ({ kokoro: localModelStatus('kokoro'), wakeword: localModelStatus('wakeword'), whisper: localModelStatus('whisper') }));
   handleIpc('orion:localModels:download', async (e, id: LocalModelId) => {
     if (!isLocalModel(id)) return null;
     const sender = e?.sender as Electron.WebContents | undefined;

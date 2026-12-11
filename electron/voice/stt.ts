@@ -4,7 +4,8 @@ import fs from 'fs';
 import { pickAzure, speakingLanguage, type SttPrior } from '../engine/sttPrior';
 import path from 'path';
 import { HolloAppState } from '../types';
-import { transcribeLocal } from './localWhisper';
+import { localWhisperInstalled, transcribeLocal, type LocalSttResult } from './localWhisper';
+import { sherpaWhisperInstalled, transcribeSherpa } from './sherpaWhisper';
 import { recordUsage } from '../engine/usageLog';
 
 /** Usage log: one line per piece of audio heard (seconds, engine, time), never the words. */
@@ -107,6 +108,12 @@ function logUtterance(wav: Buffer, engine: string, ms: number, res: SttResult, n
   }
 }
 
+/** Whisper on this computer: MLX on Apple silicon, otherwise the sherpa-onnx one when downloaded */
+function transcribeOnComputer(wav: Buffer, mode: 'auto' | 'he-IL' | 'en-US', prior: SttPrior, timeoutMs?: number): Promise<LocalSttResult> {
+  if (!localWhisperInstalled() && sherpaWhisperInstalled()) return transcribeSherpa(wav, mode, prior);
+  return transcribeLocal(wav, mode, prior, timeoutMs);
+}
+
 /**
  * Transcribe a 16 kHz mono WAV: local Whisper first (free, private, best Hebrew), Azure Speech
  * as the backup when Whisper isn't installed or fails.
@@ -117,7 +124,7 @@ export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promi
   // The language you're speaking: the one Hollo just answered in, else yours lately. English audio in
   // the recording mustn't flip a Hebrew talk, and an English answer mustn't come out in Hebrew letters
   const prior = mode === 'auto' ? speakingLanguage(state.conversations || [], Date.now()) : '';
-  const local = await transcribeLocal(wav, mode, prior);
+  const local = await transcribeOnComputer(wav, mode, prior);
   if (local.ok) {
     const res: SttResult = local.text
       ? { ok: true, text: normalizeAssistantName(local.text), lang: local.lang, confidence: 1 }
@@ -126,7 +133,7 @@ export async function transcribeSpeech(state: HolloAppState, wav: Buffer): Promi
     logUtterance(wav, 'whisper', Date.now() - t0, res, why);
     return res;
   }
-  // Next: a speech server you run (any OpenAI-compatible one, e.g. on Windows where MLX Whisper can't run),
+  // Next: a speech server you run (any OpenAI-compatible one),
   // then Azure Speech, then OpenAI with your key
   const t1 = Date.now();
   const tried: string[] = [`local: ${local.error}`];
@@ -197,7 +204,7 @@ export async function transcribeMeetingAudio(state: HolloAppState, wav: Buffer, 
 async function transcribeMeetingAudioInner(state: HolloAppState, wav: Buffer, allowCloud: boolean, prior: '' | 'he' | 'en' = ''): Promise<SttResult & { engine?: string }> {
   const mode = state.voice.sttLang || 'auto';
   const tried: string[] = [];
-  const local = await transcribeLocal(wav, mode, prior, 90000);
+  const local = await transcribeOnComputer(wav, mode, prior, 90000);
   if (local.ok) return local.text ? { ok: true, text: local.text, lang: local.lang, confidence: 1, engine: 'local Whisper' } : { ok: false, error: 'no-speech', engine: 'local Whisper' };
   tried.push(`local Whisper: ${local.error}`);
   const server = state.voice.sttServerUrl?.trim();
@@ -225,6 +232,6 @@ async function transcribeMeetingAudioInner(state: HolloAppState, wav: Buffer, al
   }
   return {
     ok: false,
-    error: `No speech recognition for meetings. ${tried.join('; ')}.${allowCloud ? '' : ' Install local Whisper (macOS), add your own speech server in Settings → Voice, or allow cloud recognition for meetings.'}`,
+    error: `No speech recognition for meetings. ${tried.join('; ')}.${allowCloud ? '' : ' Download local Whisper or add your own speech server in Settings → Voice, or allow cloud recognition for meetings.'}`,
   };
 }

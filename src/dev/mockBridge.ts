@@ -800,9 +800,9 @@ export function installMockBridge(): void {
       return state;
     },
     // Offline voice models and "Hey Hollo": the mock "hears" the phrase after ~3 s of audio
-    localModelsStatus: async () => ({ kokoro: { id: 'kokoro', installed: false, sizeMb: 334 }, wakeword: { id: 'wakeword', installed: true, sizeMb: 17 } }),
-    localModelDownload: async (id: 'kokoro' | 'wakeword') => ({ id, installed: true, sizeMb: id === 'kokoro' ? 334 : 17 }),
-    localModelRemove: async (id: 'kokoro' | 'wakeword') => ({ id, installed: false, sizeMb: id === 'kokoro' ? 334 : 17 }),
+    localModelsStatus: async () => ({ kokoro: { id: 'kokoro', installed: false, sizeMb: 334 }, wakeword: { id: 'wakeword', installed: true, sizeMb: 17 }, whisper: { id: 'whisper', installed: false, sizeMb: 538 } }),
+    localModelDownload: async (id: 'kokoro' | 'wakeword' | 'whisper') => ({ id, installed: true, sizeMb: id === 'kokoro' ? 334 : 17 }),
+    localModelRemove: async (id: 'kokoro' | 'wakeword' | 'whisper') => ({ id, installed: false, sizeMb: id === 'kokoro' ? 334 : 17 }),
     onLocalModelProgress: () => () => undefined,
     wakeStart: async () => ({ ok: true, phrases: ['Hey Hollo'] }),
     wakeReset: async () => { mockWake.chunks = 0; },

@@ -3,7 +3,9 @@
  * - kokoro: Kokoro-82M v1.0 (Apache-2.0), the local English voice, packaged for sherpa-onnx
  * - wakeword: a 3.3M-parameter keyword spotter (Apache-2.0) that hears "Hey Hollo" with any phrase,
  *   no training needed
- * Both come from the sherpa-onnx GitHub releases as .tar.bz2 and are unpacked with the system `tar`
+ * - whisper: Whisper large-v3-turbo (MIT), speech recognition where MLX Whisper can't run (Windows,
+ *   Intel Macs)
+ * All come from the sherpa-onnx GitHub releases as .tar.bz2 and are unpacked with the system `tar`
  * (built into macOS and into Windows 10 and later).
  */
 import { execFile } from 'child_process';
@@ -14,11 +16,17 @@ import { APP_HOME, isWindows } from '../platform';
 
 const execFileAsync = promisify(execFile);
 
-export type LocalModelId = 'kokoro' | 'wakeword';
+export type LocalModelId = 'kokoro' | 'wakeword' | 'whisper';
 
 const RELEASES = 'https://github.com/k2-fsa/sherpa-onnx/releases/download';
 
 const MODELS: Record<LocalModelId, { url: string; dir: string; sizeMb: number; files: string[] }> = {
+  whisper: {
+    url: `${RELEASES}/asr-models/sherpa-onnx-whisper-turbo.tar.bz2`,
+    dir: 'sherpa-onnx-whisper-turbo',
+    sizeMb: 538,
+    files: ['turbo-encoder.int8.onnx', 'turbo-decoder.int8.onnx', 'turbo-tokens.txt'],
+  },
   kokoro: {
     url: `${RELEASES}/tts-models/kokoro-multi-lang-v1_0.tar.bz2`,
     dir: 'kokoro-multi-lang-v1_0',
