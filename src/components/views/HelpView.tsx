@@ -6,6 +6,7 @@
  * end in the same review, and nothing is installed until you press Install.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { reportUrl } from '../ErrorBoundary';
 import {
   ArrowUp, BookOpen, Hammer, LifeBuoy, Package, Plug, Puzzle, Search, Server, Sparkles, Wand2,
 } from 'lucide-react';
@@ -216,6 +217,11 @@ export const HelpView: React.FC<{
             onInstalled={(msg) => { setMessage(msg); void window.hollo?.reloadPlugins().then(refreshPlugins); }} />
         </Panel>
       )}
+
+      <p className="help-how">
+        {t('Something not working?')}{' '}
+        <a className="pm-link" href={reportUrl()} target="_blank" rel="noreferrer">{t('Report a problem')}</a>
+      </p>
     </Page>
   );
 };

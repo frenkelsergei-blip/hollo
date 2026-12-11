@@ -34,7 +34,7 @@ const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
   { id: 'azure', label: 'Azure Speech', hint: 'Official Microsoft neural voices · free F0 tier' },
   { id: 'edge', label: 'Edge neural voices', hint: 'Same voices, free, no key — unofficial endpoint' },
   { id: 'elevenlabs', label: 'ElevenLabs', hint: 'Most expressive, but the free tier (~10 min/month) runs out fast when every reply uses it. Ignores speed and pitch, and uses one voice for Hebrew and English.' },
-  { id: 'openai', label: 'OpenAI voices', hint: 'Natural, steerable tone (gpt-4o-mini-tts). Uses your OpenAI API key; paid per character. OpenAI retires this model on 6 Jan 2027.' },
+  { id: 'openai', label: 'OpenAI voices', hint: 'Natural, steerable tone (gpt-4o-mini-tts). Uses your OpenAI API key; paid per character. OpenAI retires this model on 6 Jan 2027; after that, replies use Azure or the free Edge voices.' },
   { id: 'gemini', label: 'Google Gemini voices', hint: 'Expressive voices that follow a tone instruction. Uses your Gemini API key.' },
   { id: 'voicestudio', label: 'VoiceStudio (local)', hint: 'A VoiceStudio app running on this computer. Free and private, but slower than Azure (3–4 s a sentence) and its Hebrew is less exact. Model licences: personal use.' },
   { id: 'system', label: 'System voice', hint: 'The computer’s built-in voice. Offline, robotic — last resort' },

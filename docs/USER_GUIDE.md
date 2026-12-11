@@ -38,6 +38,13 @@ npm start
 use the buttons on the [website](https://frenkelsergei-blip.github.io/hollo/#start). To make one yourself, run
 `npm run dist:mac` (a DMG) or `npm run dist:win` (an NSIS installer). It is written to `release/`.
 
+**The first time you open it**, your computer warns you, because the installers aren't signed yet.
+On a Mac, open **System Settings → Privacy & Security** and press **Open Anyway**. On Windows, press
+**More info → Run anyway**.
+
+**Something not working?** **Help → Report a problem** opens a GitHub issue with your version filled
+in. Nothing is sent until you press Submit.
+
 **Updates.** An installed Hollo checks its GitHub releases every few hours (Settings → About & updates,
 on the computer only). You can turn automatic updates off, choose **Stable** or **Beta**, press
 **Check now**, and read **What's new** before you update.

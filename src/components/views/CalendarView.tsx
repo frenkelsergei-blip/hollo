@@ -664,15 +664,15 @@ export const HolidayChooser: React.FC<{ prefs: HolidayPrefs; he: boolean; onChan
                   </select>
                 )}
                 <select className="hcal-input" value={p.level || 'main'} onChange={(x) => set(t.id, { level: x.target.value === 'all' ? 'all' : undefined })}>
-                  <option value="main">Main days</option>
-                  <option value="all">Every day of note</option>
+                  <option value="main">{he ? 'ימים עיקריים' : 'Main days'}</option>
+                  <option value="all">{he ? 'כל יום מיוחד' : 'Every day of note'}</option>
                 </select>
               </div>
             )}
           </div>
         );
       })}
-      <label className="hcal-pick__country">Country, for days like Mother’s Day
+      <label className="hcal-pick__country">{he ? 'מדינה, לימים כמו יום האם' : 'Country, for days like Mother’s Day'}
         <select className="hcal-input" value={prefs.country || ''} onChange={(x) => onChange({ ...prefs, country: x.target.value || undefined })}>
           {COUNTRIES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
