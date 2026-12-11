@@ -4,9 +4,22 @@
  * how to tell a "build this in project X" request from ordinary chat. Pure, so it can be tested.
  */
 
+import type { ReasoningEffort } from '../types';
+
 export type CodingTool = 'claude' | 'codex' | 'antigravity';
 
 export const CODING_TOOLS: CodingTool[] = ['claude', 'codex', 'antigravity'];
+
+export function projectRunOptions(tool: CodingTool | 'local', model: unknown, effort: unknown):
+  { model?: string; reasoningEffort?: ReasoningEffort } | { error: string } {
+  if (model !== undefined && (typeof model !== 'string' || !/^[a-z\d][a-z\d._:/@-]{0,255}$/i.test(model))) {
+    return { error: 'Choose a valid model ID or use the agent default.' };
+  }
+  if (effort !== undefined && (!['claude', 'codex'].includes(tool) || (effort !== 'low' && effort !== 'medium' && effort !== 'high'))) {
+    return { error: 'Choose Low, Medium or High effort for Claude Code or Codex.' };
+  }
+  return { ...(typeof model === 'string' ? { model } : {}), ...(effort ? { reasoningEffort: effort as ReasoningEffort } : {}) };
+}
 
 export const TOOL_LABEL: Record<CodingTool, string> = {
   claude: 'Claude Code',
@@ -45,6 +58,7 @@ export interface CommandOptions {
   /** Antigravity only: run every action without asking (the user turned this on) */
   allowAll?: boolean;
   model?: string;
+  reasoningEffort?: ReasoningEffort;
   /** Codex: folders outside the work folder it may write too (the repository's .git, to commit) */
   writableDirs?: string[];
   /** May read the web (plugin workshop jobs check the API they use): WebFetch and curl for Claude Code */
@@ -60,6 +74,7 @@ export function buildAgentArgs(tool: CodingTool, o: CommandOptions): string[] {
     const args = ['-p', o.prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', o.allowWeb ? `${CLAUDE_ALLOWED_TOOLS},${CLAUDE_WEB_TOOLS}` : CLAUDE_ALLOWED_TOOLS];
     if (o.resumeId) args.push('--resume', o.resumeId);
     if (o.model) args.push('--model', o.model);
+    if (o.reasoningEffort) args.push('--effort', o.reasoningEffort);
     return args;
   }
   if (tool === 'codex') {
@@ -67,6 +82,7 @@ export function buildAgentArgs(tool: CodingTool, o: CommandOptions): string[] {
     const args = ['exec', '--json', '--sandbox', 'workspace-write', '-C', o.workdir];
     if (o.notGit) args.push('--skip-git-repo-check');
     if (o.model) args.push('-m', o.model);
+    if (o.reasoningEffort) args.push('-c', `model_reasoning_effort=${JSON.stringify(o.reasoningEffort)}`);
     if (o.writableDirs?.length) args.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(o.writableDirs)}`);
     if (o.resumeId) args.push('resume', o.resumeId);
     args.push(o.prompt);

@@ -15,11 +15,13 @@ import {
   inboxSource,
   inboxStamp,
   isHebrewText,
+  openInboxChat,
   pendingInbox,
   ReplyRow,
   splitByAge,
   useInboxActions,
 } from '../PrivateInboxCard';
+import { cleanInboxText, formatDueDate, formatInboxDateTime } from '../../../electron/engine/inboxFormat';
 import { assistantNameOf } from '../../utils/assistantName';
 import { MailNeeds, mailNeedsCount } from '../MailNeeds';
 import { requestInboxTab } from '../../utils/inboxTab';
@@ -31,11 +33,6 @@ const SECTION_META: Record<Exclude<InboxFilter, 'All'>, { label: string; hint: s
   Replies: { label: 'Waiting for your reply', hint: 'People you chose whose last message you haven’t answered yet', icon: MessageCircle },
   'From groups': { label: 'From your groups', hint: 'Dates, polls, and questions to you from the groups you follow', icon: Users },
   'Picked for you': { label: 'Deals & picks', hint: 'Matched from your channels · auto-expires after 48h', icon: Sparkles },
-};
-
-const openMessenger = (source?: 'whatsapp' | 'telegram') => {
-  const appName = source === 'telegram' ? 'Telegram' : 'WhatsApp';
-  void window.hollo?.executeConnector('mac_system', 'open_app', { appName });
 };
 
 /** Inbox → Following, scrolled to Reply reminders */
@@ -57,7 +54,7 @@ const NeedsCard: React.FC<{
   const isGroup = item.kind === 'group_event' || item.kind === 'group_note';
   const titleText = item.title;
   const titleRtl = isHebrewText(titleText);
-  const detailText = item.detail;
+  const detailText = cleanInboxText(item.detail);
   const detailRtl = isHebrewText(detailText);
 
   const primary = item.event ? (
@@ -65,9 +62,9 @@ const NeedsCard: React.FC<{
       <CalendarPlus size={14} strokeWidth={1.8} /> Add to calendar
     </Button>
   ) : item.link ? (
-    <a className="orion-btn orion-btn--primary needs-btn-link" href={item.link} target="_blank" rel="noreferrer" title="Open the post">
+    <Button size="sm" variant="primary" onClick={() => void openInboxChat(item)} title="Open the post">
       <ExternalLink size={14} strokeWidth={1.8} /> Open post
-    </a>
+    </Button>
   ) : (
     <Button size="sm" variant="primary" disabled={busy} onClick={() => act(item, 'dismiss')} title="Mark handled">
       <Check size={14} strokeWidth={2} /> Got it
@@ -87,7 +84,7 @@ const NeedsCard: React.FC<{
               {item.chatName}
             </span>
           </div>
-          <time dateTime={new Date(item.at).toISOString()}>{inboxStamp(item.at)}</time>
+          <time dateTime={new Date(item.at).toISOString()} title={new Date(item.at).toLocaleString()}>{formatInboxDateTime(item.at) || inboxStamp(item.at)}</time>
         </div>
         <button
           type="button"
@@ -106,10 +103,10 @@ const NeedsCard: React.FC<{
           {titleText}
         </h3>
 
-        {item.event && (
+        {(item.event || item.due) && (
           <div className="needs-event-pill">
             <CalendarPlus size={13} strokeWidth={1.8} />
-            <span>{inboxEventWhen(item.event) || 'Date to be confirmed'}</span>
+            <span>{item.event ? (inboxEventWhen(item.event) || 'Date to be confirmed') : `Due ${formatDueDate(item.due)}`}</span>
           </div>
         )}
 
@@ -124,7 +121,7 @@ const NeedsCard: React.FC<{
 
       <footer className="needs-card__foot">
         {primary}
-        <Button size="sm" variant="ghost" onClick={() => openMessenger(item.source)} title={`Open ${src.label} on this computer`}>
+        <Button size="sm" variant="ghost" onClick={() => void openInboxChat(item)} title={`Open ${src.label}`}>
           <ExternalLink size={13} strokeWidth={1.8} /> {src.label}
         </Button>
       </footer>

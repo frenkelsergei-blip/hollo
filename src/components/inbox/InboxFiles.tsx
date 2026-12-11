@@ -5,6 +5,8 @@ import type { ChatFileItem, ChatFilesConfig, ChatFilesMode, ChatFilesState, Chat
 import type { HolloAppState } from '../../types/hollo';
 import { bytesText } from '../views/ComputerView';
 import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
+import { useIsPhone } from '../../hooks/useIsPhone';
+import { ResponsiveMenu } from '../ui';
 import '../../styles/usage.css';
 
 /**
@@ -71,30 +73,31 @@ const ModePill: React.FC<{ mode: ChatFilesMode | 'important' }> = ({ mode }) => 
 
 /** The "…" menu on a file from a chat you don't follow: follow it for files, or never again */
 const NoticedMenu: React.FC<{ item: ChatFileItem; files: ChatFilesApi }> = ({ item, files }) => {
+  const phone = useIsPhone();
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     const r = btn.current?.getBoundingClientRect();
     if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(window.innerWidth - 268, r.right - 260)) });
     const close = () => setOpen(false);
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
-  }, [open]);
+  }, [open, phone]);
   const pick = (mode: ChatFilesMode) => { setOpen(false); void files.run(`m-${item.key}`, 'setChatMode', { chatId: item.chatId, mode }); };
   return (
     <>
       <button ref={btn} type="button" className="ib-icon" aria-haspopup="menu" aria-expanded={open} aria-label="More" onClick={() => setOpen((v) => !v)}><MoreHorizontal size={16} /></button>
-      {open && pos && createPortal(
+      {open && (phone || pos) && createPortal(
         <>
-          <div className="ib-menu-scrim" onClick={() => setOpen(false)} />
-          <div className="ib-menu" role="menu" style={{ top: pos.top, left: pos.left }}>
+          {!phone && <div className="ib-menu-scrim" onClick={() => setOpen(false)} />}
+          <ResponsiveMenu className="ib-menu" title="File options" style={pos ?? undefined} onClose={() => setOpen(false)}>
             <button type="button" role="menuitem" onClick={() => pick('ask')}><Plus size={15} /> Ask me about every file from this chat</button>
             <button type="button" role="menuitem" onClick={() => pick('auto')}><Check size={15} /> Save every file from this chat</button>
             <button type="button" role="menuitem" onClick={() => pick('off')}><X size={15} /> Nothing from this chat again</button>
-          </div>
+          </ResponsiveMenu>
         </>,
         document.body,
       )}
@@ -213,19 +216,23 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
         <section className="ib-section">
           <SectionLabel icon={<ImageIcon size={15} />} label="Files from chats you follow" note={`Saved to ${view.folder}`}
             action={<button type="button" className="ib-link" onClick={onOpenFiles}>All files</button>} />
-          {saved.map((items) => (
+          {saved.map((items) => {
+            const newest = Math.max(...items.map((i) => i.at || 0));
+            return (
             <div key={`saved-${items[0].chatId}`} className="ib-row ib-row--top">
               <span className="ib-ico"><ImageIcon size={17} /></span>
               <div className="ib-row__body">
-                <div className="ib-row__t1"><bdi>{items[0].chatName}</bdi> <ModePill mode="auto" /></div>
+                <div className="ib-row__t1"><bdi>{items[0].chatName}</bdi> <ModePill mode="auto" />{newest > 0 && <time className="ib-time" dateTime={new Date(newest).toISOString()}>{when(newest)}</time>}</div>
                 <div className="ib-row__t2">{countText(items)} saved today</div>
                 <div className="ib-strip">{items.slice(0, 5).map((i) => <Thumb key={i.key} item={i} small />)}{items.length > 5 && <span className="ib-thumb ib-thumb--sm ib-more-n">+{items.length - 5}</span>}</div>
               </div>
               {!phone && <div className="ib-row__acts"><button type="button" className="ib-btn ib-btn--ghost" onClick={() => void call('openFolder')}><FolderOpen size={14} /> Open folder</button></div>}
             </div>
-          ))}
+            );
+          })}
           {followed.map((items) => {
             const first = items[0];
+            const newest = Math.max(...items.map((i) => i.at || 0));
             const keys = items.map((i) => i.key);
             const docs = items.every((i) => i.kind === 'document');
             return (
@@ -233,7 +240,7 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
               <div className="ib-row">
                 <span className="ib-ico">{docs ? <FileText size={17} /> : <ImageIcon size={17} />}</span>
                 <div className="ib-row__body">
-                  <div className="ib-row__t1"><bdi>{first.chatName}</bdi> <ModePill mode={modeOf(first.chatId)} /></div>
+                  <div className="ib-row__t1"><bdi>{first.chatName}</bdi> <ModePill mode={modeOf(first.chatId)} />{newest > 0 && <time className="ib-time" dateTime={new Date(newest).toISOString()}>{when(newest)}</time>}</div>
                   <div className="ib-row__t2">{countText(items)}{docs && items.length <= 3 ? <>: <bdi>{items.map((i) => i.name || 'Document').join(', ')}</bdi></> : ' waiting'}</div>
                 </div>
                 <div className="ib-row__acts">

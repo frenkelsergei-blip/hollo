@@ -1,0 +1,59 @@
+/* =====================================================================================
+   RTL layout polish when Settings → Experience → App language = עברית (html[dir="rtl"]).
+   Most spacing already uses logical CSS properties (inline-start / inline-end); this sheet
+   covers the remaining physical coordinates (desktop panel edge, switches, dropdown menus,
+   macOS traffic lights, and directional chevrons).
+   ===================================================================================== */
+
+/* Keep macOS top-left traffic light clearance intact on the physical left side */
+[dir='rtl'][data-host='darwin'] .cmp-top {
+  padding-left: 78px;
+  padding-right: 22px;
+}
+
+/* Desktop panel resize edge sits on the panel's inner border (physical right in RTL) */
+[dir='rtl'] .cmp-panel__edge {
+  left: auto;
+  right: -5px;
+}
+
+/* More dropdown menu aligns under the More button in RTL */
+[dir='rtl'] .cmp-menu {
+  left: 0;
+  right: auto;
+}
+[dir='rtl'] .cmp-menu button {
+  text-align: right;
+}
+
+/* Inbox switches flip cleanly in RTL */
+[dir='rtl'] .ib-switch i {
+  left: auto;
+  right: 3px;
+}
+[dir='rtl'] .ib-switch[data-on] i {
+  transform: translateX(-18px);
+}
+
+/* Directional chevrons & arrows flip in RTL */
+[dir='rtl'] .auto-act-row__chev,
+[dir='rtl'] .auto-head-link svg {
+  transform: scaleX(-1);
+}
+
+/* Expanded automation rule detail aligns to inline-start in RTL */
+[dir='rtl'] .auto-detail {
+  margin: 0 48px 14px 0;
+}
+@media (max-width: 650px) {
+  [dir='rtl'] .auto-detail {
+    margin: 0 0 14px 0;
+  }
+}
+
+/* Keep technical inputs (cron, URLs, handles, code) LTR even in Hebrew UI */
+[dir='rtl'] code,
+[dir='rtl'] .font-mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

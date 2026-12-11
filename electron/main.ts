@@ -26,10 +26,12 @@ import { cleanCharacter, cleanWardrobeItem, designSystem, parseModelJson, type P
 import { isPast } from './engine/relevance';
 import { writeTtsSamples } from './voice/ttsSamples';
 import { chatOpenUrl } from './engine/replyRules';
+import { nativePostUrl } from './engine/inboxFormat';
 import path from 'path';
 import {
   app,
   BrowserWindow,
+  clipboard,
   nativeTheme,
   dialog,
   globalShortcut,
@@ -66,6 +68,7 @@ import {
   HolloAppState,
   HolloTheme,
   PendingAction,
+  ProjectJobRequest,
   PersonaSettings,
   SignatureKind,
   SpeechLang,
@@ -90,7 +93,7 @@ import { answerAboutImages, cleanImages, type ChatImageInput } from './engine/vi
 import { cleanFiles, filesContext, readFiles, type ReadFile } from './engine/attachments';
 import { scanPromptPrivacy } from './engine/privacyGuard';
 import { buildExecEnv, startLmStudioServer } from './engine/providers';
-import { CodingTool, matchProject, parseCodingIntent, TOOL_LABEL } from './engine/codingAgents';
+import { CodingTool, matchProject, parseCodingIntent, projectRunOptions, TOOL_LABEL } from './engine/codingAgents';
 import { availableTools, defaultTool, listLocalProjects, markInterruptedJobs, onJobFinished, setCodingJobsListener, startJob, stopAllJobs } from './engine/codingJobs';
 import { GuideSection, HELP_FEATURES, helpSystem, helpUser, HelpTurn, parseHelpAnswer, pickSections, splitGuide, statusBlock } from './engine/helpCenter';
 import { copyServer, ensureWorkshop, readWorkshopResults, workshopTask } from './engine/pluginWorkshop';
@@ -1242,7 +1245,13 @@ function registerIpcHandlers(): void {
     if (r?.ok && tidyChatFiles()) broadcastState();
     return r;
   });
-  handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => updateMessagePreferences(patch));
+  handleIpc('orion:updateMessagePreferences', (_e, patch: unknown) => {
+    const out = updateMessagePreferences(patch);
+    if (out.mailInbox && patch && typeof patch === 'object' && 'mailInbox' in (patch as Record<string, unknown>)) {
+      void scanMailInbox().then(() => broadcastState());
+    }
+    return out;
+  });
   handleIpc('orion:packagesRefresh', async () => {
     await refreshPackages();
     broadcastState();
@@ -1282,13 +1291,39 @@ function registerIpcHandlers(): void {
     const item = getStore().getState().inbox.items.find((i) => i.id === id);
     if (!item) return { ok: false, summary: 'Not found' };
     if (action === 'open') {
-      // The chat itself when its id says who it is, otherwise the app
-      const url = chatOpenUrl(item.chatId, item.source);
       const appName = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
       try {
-        if (url) await shell.openExternal(url);
-        else await executeConnectorAction('mac_system', 'open_app', { appName });
-        return { ok: true, summary: `Opened ${appName}` };
+        // 1. Direct Telegram/channel post link: convert https://t.me/... to native tg:// so it opens straight in the app
+        if (item.link) {
+          const native = nativePostUrl(item.link);
+          try {
+            await shell.openExternal(native || item.link);
+          } catch {
+            await shell.openExternal(item.link);
+          }
+          return { ok: true, summary: `Opened in ${appName}` };
+        }
+        // 2. Direct 1-on-1 chat deep link (WhatsApp phone or Telegram user)
+        const url = chatOpenUrl(item.chatId, item.source);
+        if (url) {
+          await shell.openExternal(url);
+          return { ok: true, summary: `Opened ${item.chatName} in ${appName}` };
+        }
+        // 3. WhatsApp/Telegram group without a public deep-link URL: copy the group name so Cmd/Ctrl+V finds it immediately
+        if (item.chatName) {
+          try { clipboard.writeText(item.chatName); } catch { /* ignore */ }
+        }
+        if (isMac) {
+          await executeConnectorAction('mac_system', 'open_app', { appName });
+        } else {
+          await shell.openExternal(item.source === 'telegram' ? 'tg://' : 'whatsapp://');
+        }
+        return {
+          ok: true,
+          summary: item.chatName
+            ? `Opened ${appName} — "${item.chatName}" copied (paste in Search)`
+            : `Opened ${appName}`,
+        };
       } catch (err) {
         return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
       }
@@ -1981,6 +2016,7 @@ function registerIpcHandlers(): void {
       e,
       payload: {
         prompt: string;
+        projectJob?: ProjectJobRequest;
         conversationId?: string;
         overrideModelId?: string;
         overrideProvider?: ProviderId;
@@ -2033,6 +2069,42 @@ function registerIpcHandlers(): void {
         }
       });
       broadcastState();
+
+      // The Projects form names the exact folder and tool. Prepare the same approval as a chat
+      // coding request without guessing intent or treating the task as another chat command.
+      if (payload.projectJob) {
+        const { project, tool, model, reasoningEffort } = payload.projectJob;
+        const ref = listLocalProjects(state).find((p) => p.folder === project);
+        const tools = availableTools(state);
+        const options = projectRunOptions(tool, model, reasoningEffort);
+        let content = '';
+        let pendingActions: PendingAction[] | undefined;
+        if (conv.private || isPrivateQuery(state, userMsg.content) || scanPromptPrivacy(userMsg.content, false).forceLocal) {
+          content = 'Open a regular chat to start a project job.';
+        } else if (state.connectorEnabled.projects === false || state.plugins?.projects === false) {
+          content = 'Projects is turned off.';
+        } else if (!ref || !userMsg.content) {
+          content = 'Choose an available project and describe the work.';
+        } else if (!Object.hasOwn(tools, tool) || !tools[tool]) {
+          content = 'That coding agent is unavailable on this computer.';
+        } else if ('error' in options) {
+          content = options.error;
+        } else {
+          const act = { connector: 'projects', action: 'start_job', params: { project: ref.folder, task: userMsg.content, tool, ...options, conversationId: conv.id } };
+          const description = describeAction(act);
+          content = `${description.label}?`;
+          pendingActions = [{ id: `act-job-${crypto.randomUUID()}`, ...act, ...description, status: 'pending' }];
+        }
+        const reply: ChatMessage = { id: `msg-a-${crypto.randomUUID()}`, role: 'assistant', timestamp: Date.now(), content, pendingActions };
+        store.updateState((d) => {
+          const target = d.conversations.find((c) => c.id === conv.id);
+          if (!target) return;
+          target.messages.push(reply);
+          target.updatedAt = reply.timestamp;
+        });
+        broadcastState();
+        return reply;
+      }
 
       // A picture (or a follow-up question about the one just discussed): a model that can see answers it
       const followUp = !images.length && !fileRefs.length && previous?.vision && Date.now() - previous.timestamp < 30 * 60_000
@@ -3365,8 +3437,10 @@ function registerIpcHandlers(): void {
     const store = getStore();
     store.updateState((d) => {
       const config = applyAutomationSettings(settings);
-      if (config.xProfile && d.automations.some((rule) => rule.xProfile?.handle === config.xProfile?.handle)) {
-        throw new Error('This X profile already has a rule. Edit the existing rule.');
+      if (config.xProfile) {
+        const nextSet = new Set((config.xProfile.handles || [config.xProfile.handle]).map((h) => h.toLowerCase()));
+        const overlap = d.automations.flatMap((r) => (r.xProfile ? (r.xProfile.handles || [r.xProfile.handle]) : [])).find((h) => nextSet.has(h.toLowerCase()));
+        if (overlap) throw new Error(`@${overlap} is already watched by another rule. Edit that rule to manage its list.`);
       }
       d.automations.unshift({ ...config, id: `auto-${crypto.randomUUID()}` });
     });
@@ -3381,8 +3455,10 @@ function registerIpcHandlers(): void {
       const index = d.automations.findIndex((rule) => rule.id === id);
       if (index < 0) throw new Error('This automation is no longer available.');
       const config = applyAutomationSettings(settings, d.automations[index]);
-      if (config.xProfile && d.automations.some((rule) => rule.id !== id && rule.xProfile?.handle === config.xProfile?.handle)) {
-        throw new Error('This X profile already has a rule.');
+      if (config.xProfile) {
+        const nextSet = new Set((config.xProfile.handles || [config.xProfile.handle]).map((h) => h.toLowerCase()));
+        const overlap = d.automations.filter((r) => r.id !== id).flatMap((r) => (r.xProfile ? (r.xProfile.handles || [r.xProfile.handle]) : [])).find((h) => nextSet.has(h.toLowerCase()));
+        if (overlap) throw new Error(`@${overlap} is already watched by another rule.`);
       }
       d.automations[index] = { ...config, id };
     });

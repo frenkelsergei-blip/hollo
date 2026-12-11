@@ -23,6 +23,7 @@ import {
   TtsProviderId,
   ProviderId,
   ReasoningEffort,
+  ProjectJobRequest,
   RoutingPolicy,
   RoutingRule,
   ThemeAccentConfig,
@@ -204,6 +205,7 @@ const holloApi = {
   deleteConversation: (convId: string) => ipcRenderer.invoke('orion:deleteConversation', convId),
   sendMessage: (payload: {
     prompt: string;
+    projectJob?: ProjectJobRequest;
     conversationId?: string;
     overrideModelId?: string;
     overrideProvider?: ProviderId;

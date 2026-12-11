@@ -1,3 +1,6 @@
+import type { ProjectJobRequest } from '../../electron/types';
+export type { ProjectJobRequest };
+
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
 
@@ -293,6 +296,8 @@ export interface CodingJob {
   endedAt?: number;
   /** The agent's own conversation id, to continue it */
   sessionId?: string;
+  model?: string;
+  reasoningEffort?: ReasoningEffort;
   steps: CodingJobStep[];
   /** The agent's closing message */
   summary?: string;
@@ -317,6 +322,7 @@ export interface ProjectInfo {
   isGit: boolean;
   branch?: string;
   changedFiles: number;
+  localChanges?: string[];
   ahead: number;
   behind: number;
   lastCommitAt?: number;
@@ -531,6 +537,8 @@ export interface AppearanceSettings {
   /** Night (dark), morning (light), or follow the time of day */
   /** 'auto' follows the time of day, 'system' follows the computer's own light/dark setting */
   mode?: 'dark' | 'light' | 'auto' | 'system';
+  /** Interface language & layout direction ('en' LTR or 'he' RTL) */
+  uiLanguage?: 'en' | 'he';
   motion: 'full' | 'reduced';
   /** Glow intensity on borders/accents, 0–1 */
   glow: number;
@@ -688,10 +696,15 @@ export interface AutomationRule {
   /** The last 10 runs, newest first */
   runs?: AutomationRun[];
   xProfile?: {
+    /** Primary handle (always handles[0]) for backwards compatibility */
     handle: string;
+    /** All X handles watched by this rule (supports watching multiple people in one routine) */
+    handles?: string[];
     since: number;
     hebrew: boolean;
     latestPostId?: string;
+    /** Per-handle newest seen post id (lowercase handle -> status id) */
+    latestPostIds?: Record<string, string>;
     items?: Array<{ title: string; url: string; author?: string; published?: string; excerpt?: string; thumb?: string }>;
   };
 }
@@ -699,6 +712,7 @@ export interface AutomationRule {
 export type AutomationSettings = Pick<AutomationRule, 'name' | 'description' | 'trigger' | 'schedule' |
   'connectorIds' | 'promptTemplate' | 'enabled' | 'startsAt'> & {
   xHandle?: string;
+  xHandles?: string[];
   /** '' = automatic (the task rules decide) */
   preferredModelId?: string;
   /** '' = no helper; else the helper that runs it and reports in its name */
@@ -972,7 +986,7 @@ export interface PrivacySettings {
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
 export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
-export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused'>;
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox'>;
 
 export interface PrivateChatInfo {
   /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */
@@ -998,6 +1012,12 @@ export interface InboxItem {
   /** Short line shown and spoken ("Mom has waited 3 hours for your reply") */
   title: string;
   detail?: string;
+  /** Who sent the underlying message (in groups/channels, when known) */
+  sender?: string;
+  /** Full original message text kept locally for the detail view */
+  sourceText?: string;
+  /** First real external deal/article URL extracted from a channel post */
+  dealUrl?: string;
   /** When the message(s) behind it were sent */
   at: number;
   /** group_event: what could go on the calendar */
@@ -1561,6 +1581,7 @@ export interface HolloBridge {
   deleteConversation: (convId: string) => Promise<HolloAppState>;
   sendMessage: (payload: {
     prompt: string;
+    projectJob?: ProjectJobRequest;
     conversationId?: string;
     overrideModelId?: string;
     overrideProvider?: ProviderId;

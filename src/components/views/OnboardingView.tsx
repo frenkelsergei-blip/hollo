@@ -41,6 +41,7 @@ import { paletteStyle } from '../companion/palettes';
 import { DEFAULT_COMPANION } from '../avatar/companion/looks';
 import { normalizeAppearance, resolveMode } from '../../utils/themeColors';
 import { AssistantNameContext, assistantNameOf } from '../../utils/assistantName';
+import { useI18n, type UiLang } from '../../i18n';
 import { useWakeWord } from '../../hooks/useWakeWord';
 import { playEarcon } from '../../hooks/useVoice';
 
@@ -356,7 +357,16 @@ const WakeTest: React.FC<{ self: string; voice: VoiceSettings; onPhase?: (p: Wak
 };
 
 export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void }> = ({ state, onDone }) => {
+  const { lang } = useI18n();
+  const isHe = lang === 'he';
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
+  const pickUiLang = (next: UiLang) => {
+    void bridge?.updateAppearance({ uiLanguage: next });
+    if (next === 'he') {
+      void bridge?.updateProfile({ newsEdition: 'he' });
+      void bridge?.updateVoice({ sttLang: 'he-IL' });
+    }
+  };
   const [step, setStep] = useState(0);
   const [connectPicked, setConnectPicked] = useState(0);
   const [modelWorks, setModelWorks] = useState<boolean | null>(null);
@@ -492,7 +502,9 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const cloudCount = enabledModels.length - localCount;
 
   const COPY: Record<StepKey, [string, string, string]> = {
-    welcome: ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
+    welcome: isHe
+      ? ['הכר את העוזר האישי שלך', 'קצת סדר לימים העמוסים.', `${self} עוקב אחרי הפרטים החשובים ונמצא כאן בכל רגע שתרצה לדבר.`]
+      : ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
     you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you, what to call me, and where you live (for greetings, weather and anything “near me”). Say “Hey” and my name to wake me later.'],
     name: ['Name your companion', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
@@ -510,12 +522,28 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   if (key === 'welcome')
     content = (
       <div className="ob-welcome">
+        <div className="ob-field ob-field--wide" style={{ marginBottom: 14 }}>
+          <span>{isHe ? 'שפת האפליקציה · App language' : 'App language · שפת האפליקציה'}</span>
+          <div className="ob-seg" role="radiogroup" aria-label="App language">
+            {([['en', 'English'], ['he', 'עברית']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={lang === id}
+                onClick={() => pickUiLang(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <ul className="ob-promises">
-          <li><span className="ob-glyph ob-glyph--rose"><Sparkles {...IC} /></span>Keeps track of the details: messages, plans, the things you care about.</li>
-          <li><span className="ob-glyph ob-glyph--sage"><ShieldCheck {...IC} /></span>Runs on this computer. You decide what it can read.</li>
-          <li><span className="ob-glyph ob-glyph--lilac"><Mic {...IC} /></span>Type or talk, in English or in Hebrew.</li>
+          <li><span className="ob-glyph ob-glyph--rose"><Sparkles {...IC} /></span>{isHe ? 'עוקב אחרי הפרטים: הודעות, תוכניות, והדברים שחשובים לך.' : 'Keeps track of the details: messages, plans, the things you care about.'}</li>
+          <li><span className="ob-glyph ob-glyph--sage"><ShieldCheck {...IC} /></span>{isHe ? 'רץ על המחשב שלך. רק אתה מחליט מה מותר לו לקרוא.' : 'Runs on this computer. You decide what it can read.'}</li>
+          <li><span className="ob-glyph ob-glyph--lilac"><Mic {...IC} /></span>{isHe ? 'כתוב או דבר, בעברית או באנגלית.' : 'Type or talk, in English or in Hebrew.'}</li>
         </ul>
-        <p className="ob-note">About two minutes. Everything here can be changed later in Settings.</p>
+        <p className="ob-note">{isHe ? 'בערך שתי דקות. תמיד אפשר לשנות הכל אחר כך בהגדרות.' : 'About two minutes. Everything here can be changed later in Settings.'}</p>
       </div>
     );
   if (key === 'you')

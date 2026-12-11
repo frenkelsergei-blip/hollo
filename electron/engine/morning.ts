@@ -17,6 +17,7 @@ import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
 import { morningSportsHighlights } from '../connectors/builtin/sports';
 import { searchGoogleNewsRss } from '../connectors/builtin/webSearch';
+import { selectBriefGroupItems, splitBriefMatches } from './briefFacts';
 
 export function localDay(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -45,11 +46,6 @@ export function markBriefSpoken(): void {
     if (d.dailyBrief && d.dailyBrief.date === localDay()) d.dailyBrief.spokenAt = Date.now();
   });
 }
-
-const timeOf = (iso: string) => {
-  const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
-  return { d, hm: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) };
-};
 
 /** Everything the brief can mention, as plain facts. Includes private message metadata → local model only. */
 async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] }; links: Array<{ title: string; url: string }> }> {
@@ -104,21 +100,26 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   }
   const mail = fresh.privacy?.mailInbox ? mailNeedsYou(fresh.mailInbox?.items || []) : [];
   if (mail.length) facts.push(`Emails that need him (sender: what is needed): ${mail.slice(0, 4).map((m) => `${m.from}: ${m.why || m.subject}`).join('; ')}`);
-  if (groupDates.length) facts.push(`From his groups: ${groupDates.slice(0, 4).map((i) => `${i.title} (${i.chatName})`).join('; ')}`);
+  const timelyGroupNotes = selectBriefGroupItems(groupDates);
+  if (timelyGroupNotes.length) facts.push(`From his groups (strictly respect the day/date label): ${timelyGroupNotes.join('; ')}`);
   if (picks.length) facts.push(`Deals/news picked for him: ${picks.slice(0, 3).map((i) => i.title).join('; ')}`);
 
   const pk = (fresh.packages || []).filter((p) => !p.delivered && p.lastEventAt > Date.now() - 36 * 3600_000);
   if (pk.length) facts.push(`Package updates: ${pk.slice(0, 3).map((p) => `${p.label || p.number}: ${p.status}`).join('; ')}`);
 
   const matches = ((sportsRes?.ok ? sportsRes.data : []) as Array<{ team: string; title: string; when: string }>) || [];
-  const soon = matches.filter((m) => {
-    const { d } = timeOf(m.when);
-    return d.getTime() > Date.now() - 2 * 3600_000 && d.getTime() < Date.now() + 36 * 3600_000;
-  });
-  if (soon.length) {
-    facts.push(`His teams play soon: ${soon.map((m) => `${m.title} at ${timeOf(m.when).hm} ${localDay(timeOf(m.when).d) === today ? 'today' : 'tomorrow'}`).join('; ')}`);
-    he.push(`${soon[0].title} ב-${timeOf(soon[0].when).hm}${localDay(timeOf(soon[0].when).d) === today ? ' היום' : ' מחר'}.`);
-    en.push(`${soon[0].title} at ${timeOf(soon[0].when).hm}${localDay(timeOf(soon[0].when).d) === today ? ' today' : ' tomorrow'}.`);
+  const { todayList, tomorrowList } = splitBriefMatches(matches);
+  if (todayList.length) {
+    facts.push(`His teams playing TODAY: ${todayList.map((m) => `${m.title} at ${m.hm} today`).join('; ')}`);
+    he.push(`משחק היום: ${todayList[0].title} ב-${todayList[0].hm}.`);
+    en.push(`Playing today: ${todayList[0].title} at ${todayList[0].hm}.`);
+  }
+  if (tomorrowList.length) {
+    facts.push(`His teams playing TOMORROW (NOT today — if you mention this, you MUST say tomorrow / ${tomorrowList[0].weekday}, NEVER today): ${tomorrowList.map((m) => `${m.title} tomorrow (${m.weekday}) at ${m.hm}`).join('; ')}`);
+    if (!todayList.length) {
+      he.push(`מחר משחק: ${tomorrowList[0].title} ב-${tomorrowList[0].hm}.`);
+      en.push(`Tomorrow: ${tomorrowList[0].title} at ${tomorrowList[0].hm}.`);
+    }
   }
 
   if (recentSports.length) {
@@ -171,6 +172,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
             `Start with "${greeting}" Then, in natural spoken sentences (no lists, no markdown, no emoji), 80–140 words:`,
             'the weather in one short line; what is HIS today (calendar, tasks); who is waiting for his reply or LinkedIn job alerts if any; recent sports results or upcoming team match if any; one or two AI or top news headlines worth knowing; end with one helpful suggestion or question.',
             'Use only the facts below. Skip anything that is empty. Never mention other family members’ routines. No action tags.',
+            'DATE ACCURACY (strict): Never say a tomorrow game, event, or task happens today. Only items explicitly marked TODAY happen today; for anything marked TOMORROW, always say "tomorrow" (or the weekday).',
             `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.`,
             'FACTS:',
             ...facts.map((f) => `- ${f}`),

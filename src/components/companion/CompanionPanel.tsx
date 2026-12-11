@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { BarChart3, HardDrive, Brain, CalendarDays, CalendarRange, ChevronDown, Compass, Repeat, ChevronsLeft, ChevronsRight, FolderDown, FolderGit2, Inbox, LayoutGrid, LifeBuoy, MessageSquare, Mic, Plug, Settings, X } from 'lucide-react';
 import type { NavView } from '../../types/hollo';
 import { BAR_MAX, offeredScreens, splitBar } from './tabBar';
+import { useI18n } from '../../i18n';
 
 /** The tabs always on top of the panel, and the screens each one shows. Apps never add tabs on
  *  their own: you pin the ones you use (Apps screen), so the bar stays short however many you add. */
@@ -93,6 +94,7 @@ export const panelTabs = (hidden: NavView[], pinned: PluginScreen[] = [], fixedS
   [...PANEL_TABS.filter((t) => !hidden.includes(t.view)).slice(0, fixedShown), ...pinned.map((x) => ({ label: x.label, view: x.view, also: undefined as NavView[] | undefined }))].filter((t) => !hidden.includes(t.view));
 
 export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hostPlatform, hidden, needsCount, pinned = [], barItems, size = 'half', onSize, onDraggingChange, onNavigate, onClose, children }) => {
+  const { t, isRtl } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   // On the computer, pinned tabs that don't fit the panel's width move into More (never cut off)
   const pinKey = pinned.map((x) => x.view).join();
@@ -197,7 +199,8 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
   const onEdgeMove = (e: React.PointerEvent) => {
     const s = edgeStart.current;
     if (!s) return;
-    setEdge(Math.max(s.win * 0.45, Math.min(s.win - 104, s.w + s.x - e.clientX)));
+    const dx = isRtl ? e.clientX - s.x : s.x - e.clientX;
+    setEdge(Math.max(s.win * 0.45, Math.min(s.win - 104, s.w + dx)));
   };
   const onEdgeUp = () => {
     const s = edgeStart.current;
@@ -235,11 +238,11 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
       </div>
       <header className="cmp-panel__top">
         <nav className="cmp-tabs" ref={navRef}>
-          {tabs.map((t) => (
-            <React.Fragment key={t.view}>
-              <button type="button" data-on={t === onTab ? 'true' : undefined} onClick={() => onNavigate(t.view)} title={t.label}>
-                <span className="cmp-tabs__label">{t.label}</span>
-                {t.view === 'needs' && needsCount > 0 && <em className="cmp-tabs__badge">{needsCount}</em>}
+          {tabs.map((tabItem) => (
+            <React.Fragment key={tabItem.view}>
+              <button type="button" data-on={tabItem === onTab ? 'true' : undefined} onClick={() => onNavigate(tabItem.view)} title={t(tabItem.label)}>
+                <span className="cmp-tabs__label">{t(tabItem.label)}</span>
+                {tabItem.view === 'needs' && needsCount > 0 && <em className="cmp-tabs__badge">{needsCount}</em>}
               </button>
               {/* the dot between tabs is its own item, so it sits exactly halfway however the row is spaced */}
               <span className="cmp-tabs__sep" aria-hidden>·</span>
@@ -247,7 +250,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
           ))}
           <div className="cmp-more" onPointerDown={(e) => e.stopPropagation()}>
             <button type="button" data-on={inMore ? 'true' : undefined} aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-              <span className="cmp-tabs__label">{inMore ? inMore.label : 'More'}</span>
+              <span className="cmp-tabs__label">{inMore ? t(inMore.label) : t('More')}</span>
               {needsBadge && !menuOpen && <i className="cmp-more__dot" aria-label={`${needsCount} need you`} />}
               <ChevronDown size={16} strokeWidth={1.8} />
             </button>
@@ -255,14 +258,14 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
               <div className="cmp-menu" role="menu">
                 {moreSections.map((sec) => (
                   <div key={sec.label} className="cmp-menu__group">
-                    <span className="cmp-menu__sec">{sec.label}</span>
+                    <span className="cmp-menu__sec">{t(sec.label)}</span>
                     {sec.items.map((m) => {
                       const Icon = m.icon;
                       const active = inMore?.view === m.view;
                       return (
                         <button key={m.view} type="button" role="menuitem" data-on={active ? 'true' : undefined} onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
                           <Icon size={17} strokeWidth={1.65} />
-                          <span>{m.label}</span>
+                          <span>{t(m.label)}</span>
                           {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
                         </button>
                       );
@@ -273,16 +276,16 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
             )}
             {menuOpen && phone && createPortal(
               <div className="cmp-bsheet-scrim" onClick={() => setMenuOpen(false)}>
-                <div className="cmp-bsheet" role="menu" aria-label="More navigation" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                <div className="cmp-bsheet" role="menu" aria-label={t('More')} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                   <div className="cmp-bsheet__grab"><span /></div>
                   <div className="cmp-bsheet__head">
-                    <strong>More</strong>
-                    <button type="button" className="cmp-bsheet__close" onClick={() => setMenuOpen(false)} aria-label="Close"><X size={18} /></button>
+                    <strong>{t('More')}</strong>
+                    <button type="button" className="cmp-bsheet__close" onClick={() => setMenuOpen(false)} aria-label={t('Close')}><X size={18} /></button>
                   </div>
                   <div className="cmp-bsheet__body">
                     {moreSections.map((sec) => (
                       <div key={sec.label} className="cmp-bsheet__sec">
-                        <span className="cmp-bsheet__lbl">{sec.label}</span>
+                        <span className="cmp-bsheet__lbl">{t(sec.label)}</span>
                         <div className="cmp-bsheet__grid">
                           {sec.items.map((m) => {
                             const Icon = m.icon;
@@ -290,7 +293,7 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
                             return (
                               <button key={m.view} type="button" role="menuitem" className="cmp-bsheet__tile" data-on={active ? 'true' : undefined} onClick={() => { setMenuOpen(false); onNavigate(m.view); }}>
                                 <Icon size={20} strokeWidth={1.65} />
-                                <span>{m.label}</span>
+                                <span>{t(m.label)}</span>
                                 {((m.view === 'plugins' && needsBadge && !overflowPins.some((x) => x.view === 'needs')) || (m.view === 'needs' && needsCount > 0)) && <em>{needsCount}</em>}
                               </button>
                             );
@@ -308,8 +311,8 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
         {!phone && onSize && (
           <div className="cmp-size" role="group" aria-label="Panel width">
             <button type="button" onClick={() => onSize(PANEL_SIZES[step - 1])} disabled={step <= 0}
-              aria-label="Narrower: more room for the chat" title="Narrower: more room for the chat">
-              <ChevronsRight size={19} strokeWidth={1.8} />
+              aria-label={t('Narrow panel')} title={t('Narrow panel')}>
+              {isRtl ? <ChevronsLeft size={19} strokeWidth={1.8} /> : <ChevronsRight size={19} strokeWidth={1.8} />}
             </button>
             <span className="cmp-size__dots">
               {PANEL_SIZES.map((k) => (
@@ -318,12 +321,12 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
               ))}
             </span>
             <button type="button" onClick={() => onSize(PANEL_SIZES[step + 1])} disabled={step >= PANEL_SIZES.length - 1}
-              aria-label="Wider: see more here" title="Wider: see more here">
-              <ChevronsLeft size={19} strokeWidth={1.8} />
+              aria-label={t('Widen panel')} title={t('Widen panel')}>
+              {isRtl ? <ChevronsRight size={19} strokeWidth={1.8} /> : <ChevronsLeft size={19} strokeWidth={1.8} />}
             </button>
           </div>
         )}
-        <button type="button" className="cmp-panel__close" onClick={onClose} aria-label="Close panel">
+        <button type="button" className="cmp-panel__close" onClick={onClose} aria-label={t('Close')} title={t('Close')}>
           <X size={20} strokeWidth={1.7} />
         </button>
       </header>

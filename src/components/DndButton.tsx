@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { BellOff, X } from 'lucide-react';
 import type { HolloAppState } from '../types/hollo';
 import { dndActive, untilText } from '../../electron/engine/dnd';
+import { useIsPhone } from '../hooks/useIsPhone';
+import { ResponsiveMenu } from './ui';
 
 const tomorrowMorning = (wake?: string) => {
   const [h, m] = (wake && /^\d{1,2}:\d{2}$/.test(wake) ? wake : '07:00').split(':').map(Number);
@@ -15,6 +17,8 @@ const tomorrowMorning = (wake?: string) => {
  */
 export const DndButton: React.FC<{ state: HolloAppState }> = ({ state }) => {
   const [, tick] = useState(0);
+  const phone = useIsPhone();
+  const [menuOpen, setMenuOpen] = useState(false);
   // Re-check once a minute so the pill goes away when the time is up
   useEffect(() => {
     const t = window.setInterval(() => tick((n) => n + 1), 60_000);
@@ -35,17 +39,36 @@ export const DndButton: React.FC<{ state: HolloAppState }> = ({ state }) => {
     );
   }
   const set = (opts: { minutes?: number; until?: number }) => void window.hollo?.setDnd?.(opts);
+  const pick = (e: React.MouseEvent<HTMLButtonElement>, opts: { minutes?: number; until?: number }) => {
+    set(opts);
+    setMenuOpen(false);
+    const details = e.currentTarget.closest('details');
+    if (details) details.open = false;
+  };
+  const choices = (
+    <>
+      <button type="button" role="menuitem" onClick={(e) => pick(e, { minutes: 60 })}>For 1 hour</button>
+      <button type="button" role="menuitem" onClick={(e) => pick(e, { minutes: 120 })}>For 2 hours</button>
+      <button type="button" role="menuitem" onClick={(e) => pick(e, { until: tomorrowMorning(state.profile?.wakeTime) })}>Until tomorrow morning</button>
+      <small>Reminders you set and urgent things still come through. The rest waits for one summary.</small>
+    </>
+  );
+  const label = <><BellOff size={14} strokeWidth={1.8} aria-hidden="true" /> Do not disturb</>;
+  const triggerClass = 'orion-btn orion-btn--ghost inline-flex items-center justify-center gap-1.5 rounded-xl font-medium cursor-pointer px-2.5 py-1 text-[11px]';
+  if (phone) {
+    return (
+      <>
+        <button type="button" data-size="sm" className={triggerClass} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>{label}</button>
+        {menuOpen && <ResponsiveMenu className="dnd-menu__list" title="Do not disturb" onClose={() => setMenuOpen(false)}>{choices}</ResponsiveMenu>}
+      </>
+    );
+  }
   return (
     <details className="dnd-menu">
-      <summary data-size="sm" className="orion-btn orion-btn--ghost inline-flex items-center justify-center gap-1.5 rounded-xl font-medium cursor-pointer px-2.5 py-1 text-[11px]" title="Hold everything but reminders and urgent things">
-        <BellOff size={14} strokeWidth={1.8} aria-hidden="true" /> Do not disturb
+      <summary data-size="sm" className={triggerClass} title="Hold everything but reminders and urgent things">
+        {label}
       </summary>
-      <div className="dnd-menu__list" role="menu">
-        <button type="button" role="menuitem" onClick={(e) => { set({ minutes: 60 }); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }}>For 1 hour</button>
-        <button type="button" role="menuitem" onClick={(e) => { set({ minutes: 120 }); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }}>For 2 hours</button>
-        <button type="button" role="menuitem" onClick={(e) => { set({ until: tomorrowMorning(state.profile?.wakeTime) }); (e.currentTarget.closest('details') as HTMLDetailsElement).open = false; }}>Until tomorrow morning</button>
-        <small>Reminders you set and urgent things still come through. The rest waits for one summary.</small>
-      </div>
+      <div className="dnd-menu__list" role="menu">{choices}</div>
     </details>
   );
 };

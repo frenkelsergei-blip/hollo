@@ -192,6 +192,7 @@ export function normalizeAppearance(input?: Partial<AppearanceSettings> | null):
     mode: oneOf(a.mode, ['dark', 'light', 'auto', 'system'] as const, 'dark'),
     motion: oneOf(a.motion, ['full', 'reduced'] as const, d.motion),
     glow: clampNum(a.glow, L.glow.min, L.glow.max, d.glow),
+    uiLanguage: oneOf(a.uiLanguage, ['en', 'he'] as const, 'en'),
     companion: normalizeCompanion(a.companion),
     companionHolidays: a.companionHolidays,
     companionHolidayBackgrounds: a.companionHolidayBackgrounds,
@@ -217,8 +218,19 @@ export function applyAppearanceToDocument(input?: Partial<AppearanceSettings> | 
   const style = root.style;
   const density = DENSITY_SCALE[a.density];
 
-  style.setProperty('--font-ui', fontStack(a.font));
-  style.setProperty('--font-display', "'Instrument Serif', 'Frank Ruhl Libre Variable', Georgia, serif");
+  const lang = a.uiLanguage === 'he' ? 'he' : 'en';
+  style.setProperty(
+    '--font-ui',
+    lang === 'he'
+      ? `'Heebo Variable', 'Rubik Variable', 'DM Sans Variable', ${SYSTEM_STACK}`
+      : fontStack(a.font),
+  );
+  style.setProperty(
+    '--font-display',
+    lang === 'he'
+      ? "'Frank Ruhl Libre Variable', 'Heebo Variable', 'Instrument Serif', Georgia, serif"
+      : "'Instrument Serif', 'Frank Ruhl Libre Variable', Georgia, serif",
+  );
   style.setProperty('--font-display-weight', '400');
   style.setProperty('--text-scale', String(a.textScale));
   style.setProperty('--radius-card', `${a.radius}px`);
@@ -227,6 +239,10 @@ export function applyAppearanceToDocument(input?: Partial<AppearanceSettings> | 
   style.setProperty('--density-scale', String(density));
   style.setProperty('--density-pad', `${(1.25 * density).toFixed(3)}rem`);
 
+  root.lang = lang;
+  root.dir = lang === 'he' ? 'rtl' : 'ltr';
+  root.dataset.lang = lang;
+  try { localStorage.setItem('hollo.uiLanguage', lang); } catch { /* ignore */ }
   root.dataset.font = a.font;
   root.dataset.density = a.density;
   root.dataset.motion = a.motion;

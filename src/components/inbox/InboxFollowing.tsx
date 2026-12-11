@@ -5,6 +5,8 @@ import type { ChatFilesMode } from '../../../electron/engine/chatFiles';
 import { assistantNameOf } from '../../utils/assistantName';
 import { type ChatFilesApi, onPhone, useFilesModeOf } from './InboxFiles';
 import { Avatar, SectionLabel, SourceTag } from './InboxBits';
+import { FollowingSources, countFollowedSources } from './FollowingSources';
+import { useI18n } from '../../i18n';
 
 /**
  * Inbox → Following: every chat in one list, with what Hollo follows it for and what happens to its
@@ -37,7 +39,11 @@ const ago = (t: number) => {
 
 const FILE_LABEL: Record<ChatFilesMode | 'important', string> = { auto: 'Auto-save', ask: 'Ask me', off: 'Off', important: 'Only important' };
 
-export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesApi; onOpenSettings: () => void; onOpenChat?: () => void }> = ({ state, files, onOpenSettings, onOpenChat }) => {
+export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesApi; onOpenSettings: () => void; onOpenConnections?: () => void; onOpenChat?: () => void }> = ({ state, files, onOpenSettings, onOpenConnections, onOpenChat }) => {
+  const { lang } = useI18n();
+  const isHe = lang === 'he';
+  const [section, setSection] = useState<'chats' | 'sources'>('chats');
+  const sourcesCount = useMemo(() => countFollowedSources(state), [state]);
   const name = assistantNameOf(state);
   const phone = onPhone();
   const [saved, setSaved] = useState<{ previous: PrivacySettings; value: PrivacySettings } | null>(null);
@@ -101,20 +107,50 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
     try { await window.hollo?.inboxScan(); } finally { setChecking(false); }
   };
 
-  if (!appsOn.whatsapp && !appsOn.telegram) {
+  const subSwitcher = (
+    <div className="ib-filters">
+      <button type="button" className="ib-chip" aria-pressed={section === 'chats'} onClick={() => setSection('chats')}>
+        {isHe ? 'שיחות (וואטסאפ וטלגרם)' : 'WhatsApp & Telegram'} <small>{count('following')}</small>
+      </button>
+      <button type="button" className="ib-chip" aria-pressed={section === 'sources'} onClick={() => setSection('sources')}>
+        {isHe ? 'X, YouTube, פודקאסטים וחדשות' : 'X, YouTube, Podcasts & News'} <small>{sourcesCount}</small>
+      </button>
+    </div>
+  );
+
+  if (section === 'sources') {
     return (
-      <section className="ib-card ib-empty">
-        <h3>Messages are off</h3>
-        <p>Turn on WhatsApp or Telegram in Settings → Messages, then choose here what {name} follows.</p>
-        <button type="button" className="ib-btn ib-btn--pri" onClick={onOpenSettings}>Open Settings → Messages</button>
-      </section>
+      <div className="ib-follow">
+        {subSwitcher}
+        <FollowingSources state={state} onOpenConnections={onOpenConnections} />
+      </div>
     );
   }
 
-  const filters: Array<[Filter, string]> = [['following', 'Following'], ['person', 'People'], ['group', 'Groups'], ['channel', 'Channels'], ['all', 'All chats']];
+  if (!appsOn.whatsapp && !appsOn.telegram) {
+    return (
+      <div className="ib-follow">
+        {subSwitcher}
+        <section className="ib-card ib-empty">
+          <h3>{isHe ? 'קריאת הודעות כבויה' : 'Messages are off'}</h3>
+          <p>{isHe ? `הפעל וואטסאפ או טלגרם בהגדרות, ואז בחר כאן אחרי אילו שיחות ${name} יעקוב.` : `Turn on WhatsApp or Telegram in Settings → Messages, then choose here what ${name} follows.`}</p>
+          <button type="button" className="ib-btn ib-btn--pri" onClick={onOpenSettings}>{isHe ? 'פתח הגדרות הודעות' : 'Open Settings → Messages'}</button>
+        </section>
+      </div>
+    );
+  }
+
+  const filters: Array<[Filter, string]> = [
+    ['following', isHe ? 'במעקב' : 'Following'],
+    ['person', isHe ? 'אנשים' : 'People'],
+    ['group', isHe ? 'קבוצות' : 'Groups'],
+    ['channel', isHe ? 'ערוצים' : 'Channels'],
+    ['all', isHe ? 'כל השיחות' : 'All chats'],
+  ];
 
   return (
     <div className="ib-follow">
+      {subSwitcher}
       {filesOn && (
         <section className="ib-section">
         <SectionLabel icon={<ImageIcon size={15} />} label="Files from chats you don’t follow" />

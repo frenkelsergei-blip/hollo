@@ -43,6 +43,8 @@ import { Button, Field, Page, PageHeader, SelectInput, Switch, TextArea, TextInp
 import { parseKeyValueLines } from '../../../electron/engine/mcpProtocol';
 import { ConnectorSummary, McpServerConfig, NavView, HolloAppState } from '../../types/hollo';
 import { assistantNameOf } from '../../utils/assistantName';
+import { useI18n } from '../../i18n';
+import { TagChipInput, splitTagString } from '../TagChipInput';
 import { extensionConnectorLooks } from '../../extensions';
 import { CONNECTION_GROUPS, GROUPED_IDS, PART_KEYS, PART_TEST, Part, SOURCE_TILES, TILES, TILE_GROUPS, Tile, TileGroup, clearPartConfig, partIsSet, partStatusDetail } from '../../utils/connectionGroups';
 import { SOURCES, featureMode } from '../../../electron/engine/capabilities';
@@ -894,8 +896,9 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     const primaryFields = partKeys ? c.configSchema.filter((f) => partKeys.includes(f.key)) : c.configSchema.filter((f) => !advancedKeys.has(f.key));
     const advancedFields = partKeys ? [] : c.configSchema.filter((f) => advancedKeys.has(f.key));
 
+    const TAG_FIELDS = new Set(['youtubeChannels', 'podcastFeeds', 'newsFeeds', 'rssFeeds', 'preferredPodcastShows']);
     const renderField = (field: ConnectorSummary['configSchema'][number]) => (
-      <Field key={field.key} label={field.label} className={field.type === 'boolean' || c.id === 'whatsapp_self' ? 'cx-span' : undefined}>
+      <Field key={field.key} label={field.label} className={field.type === 'boolean' || c.id === 'whatsapp_self' || TAG_FIELDS.has(field.key) ? 'cx-span' : undefined}>
         {field.type === 'select' ? (
           <SelectInput value={String(draft[field.key] ?? field.options?.[0] ?? '')} onChange={(e) => updateField(c, field.key, e.target.value)}>
             {(field.options || []).map((opt) => (
@@ -906,6 +909,14 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           </SelectInput>
         ) : field.type === 'boolean' ? (
           <Switch checked={Boolean(draft[field.key])} onChange={(v) => updateField(c, field.key, v)} />
+        ) : TAG_FIELDS.has(field.key) ? (
+          <TagChipInput
+            items={splitTagString(String(draft[field.key] ?? ''))}
+            onChange={(next) => updateField(c, field.key, next.join(', '))}
+            placeholder={field.placeholder || 'Add and press Enter…'}
+            ariaLabel={field.label}
+            dir={field.key === 'preferredPodcastShows' ? 'auto' : 'ltr'}
+          />
         ) : (
           <TextInput
             id={`cx-${c.id}-${field.key}`}
@@ -1418,19 +1429,20 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
     </StudioDialog>
   );
 
-  const addTitle = addStep === 'mcp' ? 'MCP server' : addStep === 'custom' ? 'Webhook / REST' : 'Add connection';
+  const { t } = useI18n();
+  const addTitle = addStep === 'mcp' ? 'MCP server' : addStep === 'custom' ? 'Webhook / REST' : t('Add connection');
   const dialogOpen = Boolean(addStep || manageId);
 
   return (
     <Page wide className="cx-page">
       <PageHeader
-        title="Connections"
-        subtitle={`Everything ${assistant} can read or use, and how. Nothing is read that isn’t listed here.`}
+        title={t('Connections')}
+        subtitle={t('Everything {assistant} can read or use, and how. Nothing is read that isn’t listed here.', { assistant })}
         actions={
           <>
-            <Button variant="ghost" className="cx-refresh" title="Refresh status" aria-label="Refresh status" icon={<RefreshCw className="w-4 h-4" strokeWidth={1.6} />} onClick={onRefreshConnectors} />
+            <Button variant="ghost" className="cx-refresh" title={t('Refresh status')} aria-label={t('Refresh status')} icon={<RefreshCw className="w-4 h-4" strokeWidth={1.6} />} onClick={onRefreshConnectors} />
             <Button variant="primary" icon={<Plus className="w-4 h-4" strokeWidth={1.8} />} onClick={() => setAddStep('menu')}>
-              Add connection
+              {t('Add connection')}
             </Button>
           </>
         }
@@ -1443,12 +1455,12 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
           <Lock {...ICON} />
         </CxGlyph>
         <div>
-          <strong>Private messages stay on this computer</strong>
-          <p>You choose which chats {assistant} may read and surface.</p>
+          <strong>{t('Private messages stay on this computer')}</strong>
+          <p>{t('You choose which chats {assistant} may read and surface.', { assistant })}</p>
         </div>
         {onNavigate && (
           <button type="button" className="cx-banner-link" onClick={() => onNavigate('messages_settings')}>
-            Privacy settings
+            {t('Privacy settings')}
           </button>
         )}
       </div>
@@ -1458,18 +1470,18 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
       <div className="cx-toolbar">
         <div className="cx-seg" role="tablist" aria-label="Filter connections by category">
           <button type="button" role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')}>
-            All
+            {t('All')}
           </button>
           <button type="button" role="tab" aria-selected={filter === 'connected'} onClick={() => setFilter('connected')}>
-            Connected <small>{onCount}</small>
+            {t('Connected')} <small>{onCount}</small>
           </button>
           {TILE_GROUPS.map((g) => (
             <button key={g.key} type="button" role="tab" aria-selected={filter === g.key} onClick={() => setFilter(g.key)}>
-              {g.key === 'mail' ? 'Mail & Messages' : g.key === 'media' ? 'Media & TV' : 'Home & Computer'}
+              {t(g.key === 'mail' ? 'Mail & Messages' : g.key === 'media' ? 'Media & TV' : 'Home & Computer')}
             </button>
           ))}
         </div>
-        <input className="cx-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search connections…" aria-label="Search connections" dir="auto" />
+        <input className="cx-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search connections…')} aria-label={t('Search connections…')} dir="auto" />
       </div>
 
       {(filter === 'all' || filter === 'connected') && (

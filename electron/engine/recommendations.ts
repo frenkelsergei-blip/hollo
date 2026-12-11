@@ -32,6 +32,7 @@ const KINDS = ['watch', 'read', 'do', 'plan', 'listen', 'remind'];
 
 export function userWritesHebrew(): boolean {
   const s = getStore().getState();
+  if (s.appearance?.uiLanguage === 'he') return true;
   const mine = s.conversations
     .flatMap((c) => c.messages)
     .filter((m) => m.role === 'user')

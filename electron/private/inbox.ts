@@ -24,6 +24,7 @@ import { eventDay } from '../engine/eventDates';
 import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
 import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
+import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 
 type WaMessage = SourceMessage;
 let testSources: MessageSource[] | null = null;
@@ -182,6 +183,12 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
     const verdict = obviouslyNoReply(msgs) ? false : important.has(chat.id) ? true : await needsReply(state, msgs);
     // Model unavailable: don't guess for people you didn't mark — ask again next scan
     if (verdict === null && !important.has(chat.id)) continue;
+    const incomingTail = (msgs || [])
+      .slice(-4)
+      .filter((m) => !m.fromMe && m.text.trim())
+      .map((m) => m.text.trim())
+      .join('\n')
+      .slice(0, 1400);
     fresh.push({
       id,
       source: chat.source,
@@ -190,6 +197,7 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
       chatName: chat.name,
       title: `${chat.name} מחכה לתשובה שלך כבר ${waitedFor(now - waitingSince(msgs, chat.lastAt))}`,
       detail: previewOf(msgs),
+      sourceText: incomingTail || undefined,
       // When their first unanswered message came, so the card can say "since 18:25"
       at: waitingSince(msgs, chat.lastAt),
       // The local model said no reply is needed: keep the verdict (so we don't ask again), but don't show it
@@ -221,10 +229,14 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       '- requests to the parents or to everyone (bring something, pay, sign, reply, volunteer)',
       '- deadlines and changes to the usual schedule',
       'Ignore greetings, thanks, chit-chat, photos and anything already over.',
+      'GROUPING & CONTEXT (critical):',
+      '- If several requests belong to the SAME event or announcement (for example: bringing wine, bringing vegetables, and signing up what each family brings for one party/picnic), MERGE them into ONE item instead of separate items!',
+      '- NEVER write a bare context-free title like "להביא יין" or "להביא ירקות". ALWAYS include what event, occasion, or topic it belongs to (e.g. "מסיבת חנוכה בגן: להביא יין וירקות ולרשום מה כל משפחה מביאה").',
+      '- Always fill "date" if the announcement or surrounding messages mention when the event/deadline is, even for type "note" (so old requests expire automatically after that day).',
       'Dates: each message starts with the day it was SENT. "Tomorrow", "today", "tonight" and weekdays count from THAT day, not from today: "מחר" in a message sent on Monday means Tuesday, even if you read it on Tuesday.',
       `"Friday" or "this Friday" means the next Friday on or after the day the message was sent. Calendar (today is the first line):\n${calendarTable(today)}`,
-      'For each item also give "msg": the number (#) of the message the day comes from, and "said": the exact words in that message that give the day and time, copied as written (e.g. "מחר ב-16:00", "ביום שישי", "12.12"). If a later message changes the day or time, use the later message.',
-      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"short line in Hebrew","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","detail":"one short sentence in Hebrew"}]}',
+      'For each item also give "msg": the number (#) of the message the item/day comes from, and "said": the exact words in that message that give the day and time, copied as written (e.g. "מחר ב-16:00", "ביום שישי", "12.12"). If a later message changes the day or time, use the later message.',
+      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"clear line in Hebrew including event/topic context","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","detail":"one short clear sentence in Hebrew explaining the full context and what is needed"}]}',
       'If there is nothing important, reply {"items":[]}.',
     ].join('\n'),
     formatForModel(msgs, true),
@@ -260,6 +272,16 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     if (seen.has(key)) continue;
     seen.add(key);
     const isEvent = it.type === 'event' && Boolean(date);
+    // Keep nearby thread messages (within 15 min of the matched message) so the detail view shows full context
+    const idx = src ? msgs.indexOf(src) : -1;
+    const contextLines = idx >= 0
+      ? msgs
+          .slice(Math.max(0, idx - 2), Math.min(msgs.length, idx + 3))
+          .filter((m) => Math.abs(m.at - sentAt) <= 15 * 60_000 && m.text.trim())
+          .map((m) => (m.sender ? `${m.sender}: ${m.text.trim()}` : m.text.trim()))
+      : [];
+    const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, 1400) || undefined;
+    const cleanedDetail = cleanInboxText(String(it.detail || '').trim()).slice(0, 300) || undefined;
     items.push({
       id: `grp-${chat.id}-${now}-${items.length}`,
       source: chat.source,
@@ -267,8 +289,10 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       chatId: chat.id,
       chatName: chat.name,
       title,
-      detail: String(it.detail || '').trim().slice(0, 300) || undefined,
-      at: cursor,
+      detail: cleanedDetail,
+      sender: src?.sender || undefined,
+      sourceText,
+      at: sentAt,
       event: isEvent ? { title, date, time, said, sentAt } : undefined,
       due: !isEvent ? date : undefined,
       status: 'new',
@@ -353,13 +377,10 @@ async function scanPicks(
       if (seenLinks.has(key)) continue;
       seenLinks.add(key);
     }
-    const cleanSnippet = post.msg.text
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 180);
-    const why = String(pick.why || '').trim().slice(0, 120);
-    const detail = cleanSnippet && cleanSnippet.length > why.length + 12 ? cleanSnippet : why || undefined;
+    const cleanSnippet = cleanInboxText(post.msg.text).slice(0, 200);
+    const why = cleanInboxText(String(pick.why || '')).slice(0, 140);
+    const detail = cleanSnippet && cleanSnippet.length > why.length + 12 ? cleanSnippet : why || cleanSnippet || undefined;
+    const dealUrl = extractDealUrl(post.msg.text);
     items.push({
       id: `pick-${post.chat.id}-${post.msg.id ?? post.msg.at}`,
       source: post.chat.source,
@@ -368,6 +389,9 @@ async function scanPicks(
       chatName: post.chat.name,
       title,
       detail,
+      sender: post.msg.sender || undefined,
+      sourceText: post.msg.text.trim().slice(0, 1400) || undefined,
+      dealUrl,
       at: post.msg.at,
       link: post.msg.link,
       status: 'new',

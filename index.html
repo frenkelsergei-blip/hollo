@@ -25,6 +25,11 @@
         try {
           pref = localStorage.getItem('orion.bootPref'); mode = localStorage.getItem('orion.bootMode');
           canvas = JSON.parse(localStorage.getItem('orion.bootCanvas') || 'null');
+          if (localStorage.getItem('hollo.uiLanguage') === 'he') {
+            root.lang = 'he';
+            root.dir = 'rtl';
+            root.dataset.lang = 'he';
+          }
         } catch (e) {}
         var macDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
         function resolve() {

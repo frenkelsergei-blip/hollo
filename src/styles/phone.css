@@ -30,23 +30,25 @@ html[data-remote-offline] body::before {
   overflow: hidden;
 }
 .modal-overlay[open] { display: grid; place-items: center; }
+.modal-overlay:focus { outline: none; }
 .modal-overlay::backdrop { background: transparent; }
 
-/* Use the More menu's entrance for dialogs opened from any phone screen. */
+/* Anchor the sheet to the fixed scrim, including in the iOS home-screen app. */
 @media (max-width: 760px) {
-  .phone-sheet-scrim,
-  .phone-sheet-scrim[open] {
-    place-items: end center;
-    bottom: calc(100dvh - var(--vvh, 100dvh));
-    padding: 0;
+  .phone-sheet-scrim { padding: 0; }
+  .phone-menu-scrim { background: rgba(20, 10, 5, 0.45); backdrop-filter: blur(4px); }
+  .phone-menu-scrim > .phone-sheet { box-shadow: 0 -20px 56px -14px rgba(30, 12, 4, 0.45); }
+  .phone-sheet-scrim:has(:is(input, textarea, [contenteditable]):focus) {
+    --sheet-keyboard-height: var(--vvh, 100%);
   }
-  .modal-overlay { height: var(--vvh, 100dvh); }
 
   .phone-sheet-scrim > .phone-sheet {
-    position: relative;
+    position: absolute;
+    inset: auto 0 max(0px, calc(100% - var(--sheet-keyboard-height, 100%)));
     width: 100%;
     min-width: 0;
-    max-height: calc(var(--vvh, 100dvh) - max(36px, env(safe-area-inset-top) + 12px));
+    max-width: none;
+    max-height: calc(min(100%, var(--sheet-keyboard-height, 100%)) - max(36px, env(safe-area-inset-top) + 12px));
     border: 0;
     border-top: 1px solid var(--bottom-sheet-edge);
     border-radius: 26px 26px 0 0;

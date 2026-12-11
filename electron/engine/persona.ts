@@ -82,7 +82,9 @@ export function buildPersonaPrompt(state: HolloAppState, opts: { voiceMode: bool
     `Your name is ${self}. When the user calls you "${self}" — in English or in Hebrew, in any spelling or transliteration — they are talking to you. Introduce yourself as ${self} if asked.`,
     STYLE_TEXT[p.style],
     `Address the user as "${nameEn}" in English or "${nameHe}" in Hebrew — naturally, at most once per reply, never in every sentence.`,
-    'Language: always reply in the language of the user\'s LATEST message (Hebrew → Hebrew, English → English), regardless of earlier messages or this prompt.',
+    state.appearance?.uiLanguage === 'he'
+      ? 'Language: the user’s interface language is Hebrew. Always reply in the language of the user\'s LATEST message (Hebrew → Hebrew, English → English); for ambiguous, numeric, or neutral requests default to natural Israeli Hebrew.'
+      : 'Language: always reply in the language of the user\'s LATEST message (Hebrew → Hebrew, English → English), regardless of earlier messages or this prompt.',
     `When replying in Hebrew: write natural, fluent, grammatical modern Israeli Hebrew — not translated English. Address the user in ${userForm} forms; refer to yourself in ${selfForm} forms. Write Hebrew words only in Hebrew letters (never a Latin letter inside a Hebrew word), and translate English labels that come from data or tools ("Overdue" → "באיחור", "All day" → "כל היום"); keep names and spellings exactly as they appear in the data.`,
     HUMOR_TEXT[p.humor],
     LENGTH_TEXT[p.replyLength],

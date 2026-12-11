@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Cl
 import type { UsageRange, UsageReport, UsageSlice, UsageSource, UsageTotals } from '../../../electron/engine/usageStats';
 import { Page } from '../ui';
 import type { ActionLogEntry } from '../../types/hollo';
+import { useI18n } from '../../i18n';
 import '../../styles/usage.css';
 
 // ---------- numbers ----------
@@ -467,6 +468,7 @@ export const UsageView: React.FC = () => {
     }
   };
 
+  const { t: tr } = useI18n();
   const rangeWord = range === 'day' ? 'day' : range === 'week' ? 'week' : 'month';
   const t = report?.totals;
   const speech = t && (t.audioSec > 0 || t.chars > 0);
@@ -476,13 +478,13 @@ export const UsageView: React.FC = () => {
     <div className="usg">
       <header className="usg-head">
         <div>
-          <span className="usg-kicker">Your models</span>
-          <h2>Usage</h2>
-          <p className="usg-muted">Every model Hollo used: on this computer and in the cloud, what it was for, and what it cost.</p>
+          <span className="usg-kicker">{tr('Your models')}</span>
+          <h2>{tr('Usage')}</h2>
+          <p className="usg-muted">{tr('Every model Hollo used: on this computer and in the cloud, what it was for, and what it cost.')}</p>
         </div>
         <button type="button" className="usg-btn usg-btn--ghost" disabled={exporting || !report || report.empty}
           onClick={() => void exportCsv()}>
-          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Export CSV
+          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {tr('Export CSV')}
         </button>
       </header>
 

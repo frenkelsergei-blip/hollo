@@ -31,6 +31,7 @@ import './styles/studio/onboarding.css';
 import './styles/studio/subnav.css';
 import './styles/companion.css';
 import './styles/phone.css';
+import './styles/rtl.css';
 
 async function boot() {
   // In a plain browser (design preview) there is no Electron bridge: use sample data instead

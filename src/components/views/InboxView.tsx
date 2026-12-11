@@ -5,9 +5,11 @@ import { Page } from '../ui';
 import { FilesTab, useChatFiles } from '../inbox/InboxFiles';
 import { InboxForYou } from '../inbox/InboxForYou';
 import { InboxFollowing } from '../inbox/InboxFollowing';
+import { countFollowedSources } from '../inbox/FollowingSources';
 import { pendingInbox } from '../PrivateInboxCard';
 import { mailNeedsCount } from '../MailNeeds';
 import { type InboxTab, takeRequestedInboxTab } from '../../utils/inboxTab';
+import { useI18n } from '../../i18n';
 import '../../styles/usage.css';
 import '../../styles/inbox.css';
 
@@ -23,6 +25,7 @@ import '../../styles/inbox.css';
  */
 
 export const InboxView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView) => void; initialTab?: InboxTab; onOpenChat?: () => void }> = ({ state, onNavigate, initialTab, onOpenChat }) => {
+  const { t } = useI18n();
   const [tab, setTab] = useState<InboxTab>(() => takeRequestedInboxTab() || initialTab || 'foryou');
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
   const files = useChatFiles(state);
@@ -36,8 +39,8 @@ export const InboxView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
   const following = useMemo(() => {
     const ids = new Set([...(p?.importantChats || []), ...(p?.watchedGroups || []), ...(p?.pickChannels || [])]);
     for (const [id, m] of Object.entries(cfg?.perChat || {})) if (m !== 'off') ids.add(id);
-    return (state.inbox?.chats || []).filter((c) => ids.has(c.id)).length;
-  }, [p, cfg, state.inbox?.chats]);
+    return (state.inbox?.chats || []).filter((c) => ids.has(c.id)).length + countFollowedSources(state);
+  }, [p, cfg, state]);
   const lookNow = async () => {
     setLooking(true);
     try {
@@ -49,32 +52,32 @@ export const InboxView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
   };
 
   const tabs: Array<[InboxTab, string, number]> = [
-    ['foryou', 'For you', messages],
-    ['files', 'Files', waitingFiles],
-    ['following', 'Following', following],
+    ['foryou', t('For you'), messages],
+    ['files', t('Files'), waitingFiles],
+    ['following', t('Following'), following],
   ];
 
   return (
     <Page wide className="inbox-page">
       <header className="usg-head inbox-head">
         <div>
-          <span className="usg-kicker">{['Plugin', ...apps].join(' · ')}</span>
-          <h2>Inbox</h2>
+          <span className="usg-kicker">{[t('Plugin'), ...apps].join(' · ')}</span>
+          <h2>{t('Inbox')}</h2>
         </div>
         <div className="inbox-head__btns">
-          <span className="ib-lock" title="Read by your local model on this computer only">
-            <Lock size={15} strokeWidth={1.7} /> Read on this computer
+          <span className="ib-lock" title={t('Read by your local model on this computer only')}>
+            <Lock size={15} strokeWidth={1.7} /> {t('Read on this computer')}
           </span>
           {apps.length > 0 && (
             <button type="button" className="ib-btn" disabled={looking} onClick={() => void lookNow()}>
-              {looking ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Look now
+              {looking ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {t('Look now')}
             </button>
           )}
         </div>
       </header>
       {files.note && <p className="ib-note" dir="auto">{files.note}</p>}
 
-      <div className="ib-tabs" role="tablist" aria-label="Inbox">
+      <div className="ib-tabs" role="tablist" aria-label={t('Inbox')}>
         {tabs.map(([id, label, n]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} data-on={tab === id ? '' : undefined} onClick={() => setTab(id)}>
             {label}{n > 0 && <small>{n}</small>}
@@ -84,7 +87,7 @@ export const InboxView: React.FC<{ state: HolloAppState; onNavigate: (v: NavView
 
       {tab === 'foryou' && <InboxForYou state={state} onNavigate={onNavigate} files={files} onOpenFiles={() => setTab('files')} onOpenFollowing={() => setTab('following')} />}
       {tab === 'files' && <FilesTab state={state} files={files} onOpenFollowing={() => setTab('following')} />}
-      {tab === 'following' && <InboxFollowing state={state} files={files} onOpenChat={onOpenChat} onOpenSettings={() => onNavigate('messages_settings')} />}
+      {tab === 'following' && <InboxFollowing state={state} files={files} onOpenChat={onOpenChat} onOpenSettings={() => onNavigate('messages_settings')} onOpenConnections={() => onNavigate('connections')} />}
     </Page>
   );
 };

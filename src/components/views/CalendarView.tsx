@@ -75,12 +75,13 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const [mode, setMode] = useState<Mode>('month');
   const [anchor, setAnchor] = useState(todayIso());
   const [selected, setSelected] = useState(todayIso());
-  const [data, setData] = useState<CalendarData | null>(null);
+  const [result, setResult] = useState<{ data: CalendarData; from: string; to: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const todayRef = useRef<HTMLElement | null>(null);
+  const loadRequest = useRef(0);
 
   const days = useMemo(() => (mode === 'list' ? [] : gridDays(anchor, mode, sunday)), [anchor, mode, sunday]);
   const range = useMemo(() => {
@@ -93,20 +94,24 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
 
   const load = useCallback(async (refresh = false) => {
     if (!window.hollo?.calendarView) return;
+    const request = ++loadRequest.current;
     setLoading(true);
+    setError(null);
     try {
-      setData(await window.hollo.calendarView(range.from, range.to, refresh));
-      setError(null);
+      const data = await window.hollo.calendarView(range.from, range.to, refresh);
+      if (loadRequest.current === request) setResult({ data, from: range.from, to: range.to });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (loadRequest.current === request) setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (loadRequest.current === request) setLoading(false);
     }
   }, [range.from, range.to]);
   // Again whenever your calendar changes (here, in chat or on the phone)
   const saved = JSON.stringify(state.calendar ?? null);
   useEffect(() => { void load(); }, [load, saved]);
 
+  const data = result?.data;
+  const rangeReady = result?.from === range.from && result.to === range.to;
   const cal: CalendarState | undefined = data?.calendar;
   const calById = useMemo(() => new Map((cal?.calendars || []).map((c) => [c.id, c])), [cal]);
   const byDay = useMemo(() => {
@@ -135,8 +140,17 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     const now = todayIso();
     setAnchor(now);
     setSelected(now);
-    if (mode === 'list') {
-      requestAnimationFrame(() => todayRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (phone) {
+      setDialog({ kind: 'day', date: now });
+    } else if (mode === 'list') {
+      requestAnimationFrame(() => {
+        const row = todayRef.current;
+        const scroller = row?.closest('.orion-scroll');
+        if (row && scroller) {
+          const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollTo({ top, behavior: 'smooth' });
+        }
+      });
     }
   };
 
@@ -370,8 +384,11 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
           date={dialog.date}
           he={he}
           jewishOn={jewishOn}
-          hols={holidaysOn(dialog.date, true)}
-          items={byDay.get(dialog.date) || []}
+          hols={rangeReady ? holidaysOn(dialog.date, true) : []}
+          items={rangeReady ? byDay.get(dialog.date) || [] : []}
+          loading={!rangeReady && !error}
+          error={rangeReady ? null : error}
+          canAdd={Boolean(cal)}
           calById={calById}
           onClose={() => setDialog(null)}
           onAdd={() => setDialog({ kind: 'event', date: dialog.date })}
@@ -430,12 +447,15 @@ const DayDialog: React.FC<{
   jewishOn: boolean;
   hols: Array<{ h: Holiday; show: { label: string; eve?: boolean } }>;
   items: CalendarEntry[];
+  loading: boolean;
+  error: string | null;
+  canAdd: boolean;
   calById: Map<string, CalendarDef>;
   onClose: () => void;
   onAdd: () => void;
   onOpenEntry: (e: CalendarEntry) => void;
   onOpenHoliday: (h: Holiday) => void;
-}> = ({ date, he, jewishOn, hols, items, calById, onClose, onAdd, onOpenEntry, onOpenHoliday }) => {
+}> = ({ date, he, jewishOn, hols, items, loading, error, canAdd, calById, onClose, onAdd, onOpenEntry, onOpenHoliday }) => {
   const title = dayTitle(date);
   const kicker = jewishOn ? new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' }).format(dateOf(date)) : undefined;
   return (
@@ -463,11 +483,13 @@ const DayDialog: React.FC<{
             </button>
           );
         })}
-        {!hols.length && !items.length && <p className="hcal-muted">Nothing scheduled for this day.</p>}
+        {loading && <p className="hcal-muted" role="status">Loading this day…</p>}
+        {error && <p className="hcal-muted" role="status">{error}</p>}
+        {!loading && !error && !hols.length && !items.length && <p className="hcal-muted">Nothing scheduled for this day.</p>}
         <div className="hcal-form__actions">
           <span />
           <button type="button" className="hcal-btn" onClick={onClose}>Close</button>
-          <button type="button" className="hcal-btn hcal-btn--accent" onClick={onAdd}><Plus size={14} /> New event</button>
+          <button type="button" className="hcal-btn hcal-btn--accent" disabled={!canAdd} onClick={onAdd}><Plus size={14} /> New event</button>
         </div>
       </div>
     </Sheet>

@@ -73,13 +73,16 @@
 }
 .proj-form textarea:focus, .job-card__reply input:focus { border-color: var(--accent-primary); }
 .proj-form__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.proj-form__row label { display: inline-flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--muted, var(--text-muted)); }
-.proj-form__row select { padding: 5px 8px; border-radius: 9px; font-size: .78rem; background: var(--paper, var(--bg-input)); color: var(--ink, var(--text-primary)); border: 1px solid var(--rule, var(--border-subtle)); }
+.proj-form__row label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; font-size: .78rem; color: var(--muted, var(--text-muted)); }
+.proj-form__row select { padding: 5px 8px; min-width: 0; border-radius: 9px; font-size: .78rem; background: var(--paper, var(--bg-input)); color: var(--ink, var(--text-primary)); border: 1px solid var(--rule, var(--border-subtle)); }
 .proj-tools { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 11px; background: var(--paper, var(--pill-bg)); border: 1px solid var(--rule, var(--border-subtle)); }
 .proj-tools button { padding: 5px 10px; border-radius: 8px; font-size: .76rem; font-weight: 650; color: var(--muted, var(--text-secondary)); cursor: pointer; }
 .proj-tools button[data-on] { background: var(--surface, var(--bg-panel)); color: var(--ink, var(--text-primary)); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .proj-answer { margin-top: 10px; padding: 12px 13px; border-radius: 12px; background: var(--paper, var(--pill-bg)); font-size: .86rem; line-height: 1.55; }
 .proj-answer[data-ok='false'] { color: var(--muted, var(--text-muted)); }
+.proj-local-changes { margin-top: 8px; font-size: .8rem; color: var(--muted, var(--text-secondary)); }
+.proj-local-changes summary { cursor: pointer; }
+.proj-local-changes pre { margin-top: 6px; }
 .proj-jobs { display: grid; gap: 10px; }
 
 /* ---------- Coding job card ---------- */

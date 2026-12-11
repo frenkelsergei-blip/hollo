@@ -22,6 +22,7 @@ import { PluginWizard } from '../settings/PluginWizard';
 import { openPluginsPage } from '../settings/PluginSettings';
 import { MarkdownText } from '../MarkdownText';
 import { assistantNameOf } from '../../utils/assistantName';
+import { useI18n } from '../../i18n';
 import '../../styles/help.css';
 
 type Tab = 'features' | 'plugins' | 'build';
@@ -107,9 +108,14 @@ export const HelpView: React.FC<{
     else onTry(a.text);
   };
 
+  const { t } = useI18n();
   return (
     <Page wide className="help-page">
-      <PageHeader eyebrow="Help" title={`What ${assistant} can do`} subtitle="Every feature, every plugin and how to connect it. Ask anything below: the answer comes from the guides and what you have set up." />
+      <PageHeader
+        eyebrow={t('Help')}
+        title={t('What {assistant} can do', { assistant })}
+        subtitle={t('Every feature, every plugin and how to connect it. Ask anything below: the answer comes from the guides and what you have set up.')}
+      />
 
       <HelpChat assistant={assistant} connectors={connectors} onAction={runAction} onBuild={startBuild} />
 
