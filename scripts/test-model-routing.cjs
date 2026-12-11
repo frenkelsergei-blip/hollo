@@ -1269,3 +1269,16 @@ test('exchange rates are priced in the currency of where you are', () => {
   assert.deepEqual(homeRates('DE'), { currency: 'EUR', symbol: '€', from: ['USD', 'GBP'] });
   assert.equal(homeRates('RU').currency, 'USD');
 });
+
+test('problem reports carry the version and error, without personal details', () => {
+  const { problemReportUrl } = require('../dist-electron/engine/reportProblem.js');
+  const url = problemReportUrl({
+    version: '9.9.9',
+    system: 'MacIntel',
+    error: 'TypeError at /Users/dana/Library/x.js C:\\Users\\Dana\\x.js mail dana@example.com key sk-abcdefghijklmnop call +972 50 123 4567',
+  });
+  const body = decodeURIComponent(url.split('?body=')[1]);
+  assert.match(body, /Hollo 9\.9\.9 · MacIntel/);
+  assert.match(body, /TypeError/);
+  assert.doesNotMatch(body, /dana|abcdefghijklmnop|123 4567/i);
+});

@@ -100,7 +100,43 @@ type KeyField = (typeof KEY_PROVIDERS)[number]['field'];
  * Connect a model and check it with a real question. Hollo is no use until something answers, so this
  * step says plainly whether it works, and how to fix it if not.
  */
+/** Is LM Studio or Ollama on this computer, and does it have a model? Says what to do if not. */
+const LocalModelFinder: React.FC = () => {
+  const { t } = useI18n();
+  const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
+  const [found, setFound] = useState<{ app: string; ready: boolean } | null | 'checking'>('checking');
+  const check = React.useCallback(async () => {
+    setFound('checking');
+    const health = await bridge?.getProviderHealth?.(true).catch(() => undefined);
+    const apps = ([['LM Studio', health?.lmstudio], ['Ollama', health?.ollama]] as const)
+      .filter(([, h]) => h?.status === 'online' || h?.status === 'degraded')
+      .map(([app, h]) => ({ app, ready: Boolean(h?.discoveredModels?.length) }));
+    setFound(apps.find((a) => a.ready) ?? apps[0] ?? null);
+  }, [bridge]);
+  useEffect(() => void check(), [check]);
+
+  if (found === 'checking') return <p className="ob-note" role="status">{t('Looking for a model on this computer…')}</p>;
+  if (found?.ready) return <p className="ob-note ob-note--ok" role="status"><Check size={13} strokeWidth={2.4} /> {t('Found {app} on this computer. Press the test button below.', { app: found.app })}</p>;
+  return (
+    <div role="status">
+      <p className="ob-note">
+        {found
+          ? t('{app} is running but has no model yet. Download one inside it, then check again.', { app: found.app })
+          : t('The easiest free and private way: install LM Studio, download a model in it, then check again.')}
+      </p>
+      <p className="ob-note">
+        <a href="https://lmstudio.ai" target="_blank" rel="noreferrer">{t('Get LM Studio')}</a>
+        {' · '}
+        <a href="https://ollama.com" target="_blank" rel="noreferrer">{t('Get Ollama')}</a>
+        {' · '}
+        <button type="button" className="ob-btn ob-btn--ghost" onClick={() => void check()}>{t('Check again')}</button>
+      </p>
+    </div>
+  );
+};
+
 const ModelCheck: React.FC<{ self: string; onWorks: (ok: boolean) => void }> = ({ self, onWorks }) => {
+  const { t } = useI18n();
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
   const [field, setField] = useState<KeyField>('openrouterApiKey');
   const [key, setKey] = useState('');
@@ -117,38 +153,38 @@ const ModelCheck: React.FC<{ self: string; onWorks: (ok: boolean) => void }> = (
         await bridge.getProviderHealth?.(true).catch(() => undefined);
       }
       const res = await bridge.personaPreview('Say hello in one short sentence.');
-      const works = Boolean(res?.model) && res.model !== 'No model available' && Boolean(res.text?.trim()) && !/no (local|cloud) model is available|no local llm daemon|didn.t answer in time/i.test(res.text);
+      const works = Boolean(res?.model) && res.model !== 'No model available' && Boolean(res.text?.trim()) && !/no (local|cloud) model is available|no ai model is connected|didn.t answer in time/i.test(res.text);
       setPhase(works ? 'ok' : 'fail');
-      setResult(works ? `${res.model}: “${res.text.trim().slice(0, 140)}”` : (res?.text || '').replace(/\*\*/g, '').split('\n').find((l) => l.trim()) || 'No model answered.');
+      setResult(works ? `${res.model}: “${res.text.trim().slice(0, 140)}”` : (res?.text || '').replace(/\*\*/g, '').split('\n').find((l) => l.trim()) || t('No model answered.'));
       onWorks(works);
     } catch (err) {
       setPhase('fail');
-      setResult(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : 'No model answered.');
+      setResult(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : t('No model answered.'));
       onWorks(false);
     }
   };
   return (
     <div className="ob-form ob-modelcheck">
       <label className="ob-field">
-        <span>Cloud provider (skip if Ollama or LM Studio runs here)</span>
-        <select className="ob-select" value={field} onChange={(e) => setField(e.target.value as KeyField)} aria-label="Model provider">
+        <span>{t('Or use a cloud model')}</span>
+        <select className="ob-select" value={field} onChange={(e) => setField(e.target.value as KeyField)} aria-label={t('Model provider')}>
           {KEY_PROVIDERS.map((p) => (
-            <option key={p.field} value={p.field}>{p.label}</option>
+            <option key={p.field} value={p.field}>{t(p.label)}</option>
           ))}
         </select>
       </label>
       <label className="ob-field">
         <span>
-          Key · <a href={provider.url} target="_blank" rel="noreferrer">get one</a>
+          {t('Key')} · <a href={provider.url} target="_blank" rel="noreferrer">{t('get one')}</a>
         </span>
         <input type="password" dir="ltr" value={key} onChange={(e) => setKey(e.target.value)} placeholder={provider.placeholder} autoComplete="off" spellCheck={false} />
       </label>
       <div className="ob-field ob-field--wide">
         <button type="button" className="ob-btn ob-btn--ghost" onClick={() => void test()} disabled={phase === 'testing'}>
-          {phase === 'testing' ? 'Asking…' : key.trim() ? 'Save and test' : `Test that ${self} can answer`}
+          {phase === 'testing' ? t('Asking…') : key.trim() ? t('Save and test') : t('Test that {name} can answer', { name: self })}
         </button>
-        {phase === 'ok' && <p className="ob-note ob-note--ok" role="status"><Check size={13} strokeWidth={2.4} /> It works. {result}</p>}
-        {phase === 'fail' && <p className="ob-note ob-note--warn" role="alert">Not yet: {result}</p>}
+        {phase === 'ok' && <p className="ob-note ob-note--ok" role="status"><Check size={13} strokeWidth={2.4} /> {t('It works.')} {result}</p>}
+        {phase === 'fail' && <p className="ob-note ob-note--warn" role="alert">{t('Not yet:')} {result}</p>}
       </div>
     </div>
   );
@@ -173,6 +209,7 @@ const Row: React.FC<{ icon: React.ReactNode; tone: string; title: string; detail
 
 /** Setup's offer of the natural English voice (Kokoro), downloaded once and run on this computer. */
 const LocalVoiceOffer: React.FC<{ self: string; voice: VoiceSettings; onReady: (justDownloaded: boolean) => void }> = ({ self, voice, onReady }) => {
+  const { t } = useI18n();
   const bridge = window.hollo;
   const [state, setState] = useState<'unknown' | 'missing' | 'downloading' | 'ready'>('unknown');
   const [progress, setProgress] = useState(0);
@@ -204,7 +241,7 @@ const LocalVoiceOffer: React.FC<{ self: string; voice: VoiceSettings; onReady: (
     const st = await bridge?.localModelDownload?.('kokoro').catch((err: unknown) => ({ installed: false, error: String(err) }));
     if (!st?.installed) {
       setState('missing');
-      setProblem(`The download didn’t finish${st && 'error' in st && st.error ? ` (${st.error})` : ''}. You can try again later in Settings → Voice.`);
+      setProblem(`${t('The download didn’t finish. You can try again later in Settings → Voice.')}${st && 'error' in st && st.error ? ` (${st.error})` : ''}`);
       return;
     }
     // A voice picked by hand before would keep English off the new voice
@@ -218,14 +255,14 @@ const LocalVoiceOffer: React.FC<{ self: string; voice: VoiceSettings; onReady: (
     <div className="ob-local-voice">
       <p className="ob-note ob-note--tight">
         {state === 'ready'
-          ? `${self}’s natural voice is on this computer. English replies use it; each character has its own.`
+          ? t('{name}’s natural voice is on this computer. English replies use it; each character has its own.', { name: self })
           : state === 'downloading'
-          ? `Downloading the natural voice… ${Math.round(progress * 100)}%`
-          : problem || `Want a warmer, more natural English voice? It’s free and runs on this computer (a one-time ${sizeMb || 330} MB download).`}
+          ? t('Downloading the natural voice… {percent}%', { percent: Math.round(progress * 100) })
+          : problem || t('Want a warmer, more natural English voice? It’s free and runs on this computer (a one-time {size} MB download).', { size: sizeMb || 330 })}
       </p>
       {state === 'missing' && (
         <button type="button" className="ob-btn" onClick={() => void download()}>
-          Get the natural voice
+          {t('Get the natural voice')}
         </button>
       )}
     </div>
@@ -357,7 +394,7 @@ const WakeTest: React.FC<{ self: string; voice: VoiceSettings; onPhase?: (p: Wak
 };
 
 export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void }> = ({ state, onDone }) => {
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const isHe = lang === 'he';
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
   const pickUiLang = (next: UiLang) => {
@@ -421,7 +458,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
       await audio.play();
     } catch {
       setStatus('idle');
-      setVoiceNote('The voice preview isn’t available right now — you can try it later in Settings → Voice.');
+      setVoiceNote(t('The voice preview isn’t available right now. You can try it later in Settings → Voice.'));
     }
   };
   // The companion reacts: a little bounce when you choose something, listening during the "Hey" test
@@ -442,7 +479,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const statusLabel =
-    status === 'speaking' ? `${self} is speaking` : status === 'thinking' ? `${self} is getting ready` : 'Ready to listen';
+    status === 'speaking' ? t('{name} is speaking', { name: self }) : status === 'thinking' ? t('{name} is getting ready', { name: self }) : t('Ready to listen');
 
   // ---- Save + navigate ----
   const commit = () => {
@@ -503,15 +540,15 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     welcome: isHe
       ? ['הכר את העוזר האישי שלך', 'קצת סדר לימים העמוסים.', `${self} עוקב אחרי הפרטים החשובים ונמצא כאן בכל רגע שתרצה לדבר.`]
       : ['Meet your companion', 'A little help for the full days.', `${self} keeps track of the details and is here when you want to talk.`],
-    you: ['About you', 'Let’s get acquainted.', 'Tell me what to call you, what to call me, and where you live (for greetings, weather and anything “near me”). Say “Hey” and my name to wake me later.'],
+    you: [t('About you'), t('Let’s get acquainted.'), t('Tell me what to call you, what to call me, and where you live (for greetings, weather and anything “near me”). Say “Hey” and my name to wake me later.')],
     name: ['Name your companion', 'What would you like to call me?', 'Pick a name you’ll enjoy saying. Call me by it in English or in Hebrew — I’ll know you mean me. It’s also how you’ll wake me: “Hey” and my name.'],
     character: ['Pick a character', 'Make yourself at home.', 'Choose who you’d like to see when you open Hollo.'],
-    holidays: ['Holidays', 'Which holidays do you keep?', `Pick the ones you follow. ${self} marks them in your calendar, in English and Hebrew, and says a word the day before. Change it any time in Calendar.`],
-    apps: ['Connect your apps', `Give ${self} a place to start.`, `Choose what ${self} can read on this computer. You can change access in Settings any time.`],
+    holidays: [t('Holidays'), t('Which holidays do you keep?'), t('Pick the ones you follow. {name} marks them in your calendar, in English and Hebrew, and says a word the day before. Change it any time in Calendar.', { name: self })],
+    apps: [t('Connect your apps'), t('Give {name} a place to start.', { name: self }), t('Choose what {name} can read on this computer. You can change access in Settings any time.', { name: self })],
     connect: ['Connections', 'What do you use?', `Tap the services you use, and ${self} can answer about them and act on them in chat. Nothing here is required; add more any time in Connections.`],
     features: ['Plugins', 'Pick what you’ll use.', `These plugins come with Hollo. Turn on what fits you; what needs an app from the last step can be switched on once that app is on. More in Settings → Plugins, any time.`],
-    models: ['Connect a model', 'Let’s make sure I can answer.', 'Models on this computer keep everything private; cloud models help with the hard questions. Connect at least one and test it.'],
-    voice: ['Find your voice', `Say hello to ${self}.`, 'Choose a language and a voice, then try a short preview.'],
+    models: [t('Connect a model'), t('Let’s make sure I can answer.'), t('I need an AI model to answer. One on this computer keeps everything private; a cloud one helps with hard questions.')],
+    voice: [t('Find your voice'), t('Say hello to {name}.', { name: self }), t('Choose a language and a voice, then try a short preview.')],
     wake: ['Hands-free', `Just say “Hey ${/[a-z]/i.test(self) ? self : 'Hollo'}”.`, `Start talking to ${self} without a click. Try it now: turn it on and say the phrase.`],
   };
   const [eyebrow, title, detail] = COPY[key];
@@ -548,20 +585,20 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     content = (
       <div className="ob-form">
         <label className="ob-field">
-          <span>Your name</span>
-          <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="What should I call you?" dir="auto" autoComplete="given-name" autoFocus />
+          <span>{t('Your name')}</span>
+          <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder={t('What should I call you?')} dir="auto" autoComplete="given-name" autoFocus />
         </label>
         <label className="ob-field">
-          <span>And what should you call me?</span>
-          <input value={assistantName} maxLength={24} onChange={(e) => setAssistantName(e.target.value)} placeholder="Hollo" dir="auto" aria-label="Companion name" />
+          <span>{t('And what should you call me?')}</span>
+          <input value={assistantName} maxLength={24} onChange={(e) => setAssistantName(e.target.value)} placeholder="Hollo" dir="auto" aria-label={t('Companion name')} />
         </label>
         <label className="ob-field">
-          <span>Your city</span>
-          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Tel Aviv" dir="auto" autoComplete="address-level2" />
+          <span>{t('Your city')}</span>
+          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder={t('e.g. Tel Aviv')} dir="auto" autoComplete="address-level2" />
         </label>
         <div className="ob-field ob-field--wide">
-          <span>When we speak Hebrew, talk to me in</span>
-          <div className="ob-seg" role="radiogroup" aria-label="Hebrew address form">
+          <span>{t('When we speak Hebrew, talk to me in')}</span>
+          <div className="ob-seg" role="radiogroup" aria-label={t('Hebrew address form')}>
             {(
               [
                 ['masculine', 'Masculine · זכר'],
@@ -625,36 +662,38 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
     content = (
       <div className="ob-list">
         {(!state.hostPlatform || state.hostPlatform === 'darwin') && (
-          <Row icon={<MessageCircle {...IC} />} tone="sage" title="WhatsApp" detail="Chats and groups you pick · read on this computer">
-            <Toggle on={privacy.whatsappEnabled} label="Read WhatsApp on this computer" onChange={(v) => void bridge?.updatePrivacy({ whatsappEnabled: v })} />
+          <Row icon={<MessageCircle {...IC} />} tone="sage" title="WhatsApp" detail={t('Chats and groups you pick · read on this computer')}>
+            <Toggle on={privacy.whatsappEnabled} label={t('Read WhatsApp on this computer')} onChange={(v) => void bridge?.updatePrivacy({ whatsappEnabled: v })} />
           </Row>
         )}
         <Row
           icon={<Send {...IC} />}
           tone="lilac"
           title="Telegram"
-          detail={tgSignedIn || !privacy.telegramEnabled ? 'Saved channels and groups · read on this computer' : 'Sign in afterwards in Settings → Private messages'}
+          detail={tgSignedIn || !privacy.telegramEnabled ? t('Saved channels and groups · read on this computer') : t('Sign in afterwards in Settings → Privacy → Messages privacy')}
         >
-          <Toggle on={privacy.telegramEnabled} label="Read Telegram" onChange={(v) => void bridge?.updatePrivacy({ telegramEnabled: v })} />
+          <Toggle on={privacy.telegramEnabled} label={t('Read Telegram')} onChange={(v) => void bridge?.updatePrivacy({ telegramEnabled: v })} />
         </Row>
-        <Row icon={<BellRing {...IC} />} tone="sand" title="Notifications" detail="Who’s waiting for you, never the message itself">
-          <Toggle on={privacy.notify} label="Notify me on this computer" onChange={(v) => void bridge?.updatePrivacy({ notify: v })} />
+        <Row icon={<BellRing {...IC} />} tone="sand" title={t('Notifications')} detail={t('Who’s waiting for you, never the message itself')}>
+          <Toggle on={privacy.notify} label={t('Notify me on this computer')} onChange={(v) => void bridge?.updatePrivacy({ notify: v })} />
         </Row>
       </div>
     );
   if (key === 'holidays') {
     const he = /^(he|iw)/i.test(typeof navigator !== 'undefined' ? navigator.language : '') || (state.dailyBrief?.lang ?? '') === 'he';
     const prefs = cleanCalendarState(state.calendar, he ? 'he' : 'en', /^Asia\/(Jerusalem|Tel_Aviv)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'IL' : undefined).holidays;
-    content = <HolidayChooser prefs={prefs} he={false} onChange={(holidays) => void bridge?.calendarSettings?.({ holidays, holidaysChosen: true })} />;
+    content = <HolidayChooser prefs={prefs} he={isHe} onChange={(holidays) => void bridge?.calendarSettings?.({ holidays, holidaysChosen: true })} />;
   }
   if (key === 'connect') content = <SetupConnections onPicked={setConnectPicked} />;
   if (key === 'features') content = <FeaturePicker state={state} />;
   if (key === 'models')
     content = (
       <>
+        <LocalModelFinder />
         <ModelCheck self={self} onWorks={setModelWorks} />
-        <p className="ob-note">How should I choose between them?</p>
-        <div className="ob-list" role="radiogroup" aria-label={`How ${self} picks a model`}>
+        <details>
+        <summary className="ob-note">{t('Advanced: how I choose between models')}</summary>
+        <div className="ob-list" role="radiogroup" aria-label={t('How {name} picks a model', { name: self })}>
           {policies.map((p) => {
             const mode = p.id === 'privacy_strict' ? 'local_only' : p.id === 'cloud_only' ? 'cloud_only' : 'auto';
             const on = state.modelRoutingMode === mode && (mode !== 'auto' || state.routingPolicy === p.id);
@@ -665,8 +704,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
               }}>
                 <span className={`ob-glyph ob-glyph--${p.tone}`}>{p.icon}</span>
                 <span className="ob-row__copy">
-                  <strong>{p.title}</strong>
-                  <span>{p.detail}</span>
+                  <strong>{t(p.title)}</strong>
+                  <span>{t(p.detail)}</span>
                 </span>
                 <span className="ob-radio" aria-hidden>
                   {on && <Check size={13} strokeWidth={2.4} />}
@@ -676,8 +715,9 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           })}
         </div>
         <p className="ob-note">
-          {localCount} on this computer · {cloudCount} in the cloud. More models and keys in Settings → AI models.
+          {t('{local} on this computer · {cloud} in the cloud. More models and keys in Settings → AI models.', { local: localCount, cloud: cloudCount })}
         </p>
+        </details>
       </>
     );
   if (key === 'voice')
@@ -687,29 +727,29 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           <Mic size={22} strokeWidth={1.6} />
         </span>
         <div className="ob-voice__controls">
-          <select className="ob-select" aria-label="Spoken language" value={sttLang} onChange={(e) => void bridge?.updateVoice({ sttLang: e.target.value as VoiceSettings['sttLang'] })}>
+          <select className="ob-select" aria-label={t('Spoken language')} value={sttLang} onChange={(e) => void bridge?.updateVoice({ sttLang: e.target.value as VoiceSettings['sttLang'] })}>
             {LANGS.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.label}
+                {t(l.label)}
               </option>
             ))}
           </select>
           {sttLang !== 'he-IL' && !localVoice && (
-            <select className="ob-select" aria-label="English voice" value={voice.voiceEn} onChange={(e) => void bridge?.updateVoice({ voiceEn: e.target.value })}>
+            <select className="ob-select" aria-label={t('English voice')} value={voice.voiceEn} onChange={(e) => void bridge?.updateVoice({ voiceEn: e.target.value })}>
               {!EN_VOICES.some((v) => v.id === voice.voiceEn) && voice.voiceEn && <option value={voice.voiceEn}>{voice.voiceEn}</option>}
               {EN_VOICES.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.label}
+                  {t(v.label)}
                 </option>
               ))}
             </select>
           )}
           {sttLang !== 'en-US' && (
-            <select className="ob-select" aria-label="Hebrew voice" value={voice.voiceHe} onChange={(e) => void bridge?.updateVoice({ voiceHe: e.target.value })}>
+            <select className="ob-select" aria-label={t('Hebrew voice')} value={voice.voiceHe} onChange={(e) => void bridge?.updateVoice({ voiceHe: e.target.value })}>
               {!HE_VOICES.some((v) => v.id === voice.voiceHe) && voice.voiceHe && <option value={voice.voiceHe}>{voice.voiceHe}</option>}
               {HE_VOICES.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.label}
+                  {t(v.label)}
                 </option>
               ))}
             </select>
@@ -718,7 +758,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
         <div className="ob-voice__controls">
           <button type="button" className="ob-btn" onClick={() => void playSample()}>
             <Volume2 size={17} strokeWidth={1.6} />
-            Play sample
+            {t('Play sample')}
           </button>
           {sttLang === 'auto' && (
             <button type="button" className="ob-btn" onClick={() => void playSample('he')} lang="he" dir="rtl">
@@ -728,8 +768,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           )}
         </div>
         <label className="ob-inline-switch">
-          <Toggle on={voice.autoSpeakReplies} label="Speak replies aloud" onChange={(v) => void bridge?.updateVoice({ autoSpeakReplies: v })} />
-          Speak replies aloud
+          <Toggle on={voice.autoSpeakReplies} label={t('Speak replies aloud')} onChange={(v) => void bridge?.updateVoice({ autoSpeakReplies: v })} />
+          {t('Speak replies aloud')}
         </label>
         <span className="ob-status" data-tone={status} aria-live="polite">
           <i />
@@ -749,16 +789,16 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   });
   const firstName = userName.trim().split(/\s+/)[0];
   const BUBBLE: Record<StepKey, string> = {
-    welcome: `Hi! I’m ${self}. Let’s get you set up.`,
-    you: firstName ? `Nice to meet you, ${firstName}!` : 'What should I call you?',
+    welcome: t('Hi! I’m {name}. Let’s get you set up.', { name: self }),
+    you: firstName ? t('Nice to meet you, {name}!', { name: firstName }) : t('What should I call you?'),
     name: `Hi, I’m ${self}.`,
     character: 'How do I look?',
-    apps: 'I only read what you let me.',
-    holidays: 'Any holiday I should know about?',
+    apps: t('I only read what you let me.'),
+    holidays: t('Any holiday I should know about?'),
     connect: connectPicked ? 'Nice. I’ll keep an ear on those.' : 'Music, shows, mail… what’s yours?',
     features: 'Pick what helps. You can change it any time.',
-    models: chosenPolicy ? `${chosenPolicy.title} it is.` : 'Private, or powerful? Your call.',
-    voice: status === 'speaking' ? '' : 'Tap me to hear my voice.',
+    models: modelWorks ? t('I can hear you loud and clear.') : t('Private, or powerful? Your call.'),
+    voice: status === 'speaking' ? '' : t('Tap me to hear my voice.'),
     wake:
       wakePhase === 'heard'
         ? 'I heard you!'
@@ -789,9 +829,9 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
           </div>
           <div className="ob-top__actions orion-no-drag">
             <button type="button" className="ob-ghost" onClick={() => void finish()}>
-              Skip for now
+              {t('Skip for now')}
             </button>
-            <button type="button" className="ob-ghost ob-ghost--icon" aria-label={dark ? 'Switch to day' : 'Switch to night'} title={dark ? 'Switch to day' : 'Switch to night'} onClick={toggleTheme}>
+            <button type="button" className="ob-ghost ob-ghost--icon" aria-label={dark ? t('Switch to day') : t('Switch to night')} title={dark ? t('Switch to day') : t('Switch to night')} onClick={toggleTheme}>
               {dark ? <Sun size={20} strokeWidth={1.6} /> : <Moon size={20} strokeWidth={1.6} />}
             </button>
           </div>
@@ -805,7 +845,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
                 {bubble}
               </p>
             )}
-            <div className="ob-buddy" title={`Tap to hear ${self}`}>
+            <div className="ob-buddy" title={t('Tap to hear {name}', { name: self })}>
               <Character status={charStatus} companion={look} onClick={() => void playSample()} className="ob-buddy__char" />
               <CompanionNameTag name={self} />
             </div>
@@ -827,7 +867,7 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
                   ))}
                 </div>
                 <span className="ob-progress__count">
-                  {step + 1} of {STEPS.length}
+                  {t('{step} of {total}', { step: step + 1, total: STEPS.length })}
                 </span>
               </div>
               <p className="ob-eyebrow">{eyebrow}</p>
@@ -848,11 +888,11 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
             <div className="ob-actions">
               {step > 0 && (
                 <button type="button" className="ob-btn ob-btn--soft" onClick={() => go(step - 1)}>
-                  Back
+                  {t('Back')}
                 </button>
               )}
               <button type="submit" className="ob-btn ob-btn--primary">
-                {last ? 'Open Hollo' : key === 'connect' && !connectPicked ? 'Skip this step' : key === 'models' && modelWorks !== true ? 'Continue without testing' : 'Continue'}
+                {last ? t('Open Hollo') : key === 'connect' && !connectPicked ? t('Skip this step') : key === 'models' && modelWorks !== true ? t('Continue without testing') : t('Continue')}
                 <ArrowRight size={18} strokeWidth={2} />
               </button>
             </div>

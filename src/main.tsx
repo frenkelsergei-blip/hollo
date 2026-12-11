@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 // Bundled fonts (offline)
 import '@fontsource-variable/rubik';
 import '@fontsource-variable/inter';
@@ -77,7 +78,9 @@ async function boot() {
   if (typeof window.hollo?.platform === 'string') document.documentElement.dataset.host = window.hollo.platform;
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </React.StrictMode>
   );
 }

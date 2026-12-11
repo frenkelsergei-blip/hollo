@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
+
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 /**
  * Boot splash: the app bundle is big, and evaluating it holds the main thread for a moment, which used
@@ -47,6 +50,7 @@ function personalExtensions(mode: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [personalExtensions(mode), react(), tailwindcss(), deferEntryUntilSplashDrawn()],
   base: './',
   server: {

@@ -3666,6 +3666,15 @@ app.whenReady().then(async () => {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
+    // A window whose page crashed would stay blank: load it again (once a minute at most, so a page
+    // that crashes on opening doesn't loop)
+    let reloadedAt = 0;
+    contents.on('render-process-gone', (_event, details) => {
+      console.error('[crash] window process gone:', details.reason);
+      if (details.reason === 'clean-exit' || Date.now() - reloadedAt < 60_000) return;
+      reloadedAt = Date.now();
+      setTimeout(() => !contents.isDestroyed() && contents.reload(), 500);
+    });
   });
 
   registerIpcHandlers();

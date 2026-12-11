@@ -21,6 +21,18 @@ macOS · Windows · your phone, privately over your own network
 
 ---
 
+## Start here
+
+1. **Download** the [Mac or Windows installer](https://github.com/frenkelsergei-blip/hollo/releases/latest).
+   Mac needs Apple silicon and macOS 13 or later; Windows needs 64-bit Windows 10 or 11.
+2. **Open it.** The installers aren't signed yet, so your computer warns you the first time.
+   - Mac: open **System Settings → Privacy & Security** and press **Open Anyway**.
+   - Windows: press **More info → Run anyway**.
+3. **Give it a model.** The free and private way is [LM Studio](https://lmstudio.ai): install it,
+   download a small chat model, and Hollo finds it. Or paste a cloud key during setup.
+
+Then try: *"Remind me to call Dana tomorrow at 10"*. Hollo works in English and Hebrew.
+
 ## What it is
 
 Hollo is a desktop app with a small, friendly companion next to the chat. You talk to it (by
@@ -45,7 +57,6 @@ connected stays out of sight.
 | **Pictures and files in chat** | Attach, paste or drop a picture, PDF, Excel, Word or CSV file and ask about it. Read by a model on your computer first, the cloud only when none can. |
 | **Helpers, reminders and routines** | Helpers are little assistants with a name, a job and a character of their own that keep working in the background and report to Hollo. A watch ("tell me when…") stays quiet until something happens, then tells you once. Reminders and routines run on a schedule. |
 | **Inbox** | Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved to a folder chat by chat. Read on your computer by local models only. |
-| **One calendar** | Hollo's own calendar plus your accounts (Google, Microsoft 365, this computer's calendar) and your apps, in one place. Add events by asking, and copy them to an account if you like. Holidays for the traditions you pick, worked out on your computer, in English and Hebrew. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
 | **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
@@ -66,8 +77,7 @@ connected stays out of sight.
 
 ## Getting started
 
-**Install it**: download the latest [Mac DMG or Windows installer](https://github.com/frenkelsergei-blip/hollo/releases/latest)
-(macOS 13 or later on Apple silicon; 64-bit Windows 10 or 11). Hollo updates itself after that.
+**Install it** with the three steps in [Start here](#start-here). Hollo updates itself after that.
 
 **Or run it from source**: you need [Node.js](https://nodejs.org) 20 or newer and git.
 
@@ -80,8 +90,7 @@ npm start
 
 On first launch a six-step setup (about two minutes) asks your name and city and what to call the
 companion, finds a model and asks it a real question to show it works, lets you pick the chats it may
-read, the holidays you keep, and a voice. The quickest start is [LM Studio](https://lmstudio.ai) with a small chat model
-loaded: free, private and offline. A cloud key works too, in setup or later in **Settings → AI models**.
+read, the holidays you keep, and a voice. You can change models later in **Settings → AI models**.
 
 | Command | What it does |
 |---|---|
