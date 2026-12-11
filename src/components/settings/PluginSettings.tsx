@@ -11,7 +11,9 @@
  *   3. own (Apps → Make an app): three questions (PluginWizard).
  * Nothing is added until you press Add in the review. docs/PLUGINS.md.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { GalleryBrowser, type GalleryItem } from './GalleryBrowser';
+import { appInfo } from './appInfo';
 import { ChevronDown, ExternalLink, FolderOpen, RefreshCw, Search, Sparkles, TriangleAlert } from 'lucide-react';
 import { Button, TextArea } from '../ui';
 import type { GalleryAppInfo, HolloAppState, NavView, PluginList } from '../../types/hollo';
@@ -335,11 +337,6 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
   const removed = removedBuiltins(state, manifests);
   const catalog = PLUGIN_CATALOG.filter((e) => !installed.has(String(e.manifest.id)));
   const q = norm(query);
-  const matches = (m: { name?: unknown; description?: unknown }) => !q || norm(`${String(m.name)} ${String(m.description)}`).includes(q);
-  const rated = catalog.filter((e) => matches(e.manifest)).map((e) => ({ e, why: suggestionReason(e, following, state.connectorEnabled) }));
-  const suggested = rated.filter((r) => r.why);
-  const rest = rated.filter((r) => !r.why);
-  const removedShown = removed.filter(matches);
   const storeCount = catalog.length + removed.length;
   const errors = list?.errors || [];
 
@@ -380,13 +377,6 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
       onUninstall={(p.source === 'user' || p.source === 'builtin' || p.source === 'personal') && !phone ? (d) => void uninstall(p, d) : undefined}
     />
   );
-  const galleryCard = ({ e, why }: { e: CatalogEntry; why: string }) => {
-    const m = e.manifest as unknown as PluginManifest & { http?: unknown };
-    return (
-      <GalleryCard key={String(m.id)} icon={m.icon} name={String(m.name)} why={why} by="the Hollo team" description={String(m.description)} where={landsIn(m)} phone={phone}
-        onAdd={() => setReview({ from: 'catalog', json: JSON.stringify(e.manifest, null, 2) })} />
-    );
-  };
   return (
     <>
       {only !== 'store' && only !== 'own' && (
@@ -455,93 +445,48 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
       )}
 
       {tab === 'store' && (() => {
-        // The Gallery: one featured app on top, then what suits you, what came with Hollo, and the rest.
-        // Only what is really there: no counts or community apps until the shared Gallery exists.
-        const featured = suggested[0] || rest[0];
-        const fid = featured ? String(featured.e.manifest.id) : '';
-        const sug = suggested.filter((r) => String(r.e.manifest.id) !== fid);
-        const others = rest.filter((r) => String(r.e.manifest.id) !== fid);
-        const empty = !featured && !removedShown.length;
+        // The Gallery: every app you can add, in one list you can search, filter and open.
+        // Only what is really there: no counts or ratings.
+        const teamIds = new Set([...PLUGIN_CATALOG.map((e) => String(e.manifest.id)), ...BUILTIN_PLUGINS.map((m) => m.id)]);
+        const community = gallery.apps.filter((a) => !teamIds.has(a.id));
+        const updates = community.filter((a) => gallery.installed[a.id] && installed.has(a.id) && newerVersion(a.version, gallery.installed[a.id]));
+        const fromCommunity = (a: GalleryAppInfo, update = false): GalleryItem => ({
+          id: a.id, name: a.name, icon: a.icon, by: `@${a.author}`, info: appInfo(a.id, a.description, { tag: 'Community' }),
+          addLabel: fetching === a.id ? 'Getting it…' : update ? `Update to ${a.version}` : 'Add',
+          onAdd: () => void fromGallery(a, update),
+        });
+        const everything: GalleryItem[] = [
+          ...updates.map((a) => fromCommunity(a, true)),
+          ...removed.map((m) => ({
+            id: m.id, name: m.name, icon: m.icon, by: 'the Hollo team', info: appInfo(m.id, m.description),
+            onAdd: () => { void window.hollo?.setBuiltinInstalled(m.id, true).then(() => { setMessage(`${m.name} is in My apps now.`); refresh(); }); },
+          })),
+          ...catalog.map((e) => {
+            const m = e.manifest as unknown as PluginManifest & { http?: { baseUrl?: string } };
+            return {
+              id: String(m.id), name: String(m.name), icon: m.icon, by: 'the Hollo team', why: suggestionReason(e, following, state.connectorEnabled),
+              info: appInfo(String(m.id), String(m.description), { baseUrl: m.http?.baseUrl, tag: 'News' }),
+              onAdd: () => setReview({ from: 'catalog', json: JSON.stringify(e.manifest, null, 2) }),
+            };
+          }),
+          ...community.filter((a) => !installed.has(a.id)).map((a) => fromCommunity(a)),
+        ];
+        const found = everything.filter((i) => !q || norm(`${i.name} ${i.info.summary} ${i.info.tags.join(' ')} ${i.info.connects.map((c) => c.name).join(' ')}`).includes(q));
         return (
           <div className="gal">
             <div className="gal__bar">
               <label className="pm-search gal__search">
                 <Search {...ICs} />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search the Gallery" aria-label="Search the Gallery" dir="auto" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search apps, or WhatsApp, calendar…" aria-label="Search the Gallery" dir="auto" />
               </label>
               {!phone && <div className="gal__file"><PluginFromFile onInstalled={installed_} /></div>}
             </div>
             {(review?.from === 'catalog' || review?.from === 'gallery') && <PluginEditor editor={review} onClose={() => setReview(null)} onInstalled={installed_} />}
-            {empty ? (
-              <p className="pm-empty">{q ? 'No app matches that.' : 'You have every app in the Gallery already.'}</p>
-            ) : (
-              <>
-                {featured && (() => {
-                  const m = featured.e.manifest as unknown as PluginManifest & { http?: unknown; author?: string; cover?: string; image?: string };
-                  const Icon = pluginIconDrawing(m.icon);
-                  const cover = m.cover || m.image;
-                  const by = m.author ? (m.author.startsWith('@') || /^the /i.test(m.author) ? m.author : `@${m.author}`) : 'the Hollo team';
-                  return (
-                    <section className="gal__hero" data-cover={cover ? 'true' : undefined}>
-                      {cover && <img className="gal__hero-cover" src={cover} alt="" aria-hidden="true" />}
-                      <div className="gal__hero-body">
-                        <span className="gal__label">{featured.why ? 'Picked for you' : 'Featured'}</span>
-                        <span className="gal__hero-icon"><Icon size={26} strokeWidth={1.7} /></span>
-                        <h3 dir="auto">{String(m.name)}</h3>
-                        <p dir="auto">{String(m.description)}</p>
-                        {featured.why && <span className="gal__why"><Sparkles size={13} strokeWidth={1.9} /> {featured.why}</span>}
-                        <span className="gal__meta">
-                          {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__get" onClick={() => setReview({ from: 'catalog', json: JSON.stringify(featured.e.manifest, null, 2) })}>Add</button>}
-                          <span>by {by} · works in {landsIn(m).join(', ') || 'Hollo'}</span>
-                        </span>
-                      </div>
-                    </section>
-                  );
-                })()}
-                {sug.length > 0 && <GallerySection title="Suggested for you">{sug.map(galleryCard)}</GallerySection>}
-                {removedShown.length > 0 && (
-                  <GallerySection title="Came with Hollo" note="You removed these. Add one back any time; its settings were kept.">
-                    {removedShown.map((m) => (
-                      <GalleryCard key={m.id} icon={m.icon} name={m.name} by="the Hollo team" description={m.description} where={landsIn(m)} phone={phone}
-                        onAdd={() => { void window.hollo?.setBuiltinInstalled(m.id, true).then(() => { setMessage(`${m.name} is back in My apps, and on.`); refresh(); }); }} />
-                    ))}
-                  </GallerySection>
-                )}
-                {others.length > 0 && <GallerySection title="From the Hollo team">{others.map(galleryCard)}</GallerySection>}
-              </>
-            )}
-            {(() => {
-              // From the community: the signed list from hollo-gallery, minus what Hollo already ships
-              const teamIds = new Set([...PLUGIN_CATALOG.map((e) => String(e.manifest.id)), ...BUILTIN_PLUGINS.map((m) => m.id)]);
-              const apps = gallery.apps.filter((a) => !teamIds.has(a.id));
-              const updates = apps.filter((a) => gallery.installed[a.id] && installed.has(a.id) && newerVersion(a.version, gallery.installed[a.id]));
-              const fresh = apps.filter((a) => !installed.has(a.id) && matches(a));
-              const card = (a: GalleryAppInfo, update = false) => (
-                <GalleryCard key={a.id} icon={a.icon} name={a.name} by={`@${a.author}`} description={a.description} phone={phone}
-                  where={[a.screen ? 'its own screen' : '', a.records ? 'your records' : '', 'chat'].filter(Boolean)}
-                  addLabel={fetching === a.id ? 'Getting it…' : update ? `Update to ${a.version}` : 'Add'}
-                  onAdd={() => void fromGallery(a, update)} />
-              );
-              return (
-                <>
-                  {updates.length > 0 && <GallerySection title="Updates" note="Newer versions of apps you added.">{updates.map((a) => card(a, true))}</GallerySection>}
-                  {fresh.length > 0 ? (
-                    <GallerySection title="From the community" note="Free, shared by people who use Hollo, checked before they are listed.">{fresh.map((a) => card(a))}</GallerySection>
-                  ) : (
-                    <section className="gal__community">
-                      <b>From the community</b>
-                      <span>
-                        {gallery.loading ? 'Looking in the Gallery…'
-                          : gallery.error && !gallery.apps.length ? gallery.error
-                          : q ? 'No community app matches that.'
-                          : 'Nothing new here yet. Built one you like? Share it from its ··· menu in My apps, and it can be listed here for everyone.'}
-                      </span>
-                      <a className="cmp-apps__link" href={GALLERY_REPO} target="_blank" rel="noreferrer"><ExternalLink size={13} strokeWidth={1.8} /> The Gallery on GitHub</a>
-                    </section>
-                  )}
-                </>
-              );
-            })()}
+            <GalleryBrowser items={found} phone={phone} searching={Boolean(q)} />
+            <p className="gal__foot">
+              {gallery.loading ? 'Looking for community apps… ' : gallery.error && !gallery.apps.length ? `${gallery.error} ` : 'Built an app you like? Share it and it can be listed here. '}
+              <a href={GALLERY_REPO} target="_blank" rel="noreferrer">The Gallery on GitHub</a>
+            </p>
           </div>
         );
       })()}
@@ -568,30 +513,6 @@ export function PluginSettings({ state, phone, onNavigate, only }: { state: Holl
         </>
       )}
     </>
-  );
-}
-
-function GallerySection({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="gal__sec">
-      <h3>{title}{note && <span>{note}</span>}</h3>
-      <div className="gal__grid">{children}</div>
-    </section>
-  );
-}
-
-/** One app in the Gallery: what it does, who made it, where it works, and Add */
-function GalleryCard({ icon, name, why, by, description, where, phone, onAdd, addLabel = 'Add' }: { icon?: string; name: string; why?: string; by: string; description: string; where: string[]; phone?: boolean; onAdd: () => void; addLabel?: string }) {
-  const Icon = pluginIconDrawing(icon);
-  return (
-    <div className="gal__card">
-      <span className="gal__icon"><Icon size={22} strokeWidth={1.7} /></span>
-      <b dir="auto">{name}</b>
-      {why && <span className="pm-why"><Sparkles size={12} strokeWidth={1.8} /> {why}</span>}
-      <span className="gal__desc" dir="auto">{description}</span>
-      <span className="gal__by">by {by}{where.length ? ` · works in ${where.join(', ')}` : ''}</span>
-      {phone ? <span className="pm-phone-hint">Add it on your computer</span> : <button type="button" className="gal__add" onClick={onAdd}>{addLabel}</button>}
-    </div>
   );
 }
 

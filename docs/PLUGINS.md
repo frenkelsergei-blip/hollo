@@ -326,9 +326,6 @@ An extension can bring, among others:
 Dashboard cards can use the shared kit in `src/components/dashboard/kit.tsx` (`useWidgetData`,
 `Row`, `Glyph`, `Figure` and more) so they match the rest of the app.
 
-Before publishing a fork, `node scripts/export-public.mjs <folder>` copies only the files git
-tracks, leaves out both private folders, and checks the copy for keys and private names.
-
 ### Extensions in a folder (with the released app)
 
 The released app has no `personal` folders, but it loads the same extensions from a folder on your
