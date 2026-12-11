@@ -8,7 +8,7 @@ import { HOLIDAYS, MINE } from '../../../electron/engine/calendar';
 import type { Holiday, HolidayPrefs, TraditionId } from '../../../electron/engine/holidays';
 import { TRADITIONS, dayOfHoliday, holidayLine, sunset } from '../../../electron/engine/holidays';
 import { HolidayIcon } from '../calendar/HolidayIcon';
-import { Page } from '../ui';
+import { ModalOverlay, Page } from '../ui';
 import { assistantNameOf } from '../../utils/assistantName';
 import '../../styles/calendar.css';
 
@@ -26,6 +26,7 @@ const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.
 const dateOf = (iso: string) => new Date(`${iso}T12:00:00`);
 const addDays = (iso: string, n: number) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); };
 const todayIso = () => isoOf(new Date());
+const dayTitle = (iso: string) => dateOf(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 const rtl = (s?: string) => (s && /[֐-׿]/.test(s) ? 'rtl' : undefined);
 
 /** Sunday first where weeks start on Sunday (Israel, the US…), Monday elsewhere */
@@ -71,7 +72,7 @@ function holidayOnDay(h: Holiday, iso: string, he: boolean, rowStart: boolean): 
 export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> = ({ state, phone }) => {
   const he = (state.dailyBrief?.lang ?? 'en') === 'he';
   const sunday = weekStartsSunday(he);
-  const [mode, setMode] = useState<Mode>(phone ? 'month' : 'month');
+  const [mode, setMode] = useState<Mode>('month');
   const [anchor, setAnchor] = useState(todayIso());
   const [selected, setSelected] = useState(todayIso());
   const [data, setData] = useState<CalendarData | null>(null);
@@ -162,6 +163,10 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
     const own = e.editable ? cal?.events.find((x) => x.id === e.id) : undefined;
     setDialog(own ? { kind: 'event', event: own } : { kind: 'entry', entry: e });
   };
+  const openDay = (date: string) => {
+    setSelected(date);
+    setDialog({ kind: 'day', date });
+  };
 
   const Item: React.FC<{ e: CalendarEntry; iso: string }> = ({ e, iso }) => {
     const c = calById.get(e.calendarId);
@@ -193,9 +198,14 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
         const out = mode === 'month' && dateOf(d).getMonth() !== dateOf(anchor).getMonth();
         const shown = Math.max(0, limit - hols.length);
         return (
-          <div key={d} className="hcal-day" role="button" tabIndex={0} data-out={out ? '' : undefined} data-today={d === today ? '' : undefined} data-sel={d === selected ? '' : undefined}
-            onClick={() => { setSelected(d); if (!phone) setDialog({ kind: 'day', date: d }); }}
-            onKeyDown={(ev) => { if (ev.key === 'Enter') { setSelected(d); if (!phone) setDialog({ kind: 'day', date: d }); } }}>
+          <div key={d} className="hcal-day" role="button" tabIndex={0} aria-label={dayTitle(d)} aria-haspopup="dialog"
+            data-out={out ? '' : undefined} data-today={d === today ? '' : undefined} data-sel={d === selected ? '' : undefined}
+            onClick={() => openDay(d)}
+            onKeyDown={(ev) => {
+              if (ev.target !== ev.currentTarget || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+              ev.preventDefault();
+              openDay(d);
+            }}>
             <div className="hcal-day__top">
               <span className="hcal-day__n">{dateOf(d).getDate()}</span>
               {jewishOn && !phone && <span className="hcal-day__h">{hebrewDay(d)}</span>}
@@ -209,7 +219,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
               <div className="hcal-day__items">
                 {hols.map(({ h, show }) => <HolidayPill key={`${h.id}${h.date}`} h={h} label={show.label} eve={show.eve} />)}
                 {items.slice(0, shown).map((e) => <Item key={e.id} e={e} iso={d} />)}
-                {items.length > shown && <button type="button" className="hcal-more" onClick={(ev) => { ev.stopPropagation(); setSelected(d); setDialog({ kind: 'day', date: d }); }}>+{items.length - shown} more</button>}
+                {items.length > shown && <button type="button" className="hcal-more" onClick={(ev) => { ev.stopPropagation(); openDay(d); }}>+{items.length - shown} more</button>}
               </div>
             )}
           </div>
@@ -220,15 +230,18 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
 
   const agendaDays = mode === 'list'
     ? Array.from({ length: 31 }, (_, i) => addDays(range.from, i)).filter((d) => d <= range.to && ((byDay.get(d)?.length || 0) + holidaysOn(d, true).length > 0))
-    : phone ? [selected] : [];
+    : [];
   const agenda = agendaDays.length > 0 && (
     <div className="hcal-agenda">
       {agendaDays.map((d) => {
         const items = byDay.get(d) || [];
         const hols = holidaysOn(d, true);
+        const title = <>{dayTitle(d)}{jewishOn && <small>{new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(dateOf(d))}</small>}</>;
         return (
           <section key={d} ref={d === today ? todayRef : undefined} className="hcal-agenda__day hcal-agenda__card" data-today={d === today ? '' : undefined}>
-            <h4>{dateOf(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}{jewishOn && <small>{new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(dateOf(d))}</small>}</h4>
+            <h4>{phone
+              ? <button type="button" className="hcal-agenda__date" aria-haspopup="dialog" onClick={() => openDay(d)}>{title}<ChevronRight size={16} aria-hidden="true" /></button>
+              : title}</h4>
             <div className="hcal-agenda__list">
               {hols.map(({ h, show }) => (
                 <button key={`${h.id}${h.date}`} type="button" className="hcal-row" onClick={() => setDialog({ kind: 'holiday', h })}>
@@ -254,7 +267,6 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
                   </button>
                 );
               })}
-              {!items.length && !hols.length && <p className="hcal-muted">Nothing on this day.</p>}
             </div>
           </section>
         );
@@ -397,8 +409,8 @@ function nowNote(h: Holiday, today: string, he: boolean): string {
 
 const Sheet: React.FC<{ title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; kicker?: string }> = ({ title, onClose, children, wide, kicker }) =>
   createPortal(
-    <div className="hcal-scrim" onClick={onClose}>
-      <div className="hcal-sheet" data-wide={wide ? '' : undefined} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <ModalOverlay className="hcal-scrim" title={title} onClose={onClose}>
+      <div className="hcal-sheet phone-sheet" data-wide={wide ? '' : undefined}>
         <header>
           <div className="hcal-sheet__head">
             {kicker && <span className="hcal-kicker">{kicker}</span>}
@@ -408,7 +420,7 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
         </header>
         {children}
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 
@@ -424,7 +436,7 @@ const DayDialog: React.FC<{
   onOpenEntry: (e: CalendarEntry) => void;
   onOpenHoliday: (h: Holiday) => void;
 }> = ({ date, he, jewishOn, hols, items, calById, onClose, onAdd, onOpenEntry, onOpenHoliday }) => {
-  const title = dateOf(date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const title = dayTitle(date);
   const kicker = jewishOn ? new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' }).format(dateOf(date)) : undefined;
   return (
     <Sheet title={title} kicker={kicker} onClose={onClose}>
@@ -446,7 +458,7 @@ const DayDialog: React.FC<{
               <span className="hcal-row__time">{e.allDay ? 'All day' : `${e.time}${e.endTime ? `–${e.endTime}` : ''}`}</span>
               <span className="hcal-row__main">
                 <b dir="auto">{e.title}</b>
-                <small>{c?.name}{e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}{e.location ? ` · ${e.location}` : ''}</small>
+                <small>{c?.name}{e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}{e.location ? ` · ${e.location}` : ''}{e.copiedTo?.length ? ` · synced to ${e.copiedTo.join(', ')}` : ''}</small>
               </span>
             </button>
           );
@@ -512,7 +524,7 @@ const EventDialog: React.FC<{ cal: CalendarState; event?: HolloEvent; date: stri
     <Sheet title={event ? 'Edit event' : 'New event'} onClose={onClose}>
       <div className="hcal-form">
         <label>Title
-          <input className="hcal-input hcal-input--title" autoFocus placeholder="What is it?" value={title} dir="auto" onChange={(x) => setTitle(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter' && title.trim()) void save(); }} />
+          <input className="hcal-input hcal-input--title" data-autofocus="" placeholder="What is it?" value={title} dir="auto" onChange={(x) => setTitle(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter' && title.trim()) void save(); }} />
         </label>
         <div className={`hcal-form__row${allDay ? ' hcal-form__row--allday' : ''}`}>
           <label>Day<input className="hcal-input" type="date" value={day} onChange={(x) => { setDay(x.target.value); if (lastDay < x.target.value) setLastDay(x.target.value); }} /></label>
@@ -683,7 +695,7 @@ const CalendarDialog: React.FC<{ cal: CalendarState; def?: CalendarDef; writable
       <div className="hcal-form">
         {def?.owner && <p className="hcal-muted">An app keeps this calendar up to date. You choose its colour, whether it shows, and where it is copied.</p>}
         {!def && <p className="hcal-muted">A calendar of your own in Hollo, like Work or Family. To read an account (Google, Microsoft 365, this computer’s calendar), connect it in Connections; it shows here on its own.</p>}
-        <input className="hcal-input" autoFocus placeholder="Name" value={name} dir={rtl(name)} disabled={Boolean(def?.owner)} onChange={(x) => setName(x.target.value)} />
+        <input className="hcal-input" data-autofocus="" placeholder="Name" value={name} dir={rtl(name)} disabled={Boolean(def?.owner)} onChange={(x) => setName(x.target.value)} />
         <div className="hcal-colors">{COLORS.map((c) => <button key={c} type="button" aria-pressed={c === color} style={{ background: c }} onClick={() => setColor(c)} aria-label={c} />)}</div>
         <label>Sync new events to
           <select className="hcal-input" value={copyTo} onChange={(x) => setCopyTo(x.target.value)}>

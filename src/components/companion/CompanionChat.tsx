@@ -338,8 +338,8 @@ export const CompanionChat: React.FC<CompanionChatProps> = ({
   const unseen = folded && Boolean(last && last.role === 'assistant' && last.timestamp > foldedAt.current && foldedAt.current > 0);
 
   const quickAskModal = quickAskOpen ? createPortal(
-    <div className="cmp-qask-scrim" onClick={() => setQuickAskOpen(false)}>
-      <div className="cmp-qask" role="dialog" aria-modal="true" aria-label={`Ask ${name}`} onClick={(e) => e.stopPropagation()}>
+    <div className="cmp-qask-scrim phone-sheet-scrim" onClick={() => setQuickAskOpen(false)}>
+      <div className="cmp-qask phone-sheet" role="dialog" aria-modal="true" aria-label={`Ask ${name}`} onClick={(e) => e.stopPropagation()}>
         <header className="cmp-qask__head">
           <span className="cmp-qask__brand">
             <span className="cmp-qask__mark" aria-hidden="true"><HolloMark size={20} color="currentColor" /></span>

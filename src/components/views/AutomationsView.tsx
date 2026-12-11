@@ -655,8 +655,8 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
 
       {creating &&
         createPortal(
-          <div className="auto-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeCreate()}>
-            <div className="auto-modal" role="dialog" aria-modal="true" aria-labelledby="auto-modal-title">
+          <div className="auto-modal-backdrop phone-sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && closeCreate()}>
+            <div className="auto-modal phone-sheet" role="dialog" aria-modal="true" aria-labelledby="auto-modal-title">
               <form onSubmit={handleSave}>
                 <header>
                   <h2 id="auto-modal-title">{editing ? 'Edit automation' : 'New automation'}</h2>

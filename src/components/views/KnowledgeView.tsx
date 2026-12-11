@@ -259,8 +259,8 @@ export const BrainModal: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
   return createPortal(
-    <div className="brain-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className={`brain-modal${wide ? ' brain-modal--wide' : ''}`} role="dialog" aria-modal="true" aria-label={label || (typeof title === 'string' ? title : undefined)}>
+    <div className="brain-modal-backdrop phone-sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className={`brain-modal phone-sheet${wide ? ' brain-modal--wide' : ''}`} role="dialog" aria-modal="true" aria-label={label || (typeof title === 'string' ? title : undefined)}>
         <header>
           <h2 dir="auto">{title}</h2>
           <button type="button" className="brain-icon-btn" onClick={onClose} disabled={busy} aria-label="Close dialog" title="Close">
