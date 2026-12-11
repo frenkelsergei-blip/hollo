@@ -47,7 +47,9 @@ export function useChatFiles(state: HolloAppState) {
         setNote(r.error || r.result || '');
       }
       window.clearTimeout(noteTimer.current);
-      noteTimer.current = window.setTimeout(() => setNote(''), 5000);
+      // Keep permission/error messages visible longer so the user can read and click Open Full Disk Access
+      const duration = r?.error || /Full Disk Access|blocked/i.test(r?.result || '') ? 15000 : 6000;
+      noteTimer.current = window.setTimeout(() => setNote(''), duration);
     } finally {
       setBusy('');
     }
@@ -305,6 +307,16 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
   return (
     <div className="ib-feed">
       {view.readOff && <p className="ib-note">{view.readOff}</p>}
+      {files.note && (
+        <div className="ib-note ib-toast" role="status">
+          <span>{files.note}</span>
+          {!phone && /Full Disk Access/i.test(files.note) && (
+            <button type="button" className="ib-btn ib-btn--pri" onClick={() => void window.hollo?.openFullDiskAccess?.()}>
+              Open Full Disk Access
+            </button>
+          )}
+        </div>
+      )}
       <div className="ib-filters">
         {([['waiting', 'Waiting', waiting.length], ['kept', 'Kept', kept.length], ['settings', 'Settings', 0]] as Array<[Sub, string, number]>).map(([id, label, n]) => (
           <button key={id} type="button" className="ib-chip" aria-pressed={sub === id} onClick={() => setSub(id)}>{label}{n > 0 && <small>{n}</small>}</button>
@@ -331,7 +343,12 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
           <>
             {followedGroups.length > 0 && (
               <section className="ib-section">
-                <SectionLabel icon={<ImageIcon size={15} />} label="From chats you follow" note={`${followedGroups.length} chat${followedGroups.length === 1 ? '' : 's'}`} />
+                <SectionLabel
+                  icon={<ImageIcon size={15} />}
+                  label="From chats you follow"
+                  note={<>Saves to <bdi>{view.folder}</bdi></>}
+                  action={!phone ? <button type="button" className="ib-link" onClick={() => void call('openFolder')}>Open folder</button> : undefined}
+                />
                 <ChatGroups groups={followedGroups} files={files} modeOf={modeOf} />
               </section>
             )}
