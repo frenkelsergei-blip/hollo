@@ -82,3 +82,21 @@ test('Kokoro speaks with the character\'s voice', { skip: !fs.existsSync(kokoroD
   assert.equal(out.audio.readUInt32LE(24), Math.round(24000 * 2 ** (2 / 12)));
   assert.ok(out.audio.length > 24000 * 2, 'at least a second of audio');
 });
+
+test('long audio is heard in pieces, each followed by silence', () => {
+  const { wavPieces } = require('../dist-electron/voice/sherpaWhisper');
+  const wav = Buffer.alloc(44 + 60 * 16000 * 2); // a minute
+  assert.deepEqual(wavPieces(wav).map((p) => p.length / 16000), [30, 30, 15]);
+  assert.deepEqual(wavPieces(Buffer.alloc(44)), []);
+});
+
+const whisperDir = path.join(models, 'sherpa-onnx-whisper-turbo');
+
+test('Whisper on the CPU hears a sentence', { skip: !fs.existsSync(whisperDir) }, async () => {
+  const { transcribeSherpa } = require('../dist-electron/voice/sherpaWhisper');
+  // A recording that comes with the model
+  const out = await transcribeSherpa(fs.readFileSync(path.join(whisperDir, 'test_wavs', '0.wav')), 'auto');
+  assert.equal(out.ok, true, out.error);
+  assert.equal(out.lang, 'en-US');
+  assert.match(out.text, /yellow lamps/i);
+});

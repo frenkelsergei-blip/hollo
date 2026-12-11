@@ -76,19 +76,17 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
     }
   };
   const backup = azureConnected ? 'Azure Speech takes over meanwhile.' : 'Azure Speech isn’t connected either, so voice input won’t work.';
+  // Windows and Intel Macs run Whisper another way
+  if (!onMac || (status && status.supported === false && !status.installed && !status.running)) {
+    return <PortableListening name={name} onPhone={onPhone} />;
+  }
   let chip = 'Checking…';
   let tone = '';
   let hint = 'Whisper on this computer: free, private, and the best Hebrew.';
-  if (!onMac) {
-    chip = 'Mac only';
-    hint = `Local Whisper runs on Apple silicon Macs. Here, ${name} listens with a speech server you run (below), Azure Speech, or your OpenAI key.`;
-  } else if (status) {
+  if (status) {
     if (status.running) {
       chip = 'Running';
       tone = 'st-chip--sage';
-    } else if (!status.installed && status.supported === false) {
-      chip = 'Apple silicon only';
-      hint = `Local Whisper needs an Apple silicon Mac. ${backup}`;
     } else if (inProgress) {
       chip = status.installing?.step === 'models' ? `Downloading ${Math.round(status.installing.progress * 100)}%` : 'Setting up…';
       hint = 'This takes a few minutes. You can keep using Hollo meanwhile.';
@@ -107,7 +105,7 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
       title={<span className="inline-flex items-center gap-2 flex-wrap">Listening engine<span className={`st-chip ${tone}`}>{chip}</span></span>}
       hint={hint}
     >
-      {onMac && !onPhone && status && !status.running && !status.installed && status.supported !== false && (
+      {!onPhone && status && !status.running && !status.installed && (
         <button type="button" className="st-btn" onClick={() => void install()} disabled={inProgress}>
           {inProgress ? <Loader2 className="animate-spin" strokeWidth={1.8} /> : null}
           Download (3.5 GB)
@@ -117,6 +115,30 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
         <button type="button" className="st-btn" onClick={() => void restart()} disabled={busy}>
           {busy ? 'Starting…' : 'Restart'}
         </button>
+      )}
+    </Row>
+  );
+};
+
+/** Speech recognition where MLX Whisper can't run: one model to download, no setup */
+const PortableListening: React.FC<{ name: string; onPhone: boolean }> = ({ name, onPhone }) => {
+  const { models, download, remove } = useLocalModels();
+  const model = models.whisper;
+  const chip = modelChip(model);
+  const busy = model?.progress !== undefined;
+  const hint = model?.installed
+    ? `${name} listens with Whisper on this computer: free, private, Hebrew and English.`
+    : `${model?.error ? `Download failed: ${model.error}. ` : ''}Free, private speech recognition on this computer, in Hebrew and English. A one-time download of about ${model?.sizeMb || 538} MB.`;
+  return (
+    <Row title={<span className="inline-flex items-center gap-2 flex-wrap">Listening engine<span className={`st-chip ${chip.tone}`}>{chip.text}</span></span>} hint={hint}>
+      {!onPhone && model && !model.installed && (
+        <button type="button" className="st-btn" onClick={() => void download('whisper')} disabled={busy}>
+          {busy ? <Loader2 className="animate-spin" strokeWidth={1.8} /> : null}
+          Download ({model.sizeMb} MB)
+        </button>
+      )}
+      {!onPhone && model?.installed && (
+        <button type="button" className="st-btn" onClick={() => void remove('whisper')}>Remove</button>
       )}
     </Row>
   );

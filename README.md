@@ -59,7 +59,7 @@ connected stays out of sight.
 | **Inbox** | Who is waiting for your reply on WhatsApp or Telegram, what came up in the groups you follow, and the files people sent you, saved to a folder chat by chat. Read on your computer by local models only. |
 | **Your own apps** | Your own records with a ready-made screen: a training log, a reading list. Ask for one in chat, then just tell Hollo what to add and ask it about them later. |
 | **Your models, your rules** | LM Studio and Ollama on your computer; Claude, OpenAI, Gemini and OpenRouter in the cloud, by API key or through their command-line tools. Routing picks a model per kind of request, and a privacy guard keeps anything sensitive on local models. |
-| **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Local Whisper on Apple Silicon, any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
+| **Voice** | Hands-free calls with turn-taking and barge-in. An offline "Hey Hollo" wake word. Free speech recognition on your own computer (Whisper), any OpenAI-compatible speech server, or cloud recognition. A free local English voice (Kokoro) with its own voice for each character, plus voices from your system, Azure, Edge, OpenAI, Gemini or ElevenLabs. Hebrew and English. |
 | **A Brain you can read** | Facts from your conversations, projects from your code folder, and imports from ChatGPT or notes, written as linked Markdown pages (Obsidian-friendly), and shown as a 3D graph you can explore. |
 | **Usage** | Every call to every model, local and cloud: tokens, answer time, cost and what ran on your computer. Only numbers are kept, never what you asked. |
 | **Updates you can undo** | Hollo updates itself from GitHub Releases, backs up your settings first, and can go back to the version before. |
@@ -118,7 +118,7 @@ the operating system and are hidden where they can't work:
 | "Hey Hollo" wake word, local English voice (Kokoro) | ✓ | ✓ |
 | Meetings: the call's own sound | macOS 13+ (asks for Screen & System Audio Recording once) | ✓ |
 | Updates | Downloads the new DMG for you to drag in (unless the build is signed) | Installs in the background, on quit |
-| Local Whisper speech recognition (MLX) | Apple Silicon | Use a speech server or cloud recognition |
+| Speech recognition on your computer (Whisper) | ✓ (faster on Apple silicon) | ✓ |
 | Calendar, Reminders, Notes, Contacts, Mail ("Mac apps") | ✓ | – |
 | WhatsApp chats and files for Inbox (read from WhatsApp Desktop) | ✓ | – (Telegram works) |
 | Open apps, timers, file search, system status | ✓ | ✓ |

@@ -1,7 +1,7 @@
 {
   "name": "hollo",
   "productName": "Hollo",
-  "version": "1.2.28",
+  "version": "1.2.29",
   "description": "Hollo: a local-first personal AI companion for macOS and Windows, with voice, memory, multi-model routing and plugins.",
   "license": "MIT",
   "main": "dist-electron/main.js",
@@ -67,7 +67,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-grid-layout": "^2.3.0",
-    "sherpa-onnx-node": "1.13.8",
+    "sherpa-onnx-node": "2.0.4",
     "telegram": "^2.26.22",
     "three": "^0.187.0",
     "unpdf": "^3.0.0"

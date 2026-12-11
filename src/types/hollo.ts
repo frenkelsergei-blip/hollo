@@ -761,7 +761,7 @@ export type SignatureKind =
   | 'done'
   | 'error';
 
-export type LocalModelId = 'kokoro' | 'wakeword';
+export type LocalModelId = 'kokoro' | 'wakeword' | 'whisper';
 export interface LocalModelStatus {
   id: LocalModelId;
   installed: boolean;
