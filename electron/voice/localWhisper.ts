@@ -8,11 +8,12 @@
  * restarted if it dies.
  */
 import { app } from 'electron';
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, execFile, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import { APP_HOME } from '../platform';
 import path from 'path';
+import { installWhisper, MAC_PYTHONS, type WhisperInstallProgress } from './whisperInstall';
 
 const HOME = path.join(APP_HOME, 'whisper');
 const PYTHON = path.join(HOME, '.venv', 'bin', 'python');
@@ -25,6 +26,9 @@ let starting: Promise<boolean> | null = null;
 let restarts = 0;
 let quitting = false;
 let lastError = '';
+let installing: WhisperInstallProgress | null = null;
+let installRun: Promise<LocalWhisperStatus> | null = null;
+let installError = '';
 
 export interface LocalWhisperStatus {
   installed: boolean;
@@ -33,13 +37,63 @@ export interface LocalWhisperStatus {
   restarts: number;
   lastError?: string;
   home: string;
+  /** This computer can run it (an Apple silicon Mac) */
+  supported: boolean;
+  /** While Download is running */
+  installing?: WhisperInstallProgress;
+  installError?: string;
 }
 
 /** For Settings: is the main speech recognizer installed and answering? */
 export async function localWhisperStatus(): Promise<LocalWhisperStatus> {
   const running = await healthy();
   if (running) ready = true;
-  return { installed: localWhisperInstalled(), running, restarts, lastError: lastError || undefined, home: HOME };
+  return {
+    installed: localWhisperInstalled(),
+    running,
+    restarts,
+    lastError: lastError || undefined,
+    home: HOME,
+    supported: process.platform === 'darwin' && process.arch === 'arm64',
+    installing: installing || undefined,
+    installError: installError || undefined,
+  };
+}
+
+/** Download in Settings: set up Python and the models, then start. A second press joins the first. */
+export function installLocalWhisper(): Promise<LocalWhisperStatus> {
+  if (installRun) return installRun;
+  installRun = (async () => {
+    installError = '';
+    installing = { step: 'python', progress: 0 };
+    try {
+      if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Local Whisper needs an Apple silicon Mac');
+      // Electron's net.fetch follows the system proxy settings
+      const { net } = require('electron') as typeof import('electron');
+      await installWhisper(
+        {
+          home: HOME,
+          fetcher: net.fetch as unknown as typeof fetch,
+          run: (file, args) =>
+            new Promise((resolve, reject) => {
+              execFile(file, args, { timeout: 15 * 60_000, maxBuffer: 20 * 1024 * 1024 }, (err, _out, stderr) => {
+                if (!err) return resolve();
+                reject(new Error(String(stderr).trim().split('\n').pop()?.slice(0, 200) || err.message));
+              });
+            }),
+          pythons: MAC_PYTHONS,
+        },
+        (p) => { installing = p; },
+      );
+    } catch (err) {
+      installError = err instanceof Error ? err.message : String(err);
+    }
+    installing = null;
+    return installError ? localWhisperStatus() : restartLocalWhisper();
+  })().finally(() => {
+    installRun = null;
+  });
+  return installRun;
 }
 
 /** Start again from Settings, also after the automatic restarts ran out. */

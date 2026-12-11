@@ -126,7 +126,7 @@ import { getMacInfo } from './engine/macInfo';
 import { buildBrainGraph, generatePortrait, importKnowledge, readWikiPage, learnFromMessage, NewFact, saveFacts, scanProjects, scheduleMarkdownSync, startBrainGardener, tendBrain, withProjectPagesMirrored, writeMarkdown } from './engine/brain';
 import { transcribeSpeech } from './voice/stt';
 import { beginEnglishPractice, englishPracticeTurn, finishEnglishPractice, saveEnglishNotes } from './engine/englishPractice';
-import { localWhisperStatus, restartLocalWhisper, startLocalWhisper, stopLocalWhisper } from './voice/localWhisper';
+import { installLocalWhisper, localWhisperStatus, restartLocalWhisper, startLocalWhisper, stopLocalWhisper } from './voice/localWhisper';
 import { applyPrivacyPatch, applyProfilePatch, setProfileChangeHook, setSkillsBroadcaster, setPrivateChatMode, updateMessagePreferences, answerChatTracking, answerTeamTracking } from './engine/skills';
 import { parseChatTrackingIntent } from './engine/chatTrackingIntent';
 import { everyText, listText, parseWatchIntent } from './engine/watches';
@@ -1726,6 +1726,7 @@ function registerIpcHandlers(): void {
 
   handleIpc('orion:stt:status', () => localWhisperStatus());
   handleIpc('orion:stt:restart', () => restartLocalWhisper());
+  handleIpc('orion:stt:install', () => installLocalWhisper());
 
   handleIpc('orion:stt:transcribe', (_e, wav: Uint8Array, language?: 'en-US') => {
     const state = getStore().getState();
@@ -1878,7 +1879,7 @@ function registerIpcHandlers(): void {
       if (d.conversations.length === 0) {
         const fresh = {
           id: `conv-${Date.now()}`,
-          title: 'Hollo Command Session',
+          title: 'New Conversation',
           createdAt: Date.now(),
           updatedAt: Date.now(),
           messages: [],
@@ -2061,7 +2062,7 @@ function registerIpcHandlers(): void {
       store.updateState((d) => {
         const target = d.conversations.find((c) => c.id === conv.id);
         if (target) {
-          if ((target.title === 'New Conversation' || target.title === 'Hollo Command Session') && !target.messages.some((m) => m.role === 'user')) {
+          if (['New Conversation', 'Welcome', 'Hollo Command Session'].includes(target.title) && !target.messages.some((m) => m.role === 'user')) {
             target.title = userMsg.content.replace(/\s+/g, ' ').slice(0, 64) || (userMsg.images?.length ? 'Picture' : userMsg.files?.[0]?.name || target.title);
           }
           target.messages.push(userMsg);

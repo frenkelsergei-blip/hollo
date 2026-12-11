@@ -362,10 +362,8 @@ export const OnboardingView: React.FC<{ state: HolloAppState; onDone: () => void
   const bridge = typeof window !== 'undefined' ? window.hollo : undefined;
   const pickUiLang = (next: UiLang) => {
     void bridge?.updateAppearance({ uiLanguage: next });
-    if (next === 'he') {
-      void bridge?.updateProfile({ newsEdition: 'he' });
-      void bridge?.updateVoice({ sttLang: 'he-IL' });
-    }
+    void bridge?.updateProfile({ newsEdition: next });
+    if (next === 'he') void bridge?.updateVoice({ sttLang: 'he-IL' });
   };
   const [step, setStep] = useState(0);
   const [connectPicked, setConnectPicked] = useState(0);

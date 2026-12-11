@@ -1097,7 +1097,7 @@ export const ProfileSettings: React.FC<{ state: HolloAppState; onOpenMemory: () 
   onOpenBrain,
 }) => {
   const name = assistantNameOf(state);
-  const p = state.profile || ({ city: '', teams: [], newsEdition: 'he', interests: '' } as UserProfile);
+  const p = state.profile || ({ city: '', teams: [], newsEdition: 'en', interests: '' } as UserProfile);
 
   // ----- autosave status -----
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -1274,7 +1274,7 @@ export const ProfileSettings: React.FC<{ state: HolloAppState; onOpenMemory: () 
           </ProfileCard>
 
           <ProfileCard title="News edition" usedFor="Which top stories your dashboard and briefings lead with.">
-            <NewsEdition value={p.newsEdition === 'en' ? 'en' : 'he'} save={save} />
+            <NewsEdition value={p.newsEdition === 'he' ? 'he' : 'en'} save={save} />
           </ProfileCard>
 
           <ProfileCard title="Followed sources" usedFor="YouTube channels and X profiles you follow in Discover and the feeds card. Remove one to stop following it.">
