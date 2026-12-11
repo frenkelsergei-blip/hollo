@@ -19,6 +19,95 @@ const {
   applyAutomationSettings,
   xHandlesOf,
 } = require('../dist-electron/engine/automationSettings.js');
+const {
+  discoverInboxSources,
+  sourceMetaFor,
+  filterByInboxLayers,
+  collectTrackedInboxEntries,
+  inboxCategoriesKicker,
+} = require('../dist-electron/engine/inboxSources.js');
+
+describe('generic Core Inbox Source Registry', () => {
+  it('supports future messaging and social sources (Signal, Viber, Threads, custom) without UI hardcoding', () => {
+    assert.equal(sourceMetaFor('signal').label, 'Signal');
+    assert.equal(sourceMetaFor('viber').label, 'Viber');
+    assert.equal(sourceMetaFor('threads').label, 'Threads');
+    assert.equal(sourceMetaFor('my_custom_feed').label, 'My Custom Feed');
+  });
+
+  it('dynamically discovers connected sources, respects Inbox layer toggles, and builds generic category kickers', () => {
+    const now = Date.now();
+    const state = {
+      privacy: {
+        whatsappEnabled: true,
+        telegramEnabled: false,
+        mailInbox: true,
+        importantChats: ['c1'],
+        watchedGroups: [],
+        pickChannels: [],
+        hiddenSources: ['automations'],
+      },
+      inbox: {
+        chats: [
+          { id: 'c1', source: 'whatsapp', name: 'Mom', lastAt: now, lastFromMe: false },
+          { id: 'sig-1', source: 'signal', name: 'Work Signal', lastAt: now, lastFromMe: false },
+        ],
+        items: [],
+      },
+      mailInbox: { accounts: { gmail: { status: 'ok', detail: '', checkedAt: now } }, items: [] },
+      connectorEnabled: { feeds: true },
+      connectorConfigs: { feeds: { useSignedInX: true, youtubeChannels: '@MKBHD', podcastFeeds: 'https://feeds.example.com/pod' } },
+      automations: [
+        {
+          id: 'x1',
+          name: 'AI Leaders',
+          enabled: true,
+          xProfile: {
+            handle: 'sama',
+            handles: ['sama', 'karpathy'],
+            since: now - 3600_000,
+            hebrew: false,
+            items: [{ title: 'Big launch today', url: 'https://x.com/sama/status/1', author: '@sama', published: new Date(now - 1000).toISOString() }],
+          },
+        },
+        {
+          id: 'a2',
+          name: 'Daily Digest',
+          enabled: true,
+          runs: [{ at: now - 1000, ok: true, output: 'Summary text' }],
+        },
+      ],
+    };
+
+    const sources = discoverInboxSources(state);
+    const ids = sources.map((s) => s.id);
+    assert.ok(ids.includes('whatsapp'));
+    assert.ok(ids.includes('signal'));
+    assert.ok(ids.includes('mail'));
+    assert.ok(ids.includes('x'));
+    assert.ok(ids.includes('youtube'));
+    assert.ok(ids.includes('podcasts'));
+    assert.ok(ids.includes('automations'));
+    assert.equal(sources.find((s) => s.id === 'automations').shownInInbox, false);
+
+    // Kicker has NO hardcoded app names (only generic categories)
+    const kickerEn = inboxCategoriesKicker(sources, 'en');
+    assert.equal(kickerEn, 'Messages · Email · Feeds & watches');
+    assert.ok(!kickerEn.includes('WhatsApp'));
+
+    // Tracked entries include X post (visible) and exclude hidden 'automations' layer
+    const tracked = collectTrackedInboxEntries(state, now);
+    assert.equal(tracked.length, 1);
+    assert.equal(tracked[0].sourceId, 'x');
+
+    // Layer filtering hides items from toggled-off sources
+    const msgItems = [
+      { id: '1', source: 'whatsapp' },
+      { id: '2', source: 'signal' },
+    ];
+    assert.equal(filterByInboxLayers(msgItems, ['signal']).length, 1);
+  });
+});
 
 describe('multi-handle X watch rules', () => {
   it('parses multiple handles from arrays, commas, newlines, and profile URLs without duplicates', () => {

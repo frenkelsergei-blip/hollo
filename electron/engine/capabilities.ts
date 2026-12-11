@@ -47,6 +47,7 @@ export const FEATURES: FeatureDef[] = [
   { id: 'today', label: 'Today', detail: 'Your day at a glance and the morning brief.', screens: ['dashboard'], group: 'everyday', canTurnOff: true },
   { id: 'discover', label: 'Discover', detail: 'News, videos and podcasts on the topics you follow.', screens: ['discover'], connectors: ['feeds'], group: 'everyday', canTurnOff: true },
   { id: 'calendar', label: 'Calendar', detail: 'One calendar for your own events, every connected calendar and the holidays you follow.', screens: ['calendar'], connectors: ['calendar'], group: 'everyday', canTurnOff: true },
+  { id: 'inbox', label: 'Inbox', detail: 'One unified inbox for messages, email, tracked sources, files and routine alerts from any connected service.', screens: ['needs'], connectors: ['chat_files'], group: 'everyday', canTurnOff: true },
   { id: 'reminders', label: 'Reminders', detail: 'Reminders at a set time, timers, and repeats.', screens: [], connectors: ['reminders'], group: 'everyday', canTurnOff: true },
   { id: 'routines', label: 'Routines', detail: 'Things Hollo does for you on a schedule.', screens: ['automations'], group: 'proactive', canTurnOff: true },
   { id: 'watches', label: 'Watches', detail: 'Keeps an eye on a page or a topic and tells you when it changes.', screens: ['watches'], connectors: ['watches'], group: 'proactive', canTurnOff: true },

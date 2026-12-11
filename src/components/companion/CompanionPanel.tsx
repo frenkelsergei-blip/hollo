@@ -26,6 +26,7 @@ export const computerLabelFor = (platform?: string): string => {
 /** The More menu: always this short list. Every app's screen lives under Apps (the view is still
  *  called 'plugins'; 'spaces' is an old name for the same page). */
 export const MORE: Array<{ label: string; view: NavView; icon: React.ElementType; also?: NavView[]; section?: 'workspace' | 'system' }> = [
+  { label: 'Inbox', view: 'needs', icon: Inbox, section: 'workspace' },
   { label: 'Calendar', view: 'calendar', icon: CalendarRange, section: 'workspace' },
   { label: 'Apps', view: 'plugins', icon: LayoutGrid, also: ['spaces'], section: 'workspace' },
   { label: 'Chats', view: 'conversations', icon: MessageSquare, section: 'workspace' },
@@ -113,7 +114,8 @@ export const CompanionPanel: React.FC<CompanionPanelProps> = ({ view, phone, hos
     ...fixedTabs.slice(fixedShown).map((t) => ({ label: t.label, view: t.view, icon: t.icon, also: t.also })),
     ...overflowPins.map((x) => ({ label: x.label, view: x.view, icon: x.icon, also: undefined as NavView[] | undefined })),
   ];
-  const baseMore = MORE.filter((m) => !hidden.includes(m.view)).map((m) => (m.view === 'computer' ? { ...m, label: computerLabelFor(hostPlatform) } : m));
+  const shownOrOverflow = new Set<NavView>([...tabs.map((x) => x.view), ...overflowItems.map((x) => x.view)]);
+  const baseMore = MORE.filter((m) => !hidden.includes(m.view) && !shownOrOverflow.has(m.view)).map((m) => (m.view === 'computer' ? { ...m, label: computerLabelFor(hostPlatform) } : m));
   const more = [...overflowItems, ...baseMore];
   const moreSections: Array<{ label: string; items: typeof more }> = [
     ...(overflowItems.length ? [{ label: 'Pinned', items: overflowItems }] : []),

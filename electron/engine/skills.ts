@@ -411,6 +411,10 @@ export function updateMessagePreferences(input: unknown): PrivacySettings {
         if (typeof value !== 'boolean') throw new Error('Invalid mail inbox setting.');
         patch.mailInbox = value;
         break;
+      case 'hiddenSources':
+        if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) throw new Error('Invalid inbox source filter.');
+        patch.hiddenSources = [...new Set(value.map((v) => v.trim().toLowerCase()).filter(Boolean))];
+        break;
       case 'replyReminders': {
         const v = value as Record<string, unknown>;
         if (!v || typeof v !== 'object' || Object.entries(v).some(([app, mode]) => !['whatsapp', 'telegram'].includes(app) || !['everyone', 'chosen'].includes(String(mode)))) {

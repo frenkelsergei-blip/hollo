@@ -193,8 +193,8 @@ export const App: React.FC = () => {
     setOpenThreadOnEntry(false);
     setActiveView(view);
   }, []);
-  // Screens of plugins that are off or waiting for their source (Settings → Plugins)
-  const pluginHidden = state ? pluginHiddenViews(state, allPlugins()) : [];
+  // Screens of plugins that are off or waiting for their source (Inbox is now a Core feature like Calendar, never hidden just because one messaging app is off)
+  const pluginHidden = state ? pluginHiddenViews(state, allPlugins()).filter((v) => v !== 'needs') : [];
   const pluginHiddenKey = pluginHidden.join(',');
   useEffect(() => {
     // 'chatfiles' was the old Chat files screen: it is Inbox → Files now, so it hides with Inbox
