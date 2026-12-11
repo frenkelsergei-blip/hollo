@@ -44,13 +44,28 @@ const PROVIDERS: Array<{ id: TtsProviderId; label: string; hint: string }> = [
 const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name: string }> = ({ azureConnected, onMac, name }) => {
   const [status, setStatus] = useState<LocalWhisperStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     let alive = true;
     const load = () => window.hollo?.sttStatus?.().then((s) => { if (alive) setStatus(s); }).catch(() => undefined);
     void load();
-    const t = window.setInterval(load, 10_000);
+    // Every second while downloading, so the percentage moves
+    const t = window.setInterval(load, downloading ? 1000 : 10_000);
     return () => { alive = false; window.clearInterval(t); };
-  }, []);
+  }, [downloading]);
+  const install = async () => {
+    setDownloading(true);
+    try {
+      const s = await window.hollo?.sttInstall?.();
+      if (s) setStatus(s);
+    } finally {
+      setDownloading(false);
+    }
+  };
+  // The download installs on the computer, so the paired phone has no button for it
+  const onPhone = Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+  // Also true when the download was started before this screen was opened
+  const inProgress = downloading || Boolean(status?.installing);
   const restart = async () => {
     setBusy(true);
     try {
@@ -71,9 +86,17 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
     if (status.running) {
       chip = 'Running';
       tone = 'st-chip--sage';
+    } else if (!status.installed && status.supported === false) {
+      chip = 'Apple silicon only';
+      hint = `Local Whisper needs an Apple silicon Mac. ${backup}`;
+    } else if (inProgress) {
+      chip = status.installing?.step === 'models' ? `Downloading ${Math.round(status.installing.progress * 100)}%` : 'Setting up…';
+      hint = 'This takes a few minutes. You can keep using Hollo meanwhile.';
     } else if (!status.installed) {
       chip = 'Not installed';
-      hint = `Local Whisper isn’t set up in ${status.home}. ${backup}`;
+      hint = status.installError
+        ? `Download failed: ${status.installError}. ${backup}`
+        : `Free, private speech recognition on this Mac. A one-time download of about 3.5 GB; needs Python 3. ${backup}`;
     } else {
       chip = 'Stopped';
       hint = `${status.lastError ? `${status.lastError}. ` : ''}${backup}`;
@@ -84,6 +107,12 @@ const ListeningEngine: React.FC<{ azureConnected: boolean; onMac: boolean; name:
       title={<span className="inline-flex items-center gap-2 flex-wrap">Listening engine<span className={`st-chip ${tone}`}>{chip}</span></span>}
       hint={hint}
     >
+      {onMac && !onPhone && status && !status.running && !status.installed && status.supported !== false && (
+        <button type="button" className="st-btn" onClick={() => void install()} disabled={inProgress}>
+          {inProgress ? <Loader2 className="animate-spin" strokeWidth={1.8} /> : null}
+          Download (3.5 GB)
+        </button>
+      )}
       {status && !status.running && status.installed && (
         <button type="button" className="st-btn" onClick={() => void restart()} disabled={busy}>
           {busy ? 'Starting…' : 'Restart'}

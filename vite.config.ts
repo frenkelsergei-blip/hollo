@@ -24,8 +24,30 @@ function deferEntryUntilSplashDrawn(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), deferEntryUntilSplashDrawn()],
+/**
+ * Installers never carry your private extensions: `vite build --mode dist` replaces src/personal with
+ * nothing. Any other build keeps them and leaves a marker, so packaging it fails (scripts/before-pack.cjs).
+ */
+function personalExtensions(mode: string): Plugin {
+  let included = false;
+  return {
+    name: 'hollo-personal-extensions',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!id.replace(/\\/g, '/').includes('/src/personal/')) return null;
+      if (mode === 'dist') return 'export const extensions = [];';
+      included = true;
+      return null;
+    },
+    generateBundle() {
+      if (included) this.emitFile({ type: 'asset', fileName: 'includes-personal.txt', source: 'This build has private extensions: do not package it.\n' });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [personalExtensions(mode), react(), tailwindcss(), deferEntryUntilSplashDrawn()],
   base: './',
   server: {
     port: 5173,
@@ -38,4 +60,4 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 900,
   },
-});
+}));
