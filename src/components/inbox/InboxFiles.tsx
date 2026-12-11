@@ -257,7 +257,21 @@ export const FilesForYou: React.FC<{ state: HolloAppState; files: ChatFilesApi; 
       )}
       {noticed.length > 0 && (
         <section className="ib-section">
-          <SectionLabel icon={<Sparkles size={15} />} label="Noticed in other chats" note="Only what looks important · never ads" />
+          <SectionLabel
+            icon={<Sparkles size={15} />}
+            label="Noticed in other chats"
+            note="Important files · never ads"
+            action={
+              <button
+                type="button"
+                className="ib-link"
+                disabled={Boolean(busy)}
+                onClick={() => void run('skip-noticed', 'skip', noticed.map((i) => i.key))}
+              >
+                {busy === 'skip-noticed' ? 'Clearing…' : `Skip all (${noticed.length})`}
+              </button>
+            }
+          />
           {noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}
         </section>
       )}
@@ -354,7 +368,21 @@ export const FilesTab: React.FC<{ state: HolloAppState; files: ChatFilesApi; onO
             )}
             {noticed.length > 0 && (
               <section className="ib-section">
-                <SectionLabel icon={<Sparkles size={15} />} label="Noticed in other chats" note="Only what looks important · never ads" />
+                <SectionLabel
+                  icon={<Sparkles size={15} />}
+                  label="Noticed in other chats"
+                  note="Important files · never ads"
+                  action={
+                    <button
+                      type="button"
+                      className="ib-link"
+                      disabled={Boolean(busy)}
+                      onClick={() => void run('skip-noticed-tab', 'skip', noticed.map((i) => i.key))}
+                    >
+                      {busy === 'skip-noticed-tab' ? 'Clearing…' : `Skip all (${noticed.length})`}
+                    </button>
+                  }
+                />
                 {noticed.map((i) => <FileRow key={i.key} item={i} files={files} showChat />)}
               </section>
             )}

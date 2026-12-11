@@ -217,3 +217,25 @@ test('dropUnwanted: only chats that want files keep what waits', () => {
   assert.deepEqual(by('quiet').sort(), ['new', 'skipped']);
   assert.equal(cf.dropUnwanted(r.state, (id) => modes[id]).dropped, 0);
 });
+
+test('noticeWhy and dropUnwanted reject AliExpress/coupon deal spam even when caption says הזמנה', () => {
+  assert.equal(
+    cf.noticeWhy({ kind: 'photo', size: 24_000, chatName: 'מלך הקופונים - קטלוג המותגים', caption: 'נעליים מחיר: $31.91 להזמנה לחצו' }, 'balanced'),
+    null,
+  );
+  assert.equal(
+    cf.noticeWhy({ kind: 'photo', size: 24_000, chatName: 'קנייה שווה - אליאקספרס אמזון', caption: 'הזמנה' }, 'balanced'),
+    null,
+  );
+  const st = {
+    ...cf.emptyChatFiles(),
+    items: [
+      { ...base, key: 'spam', chatId: 'c1', chatName: 'מלך הקופונים', caption: 'מחיר: $31.91 הזמנה', status: 'new', noticed: 'The caption says "הזמנה"' },
+      { ...base, key: 'real', chatId: 'c2', chatName: 'Mom', name: 'flight-ticket.pdf', kind: 'document', status: 'new', noticed: 'A document that says "ticket"' },
+    ],
+  };
+  const r = cf.dropUnwanted(st, () => 'important', 10);
+  assert.equal(r.dropped, 1);
+  assert.equal(r.state.items.find((i) => i.key === 'spam').status, 'skipped');
+  assert.equal(r.state.items.find((i) => i.key === 'real').status, 'new');
+});

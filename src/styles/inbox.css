@@ -254,9 +254,9 @@ html:root .orion-page.inbox-page > :not([hidden]) ~ :not([hidden]) { margin-top:
 html:root .orion-page.inbox-page > .ib-tabs + * { margin-top: 18px; }
 
 /* ---------- swipe left to remove (touch) ---------- */
-.ib-swipe { position: relative; border-radius: 20px; touch-action: pan-y; }
+.ib-swipe { position: relative; border-radius: 20px; touch-action: pan-y; overflow: hidden; }
 .ib-swipe__under { position: absolute; inset: 0; border-radius: inherit; background: #d9553a; color: #fff; display: flex; align-items: center; justify-content: flex-end; padding-inline-end: 22px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; }
-.ib-swipe__top { position: relative; border-radius: inherit; }
+.ib-swipe__top { position: relative; border-radius: inherit; touch-action: pan-y; }
 .ib-swipe:not([data-moving]) .ib-swipe__top { transition: transform 0.2s ease; }
 .ib-swipe[data-gone] { transition: opacity 0.18s ease; opacity: 0; }
 .ib-swipe .ib-row--flat { background: var(--ib-card); }
