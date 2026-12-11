@@ -1,10 +1,22 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { eveningStart, eveningTimeText, isEvening, eveningDue, eveningFacts, plainSummary, isEveningSummaryRequest, localDay } = require('../dist-electron/engine/evening');
+const { inSleepHours } = require('../dist-electron/engine/dailyRhythm');
 
 // Wednesday 9 Dec 2026, 21:10 local
 const NOW = new Date(2026, 11, 9, 21, 10);
 const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+
+test('companion sleep follows a complete schedule, including across midnight', () => {
+  assert.equal(inSleepHours('23:00', '6:30', new Date(at(9, 22, 59))), false);
+  assert.equal(inSleepHours('23:00', '6:30', new Date(at(9, 23, 0))), true);
+  assert.equal(inSleepHours('23:00', '6:30', new Date(at(10, 3, 36))), true);
+  assert.equal(inSleepHours('23:00', '6:30', new Date(at(10, 6, 30))), false);
+  assert.equal(inSleepHours('09:00', '16:00', new Date(at(10, 12, 0))), true);
+  assert.equal(inSleepHours(undefined, '6:30', new Date(at(10, 3, 36))), false);
+  assert.equal(inSleepHours('23:60', '6:30', new Date(at(10, 3, 36))), false);
+  assert.equal(inSleepHours('23:00', '23:00', new Date(at(10, 23, 0))), false);
+});
 
 test('the evening time: the one you set, else 1.5 h before sleep (18:00–23:00), else 21:00', () => {
   assert.equal(eveningTimeText({ eveningTime: '20:15' }), '20:15');

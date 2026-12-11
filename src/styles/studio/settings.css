@@ -775,6 +775,15 @@ textarea.st-input { min-height: 88px; resize: vertical; line-height: 1.55; }
 .st-rhythm__ticks { display: flex; justify-content: space-between; font-size: 0.66rem; font-variant-numeric: tabular-nums; color: var(--muted, var(--text-muted)); }
 .st-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .st-field { display: grid; gap: 5px; min-width: 0; }
+.st-field > .st-profile-time {
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.st-field > .st-profile-time::-webkit-date-and-time-value { min-width: 0; text-align: start; }
 .st-field > label { font-size: 0.78rem; font-weight: 650; color: var(--ink, var(--text-primary)); }
 .st-count { position: relative; }
 .st-count small { position: absolute; right: 12px; bottom: 9px; font-size: 0.68rem; color: var(--muted, var(--text-muted)); pointer-events: none; }

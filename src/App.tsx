@@ -70,6 +70,7 @@ import { Puzzle } from 'lucide-react';
 import { paletteOf, paletteStyle } from './components/companion/palettes';
 import { useWeatherScene, WeatherSky } from './components/companion/weather/WeatherFx';
 import { skyVars } from './components/companion/weather/scene';
+import { inSleepHours } from '../electron/engine/dailyRhythm';
 
 const DEFAULT_VOICE: VoiceSettings = {
   ttsEnabled: true,
@@ -149,6 +150,22 @@ export const App: React.FC = () => {
 
   const { state, telemetry, providerHealth, connectors, loading, refreshHealth, refreshConnectors } =
     useHolloStore();
+  const sleepTime = state?.profile.sleepTime;
+  const wakeTime = state?.profile.wakeTime;
+  const [withinSleepHours, setWithinSleepHours] = useState(false);
+  useEffect(() => {
+    const update = () => setWithinSleepHours(inSleepHours(sleepTime, wakeTime));
+    update();
+    if (!sleepTime || !wakeTime) return;
+    const timer = window.setInterval(update, 15_000);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [sleepTime, wakeTime]);
 
   const [activeView, setActiveView] = useState<NavView>('home');
   const feedConfig = state?.connectorConfigs.feeds;
@@ -904,6 +921,8 @@ export const App: React.FC = () => {
     ? 'delegating'
     : isThinking || Boolean(voice.interimTranscript)
     ? 'thinking'
+    : withinSleepHours && !voice.isTranscribing && !conversationCall.call
+    ? 'sleeping'
     : 'idle';
 
   const activeConv =
