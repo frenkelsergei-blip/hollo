@@ -235,15 +235,18 @@ before you said anything just closes the mic.
 
 | Engine | Where | Notes |
 |---|---|---|
-| Local Whisper | macOS on Apple Silicon | Free and private. Hebrew uses a Hebrew-tuned model. Setup below. |
-| A speech server | Any computer | Any server with an OpenAI-compatible `/v1/audio/transcriptions` endpoint, for example [faster-whisper-server](https://github.com/fedirz/faster-whisper-server) or whisper.cpp's server. The way to keep listening local on Windows. |
+| Local Whisper | Any computer | Free and private, Hebrew and English. On Apple silicon it is faster and uses a Hebrew-tuned model. Setup below. |
+| A speech server | Any computer | Any server with an OpenAI-compatible `/v1/audio/transcriptions` endpoint, for example [faster-whisper-server](https://github.com/fedirz/faster-whisper-server) or whisper.cpp's server. |
 | Azure Speech | Cloud | Needs an Azure Speech key |
 | OpenAI | Cloud | Needs an OpenAI key |
 
-To install local Whisper on a Mac with Apple Silicon, press **Download** under Settings → Voice →
-Listening. It is a one-time download of about 3.5 GB (the speech engine, an English model and a
-Hebrew model), and it needs Python 3.9 or newer, for example from
-[python.org](https://www.python.org/downloads/). It starts by itself when the download is done.
+To install local Whisper, press **Download** under Settings → Voice → Listening. It starts by
+itself when the download is done.
+
+- **Windows, Intel Macs and Linux**: about 540 MB, nothing else to install. It runs on the
+  processor, so an older computer takes a few seconds per sentence.
+- **Apple silicon Macs**: about 3.5 GB (the speech engine, an English model and a Hebrew model), and
+  it needs Python 3.9 or newer, for example from [python.org](https://www.python.org/downloads/).
 
 To use a speech server, enter its address (and model name, if it needs one) under Settings →
 Voice → Listening → Speech server.
@@ -492,8 +495,8 @@ touched and nothing is pushed. You see each step live, and at the end the list o
 - **On the phone**, Meetings shows your notes, imports a recording from the phone and records an
   in-person meeting with the phone's microphone (keep the screen on; recording needs Hollo's
   https address).
-- **Private by default**: speech recognition is local Whisper on macOS, or a speech server you run
-  (Settings → Voice), the usual route on Windows. Cloud recognition (Azure, OpenAI) and cloud models
+- **Private by default**: speech recognition is local Whisper, or a speech server you run
+  (Settings → Voice). Cloud recognition (Azure, OpenAI) and cloud models
   for the notes are used only if you turn them on in the Meetings settings. The audio is deleted
   once the text is written, unless you choose to keep it.
 
@@ -698,8 +701,8 @@ Permissions). On macOS: System Settings → Privacy & Security → Microphone. O
 Privacy & security → Microphone, and allow desktop apps. A muted headset sends silence; Hollo
 names the microphone it is listening to.
 
-**Local Whisper says not installed**: it needs macOS on Apple Silicon and the setup in
-[Voice](#5-voice). On Windows, use a speech server or a cloud engine.
+**Local Whisper says not installed**: press **Download** under Settings → Voice → Listening
+(see [Voice](#5-voice)).
 
 **The phone can't connect**: the computer and the phone must be on the same Wi-Fi, or both
 signed in to Tailscale with the same account. Check that Phone pairing is on and the address
