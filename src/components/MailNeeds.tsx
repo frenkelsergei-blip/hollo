@@ -72,6 +72,9 @@ export const MailNeeds: React.FC<{ state: HolloAppState }> = ({ state }) => {
     }
   };
 
+  const isRemote = Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
+  const needsAutomationGrant = failed.some(([, a]) => /Automation|Mail didn't answer/i.test(a.detail));
+
   if (!on) {
     return (
       <section className="needs-block mail-needs mail-needs--off">
@@ -109,7 +112,16 @@ export const MailNeeds: React.FC<{ state: HolloAppState }> = ({ state }) => {
         <p className="mail-needs__empty">{accounts.length ? t('No email needs you right now.') : t('Checking your mail…')}</p>
       )}
       {skipped && <p className="mail-needs__skipped" dir="auto">{skipped}</p>}
-      {failed.length > 0 && <p className="needs-error">{failed.map(([k, a]) => `${ACCOUNT_LABEL[k]}: ${a.detail}`).join(' · ')}</p>}
+      {failed.length > 0 && (
+        <div className="needs-error" style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+          <span>{failed.map(([k, a]) => `${ACCOUNT_LABEL[k]}: ${a.detail}`).join(' · ')}</span>
+          {needsAutomationGrant && !isRemote && (
+            <Button size="sm" variant="soft" onClick={() => void window.hollo?.openAutomationSettings?.()}>
+              {t('Open Automation settings')}
+            </Button>
+          )}
+        </div>
+      )}
       {fyi.length > 0 && (
         <details className="needs-older">
           <summary>{t('Also arrived')} ({fyi.length})</summary>

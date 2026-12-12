@@ -24,7 +24,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { AutomationRule, AutomationSettings, HolloAppState } from '../../types/hollo';
+import { AutomationRule, AutomationSettings, ConnectorSummary, HolloAppState } from '../../types/hollo';
 import { Page, PageHeader, Button, Field, TextInput, TextArea } from '../ui';
 import { automationTimeText, MIN_LLM_INTERVAL_MINUTES, minIntervalMinutes, missedSlot, nextRun, validAutomationSchedule } from '../../../electron/engine/automationSchedule';
 import { assistantNameOf } from '../../utils/assistantName';
@@ -46,16 +46,37 @@ const CONNECTOR_NAMES: Record<string, string> = {
   calendar: 'Your calendar',
   web_search: 'Web search',
   weather: 'Weather',
+  discover: 'Discover',
+  meetings: 'Meetings',
+  projects: 'Projects',
   feeds: 'Followed media',
   sports: 'Followed sports teams',
   telegram: 'Telegram',
   email: 'Mail',
   whatsapp: 'WhatsApp',
+  google_workspace: 'Google Workspace',
+  microsoft365: 'Microsoft 365',
   mac_system: 'This computer',
 };
 
-const connectorName = (id: string) =>
-  CONNECTOR_NAMES[id] || id.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+const ROUTINE_SOURCE_IDS = new Set([
+  'calendar',
+  'weather',
+  'web_search',
+  'discover',
+  'meetings',
+  'projects',
+  'feeds',
+  'sports',
+  'email',
+  'google_workspace',
+  'microsoft365',
+]);
+
+const connectorName = (id: string, dynamicNames?: Record<string, string>) =>
+  dynamicNames?.[id] ||
+  CONNECTOR_NAMES[id] ||
+  id.replace(/^data-/, '').replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 /** Pick a line icon + tint from what the rule is about (falls back to its trigger). */
 function ruleLook(rule: AutomationRule): { icon: React.ReactNode; tone: Tone } {
@@ -261,55 +282,74 @@ const PRESETS: Array<{ label: string; cron: string }> = [
 const MANUAL = '__manual';
 const CUSTOM = '__custom';
 
-const DATA_SOURCES = ['calendar', 'weather', 'feeds', 'sports', 'web_search'];
-
 interface IdeaTemplate {
   name: string;
   tagline: string;
   schedule: string;
-  connectors: string[];
   prompt: string;
-  xWatch?: boolean;
 }
 
-const IDEAS: IdeaTemplate[] = [
-  {
-    name: 'Tomorrow at a glance',
-    tagline: 'Daily 21:00 · Calendar + weather + open tasks',
-    schedule: '0 21 * * *',
-    connectors: ['calendar', 'weather'],
-    prompt: 'Summarize tomorrow’s calendar, weather, and any open tasks that need my attention. Clearly separate tomorrow from today.',
-  },
-  {
-    name: 'Weekend sports fixtures',
-    tagline: 'Fridays 09:00 · Kickoff times for your teams',
-    schedule: '0 9 * * 5',
-    connectors: ['sports'],
-    prompt: 'Show this weekend’s upcoming matches for the teams I follow, with exact day and kickoff time. Use only the supplied fixture data.',
-  },
-  {
-    name: 'Daily AI & tech radar',
-    tagline: 'Sun–Thu 08:30 · Top 3 AI releases & links',
-    schedule: '30 8 * * 0-4',
-    connectors: ['web_search', 'feeds'],
-    prompt: 'Find the 3 most important AI and developer news updates from the last 24 hours. Keep each to one crisp bullet with a clickable link.',
-  },
-  {
-    name: 'Weekly followed-media digest',
-    tagline: 'Fridays 09:00 · Best items from your feeds',
-    schedule: '0 9 * * 5',
-    connectors: ['feeds'],
-    prompt: 'Pick up to three recent items from the sources I follow. Prefer different creators, topics, and platforms. Include links and one line on why each is worth my time.',
-  },
-  {
-    name: 'Watch an X profile',
-    tagline: 'Every 2 hours · Instant log of new X posts',
-    schedule: '0 */2 * * *',
-    connectors: ['feeds'],
-    prompt: '',
-    xWatch: true,
-  },
-];
+function buildStarterIdeas(state: HolloAppState, availableIds: ReadonlySet<string>, lang: 'en' | 'he'): IdeaTemplate[] {
+  const workdaysCron = lang === 'he' ? '30 8 * * 0-4' : '30 8 * * 1-5';
+  const workdaysLabel = lang === 'he' ? 'Sun–Thu 08:30' : 'Mon–Fri 08:30';
+  const eveningWorkdaysCron = lang === 'he' ? '30 17 * * 0-4' : '30 17 * * 1-5';
+  const eveningWorkdaysLabel = lang === 'he' ? 'Sun–Thu 17:30' : 'Mon–Fri 17:30';
+
+  const ideas: IdeaTemplate[] = [
+    {
+      name: 'Tomorrow at a glance',
+      tagline: 'Daily 21:00 · Calendar, weather & open tasks',
+      schedule: '0 21 * * *',
+      prompt: 'Summarize tomorrow’s calendar, weather, and any open tasks that need my attention. Clearly separate tomorrow from today.',
+    },
+    {
+      name: 'Daily topic radar',
+      tagline: `${workdaysLabel} · Top 3 updates with links`,
+      schedule: workdaysCron,
+      prompt: 'Find the 3 most important updates on my topics of interest from the last 24 hours. Keep each to one crisp bullet with a clickable link.',
+    },
+    {
+      name: 'Weekly review',
+      tagline: 'Fridays 16:00 · Wrap up the week & prep next week',
+      schedule: '0 16 * * 5',
+      prompt: 'Give me a short weekly wrap-up: open tasks, highlights from this week, and the top things coming up next week.',
+    },
+  ];
+
+  if (availableIds.has('meetings')) {
+    ideas.push({
+      name: 'End-of-day meeting actions',
+      tagline: `${eveningWorkdaysLabel} · Action items & follow-ups`,
+      schedule: eveningWorkdaysCron,
+      prompt: 'List any open action items and follow-ups from my recent meetings so nothing slips before tomorrow.',
+    });
+  }
+  if (availableIds.has('projects')) {
+    ideas.push({
+      name: 'Weekly project pulse',
+      tagline: 'Fridays 15:00 · Active repos & coding jobs',
+      schedule: '0 15 * * 5',
+      prompt: 'Summarize the status of my active projects and recent coding jobs, noting anything blocked or ready for review.',
+    });
+  }
+  if ((state.profile?.teams?.length || 0) > 0) {
+    ideas.push({
+      name: 'Weekend match schedule',
+      tagline: 'Fridays 09:00 · Kickoff times for your teams',
+      schedule: '0 9 * * 5',
+      prompt: 'Show this weekend’s upcoming matches for the teams I follow, with exact day and kickoff time. Use only the supplied fixture data.',
+    });
+  }
+  if (availableIds.has('feeds')) {
+    ideas.push({
+      name: 'Weekly followed-media digest',
+      tagline: 'Fridays 09:00 · Best items from your feeds',
+      schedule: '0 9 * * 5',
+      prompt: 'Pick up to three recent items from the sources I follow. Prefer different creators, topics, and platforms. Include links and one line on why each is worth my time.',
+    });
+  }
+  return ideas;
+}
 
 function asLocalInput(timestamp?: number): string {
   if (!timestamp) return '';
@@ -361,6 +401,48 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, RunFailure>>({});
+  const [liveConnectors, setLiveConnectors] = useState<ConnectorSummary[]>([]);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    window.hollo?.listConnectors?.().then((list) => {
+      if (alive && Array.isArray(list)) setLiveConnectors(list);
+    }).catch(() => { /* fallback to built-in list */ });
+    return () => { alive = false; };
+  }, [creating, state.connectorEnabled, state.plugins]);
+
+  const { availableSourceIds, dynamicSourceNames } = useMemo(() => {
+    const names: Record<string, string> = {};
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const push = (id: string, label?: string) => {
+      if (label && !CONNECTOR_NAMES[id]) names[id] = label;
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    };
+    if (liveConnectors.length > 0) {
+      for (const c of liveConnectors) {
+        const isSpace = c.id.startsWith('data-');
+        if (!c.enabled && !isSpace) continue;
+        if (ROUTINE_SOURCE_IDS.has(c.id) || isSpace || c.isCustom) {
+          push(c.id, c.name);
+        }
+      }
+    } else {
+      push('calendar');
+      if (state.connectorEnabled.weather !== false) push('weather');
+      if (state.connectorEnabled.web_search !== false) push('web_search');
+      if (state.connectorEnabled.feeds) push('feeds');
+      if ((state.profile?.teams?.length || 0) > 0) push('sports');
+    }
+    return { availableSourceIds: ids, dynamicSourceNames: names };
+  }, [liveConnectors, state.connectorEnabled, state.profile?.teams]);
+
+  const availableSourceSet = useMemo(() => new Set(availableSourceIds), [availableSourceIds]);
+  const starterIdeas = useMemo(() => buildStarterIdeas(state, availableSourceSet, lang), [state, availableSourceSet, lang]);
 
   const rules = state.automations;
   const reminders = upcomingReminders(state.reminders);
@@ -381,6 +463,16 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
     setEnabled(rule?.enabled ?? true);
     setXWatch(Boolean(rule?.xProfile));
     setXHandles(xHandlesOf(rule?.xProfile).map((h) => `@${h}`));
+    setShowAdvanced(Boolean(
+      rule && (
+        (rule.connectorIds?.length || 0) > 0 ||
+        rule.preferredModelId ||
+        rule.helperId ||
+        rule.description ||
+        rule.startsAt ||
+        !rule.enabled
+      )
+    ));
     setFormError('');
     setCreating(true);
   };
@@ -586,7 +678,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                   <Zap {...ICON} />
                 </span>
                 <strong>{t('No rules yet')}</strong>
-                <span>{t('Create a routine, like a morning summary, X profile watch, or a weekly sports digest.')}</span>
+                <span>{t('Create a routine, like a morning brief, weekly review, or topic radar.')}</span>
                 <Button variant="ghost" icon={<Plus size={16} strokeWidth={1.8} />} onClick={() => showEditor()}>
                   {t('New routine')}
                 </Button>
@@ -710,13 +802,17 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                               </p>
                             </div>
                           </div>
-                          {(rule.connectorIds.length > 0 || rule.preferredModelId) && (
+                          {(!rule.xProfile || rule.connectorIds.length > 0 || rule.preferredModelId) && (
                             <div className="auto-chips">
-                              {rule.connectorIds.map((id) => (
-                                <span key={id} className="auto-chip">
-                                  {connectorName(id)}
-                                </span>
-                              ))}
+                              {!rule.xProfile && rule.connectorIds.length === 0 ? (
+                                <span className="auto-chip auto-chip--sage">{t('Auto sources')}</span>
+                              ) : (
+                                rule.connectorIds.map((id) => (
+                                  <span key={id} className="auto-chip">
+                                    {connectorName(id, dynamicSourceNames)}
+                                  </span>
+                                ))
+                              )}
                               {rule.preferredModelId && (
                                 <span className="auto-chip auto-chip--lilac" title={rule.preferredModelId}>
                                   {rule.preferredModelId.split(':').pop()}
@@ -875,17 +971,16 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
               <h2 id="auto-ideas-title">{t('Start from a template')}</h2>
             </div>
             <div className="auto-ideas-grid">
-              {IDEAS.map((idea) => (
+              {starterIdeas.map((idea) => (
                 <button
                   key={idea.name}
                   type="button"
                   className="auto-idea-card"
                   onClick={() => {
                     showEditor();
-                    setXWatch(Boolean(idea.xWatch));
-                    setName(idea.xWatch ? '' : t(idea.name));
+                    setName(t(idea.name));
                     setPromptTemplate(idea.prompt);
-                    setConnectorIds(idea.connectors);
+                    setConnectorIds([]);
                     pickWhen(idea.schedule);
                   }}
                 >
@@ -1076,14 +1171,6 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                   </button>
                 </header>
                 <div className="auto-modal__body">
-                  {!editing && (
-                    <Field label="Rule type">
-                      <select className="auto-select" value={xWatch ? 'x' : 'task'} onChange={(e) => setXWatch(e.target.value === 'x')}>
-                        <option value="task">Scheduled task or digest</option>
-                        <option value="x">Watch an X profile</option>
-                      </select>
-                    </Field>
-                  )}
                   {xWatch && (
                     <Field
                       label={lang === 'he' ? 'חשבונות X למעקב' : 'X profiles to watch'}
@@ -1103,31 +1190,37 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                       />
                     </Field>
                   )}
-                  <Field label="Rule name">
+                  <Field label={t('Rule name')}>
                     <TextInput
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. Morning inbox summary"
+                      placeholder={t('e.g. Morning summary')}
                       maxLength={65}
                       autoFocus
                     />
                   </Field>
-                  <Field label="Description" hint="Optional">
-                    <TextInput value={description} dir="auto" onChange={(e) => setDescription(e.target.value)} />
-                  </Field>
-                  <Field label="Run frequency" hint={schedule ? `${schedulePreview} · local time` : undefined}>
+                  {!xWatch && (
+                    <Field
+                      label={t('What should {assistant} do?', { assistant })}
+                      hint={t('{assistant} automatically pulls from your connected apps and sources as needed.', { assistant })}
+                    >
+                      <TextArea value={promptTemplate} dir="auto" onChange={(e) => setPromptTemplate(e.target.value)} rows={3}
+                        placeholder={t('Summarize tomorrow’s calendar, weather, and any open tasks.')} />
+                    </Field>
+                  )}
+                  <Field label={t('When')} hint={schedule ? `${schedulePreview} · ${t('local time')}` : undefined}>
                     <select className="auto-select" value={when} onChange={(e) => pickWhen(e.target.value)}>
                       {PRESETS.map((p) => (
                         <option key={p.cron} value={p.cron}>
                           {p.label}
                         </option>
                       ))}
-                      <option value={MANUAL}>Only when I run it</option>
-                      <option value={CUSTOM}>Custom schedule…</option>
+                      <option value={MANUAL}>{t('Only when I run it')}</option>
+                      <option value={CUSTOM}>{t('Custom schedule…')}</option>
                     </select>
                   </Field>
                   {when === CUSTOM && (
-                    <Field label="Schedule" hint={`${schedulePreview} · cron format`}>
+                    <Field label={t('Schedule')} hint={`${schedulePreview} · cron`}>
                       <TextInput
                         value={schedule}
                         onChange={(e) => setSchedule(e.target.value)}
@@ -1137,47 +1230,72 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({ state }) => {
                       />
                     </Field>
                   )}
-                  {when !== MANUAL && (
-                    <Field label="Start from" hint="Optional. The rule starts at the first matching time on or after this date.">
-                      <TextInput type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
-                    </Field>
-                  )}
-                  {!xWatch && (
-                    <>
-                      <Field label={`What should ${assistant} do?`}>
-                        <TextArea value={promptTemplate} onChange={(e) => setPromptTemplate(e.target.value)} rows={3}
-                          placeholder="Summarize tomorrow’s calendar and any unfinished tasks." />
+
+                  <details className="auto-advanced" open={showAdvanced} onToggle={(e) => setShowAdvanced(e.currentTarget.open)}>
+                    <summary>
+                      <span>{t('Advanced')}</span>
+                      <small>
+                        {!xWatch && (connectorIds.length === 0 ? t('Auto sources') : `${connectorIds.length} ${t('pinned')}`)}
+                        {!xWatch && modelId ? ` · ${modelId.split(':').pop()}` : ''}
+                      </small>
+                    </summary>
+                    <div className="auto-advanced__body">
+                      <Field label={t('Description')} hint={t('Optional')}>
+                        <TextInput value={description} dir="auto" onChange={(e) => setDescription(e.target.value)} />
                       </Field>
-                      <Field label="Model" hint={modelId ? 'If this model isn’t available, the usual chain answers instead.' : 'The task rules in AI Models decide.'}>
-                        <select className="auto-select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
-                          <option value="">Automatic</option>
-                          {[...state.models.filter((m) => m.enabled), ...state.models.filter((m) => !m.enabled && m.id === modelId)].map((m) => (
-                            <option key={m.id} value={m.id}>{m.displayName || m.id}</option>
-                          ))}
-                        </select>
-                      </Field>
-                      {(state.helpers || []).length > 0 && (
-                        <Field label="Run by a helper" hint={helperId ? 'Its result comes as this helper’s report, and goes into its notebook.' : `${assistant} runs it itself.`}>
-                          <select className="auto-select" value={helperId} onChange={(e) => setHelperId(e.target.value)}>
-                            <option value="">No helper</option>
-                            {(state.helpers || []).map((h) => <option key={h.id} value={h.id}>{h.name} · {h.role}</option>)}
-                          </select>
+                      {when !== MANUAL && (
+                        <Field label={t('Start from')} hint={t('Optional. Starts at the first matching time on or after this date.')}>
+                          <TextInput type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
                         </Field>
                       )}
-                      <fieldset className="auto-source-options">
-                        <legend>Data sources</legend>
-                        {[...new Set([...DATA_SOURCES, ...connectorIds])].map((id) => (
-                          <label key={id}>
-                            <input type="checkbox" checked={connectorIds.includes(id)}
-                              onChange={(e) => setConnectorIds((current) => e.target.checked ? [...current, id] : current.filter((value) => value !== id))} />
-                            {connectorName(id)}
-                          </label>
-                        ))}
-                      </fieldset>
-                    </>
-                  )}
-                  <label className="auto-enabled-option"><input type="checkbox" checked={enabled}
-                    onChange={(e) => setEnabled(e.target.checked)} /> Enable rule</label>
+                      {!xWatch && (
+                        <>
+                          <fieldset className="auto-source-options">
+                            <legend>
+                              {t('Sources')}
+                              {connectorIds.length > 0 && (
+                                <button type="button" className="auto-source-reset" onClick={() => setConnectorIds([])}>
+                                  {t('Reset to Auto')}
+                                </button>
+                              )}
+                            </legend>
+                            <p className="auto-source-hint">
+                              {connectorIds.length === 0
+                                ? t('Auto: {assistant} chooses from your connected apps and Spaces automatically. Check specific sources only to pin them.', { assistant })
+                                : t('Only the checked sources below will be gathered for this routine.')}
+                            </p>
+                            <div className="auto-source-list">
+                              {[...new Set([...availableSourceIds, ...connectorIds])].map((id) => (
+                                <label key={id}>
+                                  <input type="checkbox" checked={connectorIds.includes(id)}
+                                    onChange={(e) => setConnectorIds((current) => e.target.checked ? [...current, id] : current.filter((value) => value !== id))} />
+                                  {connectorName(id, dynamicSourceNames)}
+                                </label>
+                              ))}
+                            </div>
+                          </fieldset>
+                          <Field label={t('Model')} hint={modelId ? t('If unavailable, the usual chain answers instead.') : t('The task rules in AI Models decide.')}>
+                            <select className="auto-select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
+                              <option value="">{t('Automatic')}</option>
+                              {[...state.models.filter((m) => m.enabled), ...state.models.filter((m) => !m.enabled && m.id === modelId)].map((m) => (
+                                <option key={m.id} value={m.id}>{m.displayName || m.id}</option>
+                              ))}
+                            </select>
+                          </Field>
+                          {(state.helpers || []).length > 0 && (
+                            <Field label={t('Run by a helper')} hint={helperId ? t('Comes as this helper’s report and saves to its notebook.') : t('{assistant} runs it itself.', { assistant })}>
+                              <select className="auto-select" value={helperId} onChange={(e) => setHelperId(e.target.value)}>
+                                <option value="">{t('No helper')}</option>
+                                {(state.helpers || []).map((h) => <option key={h.id} value={h.id}>{h.name} · {h.role}</option>)}
+                              </select>
+                            </Field>
+                          )}
+                        </>
+                      )}
+                      <label className="auto-enabled-option"><input type="checkbox" checked={enabled}
+                        onChange={(e) => setEnabled(e.target.checked)} /> {t('Enable rule')}</label>
+                    </div>
+                  </details>
                   {formError && <p role="alert" className="auto-result auto-result--failed">{formError}</p>}
                 </div>
                 <div className="auto-modal__actions">

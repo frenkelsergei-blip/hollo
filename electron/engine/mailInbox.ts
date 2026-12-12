@@ -63,7 +63,7 @@ async function scanInner(): Promise<MailItem[]> {
   const statuses: typeof box.accounts = {};
   for (const account of accountsFor(state)) {
     const r = await readAccount(account);
-    statuses[account] = { status: r.ok ? 'ok' : 'error', detail: r.detail.slice(0, 200), checkedAt: now };
+    statuses[account] = { status: r.ok ? 'ok' : 'error', detail: r.detail.slice(0, 420), checkedAt: now };
     for (const m of r.mails) {
       // Read mail you already handled long ago is no news: only the last two days
       if (now - mailTime(m, now) > MAIL_KEEP.firstReadMs) continue;

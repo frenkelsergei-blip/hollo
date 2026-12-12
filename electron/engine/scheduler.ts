@@ -1,7 +1,7 @@
 import { AutomationRule, ChatMessage, HolloAppState } from '../types';
 import { extensions, myDay } from '../extensions';
 import { getStore } from '../store';
-import { executeConnectorAction } from '../connectors/registry';
+import { executeConnectorAction, getAllConnectors } from '../connectors/registry';
 import { routeAndExecute } from './modelRouter';
 import { extractAndStripActions } from './actionExecutor';
 import { getTodayBrief } from './morning';
@@ -10,6 +10,10 @@ import { fetchFeedsDigest, readXProfile } from '../connectors/builtin/feeds';
 import { lastDue, recordRun } from './automationSchedule';
 import { addNote, helperBadge } from './helpers';
 import { featureMode } from './capabilities';
+import { BUILTIN_PLUGINS, pluginActive } from './plugins';
+import { listMeetings } from './meetings';
+import { selectBriefCodingJobs, selectBriefMeetingActions } from './briefFacts';
+import { resolveRoutineConnectors } from './routineContext';
 
 /** The morning brief automation: delivered from today's brief (one brief a day, one voice). */
 export function isMorningBriefRule(rule: AutomationRule): boolean {
@@ -28,16 +32,41 @@ const BRIEFINGS_ID = 'conv-briefings';
 async function gatherContext(rule: AutomationRule): Promise<{ blocks: string[]; privateData: boolean }> {
   const state = getStore().getState();
   const blocks: string[] = [];
-  const text = `${rule.name} ${rule.promptTemplate}`;
-  const wantsWeather = rule.connectorIds.includes('weather') || /brief|morning|weather|בוקר|תדריך|מזג/i.test(text);
+  const text = `${rule.name} ${rule.description || ''} ${rule.promptTemplate}`;
+  const allConnectors = getAllConnectors();
+  const spaceLabels: Record<string, string> = {};
+  const availableIds = new Set<string>(['calendar']);
+  if (state.connectorEnabled.weather !== false) availableIds.add('weather');
+  if (state.connectorEnabled.web_search !== false) availableIds.add('web_search');
+  if (state.connectorEnabled.feeds) availableIds.add('feeds');
+  if ((state.profile?.teams?.length || 0) > 0 || state.connectorEnabled.sports !== false) availableIds.add('sports');
+  const builtinOn = (id: string) => {
+    const manifest = BUILTIN_PLUGINS.find((p) => p.id === id);
+    return Boolean(manifest && pluginActive(state, manifest));
+  };
+  const discoverOn = builtinOn('discover');
+  const meetingsOn = builtinOn('meetings');
+  const projectsOn = builtinOn('projects');
+  if (discoverOn) availableIds.add('discover');
+  if (meetingsOn) availableIds.add('meetings');
+  if (projectsOn) availableIds.add('projects');
+  for (const { connector } of allConnectors) {
+    if (connector.id.startsWith('data-')) {
+      availableIds.add(connector.id);
+      spaceLabels[connector.id] = connector.name;
+    }
+  }
 
-  if (wantsWeather && state.connectorEnabled.weather !== false) {
+  const chosen = resolveRoutineConnectors(text, rule.connectorIds || [], availableIds, spaceLabels);
+  const wants = (id: string) => chosen.includes(id);
+
+  if (wants('weather') && state.connectorEnabled.weather !== false) {
     const w = await executeConnectorAction('weather', 'get_weather', {}).catch(() => null);
     if (w?.ok) blocks.push(`Live Weather: ${w.summary}`);
   }
-  // The calendar source of this build (an extension), when the rule asks for it
+  // Calendar (built-in Hollo calendar + any extension myDay source)
   const calendarIds = extensions().filter((x) => x.myDay).flatMap((x) => (x.connectors || []).map((c) => c.id));
-  if (rule.connectorIds.some((id) => id === 'calendar' || calendarIds.includes(id))) {
+  if (chosen.some((id) => id === 'calendar' || calendarIds.includes(id))) {
     const day = await myDay(state, true);
     if (day) {
       blocks.push(
@@ -47,22 +76,58 @@ async function gatherContext(rule: AutomationRule): Promise<{ blocks: string[]; 
       );
     }
   }
-  if (rule.connectorIds.includes('web_search') && state.connectorEnabled.web_search !== false) {
+  if (wants('meetings') && meetingsOn) {
+    const recent = listMeetings(6);
+    const actions = selectBriefMeetingActions(recent);
+    const titles = recent.slice(0, 5).map((m) => `${m.title} (${new Date(m.startedAt).toLocaleDateString()})`);
+    if (titles.length || actions.length) {
+      blocks.push(
+        `Recent Meetings:\n` +
+          (titles.length ? `- Meetings: ${titles.join('; ')}\n` : '') +
+          (actions.length ? `- Open action items: ${actions.join('; ')}` : '')
+      );
+    }
+  }
+  if (wants('projects') && projectsOn) {
+    const jobs = selectBriefCodingJobs(state.codingJobs || []);
+    const listRes = await executeConnectorAction('projects', 'list_projects', {}).catch(() => null);
+    const lines: string[] = [];
+    if (listRes?.ok && listRes.summary) lines.push(listRes.summary);
+    if (jobs.length) lines.push(`Recent coding jobs: ${jobs.join('; ')}`);
+    if (lines.length) blocks.push(`Projects:\n${lines.join('\n')}`);
+  }
+  if (wants('discover') && discoverOn) {
+    const disc = await executeConnectorAction('discover', 'get_stories', { limit: 8 }).catch(() => null);
+    if (disc?.ok && disc.summary) blocks.push(`Discover feed:\n${disc.summary}`);
+  }
+  if (wants('web_search') && state.connectorEnabled.web_search !== false) {
     const r = await executeConnectorAction('web_search', 'search', { query: rule.promptTemplate }).catch(() => null);
     const data = r?.ok ? (r.data as { formatted?: string }) : null;
     if (data?.formatted) blocks.push(`Live Web Search Results (cite like [1]):\n${data.formatted}`);
   }
-  if (rule.connectorIds.includes('sports')) {
+  if (wants('sports')) {
     const result = await getWidgetData('sports_next');
-    blocks.push(`Upcoming matches for followed teams: ${result.ok ? JSON.stringify(result.data) : 'unavailable'}`);
+    if (result.ok && result.data) {
+      blocks.push(`Upcoming matches for followed teams: ${JSON.stringify(result.data)}`);
+    }
   }
   let privateData = false;
-  if (rule.connectorIds.includes('feeds')) {
+  if (wants('feeds')) {
     const items = state.connectorEnabled.feeds ? await fetchFeedsDigest(state.connectorConfigs.feeds || {}) : [];
     privateData = items.some((item) => item.source === 'x');
     blocks.push(`Items from followed feeds: ${items.length
       ? items.slice(0, 12).map((item) => `\n- ${item.source}: ${item.title}${item.published ? ` (published ${item.published})` : ''} <${item.url}>`).join('')
       : 'none available'}`);
+  }
+  // Installed Space / data apps (`data-<id>`): list latest records automatically
+  for (const id of chosen) {
+    if (!id.startsWith('data-')) continue;
+    const res = await executeConnectorAction(id, 'list', { limit: 20 }).catch(() => null);
+    if (res?.ok && (res.summary || res.data)) {
+      const label = spaceLabels[id] || id.replace(/^data-/, '');
+      const detail = res.summary || JSON.stringify(res.data).slice(0, 1200);
+      blocks.push(`App data (${label}):\n${detail}`);
+    }
   }
   return { blocks, privateData };
 }
