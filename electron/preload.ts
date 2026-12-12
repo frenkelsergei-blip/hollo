@@ -112,6 +112,7 @@ const holloApi = {
   packageAdd: (numbers: string[], label?: string) => ipcRenderer.invoke('orion:packageAdd', numbers, label),
   packageRemove: (number: string) => ipcRenderer.invoke('orion:packageRemove', number),
   openFullDiskAccess: () => ipcRenderer.invoke('orion:openFullDiskAccess'),
+  openAutomationSettings: () => ipcRenderer.invoke('orion:openAutomationSettings'),
   inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'open') => ipcRenderer.invoke('orion:inboxAction', id, action),
   personaPreview: (question: string, personaPatch?: Partial<PersonaSettings>, voiceMode?: boolean) =>
     ipcRenderer.invoke('orion:personaPreview', question, personaPatch, voiceMode),

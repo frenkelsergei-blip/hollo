@@ -13,6 +13,7 @@ import { matchChats, understandHelper } from '../../../electron/engine/helpers';
 import { parseEvery } from '../../../electron/engine/watches';
 import '../../styles/helpers.css';
 import { WatchesView } from './WatchesView';
+import { useI18n } from '../../i18n';
 
 const rtl = (s?: string) => (s && /^[^A-Za-z֐-׿]*[֐-׿]/.test(s) ? 'rtl' : 'auto');
 
@@ -46,13 +47,26 @@ const STYLES: Array<{ id: Helper['reportStyle']; label: string; hint: string }> 
 const call = (action: string, params: Record<string, unknown>) => window.hollo?.executeConnector('helpers', action, params);
 
 const isLocal = (m: ModelConfig) => m.provider === 'ollama' || m.provider === 'lmstudio';
-/** Chats Hollo may read: WhatsApp / Telegram on in Privacy, and the chat not turned Off. Groups and channels first. */
+/** Chats Hollo may read: enabled inbox sources in Privacy, and the chat not turned Off. Groups and channels first. */
 const readableChats = (state: HolloAppState): PrivateChatInfo[] => {
   const p = state.privacy;
   const off = new Set(p?.offChats || []);
   return (state.inbox?.chats || [])
-    .filter((c) => !off.has(c.id) && (c.source === 'whatsapp' ? p?.whatsappEnabled : p?.telegramEnabled))
+    .filter((c) => !off.has(c.id) && (
+      c.source === 'whatsapp'
+        ? Boolean(p?.whatsappEnabled)
+        : c.source === 'telegram'
+          ? Boolean(p?.telegramEnabled)
+          : true
+    ))
     .sort((a, b) => Number(b.isGroup || Boolean(b.isChannel)) - Number(a.isGroup || Boolean(a.isChannel)) || b.lastAt - a.lastAt);
+};
+
+const chatSourceLabel = (c: PrivateChatInfo): string => {
+  const src = String(c.source || '');
+  if (src === 'telegram') return c.isChannel ? 'Telegram channel' : 'Telegram';
+  if (src === 'whatsapp') return c.isGroup ? 'WhatsApp group' : 'WhatsApp';
+  return src ? src.replace(/[_-]+/g, ' ').replace(/^\w/, (ch) => ch.toUpperCase()) : 'Chat';
 };
 const MAX_CHATS = 5;
 
@@ -180,18 +194,30 @@ const HelperCard: React.FC<{ h: Helper; jobs: Watch[]; models: ModelConfig[]; ch
 
 interface FormValue { name: string; look: string; parts: CompanionLook | null; job: string; modelId: string; every: number; reportStyle: Helper['reportStyle']; reads: 'web' | 'chats'; chats: string[] }
 
-/** Example helpers to start from: one click fills the sentence (and so the name, character and the rest) */
-const TEMPLATES: Array<{ look: string; title: string; text: string }> = [
-  { look: 'Zip', title: 'Flight hunter', text: 'Zip, hunt for a round trip to Athens in June under $250 and tell me when you find one' },
-  { look: 'Moss', title: 'Price watcher', text: 'Moss, watch the price of the Sony WH-1000XM6 every day and tell me when it drops under $300' },
-  { look: 'Plum', title: 'Group reader', text: 'Plum, read the parents WhatsApp group and put trips and payments in my morning brief' },
-  { look: 'Nori', title: 'New episodes', text: 'Nori, tell me when a new episode of my favourite podcast is out' },
-  { look: 'Professor', title: 'דירות', text: 'עוזר בשם פרופסור שיעקוב אחרי דירות להשכרה בפלורנטין עד 7,000 ש״ח כל 3 שעות' },
-];
+/** Example helpers to start from: language-aware and filtered to what's actually connected */
+function templatesFor(lang: 'en' | 'he', hasChats: boolean): Array<{ look: string; title: string; text: string }> {
+  const all = lang === 'he'
+    ? [
+        { look: 'Zip', title: 'צייד טיסות', text: 'זיפ, חפש טיסה הלוך-חזור לאתונה ביוני מתחת ל-$250 ועדכן אותי כשמוצאים' },
+        { look: 'Moss', title: 'מעקב מחיר', text: 'מוס, עקוב אחרי המחיר של Sony WH-1000XM6 כל יום ותגיד לי כשירד מתחת ל-$300' },
+        { look: 'Plum', title: 'קורא קבוצות', text: 'פלאם, קרא את קבוצת ההורים והכנס טיולים ותשלומים לתדריך הבוקר שלי', needsChats: true },
+        { look: 'Nori', title: 'פרקים חדשים', text: 'נורי, תגיד לי כשיוצא פרק חדש של הפודקאסט האהוב עליי' },
+        { look: 'Professor', title: 'מעקב דירות', text: 'פרופסור, עקוב אחרי דירות להשכרה לפי התקציב שלי כל 3 שעות' },
+      ]
+    : [
+        { look: 'Zip', title: 'Flight hunter', text: 'Zip, hunt for a round trip to Athens in June under $250 and tell me when you find one' },
+        { look: 'Moss', title: 'Price watcher', text: 'Moss, watch the price of the Sony WH-1000XM6 every day and tell me when it drops under $300' },
+        { look: 'Plum', title: 'Group reader', text: 'Plum, read the parents group and put trips and payments in my morning brief', needsChats: true },
+        { look: 'Nori', title: 'New episodes', text: 'Nori, tell me when a new episode of my favourite podcast is out' },
+        { look: 'Professor', title: 'Topic monitor', text: 'Professor, watch for major releases in my field every 6 hours and summarize what changed' },
+      ];
+  return all.filter((item) => !item.needsChats || hasChats);
+}
 
 type Touched = Partial<Record<'name' | 'look' | 'every' | 'reportStyle' | 'reads' | 'chats', true>>;
 
 const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () => void }> = ({ state, editing, onDone }) => {
+  const { t, lang } = useI18n();
   const taken = (state.helpers || []).filter((h) => h.id !== editing?.id).map((h) => h.look);
   const freeLook = HELPER_LOOKS.find((l) => !taken.includes(l)) || HELPER_LOOKS[0];
   // The job that reads chats, when editing a helper that has one
@@ -301,23 +327,28 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
   return (
     <section className="hlp-form" aria-label={editing ? `Edit ${editing.name}` : 'New helper'}>
       <div className="hlp-form__head">
-        <h2>{editing ? `Edit ${editing.name}` : 'New helper'}</h2>
-        <button type="button" className="hlp-icon" aria-label="Close" onClick={onDone}><X size={16} /></button>
+        <h2>{editing ? `${t('Edit')} ${editing.name}` : t('New helper')}</h2>
+        <button type="button" className="hlp-icon" aria-label={t('Close')} onClick={onDone}><X size={16} /></button>
       </div>
       <label className="hlp-field">
-        <span className="hlp-kicker">{editing ? 'Its job' : 'What should it do?'}</span>
+        <span className="hlp-kicker">{editing ? t('Its job') : t('What should it do?')}</span>
         <textarea rows={editing ? 3 : 2} dir="auto" value={v.job} autoFocus={!editing}
-          placeholder="Say it the way you would to Hollo: “Zip, hunt flights to Athens in June under $250”"
+          placeholder={lang === 'he'
+            ? 'כתוב בשפה חופשית, למשל: ״זיפ, חפש טיסות לאתונה ביוני מתחת ל-$250״'
+            : 'Say it the way you would to Hollo: “Zip, hunt flights to Athens in June under $250”'}
           onChange={(e) => setV((x) => ({ ...x, job: e.target.value }))} />
       </label>
       {!editing && !v.job.trim() && (
         <div className="hlp-templates">
-          <span className="hlp-kicker">Or start from one of these</span>
+          <span className="hlp-kicker">{t('Or start from one of these')}</span>
           <div className="hlp-templates__list">
-            {TEMPLATES.filter((t) => !taken.includes(t.look)).concat(TEMPLATES.filter((t) => taken.includes(t.look))).slice(0, 4).map((t) => (
-              <button key={t.title} type="button" className="hlp-template" onClick={() => setV((x) => ({ ...x, job: t.text }))}>
-                <HelperAvatar look={t.look} name={t.look} size={46} stand />
-                <span><b dir={rtl(t.title)}>{t.title}</b><small dir={rtl(t.text)}>{t.text}</small></span>
+            {(() => {
+              const list = templatesFor(lang, allChats.length > 0);
+              return list.filter((tpl) => !taken.includes(tpl.look)).concat(list.filter((tpl) => taken.includes(tpl.look))).slice(0, 4);
+            })().map((tpl) => (
+              <button key={tpl.title} type="button" className="hlp-template" onClick={() => setV((x) => ({ ...x, job: tpl.text }))}>
+                <HelperAvatar look={tpl.look} name={tpl.look} size={46} stand />
+                <span><b dir={rtl(tpl.title)}>{tpl.title}</b><small dir={rtl(tpl.text)}>{tpl.text}</small></span>
               </button>
             ))}
           </div>
@@ -410,7 +441,7 @@ const HelperForm: React.FC<{ state: HolloAppState; editing?: Helper; onDone: () 
                           <label className="hlp-check" data-on={on ? 'true' : undefined}>
                             <input type="checkbox" checked={on} disabled={!on && chats.length >= MAX_CHATS} onChange={() => toggleChat(c.id)} />
                             <span dir={rtl(c.name)}>{c.name}</span>
-                            <small>{c.source === 'telegram' ? (c.isChannel ? 'Telegram channel' : 'Telegram') : c.isGroup ? 'WhatsApp group' : 'WhatsApp'}</small>
+                            <small>{chatSourceLabel(c)}</small>
                           </label>
                         </li>
                       );
@@ -452,6 +483,7 @@ const HERO_PREVIEW: Array<Pick<Helper, 'id' | 'name' | 'look' | 'lookParts' | 's
 ];
 
 export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
+  const { t, lang } = useI18n();
   const [form, setForm] = useState<'new' | string | null>(null);
   const helpers = state.helpers || [];
   const jobs = useMemo(() => {
@@ -466,12 +498,12 @@ export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
 
   return (
     <Page>
-      <section className="hlp-hero" aria-label="Your helpers">
+      <section className="hlp-hero" aria-label={t('Helpers')}>
         <div className="hlp-hero__text">
-          <span className="hlp-kicker">{helpers.length ? `Your team · ${working} working` : 'Your team'}</span>
-          <h1>Helpers</h1>
-          <p>Little assistants that work in the background and report to {assistant}. Each has a name, a job, the model it thinks with, and only what you let it read.</p>
-          {!form && <button type="button" className="hlp-btn hlp-btn--pri" onClick={() => setForm('new')}><Plus size={15} /> New helper</button>}
+          <span className="hlp-kicker">{helpers.length ? `${t('Your team')} · ${working} ${t('working')}` : t('Your team')}</span>
+          <h1>{t('Helpers')}</h1>
+          <p>{t('Little assistants that work in the background and report to {assistant}. Each has a name, a job, the model it thinks with, and only what you let it read.', { assistant })}</p>
+          {!form && <button type="button" className="hlp-btn hlp-btn--pri" onClick={() => setForm('new')}><Plus size={15} /> {t('New helper')}</button>}
         </div>
         <div className="hlp-stage" data-empty={helpers.length ? undefined : 'true'} aria-hidden>
           {(helpers.length ? helpers.slice(0, 5) : HERO_PREVIEW).map((h, i) => (
@@ -485,11 +517,20 @@ export const HelpersView: React.FC<{ state: HolloAppState }> = ({ state }) => {
       {form && <HelperForm key={form} state={state} editing={editing} onDone={() => setForm(null)} />}
       {helpers.length === 0 && !form ? (
         <div className="hlp-empty">
-          <p>Make one here, or just say it in the chat:</p>
-          <p className="hlp-empty__say">“Create a helper called Zip to hunt flights to Athens in June under $250”</p>
-          <p className="hlp-empty__say" dir="rtl">״תיצור לי עוזר בשם זיפ שיעקוב אחרי טיסות לאתונה ביוני מתחת ל־900 ש״ח״</p>
-          <p className="hlp-empty__say" dir="rtl">״תיצור לי עוזר שיקרא את קבוצת ההורים ויגיד לי על טיולים ותשלומים״</p>
-          <p className="hlp-empty__say">“Pixel, fix the failing tests in hollo”</p>
+          <p>{t('Make one here, or just say it in the chat:')}</p>
+          {lang === 'he' ? (
+            <>
+              <p className="hlp-empty__say" dir="rtl">״תיצור לי עוזר בשם זיפ שיעקוב אחרי טיסות לאתונה ביוני מתחת ל-$250״</p>
+              <p className="hlp-empty__say" dir="rtl">״תיצור לי עוזר שיקרא את קבוצת ההורים ויגיד לי על טיולים ותשלומים״</p>
+              <p className="hlp-empty__say" dir="rtl">״פיקסל, תקן את הטסטים שנכשלים בפרויקט שלי״</p>
+            </>
+          ) : (
+            <>
+              <p className="hlp-empty__say">“Create a helper called Zip to hunt flights to Athens in June under $250”</p>
+              <p className="hlp-empty__say">“Create a helper to read the parents group and flag trips and payments”</p>
+              <p className="hlp-empty__say">“Pixel, fix the failing tests in my project”</p>
+            </>
+          )}
         </div>
       ) : (
         <div className="hlp-grid">

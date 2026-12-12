@@ -40,6 +40,9 @@ const {
 const {
   brainAllowsCloudFallback,
 } = require('../dist-electron/engine/brain.js');
+const {
+  resolveRoutineConnectors,
+} = require('../dist-electron/engine/routineContext.js');
 
 describe('generic Core Inbox Source Registry', () => {
   it('supports future messaging and social sources (Signal, Viber, Threads, custom) without UI hardcoding', () => {
@@ -377,5 +380,40 @@ describe('inboxFormat', () => {
     assert.equal(formatDueDate('2026-12-11', now, 'he'), 'היום');
     assert.equal(formatDueDate('2026-12-12', now, 'he'), 'מחר');
     assert.match(formatDueDate('2026-12-15', now), /15 Dec/);
+  });
+});
+
+describe('AI-first Routines Auto source resolution', () => {
+  const all = ['weather', 'calendar', 'meetings', 'projects', 'discover', 'sports', 'feeds', 'web_search', 'data-expenses', 'data-habits'];
+  const labels = { 'data-expenses': 'Expenses', 'data-habits': 'Habits' };
+
+  it('automatically infers calendar, weather, meetings, projects, discover, and installed Space apps from the prompt', () => {
+    const morning = resolveRoutineConnectors('Summarize tomorrow’s calendar, weather, and open action items from recent meetings', [], all, labels);
+    assert.ok(morning.includes('calendar'));
+    assert.ok(morning.includes('weather'));
+    assert.ok(morning.includes('meetings'));
+    assert.ok(!morning.includes('sports'));
+
+    const weekly = resolveRoutineConnectors('Weekly project pulse: check active repos and summarize my expenses and habit streaks', [], all, labels);
+    assert.ok(weekly.includes('projects'));
+    assert.ok(weekly.includes('data-expenses'));
+    assert.ok(weekly.includes('data-habits'));
+
+    const hebrew = resolveRoutineConnectors('סכם לי את היומן למחר, מזג אוויר וחדשות טכנולוגיה', [], all, labels);
+    assert.ok(hebrew.includes('calendar'));
+    assert.ok(hebrew.includes('weather'));
+    assert.ok(hebrew.includes('discover'));
+    assert.ok(hebrew.includes('web_search'));
+  });
+
+  it('respects available connectors and honors explicit pinned overrides', () => {
+    const limited = resolveRoutineConnectors('Check my GitHub repos and active projects', [], ['calendar', 'weather'], {});
+    assert.deepEqual(limited, []);
+
+    const calendarFallback = resolveRoutineConnectors('Check my meetings', [], ['calendar', 'weather'], {});
+    assert.deepEqual(calendarFallback, ['calendar']);
+
+    const pinned = resolveRoutineConnectors('Check my meetings and active projects', ['projects'], all, labels);
+    assert.deepEqual(pinned, ['projects']);
   });
 });

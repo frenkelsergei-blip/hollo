@@ -1510,6 +1510,7 @@ export interface HolloBridge {
   packageAdd: (numbers: string[], label?: string) => Promise<TrackedPackage[]>;
   packageRemove: (number: string) => Promise<TrackedPackage[]>;
   openFullDiskAccess?: () => Promise<void>;
+  openAutomationSettings?: () => Promise<void>;
   inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'open') => Promise<{ ok: boolean; summary: string }>;
   remoteStatus: () => Promise<RemoteAccessStatus>;
   updateRemote: (patch: Partial<RemoteAccessSettings>) => Promise<RemoteAccessStatus>;

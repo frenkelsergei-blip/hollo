@@ -48,11 +48,15 @@ export interface NewHelperInput {
   chats?: string[];
 }
 
-/** Chats Hollo may read: WhatsApp / Telegram turned on in Privacy, and the chat not turned Off. */
+/** Chats Hollo may read: enabled inbox sources in Privacy, and the chat not turned Off. */
 export function readableChats(state = getStore().getState()) {
   const off = new Set(state.privacy.offChats || []);
   return (state.inbox?.chats || []).filter((c) => !off.has(c.id)
-    && (c.source === 'whatsapp' ? state.privacy.whatsappEnabled : state.privacy.telegramEnabled));
+    && (c.source === 'whatsapp'
+      ? Boolean(state.privacy.whatsappEnabled)
+      : c.source === 'telegram'
+        ? Boolean(state.privacy.telegramEnabled)
+        : true));
 }
 
 /** Ids or names → chat ids you can read; for a job that names its chats, the ones it names. */

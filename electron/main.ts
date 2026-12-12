@@ -1466,6 +1466,11 @@ function registerIpcHandlers(): void {
     const appBundle = process.execPath.match(/^(.*?\.app)\//)?.[1];
     if (appBundle) shell.showItemInFolder(appBundle);
   });
+  handleIpc('orion:openAutomationSettings', async () => {
+    if (!isWindows) {
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation');
+    }
+  });
   // ---------- Usage (every model call: tokens, time, cost) ----------
   handleIpc('orion:usage:report', (_e, opts: { range?: string; offset?: number; weekStart?: number; locale?: string }) => {
     const range = (['day', 'week', 'month'] as const).find((r) => r === opts?.range) || 'week';
