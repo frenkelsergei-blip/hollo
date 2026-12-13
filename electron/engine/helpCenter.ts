@@ -411,6 +411,7 @@ export const CONNECT_HOW: Record<string, string> = {
   telegram: 'Create a bot with @BotFather, paste its token, then pair your chat with the code shown.',
   whatsapp: 'Enter a WhatsApp Cloud API token and number, or a webhook bridge address.',
   whatsapp_self: 'macOS: turn it on and give Hollo Accessibility permission. Start a message in “Message yourself” with Hollo’s name.',
+  whatsapp_line: 'Mac or Windows: add your Business number’s ID, token and app secret, set up the relay with a Cloudflare token, then paste the Callback URL and Verify token in your Meta app.',
   projects: 'Set your projects folder in Settings → Brain & learning, and install Claude Code or Codex.',
 };
 

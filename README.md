@@ -135,6 +135,7 @@ the operating system and are hidden where they can't work:
 | Speech recognition on your computer (Whisper) | ✓ (faster on Apple silicon) | ✓ |
 | Calendar, Reminders, Notes, Contacts, Mail ("Mac apps") | ✓ | – |
 | WhatsApp chats and files for Inbox (read from WhatsApp Desktop) | ✓ | – (Telegram works) |
+| Forward WhatsApp messages to your own WhatsApp line ([setup](docs/WHATSAPP_LINE.md)) | ✓ | ✓ |
 | Open apps, timers, file search, system status | ✓ | ✓ |
 
 ## Privacy

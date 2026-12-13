@@ -27,7 +27,7 @@ const LABEL: Record<string, string> = {
 /** Signs in right here, in a window; the rest are finished in Connections (a key or an address to paste) */
 const SIGN_IN_HERE = new Set(['youtube_music', 'netflix']);
 /** Messages have the step before; the player is on already */
-const SKIP = new Set(['whatsapp', 'whatsapp_self', 'telegram', 'music']);
+const SKIP = new Set(['whatsapp', 'whatsapp_self', 'whatsapp_line', 'telegram', 'music']);
 
 /**
  * Setup's "What do you use?": tap the services you use, sign in now to the ones that sign in with a
