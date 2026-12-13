@@ -98,6 +98,7 @@ import { availableTools, defaultTool, listLocalProjects, markInterruptedJobs, on
 import { GuideSection, HELP_FEATURES, helpSystem, helpUser, HelpTurn, parseHelpAnswer, pickSections, splitGuide, statusBlock } from './engine/helpCenter';
 import { copyServer, ensureWorkshop, readWorkshopResults, workshopTask } from './engine/pluginWorkshop';
 import { syncTelegramChat } from './engine/telegramChat';
+import { syncWhatsappLine } from './engine/whatsappLine';
 import { syncWhatsappSelf } from './engine/whatsappSelf';
 import { deepResearch, deepResearchAvailable, wantsDeepResearch } from './engine/deepResearch';
 import {
@@ -3260,6 +3261,7 @@ function registerIpcHandlers(): void {
       }
       if (connectorId === 'telegram') syncTelegramChat();
       if (connectorId === 'whatsapp_self') syncWhatsappSelf();
+      if (connectorId === 'whatsapp_line') syncWhatsappLine();
       await extensionForConnector(connectorId)?.onConnectorChanged?.(connectorId, enabled);
       broadcastState();
       return listConnectorSummaries();
@@ -3542,6 +3544,7 @@ app.whenReady().then(async () => {
   onKeysUnlocked(() => {
     syncTelegramChat({ handlers: ipcHandlers, onChange: broadcastState });
     syncWhatsappSelf({ handlers: ipcHandlers, onChange: broadcastState });
+    syncWhatsappLine({ handlers: ipcHandlers, onChange: broadcastState });
     warmUpTts(getStore().getState());
     void applyRemoteSettings();
     broadcastState();
@@ -3643,6 +3646,8 @@ app.whenReady().then(async () => {
   syncTelegramChat({ handlers: ipcHandlers, onChange: broadcastState });
   // WhatsApp's "Message yourself" chat as a line to Hollo (Connections → WhatsApp: chat with Hollo)
   syncWhatsappSelf({ handlers: ipcHandlers, onChange: broadcastState });
+  // Your own WhatsApp Business number as a line to Hollo (Connections → WhatsApp line)
+  syncWhatsappLine({ handlers: ipcHandlers, onChange: broadcastState });
   warmUpTts(getStore().getState());
   void applyRemoteSettings();
 

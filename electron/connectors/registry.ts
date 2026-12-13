@@ -25,6 +25,7 @@ import { projectsConnector } from './builtin/projects';
 import { meetingsConnector } from './builtin/meetings';
 import { chatFilesConnector } from './builtin/chatFiles';
 import { whatsappSelfConnector } from './builtin/whatsappSelf';
+import { whatsappLineConnector } from './builtin/whatsappLine';
 import { watchesConnector } from './builtin/watches';
 import { spacesConnector } from './builtin/spaces';
 import { helpersConnector } from './builtin/helpers';
@@ -74,6 +75,8 @@ const CORE_CONNECTORS: HolloConnector[] = [
   whatsappConnector,
   // Answers in WhatsApp by pressing keys in the Mac app: macOS only
   ...(isMac ? [whatsappSelfConnector] : []),
+  // Your own WhatsApp Business number as a line to Hollo: any computer
+  whatsappLineConnector,
   telegramConnector,
   emailConnector,
 ];
@@ -105,6 +108,7 @@ const DEFAULT_TIER: Record<string, PluginTier> = {
   home_assistant: 'official',
   whatsapp: 'official',
   whatsapp_self: 'official',
+  whatsapp_line: 'official',
   telegram: 'official',
   email: 'official',
   ...Object.fromEntries(extensions().flatMap((x) => (x.connectors || []).map((c) => [c.id, c.tier || 'optional']))),

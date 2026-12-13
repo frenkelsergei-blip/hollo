@@ -8,18 +8,12 @@
  * Requests from here count as coming from the phone: writes wait for your OK.
  */
 import crypto from 'crypto';
-import { execFile } from 'child_process';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { promisify } from 'util';
 import { getStore } from '../store';
 import type { ChatMessage, CodingJob, PendingAction } from '../types';
-import { buildExecEnv, resolveCliBinary } from './providers';
 import { onJobFinished } from './codingJobs';
-import { transcribeSpeech } from '../voice/stt';
+import { transcribeVoiceNote } from './voiceNote';
+import { ForwardBatch, forwardPrompt, telegramForwardOf } from './forwardLine';
 
-const execFileAsync = promisify(execFile);
 export const TELEGRAM_CONVERSATION_ID = 'conv-telegram';
 const MAX_TG = 3900;
 
@@ -170,6 +164,13 @@ let offset = 0;
 let lastError = '';
 let busy = Promise.resolve();
 
+// Forwarded messages that arrive together are read together, as one request
+const forwards = new ForwardBatch((items, note) => {
+  const owner = Number(config().ownerChatId) || 0;
+  if (!owner) return;
+  busy = busy.then(() => ask(owner, forwardPrompt(items, note))).catch((err) => console.warn('[Hollo telegram]', err));
+});
+
 export function telegramChatStatus(): { running: boolean; paired: boolean; error?: string } {
   return { running, paired: Boolean(config().ownerChatId), error: lastError || undefined };
 }
@@ -197,24 +198,12 @@ async function ask(chatId: number, text: string): Promise<void> {
   }
 }
 
-/** A voice note: download, convert to 16 kHz WAV with ffmpeg, transcribe on this computer. */
+/** A voice note: download it, then turn it into text on this computer. */
 async function transcribeVoice(fileId: string): Promise<string | null> {
-  const ffmpeg = resolveCliBinary('', ['ffmpeg']);
-  if (!ffmpeg) return null;
   const file = await api<{ file_path: string }>('getFile', { file_id: fileId });
   const res = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error(`download failed (${res.status})`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orion-tg-'));
-  try {
-    const src = path.join(dir, 'in.oga');
-    const wav = path.join(dir, 'out.wav');
-    fs.writeFileSync(src, Buffer.from(await res.arrayBuffer()));
-    await execFileAsync(ffmpeg, ['-y', '-loglevel', 'error', '-i', src, '-ar', '16000', '-ac', '1', wav], { timeout: 30000, env: buildExecEnv() });
-    const stt = await transcribeSpeech(getStore().getState(), fs.readFileSync(wav));
-    return stt.ok ? stt.text || '' : '';
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  return transcribeVoiceNote(Buffer.from(await res.arrayBuffer()), 'oga');
 }
 
 async function handleUpdate(u: any): Promise<void> {
@@ -280,14 +269,23 @@ async function handleUpdate(u: any): Promise<void> {
       return;
     }
     await send(chatId, `🎙 ${heard}`);
-    await ask(chatId, heard);
+    const fwdVoice = telegramForwardOf(m);
+    if (fwdVoice) forwards.add({ text: heard, ...fwdVoice });
+    else if (!forwards.note(heard)) await ask(chatId, heard);
     return;
   }
   if (!text) return;
-  if (/^\/(start|help)\b/i.test(text)) {
-    await send(chatId, 'Write to me like in the app: questions, "what’s on tomorrow", or "build X in project Y with Codex". Things that change something come with Yes/No buttons.');
+  const fwd = telegramForwardOf(m);
+  if (fwd) {
+    forwards.add({ text, ...fwd });
     return;
   }
+  if (/^\/(start|help)\b/i.test(text)) {
+    await send(chatId, 'Write to me like in the app: questions, "what’s on tomorrow", or "build X in project Y with Codex". Forward me messages from any group and I’ll find the dates, reminders and tasks in them. Things that change something come with Yes/No buttons.');
+    return;
+  }
+  // Words sent right after forwards are your note on them ("only the trip")
+  if (forwards.note(text)) return;
   await ask(chatId, text);
 }
 
