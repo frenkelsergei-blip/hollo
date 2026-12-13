@@ -1028,6 +1028,8 @@ export interface InboxItem {
   event?: { title: string; date?: string; time?: string; said?: string; sentAt?: number };
   /** group_note: the day it is about or due, when the message named one (after it, the note is old news) */
   due?: string;
+  /** What the message asks to bring, wear or prepare */
+  bring?: string[];
   /** pick: open the post */
   link?: string;
   /** What you already said yes to, so trying again after a failure doesn't add it twice */

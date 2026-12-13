@@ -1,8 +1,10 @@
 import { extensions } from '../extensions';
 import { phoneMayCall } from '../engine/phoneAccess';
+import { extensionFile, extensionFileType, phoneExtension } from '../engine/phoneExtensions';
 import { remoteIndexHtml } from './remoteIndex';
 import { isFreeOpenRouterModel } from '../engine/openrouterFree';
 import http from 'http';
+import { Readable } from 'stream';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -600,6 +602,28 @@ function isPlainTailnetVisit(req: http.IncomingMessage): boolean {
   return host.endsWith('.ts.net') || /^100\.\d+\.\d+\.\d+$/.test(host);
 }
 
+/** A picture or a sound of an add-on, from its own server on this computer (the phone can't reach 127.0.0.1) */
+async function serveExtensionFile(p: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const target = req.method === 'GET' || req.method === 'HEAD' ? extensionFile(p) : null;
+  const range = req.headers.range;
+  const got = target ? await fetch(target, { method: req.method, redirect: 'error', headers: range ? { range } : {} }).catch(() => null) : null;
+  if (!got || !got.ok || !extensionFileType(got.headers.get('content-type'))) {
+    void got?.body?.cancel().catch(() => undefined);
+    return sendJson(res, 404, { error: 'Not found' });
+  }
+  const headers: Record<string, string> = { 'Cache-Control': 'private, max-age=3600' };
+  for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+    const v = got.headers.get(h);
+    if (v) headers[h] = v;
+  }
+  res.writeHead(got.status, headers);
+  if (!got.body || req.method === 'HEAD') { res.end(); return; }
+  const body = Readable.fromWeb(got.body as Parameters<typeof Readable.fromWeb>[0]);
+  body.on('error', () => res.destroy());
+  res.on('close', () => body.destroy());
+  body.pipe(res);
+}
+
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -682,6 +706,15 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       return sendJson(res, 400, { error: 'Bad request' });
     }
     const method = String(body.method || '');
+    // An add-on that opened a handler for the phone (engine/phoneExtensions.ts); the rest stay on the computer
+    const addOn = method === 'invokeExtension' && Array.isArray(body.args) ? phoneExtension(body.args[0]) : undefined;
+    if (addOn) {
+      try {
+        return sendJson(res, 200, { result: redactForRemote(await addOn.handler(...(decodeArgs(body.args!.slice(1)) as unknown[]))) });
+      } catch (err) {
+        return sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     if (!phoneMayCall(method)) return sendJson(res, 403, { error: 'Change this on the computer — it is not available from the phone.' });
     const channel = getChannelMap()[method];
     const fn = channel ? deps!.handlers.get(channel) : undefined;
@@ -701,6 +734,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
+  if (p.startsWith('/ext/')) return serveExtensionFile(p, req, res);
   if (p !== '/' && p !== '/index.html' && serveStatic(p, res)) return;
   serveIndex(res);
 }

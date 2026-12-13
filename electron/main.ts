@@ -1,4 +1,5 @@
 // Must run before anything reads the data folder
+import { openToPhone } from './engine/phoneExtensions';
 import { connectedProviders, flushUsageLog, initUsageLog, usageCsvAll, usageReport } from './engine/usageLog';
 import { holloNotification, initNotifications } from './notify';
 import './appPaths';
@@ -3861,7 +3862,10 @@ app.whenReady().then(async () => {
       },
       broadcastState,
       broadcast,
-      handle: (name, handler) => handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args)),
+      handle: (name, handler, phone) => {
+        handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args));
+        if (phone) openToPhone(name, phone);
+      },
       executeConnectorAction,
       // A plugin brings something up in the chat: it waits in the state, and the chat shows it if
       // Settings → Suggestions allow it, at Hollo's pace (src/components/companion/Nudges.tsx)

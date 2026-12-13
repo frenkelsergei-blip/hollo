@@ -138,8 +138,8 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
     const when = eventWhen(item.due, undefined, he, now);
     return {
       key: `inbox:${item.id}`, kind: 'needs-you:event', source: item.chatName, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 66, rtl: he,
-      text: he ? `ב${item.chatName} ביקשו: ${clip(item.title, 90)}${when ? ` (${when})` : ''}. להזכיר לך?` : `${item.chatName} asked: ${clip(item.title, 90)}${when ? ` (${when})` : ''}. Want a reminder?`,
-      card: { title: clip(item.title, 80), sub: [when, item.chatName].filter(Boolean).join(' · ') },
+      text: he ? `ב${item.chatName} ביקשו: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. להזכיר לך?` : `${item.chatName} asked: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. Want a reminder?`,
+      card: { title: clip(item.title, 150), sub: [when, item.chatName].filter(Boolean).join(' · ') },
       chip: he ? `להזכיר: ${clip(item.title, 34)}` : `Remind me: ${clip(item.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [

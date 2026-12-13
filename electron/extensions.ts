@@ -15,6 +15,7 @@ import { registerClassifierRules } from './engine/taskClassifier';
 import { registerSourceDescription } from './engine/connectedSources';
 import { registerAssistantAliases } from './engine/assistantNames';
 import { APP_HOME } from './platform';
+import type { PhoneAccess } from './engine/phoneExtensions';
 import fs from 'fs';
 import path from 'path';
 
@@ -45,8 +46,11 @@ export interface ExtensionHost {
   notify: (n: { title: string; body: string }) => void;
   broadcastState: () => void;
   broadcast: (channel: string, payload: unknown) => void;
-  /** Register an IPC handler that the renderer calls with `window.hollo.invokeExtension(name, ...)` */
-  handle: (channel: string, handler: (...args: unknown[]) => unknown) => void;
+  /**
+   * Register an IPC handler that the renderer calls with `window.hollo.invokeExtension(name, ...)`.
+   * A paired phone can't call it, unless `phone` gives a handler for that (see engine/phoneExtensions.ts).
+   */
+  handle: (channel: string, handler: (...args: unknown[]) => unknown, phone?: PhoneAccess) => void;
   executeConnectorAction: (connectorId: string, action: string, params?: Record<string, unknown>) => Promise<ConnectorActionResult>;
   /**
    * Bring something up in the chat on its own: { kind, source?, text, title?, sub?, actions?: [{ label, prompt }],

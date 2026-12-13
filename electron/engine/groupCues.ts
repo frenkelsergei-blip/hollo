@@ -8,7 +8,7 @@ import { eventDay } from './eventDates';
 
 export interface CueMessage { text: string; at: number; fromMe?: boolean }
 
-export interface MissedReminder<M> { msg: M; title: string; date: string }
+export interface MissedReminder<M> { msg: M; title: string; date: string; /** The sentence it is in */ cue: string }
 
 // "מזכירה" (I remind), not "המזכירה" (the secretary): the word must start there
 const CUE = /(?:^|[^\p{L}])((?:ל|ה)?תזכורת|ו?מזכיר(?:ה|ים|ות)?|ו?להזכיר|אל תשכחו|לא לשכוח|נא|אנא|יש להביא|להביא|reminder|reminding|remind you|don['’]?t forget|please)(?=[^\p{L}]|$)/iu;
@@ -26,7 +26,7 @@ function shorten(s: string, max: number): string {
 }
 
 /** The reminder in one message and its day, or null. Only words near the cue count for the day. */
-export function reminderIn(text: string, sentAt: number): { title: string; date: string } | null {
+export function reminderIn(text: string, sentAt: number): { title: string; date: string; cue: string } | null {
   const parts = sentences(text);
   for (let i = 0; i < parts.length; i++) {
     const cue = CUE.exec(parts[i]);
@@ -36,7 +36,7 @@ export function reminderIn(text: string, sentAt: number): { title: string; date:
     const next = parts[i + 1];
     for (const [where, title] of [[after, parts[i]], [parts[i], parts[i]], ...(next ? [[next, `${parts[i]}: ${next}`]] : [])]) {
       const day = eventDay({ text: where, sentAt });
-      if (day) return { title: shorten(title, 120), date: day.date };
+      if (day) return { title: shorten(title, 120), date: day.date, cue: parts[i] };
     }
   }
   return null;
@@ -60,7 +60,7 @@ export function missedReminders<M extends CueMessage>(msgs: M[], covered: Iterab
 }
 
 /** Bump when group reading gets better, to read the last days again once */
-export const GROUP_SCAN_VERSION = 2;
+export const GROUP_SCAN_VERSION = 3;
 
 /** Cursors moved back (never forward) so watched groups are read again from `since` */
 export function rewindCursors(cursors: Record<string, number>, groups: string[], since: number): Record<string, number> {
