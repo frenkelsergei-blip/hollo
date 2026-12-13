@@ -11,7 +11,7 @@ export interface ConnectionGroup {
 }
 
 export const CONNECTION_GROUPS: ConnectionGroup[] = [
-  { key: 'messages', title: 'Messages', hint: 'Chats read on this computer, only the ones you pick.', ids: ['whatsapp', 'whatsapp_self', 'telegram'] },
+  { key: 'messages', title: 'Messages', hint: 'Chats read on this computer, only the ones you pick.', ids: ['whatsapp', 'whatsapp_self', 'whatsapp_line', 'telegram'] },
   { key: 'mail', title: 'Mail & calendar', hint: 'Your inbox, calendar and to-dos.', ids: ['google_workspace', 'microsoft365', 'email'] },
   { key: 'music', title: 'Music', hint: 'Your listening, playlists and playing on this computer.', ids: ['music', 'youtube_music', 'spotify', 'apple_music'] },
   { key: 'watch', title: 'Movies & TV', hint: 'What you watched and what’s new on your services.', ids: ['netflix', 'streaming_guide'] },
@@ -52,6 +52,7 @@ export const TILES: Tile[] = [
   { key: 'google_workspace', connectorId: 'google_workspace', group: 'mail', title: 'Google account', short: 'Gmail and Google Calendar directly, even when the computer is off.' },
   { key: 'microsoft365', connectorId: 'microsoft365', group: 'mail', short: 'Outlook mail, calendar and To Do. Best on Windows.' },
   { key: 'whatsapp_self', connectorId: 'whatsapp_self', group: 'mail', title: 'Talk to Hollo in WhatsApp', short: 'Write “Hollo, …” in your Message-yourself chat.' },
+  { key: 'whatsapp_line', connectorId: 'whatsapp_line', group: 'mail', title: 'WhatsApp line', short: 'Your own Business number: forward group messages to Hollo. Mac and Windows.' },
   { key: 'telegram', connectorId: 'telegram', group: 'mail', title: 'Telegram bot', short: 'Chat with Hollo or receive alerts through your own Telegram bot.' },
   { key: 'email', connectorId: 'email', group: 'mail', title: 'Send email (SMTP)', short: 'Send from Hollo with an app password.' },
   { key: 'music', connectorId: 'music', group: 'media', short: 'Plays and controls music on this computer.' },

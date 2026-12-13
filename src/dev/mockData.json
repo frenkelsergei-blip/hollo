@@ -1109,6 +1109,71 @@
       "configSchema": [],
       "config": {},
       "tier": "official"
+    },
+    {
+      "id": "whatsapp_line",
+      "name": "WhatsApp line",
+      "category": "messaging",
+      "description": "Your own WhatsApp Business number becomes a private line to Hollo, on a Mac or on Windows. Write to it, or forward it messages from any group, and Hollo finds the dates, reminders and tasks in them; changes wait for your Yes.",
+      "enabled": true,
+      "status": "configured",
+      "statusDetail": "Next: set up your relay",
+      "actions": [
+        {
+          "name": "set_up_relay",
+          "description": "Put the relay in your Cloudflare account",
+          "permission": "write"
+        },
+        {
+          "name": "send_test",
+          "description": "Send a test message to your own WhatsApp number",
+          "permission": "send"
+        }
+      ],
+      "configSchema": [
+        {
+          "key": "ownerNumber",
+          "label": "Your own WhatsApp number (the only one Hollo answers)",
+          "type": "text",
+          "placeholder": "+972 50-123-4567",
+          "required": true
+        },
+        {
+          "key": "phoneNumberId",
+          "label": "Phone number ID (Meta app → WhatsApp → API Setup)",
+          "type": "text",
+          "placeholder": "1234567890",
+          "required": true
+        },
+        {
+          "key": "accessToken",
+          "label": "Permanent access token (System user token)",
+          "type": "password",
+          "placeholder": "EAAG…",
+          "required": true
+        },
+        {
+          "key": "appSecret",
+          "label": "Meta app secret (App settings → Basic)",
+          "type": "password",
+          "placeholder": "Used by your relay to check that messages come from Meta",
+          "required": true
+        },
+        {
+          "key": "relayUrl",
+          "label": "Relay address (filled in by “Set up my relay”)",
+          "type": "url",
+          "placeholder": "https://hollo-whatsapp-relay.<you>.workers.dev"
+        }
+      ],
+      "config": {
+        "ownerNumber": "+972 50-000-0000",
+        "phoneNumberId": "100000000000001",
+        "accessToken": "EAAGsample",
+        "appSecret": "sample",
+        "verifyToken": "sampleVerifyToken12"
+      },
+      "tier": "official"
     }
   ],
   "health": {

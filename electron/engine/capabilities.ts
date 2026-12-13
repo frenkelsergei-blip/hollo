@@ -132,6 +132,7 @@ const ACTION_PERMISSIONS: Record<string, string> = {
   'telegram.get_updates': 'messages.read',
   'whatsapp.send_message': 'messages.send',
   'whatsapp_self.send_test': 'messages.send',
+  'whatsapp_line.send_test': 'messages.send',
   'telegram.send_message': 'messages.send',
   'messages.follow_chat': 'messages.read',
   'mac_system.find_contact': 'contacts.read',

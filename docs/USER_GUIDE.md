@@ -531,6 +531,7 @@ use right away, or skip it.
 | Home Assistant | Lights, devices and scenes |
 | Telegram Bot | Notifications, and the private chat line (section 11) |
 | WhatsApp Bridge | Send messages through the WhatsApp Cloud API or a webhook bridge |
+| WhatsApp line | Your own WhatsApp Business number as a line to Hollo; forward it group messages (Mac and Windows, [setup](WHATSAPP_LINE.md)) |
 | WhatsApp: chat with Hollo (macOS) | Talk to Hollo in your own "Message yourself" chat: start a message with its name |
 | Projects | The Projects plugin's actions |
 | Meetings | Search your meeting notes from chat; start or stop a recording |
@@ -606,6 +607,16 @@ It answers only the chat you pair.
 Actions that need your OK arrive as Yes/No buttons, coding jobs report back when they finish, and
 voice notes are transcribed on your computer. Hollo asks Telegram for new messages, so nothing on
 your computer is opened to the internet.
+
+**Forward messages to it.** Forward one or more messages from any group to your bot and Hollo
+finds the dates, reminders, tasks and payments in them, each with a Yes/No button. Messages
+forwarded together are read together; words you add right after them are your note ("only the
+trip").
+
+**WhatsApp line.** Most groups are on WhatsApp. To forward from WhatsApp directly, on a Mac or on
+Windows, set up your own WhatsApp Business number as a line to Hollo: Connections → **WhatsApp
+line**, step by step in [WHATSAPP_LINE.md](WHATSAPP_LINE.md). It needs a second number, a free
+Meta developer app and a free relay in your own Cloudflare account.
 
 ## 12. Settings, section by section
 
