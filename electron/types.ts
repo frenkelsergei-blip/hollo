@@ -958,6 +958,8 @@ export interface PrivateInbox {
   items: InboxItem[];
   /** Per watched group: time of the last message already read */
   groupCursor: Record<string, number>;
+  /** Which way of reading groups went over them last (a better one reads the last days again, once) */
+  groupScanVersion?: number;
 }
 
 /** A parcel you asked Hollo to follow (by tracking number) */

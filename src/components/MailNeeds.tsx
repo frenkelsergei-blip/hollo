@@ -73,7 +73,7 @@ export const MailNeeds: React.FC<{ state: HolloAppState }> = ({ state }) => {
   };
 
   const isRemote = Boolean((window as unknown as { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
-  const needsAutomationGrant = failed.some(([, a]) => /Automation|Mail didn't answer/i.test(a.detail));
+  const needsAutomationGrant = failed.some(([, a]) => /Automation/i.test(a.detail));
 
   if (!on) {
     return (

@@ -20,12 +20,13 @@ import { telegramSource } from './telegram';
 import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
 import { fitBatch } from '../engine/inboxBatch';
 import { isRelevant } from '../engine/relevance';
-import { eventDay } from '../engine/eventDates';
+import { eventDay, resolveDay } from '../engine/eventDates';
 import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
 import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
+import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
@@ -230,7 +231,8 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       '- events with a day or time (meeting, party, trip, show, early pickup, closed day)',
       '- requests to the parents or to everyone (bring something, pay, sign, reply, volunteer)',
       '- deadlines and changes to the usual schedule',
-      'Ignore greetings, thanks, chit-chat, photos and anything already over.',
+      '- any reminder about a day, even a short one in the middle of small talk that does not say what happens that day ("רק מזכירה לגבי יום חמישי"): give it as a "note" with that day',
+      'Ignore greetings, thanks, chit-chat, photos and anything already over. But a message that mixes small talk with a reminder or a request still counts: take the reminder out of it.',
       'GROUPING & CONTEXT (critical):',
       '- If several requests belong to the SAME event or announcement (for example: bringing wine, bringing vegetables, and signing up what each family brings for one party/picnic), MERGE them into ONE item instead of separate items!',
       '- NEVER write a bare context-free title like "להביא יין" or "להביא ירקות". ALWAYS include what event, occasion, or topic it belongs to (e.g. "מסיבת חנוכה בגן: להביא יין וירקות ולרשום מה כל משפחה מביאה").',
@@ -255,6 +257,8 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   if (!parsed) return null; // local model unavailable — try again next scan, from the same point
   const now = Date.now();
   const seen = new Set(state.inbox.items.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
+  // A message read again (after an upgrade) doesn't make a second card for the same day
+  const before = state.inbox.items.filter((i) => i.chatId === chat.id);
   const items: InboxItem[] = [];
   for (const it of parsed.items || []) {
     const title = String(it.title || '').trim().slice(0, 140);
@@ -265,13 +269,15 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const said = String(it.said || '').trim().slice(0, 120) || undefined;
     const sentAt = src?.at ?? msgs[msgs.length - 1].at;
     const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
-    let date = day?.date;
+    // No quoted day: the words around the reminder count, not another "today" elsewhere in the message
+    const cued = src && !(said && resolveDay(said, sentAt)) ? reminderIn(src.text, sentAt)?.date : undefined;
+    const date = cued || day?.date;
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] date', { title, said, msg: it.msg, model: it.date, sent: new Date(sentAt).toString(), date, how: day?.how });
     // Already over — nothing to do about it
     if (date && date < localIso(new Date())) continue;
     const time = /^\d{1,2}:\d{2}$/.test(String(it.time || '')) ? String(it.time) : undefined;
     const key = `${chat.id}|${title}|${date || ''}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || (src && before.some((i) => i.at === src.at && (i.event?.date || i.due) === date))) continue;
     seen.add(key);
     const isEvent = it.type === 'event' && Boolean(date);
     // Keep nearby thread messages (within 15 min of the matched message) so the detail view shows full context
@@ -297,6 +303,26 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       at: sentAt,
       event: isEvent ? { title, date, time, said, sentAt } : undefined,
       due: !isEvent ? date : undefined,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  // A plain reminder with a day that the model passed over: keep it, in the message's own words
+  const covered = [...before, ...items].map((i) => i.event?.date || i.due).filter((d): d is string => Boolean(d));
+  for (const m of missedReminders(msgs, covered, localIso(new Date()))) {
+    const text = m.msg.text.trim();
+    items.push({
+      id: `grp-${chat.id}-${now}-${items.length}`,
+      source: chat.source,
+      kind: 'group_note',
+      chatId: chat.id,
+      chatName: chat.name,
+      title: cleanInboxText(m.title) || m.title,
+      detail: text.length > m.title.length + 12 ? cleanInboxText(text).slice(0, 300) || undefined : undefined,
+      sender: m.msg.sender || undefined,
+      sourceText: text.slice(0, 1400) || undefined,
+      at: m.msg.at,
+      due: m.date,
       status: 'new',
       createdAt: now,
     });
@@ -507,6 +533,14 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   const added: InboxItem[] = [];
   const nudges = await updateReplyNudges(store.getState(), chats.filter((c) => live.has(c.source)));
   added.push(...nudges);
+
+  // Reading groups got better: go over the last days once more
+  if ((store.getState().inbox.groupScanVersion || 1) < GROUP_SCAN_VERSION) {
+    store.updateState((d) => {
+      d.inbox.groupCursor = rewindCursors(d.inbox.groupCursor, d.privacy.watchedGroups, now - 3 * DAY);
+      d.inbox.groupScanVersion = GROUP_SCAN_VERSION;
+    });
+  }
 
   const cursors: Record<string, number> = {};
   for (const gid of store.getState().privacy.watchedGroups) {
