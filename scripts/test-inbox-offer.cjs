@@ -1,0 +1,54 @@
+'use strict';
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { suggestRemindAt, localStamp, parseStamp, offerEvent, offerNotes, canOffer, shouldAlertAccessLost } = require('../dist-electron/engine/inboxOffer.js');
+
+const at = (s) => parseStamp(s);
+const note = (due) => ({ kind: 'group_note', title: 'להביא מגפים', chatName: 'Class', source: 'whatsapp', due });
+const event = (date, time) => ({ kind: 'group_event', title: 'Party', chatName: 'Class', source: 'whatsapp', event: { title: 'Party', date, time } });
+const when = (item, now) => localStamp(suggestRemindAt(item, at(now)));
+
+describe('what Hollo offers for a group item', () => {
+  it('reminds the evening before, for an event and for a request with a day', () => {
+    assert.equal(when(note('2026-12-17'), '2026-12-13 21:00'), '2026-12-16 19:00');
+    assert.equal(when(event('2026-12-17', '11:00'), '2026-12-13 21:00'), '2026-12-16 19:00');
+  });
+  it('moves closer when the evening before has gone by', () => {
+    assert.equal(when(event('2026-12-17', '11:00'), '2026-12-16 21:00'), '2026-12-17 10:00');
+    assert.equal(when(event('2026-12-17', '9:30'), '2026-12-16 21:00'), '2026-12-17 08:30');
+    assert.equal(when(note('2026-12-17'), '2026-12-16 21:00'), '2026-12-17 08:00');
+    assert.equal(when(note('2026-12-17'), '2026-12-17 12:00'), '2026-12-17 13:00');
+  });
+  it('with no day: this evening, or tomorrow morning', () => {
+    assert.equal(when(note(), '2026-12-13 12:00'), '2026-12-13 19:00');
+    assert.equal(when(note(), '2026-12-13 21:00'), '2026-12-14 08:00');
+  });
+  it('never suggests a time that has passed', () => {
+    for (const i of [note(), note('2026-12-13'), event('2026-12-13', '20:00'), event('2026-12-13', '23:59')]) {
+      const now = at('2026-12-13 23:58');
+      assert.ok(suggestRemindAt(i, now) > now);
+    }
+  });
+  it('reads only real times', () => {
+    assert.equal(parseStamp('2026-02-31 10:00'), null);
+    assert.equal(parseStamp('tomorrow'), null);
+    assert.equal(parseStamp('2026-12-17T19:00'), at('2026-12-17 19:00'));
+  });
+  it('offers the calendar only when there is a day', () => {
+    assert.equal(offerEvent(note()), null);
+    assert.deepEqual(offerEvent(note('2026-12-17')), { title: 'להביא מגפים', date: '2026-12-17', time: undefined });
+    assert.equal(canOffer({ kind: 'pick' }), false);
+    assert.equal(offerNotes({ ...note(), detail: 'x' }, 'WhatsApp'), 'x\nWhatsApp · Class');
+  });
+});
+
+describe('WhatsApp access lost', () => {
+  const base = { status: 'needs_access', hadChats: true, notify: true, quiet: false };
+  it('alerts once, only when it could read before, and waits for quiet hours to end', () => {
+    assert.equal(shouldAlertAccessLost(base), true);
+    assert.equal(shouldAlertAccessLost({ ...base, alertedAt: 1 }), false);
+    assert.equal(shouldAlertAccessLost({ ...base, hadChats: false }), false);
+    assert.equal(shouldAlertAccessLost({ ...base, quiet: true }), false);
+    assert.equal(shouldAlertAccessLost({ ...base, status: 'ok' }), false);
+  });
+});

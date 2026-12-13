@@ -129,7 +129,7 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null);
     if (a.action === 'open') { learnFrom(n, 'acted'); return; }
     learnFrom(n, a.action === 'dismiss' ? 'skipped' : 'acted');
-    close(n, res && !res.ok ? res.summary : a.action === 'dismiss' ? undefined : a.done || a.label);
+    close(n, res && !res.ok ? res.summary : a.action === 'dismiss' ? undefined : res?.summary || a.done || a.label);
   }, [close, onAsk, learnFrom]);
 
   /** One choice in the "…" menu: becomes a rule you can undo, and Hollo says it back in one line */

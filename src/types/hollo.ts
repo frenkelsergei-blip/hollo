@@ -1030,12 +1030,15 @@ export interface InboxItem {
   due?: string;
   /** pick: open the post */
   link?: string;
+  /** What you already said yes to, so trying again after a failure doesn't add it twice */
+  added?: { reminder?: boolean; calendar?: boolean };
   status: 'new' | 'dismissed' | 'done';
   createdAt: number;
 }
 
 export interface PrivateInbox {
-  whatsapp: { status: 'off' | 'ok' | 'needs_access' | 'not_installed' | 'error'; detail: string; checkedAt: number };
+  /** accessAlertedAt: you were told macOS stopped letting Hollo read it (cleared when it can again) */
+  whatsapp: { status: 'off' | 'ok' | 'needs_access' | 'not_installed' | 'error'; detail: string; checkedAt: number; accessAlertedAt?: number };
   telegram: { status: 'off' | 'ok' | 'needs_login' | 'error'; detail: string; checkedAt: number; account?: string };
   chats: PrivateChatInfo[];
   items: InboxItem[];
@@ -1511,7 +1514,7 @@ export interface HolloBridge {
   packageRemove: (number: string) => Promise<TrackedPackage[]>;
   openFullDiskAccess?: () => Promise<void>;
   openAutomationSettings?: () => Promise<void>;
-  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'open') => Promise<{ ok: boolean; summary: string }>;
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => Promise<{ ok: boolean; summary: string }>;
   remoteStatus: () => Promise<RemoteAccessStatus>;
   updateRemote: (patch: Partial<RemoteAccessSettings>) => Promise<RemoteAccessStatus>;
   rotateRemotePin: () => Promise<RemoteAccessStatus>;

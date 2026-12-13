@@ -25,6 +25,7 @@ import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
 import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
+import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
@@ -416,10 +417,31 @@ function notifyNew(state: HolloAppState, items: InboxItem[]): void {
   }
   holloNotification({
     title: shown.length === 1 ? (first.kind === 'reply_nudge' ? sourceMetaFor(first.source).label : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
-    body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),
+    // One thing from a group: what it says, and the question
+    body: shown.length > 1 ? shown.slice(0, 3).map((i) => i.title).join('\n')
+      : canOffer(first) ? `${first.title}\n${/[\u0590-\u05FF]/.test(first.title) ? 'להזכיר לך או להוסיף ליומן?' : 'Remind you, or add it to the calendar?'}` : first.title,
     silent: false,
     onClick: () => onOpen?.(),
   });
+}
+
+/** macOS took the permission back (it can after an update): say so, instead of quietly finding nothing */
+function alertAccessLost(): void {
+  const store = getStore();
+  const { inbox, privacy: p } = store.getState();
+  if (inbox.whatsapp.status === 'ok') {
+    if (inbox.whatsapp.accessAlertedAt) store.updateState((d) => { d.inbox.whatsapp.accessAlertedAt = undefined; });
+    return;
+  }
+  const hadChats = inbox.chats.some((c) => (c.source || 'whatsapp') === 'whatsapp');
+  if (!Notification.isSupported() || !shouldAlertAccessLost({ status: inbox.whatsapp.status, hadChats, alertedAt: inbox.whatsapp.accessAlertedAt, notify: p.notify, quiet: inQuietHours(p.quietFrom, p.quietTo) || isDndOn() })) return;
+  holloNotification({
+    title: 'WhatsApp',
+    body: 'Hollo לא יכול לקרוא את WhatsApp. לחץ כדי להחזיר את ההרשאה.\nHollo can’t read WhatsApp. Click to fix the permission.',
+    silent: false,
+    onClick: () => onOpen?.(),
+  });
+  store.updateState((d) => { d.inbox.whatsapp.accessAlertedAt = Date.now(); });
 }
 
 async function scanInner(opts: { notify: boolean }): Promise<void> {
@@ -455,6 +477,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
     d.inbox.whatsapp = { ...d.inbox.whatsapp, ...(statusPatch.whatsapp as HolloAppState['inbox']['whatsapp']) };
     d.inbox.telegram = { ...(d.inbox.telegram || { status: 'off', detail: '', checkedAt: 0 }), ...(statusPatch.telegram as HolloAppState['inbox']['telegram']) };
   });
+  alertAccessLost();
   // A source that failed this time keeps its last chat list (so pickers and context don't flicker)
   const kept = store.getState().inbox.chats.filter((c) => failed.has(c.source || 'whatsapp'));
   const allChats = [...chats, ...kept].sort((a, b) => b.lastAt - a.lastAt);
