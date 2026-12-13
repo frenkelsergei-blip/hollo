@@ -54,7 +54,7 @@ export function checkedBring(said: unknown, text: string, whole = true): string[
   return own.length > fromModel.length ? own : [...new Set(fromModel)];
 }
 
-/** "ביקור בחווה. להביא: כובע, מגפיים ועוד 3" */
+/** "טיול לפארק. להביא: כובע, מים ועוד 3" */
 export function titleWithBring(title: string, things: string[], max = 110): string {
   if (!things.length) return title.slice(0, max);
   const he = /[֐-׿]/.test(title + things.join(''));

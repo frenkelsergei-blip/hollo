@@ -18,7 +18,7 @@ export function openToPhone(name: string, access: PhoneAccess): void {
 
 export const phoneExtension = (name: unknown): PhoneAccess | undefined => (typeof name === 'string' ? open.get(name) : undefined);
 
-/** "/ext/kids/art/cat.webp" → the same file on the add-on's own server, or null when it isn't one */
+/** "/ext/sample/art/cat.webp" → the same file on the add-on's own server, or null when it isn't one */
 export function extensionFile(path: string): string | null {
   const m = /^\/ext\/([\w-]{1,40})(\/[\w./%-]+)$/.exec(path);
   const base = m && open.get(m[1])?.files?.();
