@@ -324,6 +324,8 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
   const [actionResult, setActionResult] = useState<string | null>(null);
   const [actionPreview, setActionPreview] = useState<string[]>([]);
   const [podcastQuery, setPodcastQuery] = useState('');
+  // WhatsApp line: the Cloudflare token is used once to set up the relay, never saved
+  const [cfToken, setCfToken] = useState('');
   const [podcastResults, setPodcastResults] = useState<Array<{ name: string; artist: string; feedUrl: string; artwork?: string }>>([]);
   const [podcastBusy, setPodcastBusy] = useState(false);
 
@@ -1259,6 +1261,71 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({ state, connect
                   ? `Check your phone number: Israeli mobile numbers have 10 digits (e.g. 054-1234567), but “${String(draft.selfNumber).trim()}” has ${digits.length} digits.`
                   : 'Use your own WhatsApp number (e.g. 050-1234567 or +972501234567). Make sure WhatsApp reading is on in Messages & privacy, WhatsApp for Mac is open, and macOS Accessibility allows Hollo (or Electron when running from source).'}
               </p>
+            );
+          })()}
+          {c.id === 'whatsapp_line' && (() => {
+            const webhook = String(draft.relayUrl || '').trim() ? `${String(draft.relayUrl).trim().replace(/\/+$/, '')}/webhook` : '';
+            const verify = String(c.config?.verifyToken || '');
+            const relaySecret = String(c.config?.relaySecret || '');
+            const copy = (label: string, value: string) => {
+              void navigator.clipboard?.writeText(value);
+              setActionResult(`Copied ${label}.`);
+            };
+            return (
+              <div className="cx-quickbox">
+                <strong>Set up your WhatsApp line</strong>
+                <p>Everything here is yours: your number, your Meta app and a small relay in your own Cloudflare account. Meta’s terms limit AI assistants on business numbers, so decide for yourself before you turn it on.</p>
+                <ol style={{ margin: '6px 0 10px', paddingInlineStart: 20, fontSize: 13, lineHeight: 1.5, opacity: 0.9, listStyle: 'decimal' }}>
+                  <li>Get a second number for WhatsApp Business (or use the free test number Meta gives your app).</li>
+                  <li>At developers.facebook.com create an app with the WhatsApp use case. Copy the phone number ID, a permanent System user token and the app secret into the fields above.</li>
+                  <li>In Cloudflare (free plan), create an API token with the “Edit Cloudflare Workers” template, paste it here and press Set up my relay.</li>
+                  <li>In the Meta app → WhatsApp → Configuration, paste the Callback URL and Verify token below and subscribe to “messages”.</li>
+                  <li>Write “hi” to your business number from your own WhatsApp, then forward it messages from any group.</li>
+                </ol>
+                <div className="cx-actions" style={{ flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 220, flex: 1 }}>
+                    <TextInput
+                      id="cx-whatsapp_line-cfToken"
+                      type="password"
+                      autoComplete="off"
+                      dir="ltr"
+                      placeholder="Cloudflare API token"
+                      value={cfToken}
+                      onChange={(e) => setCfToken(e.target.value)}
+                      aria-label="Cloudflare API token"
+                    />
+                  </div>
+                  <Button
+                    variant={webhook ? 'ghost' : 'primary'}
+                    size="sm"
+                    disabled={!cfToken.trim()}
+                    onClick={async () => {
+                      await window.hollo?.updateConnector(c.id, true, getDraft(c));
+                      setActionResult('Setting up your relay in Cloudflare…');
+                      const res = await window.hollo?.executeConnector(c.id, 'set_up_relay', { apiToken: cfToken.trim() });
+                      const url = (res?.data as { url?: string } | undefined)?.url;
+                      if (res?.ok && url) {
+                        updateField(c, 'relayUrl', url);
+                        setCfToken('');
+                      }
+                      setActionResult(res ? `${res.ok ? '✓' : '✕'} ${res.summary}` : 'Done');
+                      onRefreshConnectors();
+                    }}
+                  >
+                    {webhook ? 'Set up again' : 'Set up my relay'}
+                  </Button>
+                  <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer" className="cx-test" style={{ textDecoration: 'none' }}>Cloudflare tokens ↗</a>
+                  <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer" className="cx-test" style={{ textDecoration: 'none' }}>Meta apps ↗</a>
+                </div>
+                {(webhook || verify) && (
+                  <div className="cx-actions" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+                    {webhook && <Button variant="ghost" size="sm" onClick={() => copy('the Callback URL', webhook)}>Copy Callback URL</Button>}
+                    {verify && <Button variant="ghost" size="sm" onClick={() => copy('the Verify token', verify)}>Copy Verify token</Button>}
+                    {/* For setting up the relay yourself with Wrangler (docs/WHATSAPP_LINE.md) */}
+                    {relaySecret && !webhook && <Button variant="ghost" size="sm" onClick={() => copy('the relay secret', relaySecret)}>Copy relay secret</Button>}
+                  </div>
+                )}
+              </div>
             );
           })()}
           {SIGN_IN[c.id] && (
