@@ -80,5 +80,5 @@ app.whenReady().then(async () => {
     console.log(`RESULT ${model.id}: ${pass}/${picked.length}`);
   }
   if (process.env.EVAL_OUT) fs.writeFileSync(process.env.EVAL_OUT, JSON.stringify(rows, null, 2));
-  app.quit();
+  app.exit(0); // quit() can hang on the store
 });

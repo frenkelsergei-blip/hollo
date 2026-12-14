@@ -28,6 +28,7 @@ import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
+import { modelJson } from '../engine/modelJson';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
@@ -117,18 +118,6 @@ async function askLocal(state: HolloAppState, system: string, user: string, time
   return quickLocalComplete(state, system, user, timeoutMs, temperature);
 }
 
-function parseJson<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(raw.slice(start, end + 1)) as T;
-  } catch {
-    return null;
-  }
-}
-
 // ---------- Reply reminders ----------
 
 /** The last messages of a chat, or null when they can't be read */
@@ -153,7 +142,8 @@ async function needsReply(state: HolloAppState, msgs: WaMessage[] | null): Promi
     state,
     'You look at the end of a private chat. Decide if the other person is waiting for a reply from "Me" (a question, a request, something that expects an answer, or a message that would be rude to leave unanswered). Messages like "thanks", "ok", "👍", "good night", or forwarded links usually do not need a reply. Answer with exactly one word: YES or NO.',
     formatForModel(msgs),
-    60000
+    60000,
+    0
   );
   if (!raw) return null;
   return /\bYES\b/i.test(raw) ? true : /\bNO\b/i.test(raw) ? false : null;
@@ -259,7 +249,9 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       '- any reminder about a day, even a short one in the middle of small talk that does not say what happens that day ("רק מזכירה לגבי יום חמישי"): give it as a "note" with that day',
       'Ignore greetings, thanks, chit-chat, photos and anything already over. But a message that mixes small talk with a reminder or a request still counts: take the reminder out of it.',
       'READ EVERY MESSAGE TO ITS LAST LINE. Long letters from a teacher are mostly about what the children learn (songs, stories, topics): ignore that part. What matters is often at the end: a trip or an event, and a list of what to bring, wear, pay or sign. A topic, season or story the children will learn about, with nothing for the parent to do, is NOT an item.',
-      '- "bring": EVERY thing the message asks to bring, wear or prepare, one per entry, short, in the words of the message (e.g. ["כובע","בקבוק מים","בגדים להחלפה"]). [] when there is none. Never leave out a thing from the list, and never add one that is not written.',
+      '- "bring": EVERY thing the message asks to bring, wear or prepare, one per entry, short, in the words of the message (e.g. ["כובע","בקבוק מים","בגדים להחלפה"]). [] when there is none. Never leave out a thing from the list, and never add one that is not written. What the message says is NOT needed or must stay at home does not go in.',
+      '- What one family does or asks for itself is NOT an item, also when it names a day: their own trip, a sick child, something lost, a recommendation, something for sale.',
+      '- A later message CANCELS something: give ONE item only, with "בוטל" in the title, the day it was planned for, "msg" of the cancelling message, and "bring": [].',
       'GROUPING & CONTEXT (critical):',
       '- If several requests belong to the SAME event or announcement (for example: bringing wine, bringing vegetables, and signing up what each family brings for one party/picnic), MERGE them into ONE item instead of separate items!',
       '- NEVER write a bare context-free title like "להביא יין" or "להביא ירקות". ALWAYS include what event, occasion, or topic it belongs to (e.g. "מסיבת חנוכה בגן: להביא יין וירקות ולרשום מה כל משפחה מביאה").',
@@ -283,10 +275,12 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
       part.map((m) => m.text).join(' ')
     );
-    if (looksImportant && (parseJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask(part, 0.7);
+    if (looksImportant && (modelJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask(part, 0.7);
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
-    const parsed = parseJson<Extracted>(raw);
-    if (!parsed) return null; // local model unavailable — try again next scan, from the same point
+    if (raw === null) return null; // local model unavailable — try again next scan, from the same point
+    // An answer that can't be read, twice: go on (the safety net below still catches a plain reminder).
+    // Stopping here would read the same message again every few minutes and never reach the next ones
+    const parsed = modelJson<Extracted>(raw) || { items: [] };
     const here: Found[] = (parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }));
     for (const src of new Set(here.map((f) => f.src))) {
       if (!src) continue;
@@ -445,7 +439,7 @@ async function scanPicks(
     list,
     120000
   );
-  const parsed = parseJson<Picked>(raw);
+  const parsed = modelJson<Picked>(raw);
   if (!parsed) return null;
   const now = Date.now();
   const items: InboxItem[] = [];

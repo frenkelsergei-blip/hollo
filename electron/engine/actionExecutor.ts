@@ -20,6 +20,7 @@ import { addLogEntry, shouldLog } from './actionLog';
 import { SKILL_CONNECTORS, prepareFollowChat, runSkill, skillInstructions } from './skills';
 import { type ActionContext, type ActionPermission, resolvePermission } from './permissions';
 import { gateAction, isAccountAction, needsOk, refusalText, refusedForPrompt } from './capabilities';
+import { readModelObject } from './modelJson';
 
 /** JSON params line for an MCP tool from its input schema, e.g. {"path":"string","limit":"number?"} */
 function mcpParamsHint(schema?: Record<string, unknown>): string {
@@ -159,28 +160,6 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
   return [...lines.filter((l) => !off.some((o) => l.includes(o)) && !refused(l)), ...(note ? [note] : [])].join('\n');
 }
 
-/** Read one JSON object starting at `start` by matching braces (ignoring braces inside strings). */
-function readJsonObject(text: string, start: number): { json: string; end: number } | null {
-  if (text[start] !== '{') return null;
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (ch === '\\') i++;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return { json: text.slice(start, i + 1), end: i + 1 };
-    }
-  }
-  return null;
-}
-
 /**
  * Pull [[ORION_ACTION:{...}]] tags out of a reply. Tolerant of small model slips
  * (a missing/extra closing bracket, extra spaces) so actions aren't silently lost.
@@ -216,7 +195,7 @@ export function extractAndStripActions(text: string): {
     let pos = m.index + m[0].length;
     // A model sometimes puts several in one tag: {..},{..} or [{..},{..}]
     if (text[pos] === '[') pos = skipSpace(text, pos + 1);
-    const obj = readJsonObject(text, pos);
+    const obj = readModelObject(text, pos);
     if (!obj) continue;
     out += text.slice(cursor, m.index);
     take(obj.json);
@@ -224,7 +203,7 @@ export function extractAndStripActions(text: string): {
     for (;;) {
       const next = skipSpace(text, end);
       if (text[next] !== ',') break;
-      const more = readJsonObject(text, skipSpace(text, next + 1));
+      const more = readModelObject(text, skipSpace(text, next + 1));
       if (!more) break;
       take(more.json);
       end = more.end;
@@ -254,7 +233,7 @@ export function stripStrayActionJson(text: string): string {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const brace = text.indexOf('{', m.index);
-    const obj = readJsonObject(text, brace);
+    const obj = readModelObject(text, brace);
     if (!obj) continue;
     let end = obj.end;
     while (end < text.length && /[\s\],]/.test(text[end]) && text[end] !== '\n') end++;

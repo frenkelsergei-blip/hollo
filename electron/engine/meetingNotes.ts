@@ -5,6 +5,7 @@
  * reminders. Nothing here touches the disk, the network or Electron, so all of it is tested
  * (scripts/test-meetings.cjs); engine/meetings.ts does the work.
  */
+import { modelJson } from './modelJson';
 
 export const SAMPLE_RATE = 16000;
 
@@ -244,21 +245,8 @@ const asStrings = (v: unknown, max = 20): string[] =>
 /** Read the model's answer. Tolerates code fences and text around the JSON. Null when there is no usable summary. */
 export function parseSummary(raw: string | null | undefined): MeetingSummary | null {
   if (!raw) return null;
-  const text = raw.replace(/```(?:json)?/gi, '');
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let data: Record<string, unknown>;
-  try {
-    data = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    try {
-      // Trailing commas, the most common slip of small models
-      data = JSON.parse(text.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1'));
-    } catch {
-      return null;
-    }
-  }
+  const data = modelJson(raw);
+  if (!data) return null;
   const summary = typeof data.summary === 'string' ? data.summary.trim() : '';
   if (!summary) return null;
   const items = Array.isArray(data.actionItems) ? data.actionItems : [];

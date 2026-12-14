@@ -10,6 +10,7 @@
 import type { Watch, WatchCheck } from '../types';
 import { isAssistantName } from './assistantNames';
 import { NO_REPLY_RE } from './reminders';
+import { modelJson } from './modelJson';
 
 export const DEFAULT_EVERY_MINUTES = 6 * 60;
 /** Each check is a search and a model call: never more often than this */
@@ -131,7 +132,7 @@ export function planInLanguage(plan: WatchPlan, request: string): boolean {
 
 /** The model's plan → a checked WatchPlan, or null if it isn't usable. */
 export function parsePlan(text: string): WatchPlan | null {
-  const json = firstJson(text);
+  const json = modelJson(text);
   if (!json) return null;
   const title = str(json.title, 80);
   const condition = str(json.condition, 400);
@@ -212,7 +213,7 @@ export function judgeInput(watch: Watch, material: string): string {
 }
 
 export function parseVerdict(text: string): Verdict | null {
-  const json = firstJson(text);
+  const json = modelJson(text);
   if (!json || typeof json.met !== 'boolean') return null;
   const note = str(json.note, 240);
   return { met: json.met, value: str(json.value, 160) || undefined, summary: str(json.summary, 600) || '', ...(note ? { note } : {}) };
@@ -327,19 +328,6 @@ export function listText(watches: Watch[], hebrew: boolean): string {
 
 function str(v: unknown, max: number): string {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
-}
-
-function firstJson(text: string): Record<string, unknown> | null {
-  const clean = text.replace(/```(?:json)?/gi, '');
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(clean.slice(start, end + 1));
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
 }
 
 const CURRENCY: Array<[RegExp, string]> = [

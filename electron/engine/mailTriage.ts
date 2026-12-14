@@ -9,6 +9,7 @@
  * Clear cases are decided by rules here; the rest go to a LOCAL model (mail is private). Pure: no
  * Electron, no store, so the renderer and the tests use it too.
  */
+import { modelJson } from './modelJson';
 
 export type MailVerdict = 'reply' | 'important' | 'fyi' | 'noise';
 export type MailCategory =
@@ -171,17 +172,7 @@ const CATEGORIES = new Set<MailCategory>(['personal', 'work', 'bill', 'security'
 /** Reads the model's JSON ({"mails":[{"n":1,"verdict":"reply","category":"work","why":"…","due":"2026-12-10"}]}) */
 export function parseModelVerdicts(raw: string | null | undefined, count: number): ModelVerdict[] | null {
   if (!raw) return null;
-  const clean = raw.replace(/```(?:json)?/gi, '');
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let v: unknown;
-  try {
-    v = JSON.parse(clean.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  const list = (v as { mails?: unknown })?.mails;
+  const list = modelJson<{ mails?: unknown }>(raw)?.mails;
   if (!Array.isArray(list)) return null;
   const out: ModelVerdict[] = [];
   for (const x of list as Array<Record<string, unknown>>) {

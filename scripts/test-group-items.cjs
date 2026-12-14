@@ -22,6 +22,9 @@ test('the list of what to bring, in its three usual shapes', () => {
   assert.deepEqual(bringList('*נא להגיע עם* כובע, מים ונעליים סגורות. תודה'), ['כובע', 'מים', 'נעליים סגורות']);
   assert.deepEqual(bringList('Please bring: a hat, water'), ['a hat', 'water']);
   assert.deepEqual(bringList('היה טיול מקסים, תודה לכולם'), []);
+  assert.deepEqual(bringList('המסיבה בוטלה, לא צריך להביא כלום'), []);
+  assert.deepEqual(bringList('אין צורך להביא אוכל'), []);
+  assert.deepEqual(bringList('לא לשכוח להביא כובע'), ['כובע']);
 });
 
 test('nothing the message does not say gets in, and a list cut short is completed', () => {

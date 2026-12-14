@@ -15,6 +15,7 @@ import { canSuggestDiscoverTopic, discoverTopics, matchesDiscoverTopic, novelDis
 import { quickLocalComplete } from './modelRouter';
 import { extensions, myDay } from '../extensions';
 import { resolveKnownTeam, sportsSearchCandidates } from './teamIntent';
+import { modelJson } from './modelJson';
 
 type Json = Record<string, unknown>;
 const cache = new Map<string, { at: number; value: unknown }>();
@@ -350,10 +351,8 @@ async function discoverInsights(profileKey: unknown) {
     ].join('\n'), JSON.stringify(context), 8500);
     if (!raw) return fallback;
     try {
-      const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '') as {
-        matches?: Array<{ item: number; topic: number }>; suggestion?: number | string;
-      };
-      if (!Array.isArray(parsed.matches)) return fallback;
+      const parsed = modelJson<{ matches?: Array<{ item: number; topic: number }>; suggestion?: number | string }>(raw);
+      if (!Array.isArray(parsed?.matches)) return fallback;
       const matches = new Map<string, typeof topics[number]>();
       for (const match of parsed.matches.slice(0, 12)) {
         const item = Number.isInteger(match?.item) ? candidates[match.item] : undefined;

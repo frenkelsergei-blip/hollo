@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatThread, Conversation, NoiseReason, ThreadOpenItem } from '../types';
+import { modelJson } from './modelJson';
 
 /**
  * Chats as stories. Every question you ask gets a short topic label (engine/topics.ts); here the
@@ -185,11 +186,8 @@ const strList = (v: unknown, max: number, len: number): string[] =>
 /** The model's answer, cleaned. null when it is not usable. */
 export function parseThreadNotes(raw: string | null | undefined): ThreadNotes | null {
   if (!raw) return null;
-  const json = raw.replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/)?.[0];
-  if (!json) return null;
-  let o: Record<string, unknown>;
-  try { o = JSON.parse(json); } catch { return null; }
-  if (!o || typeof o !== 'object') return null;
+  const o = modelJson(raw);
+  if (!o) return null;
   const title = typeof o.title === 'string' ? o.title.trim().replace(/^["'“]+|["'”.]+$/g, '') : '';
   const summary = typeof o.summary === 'string' ? o.summary.trim() : '';
   const open = Array.isArray(o.open)

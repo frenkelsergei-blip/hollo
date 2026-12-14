@@ -21,6 +21,7 @@ import { canUseModel, hasLocalModelEndpoint, isLocalProvider, isOllamaCloudTag }
 
 export { weakAnswerReason } from './weakAnswer';
 import { weakAnswerReason } from './weakAnswer';
+import { modelJson } from './modelJson';
 
 const ALL_PROVIDERS: ProviderId[] = ['ollama', 'lmstudio', 'openrouter', 'claude', 'codex', 'gemini'];
 
@@ -817,9 +818,8 @@ export async function planWebSearch(
     : await quickLocalComplete(state, system, message);
   if (!raw) return null;
   try {
-    const json = raw.match(/\{[\s\S]*\}/)?.[0];
-    if (!json) return null;
-    const parsed = JSON.parse(json) as { queries?: unknown; recencyDays?: unknown };
+    const parsed = modelJson<{ queries?: unknown; recencyDays?: unknown }>(raw);
+    if (!parsed) return null;
     const queries = Array.isArray(parsed.queries)
       ? parsed.queries
           .map((q) => String(q).replace(/<\|?[^<>\s]{1,32}\|?>/g, '').replace(/\s+/g, ' ').trim())
