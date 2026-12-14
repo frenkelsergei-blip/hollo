@@ -10,6 +10,7 @@ import { hasLocalModelEndpoint } from './modelMode';
 import { repairMixedScript } from './speechText';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
 import { recordModelCall } from './usageLog';
+import { readModelObject } from './modelJson';
 
 const execFileAsync = promisify(execFile);
 
@@ -133,23 +134,6 @@ export function stripThinking(text: string): string {
   return repairMixedScript(out);
 }
 
-/** The first JSON object at `start`, or null (strings and nested braces are respected) */
-function jsonObjectAt(text: string, start: number): { json: string; end: number } | null {
-  if (text[start] !== '{') return null;
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (ch === '\\') i++;
-      else if (ch === '"') inString = false;
-    } else if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}' && --depth === 0) return { json: text.slice(start, i + 1), end: i + 1 };
-  }
-  return null;
-}
-
 /**
  * gpt-oss writes its tool calls in its own "harmony" form, and LM Studio passes them through as
  * text when no tools were declared:
@@ -172,7 +156,7 @@ export function harmonyToActions(text: string): string {
     const channel = m[1].toLowerCase();
     const recipient = /\bto=([^\s<]+)/.exec(m[2] || '')?.[1] || '';
     const named = /\baction=([\w.:-]+)/.exec(m[2] || '')?.[1] || '';
-    const body = jsonObjectAt(text, cursor);
+    const body = readModelObject(text, cursor);
     if (recipient && body) {
       let call: { connector?: unknown; action?: unknown; params?: unknown } | null = null;
       try {

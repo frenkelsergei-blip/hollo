@@ -11,6 +11,8 @@ const squeeze = (s: string) => s.replace(/\s+/g, ' ').trim();
 // ---------- What to bring ----------
 
 const BRING = /(?:^|[^\p{L}])(?:(?:נא|אנא|יש|חשוב|צריך|מבקשים|לא לשכוח|אל תשכחו)\s+)?(?:להביא|תביאו|הביאו|להצטייד ב?|(?:להגיע|לבוא|לשלוח[^\n.:]{0,30}?)\s+עם|(?:רשימת\s+)?(?:ה)?ציוד(?:\s+(?:נדרש|הנדרש|לטיול|אישי))?\s*[:：]|(?:please\s+)?bring|what to bring)(?=[^\p{L}]|$)/iu;
+/** "אין צורך להביא…", "לא להביא…": the words right before it turn it around ("לא לשכוח להביא" is part of BRING) */
+const NOT_NEEDED = /(?:^|[^\p{L}])(?:ו?לא|אין צורך|אל|בלי|no need to|don['’]?t|not)\s*$/iu;
 const SIGN_OFF = /^\s*(?:תודה|בברכה|נתראה|שבוע טוב|שבת שלום|באהבה|thank|best|see you)/i;
 const BULLET = /^\s*(?:[-–—•·*▪◦●✓✔☑️]|\d{1,2}[.)]|\p{Extended_Pictographic})\s*/u;
 
@@ -21,7 +23,7 @@ export function bringList(text: string): string[] {
   const lines = text.split(/\n/);
   for (let i = 0; i < lines.length; i++) {
     const m = BRING.exec(lines[i]);
-    if (!m) continue;
+    if (!m || NOT_NEEDED.test(lines[i].slice(0, m.index + 1))) continue;
     const rest = lines[i].slice(m.index + m[0].length).replace(/^[\s*:：-]+/, '');
     const listed: string[] = [];
     const opens = /[:：]\s*\*?\s*$/.test(lines[i]);
