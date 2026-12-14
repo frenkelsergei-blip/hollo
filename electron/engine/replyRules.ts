@@ -34,6 +34,18 @@ export function pruneUnchosenNudges<T extends { kind: string; chatId?: string; s
 }
 
 /**
+ * Everything waiting from a chat you don't follow (any more): reply reminders as above, and the dates,
+ * requests and posts of groups and channels. What you already dealt with stays, it isn't shown.
+ */
+export function pruneUnchosen<T extends { kind: string; chatId?: string; source?: string; status?: string }>(items: T[], p: ReplyPrivacy & { watchedGroups?: string[]; pickChannels?: string[]; offChats?: string[] }): T[] {
+  return pruneUnchosenNudges(items, p).filter((i) => {
+    if (!i.chatId || i.status !== 'new' || (i.source && i.source !== 'whatsapp' && i.source !== 'telegram')) return true;
+    if (i.kind === 'group_event' || i.kind === 'group_note') return Boolean(p.watchedGroups?.includes(i.chatId));
+    return i.kind !== 'pick' || Boolean(p.pickChannels?.includes(i.chatId));
+  });
+}
+
+/**
  * A link that opens this one chat in its app, when the id says who it is: a WhatsApp phone number
  * (`972501234567@s.whatsapp.net`) or a Telegram user (`tg:123456`). `web` gives a link that works
  * from a phone's browser too. Null: open the app instead.
