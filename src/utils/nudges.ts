@@ -15,7 +15,7 @@ import { pendingInbox } from '../components/PrivateInboxCard';
  */
 export type NudgeAction =
   | { label: string; kind: 'ask'; prompt: string; primary?: boolean }
-  | { label: string; kind: 'inbox'; id: string; action: 'calendar' | 'open' | 'dismiss'; primary?: boolean; done?: string }
+  | { label: string; kind: 'inbox'; id: string; action: 'calendar' | 'remind' | 'both' | 'open' | 'dismiss'; primary?: boolean; done?: string }
   | { label: string; kind: 'brief'; primary?: boolean }
   | { label: string; kind: 'dismiss' };
 
@@ -122,13 +122,30 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       // the words the message itself used, so you can tell where the day comes from
       text: (he ? `ב${item.chatName} הזכירו את "${item.event.title}"${when ? ` (${when})` : ''}.` : `${item.chatName} mentioned "${item.event.title}"${when ? ` (${when})` : ''}.`)
         + (item.event.said ? (he ? ` בהודעה כתוב: "${clip(item.event.said, 60)}".` : ` The message says: "${clip(item.event.said, 60)}".`) : '')
-        + (he ? ' להוסיף ליומן?' : ' Add it to the calendar?'),
+        + (he ? ' להזכיר לך או להוסיף ליומן?' : ' Want a reminder, or should I add it to the calendar?'),
       card: { title: item.event.title, sub: [when, item.chatName].filter(Boolean).join(' · ') },
       chip: he ? `להוסיף ליומן: ${clip(item.event.title, 34)}` : `Add to calendar: ${clip(item.event.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
-        { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', primary: true, done: he ? 'נוסף ליומן' : 'Added to the calendar' },
+        { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
+        { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', done: he ? 'נוסף ליומן' : 'Added to the calendar' },
+        { label: he ? 'שניהם' : 'Both', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו תזכורת ואירוע' : 'Reminder and event added' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
+      ],
+    };
+  }
+  if (item.kind === 'group_note') {
+    const when = eventWhen(item.due, undefined, he, now);
+    return {
+      key: `inbox:${item.id}`, kind: 'needs-you:event', source: item.chatName, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 66, rtl: he,
+      text: he ? `ב${item.chatName} ביקשו: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. להזכיר לך?` : `${item.chatName} asked: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. Want a reminder?`,
+      card: { title: clip(item.title, 150), sub: [when, item.chatName].filter(Boolean).join(' · ') },
+      chip: he ? `להזכיר: ${clip(item.title, 34)}` : `Remind me: ${clip(item.title, 34)}`,
+      chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
+      actions: [
+        { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
+        ...(item.due ? [{ label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox' as const, id: item.id, action: 'calendar' as const, done: he ? 'נוסף ליומן' : 'Added to the calendar' }] : []),
+        { label: he ? 'לא צריך' : 'No need', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
     };
   }
@@ -291,7 +308,6 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
   let posts = 0;
   // pendingInbox already leaves out what no longer matters (past events, ones on the calendar, old posts)
   for (const item of suggestsFrom(state, 'needs-you') ? pendingInbox(state, undefined, now) : []) {
-    if (item.kind === 'group_note') continue;
     const n = fromInbox(item, now);
     if (!n) continue;
     if (n.icon === 'post' && posts++ >= 1) continue;

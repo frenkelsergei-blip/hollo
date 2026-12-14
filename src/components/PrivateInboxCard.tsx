@@ -111,20 +111,24 @@ export function inboxEventWhen(e?: InboxItem['event']): string {
   return e.time ? `${day} · ${e.time}` : day;
 }
 
-/** The real inbox actions (IPC): dismiss, or put a group event on your calendar. */
+export type InboxAct = 'dismiss' | 'calendar' | 'remind' | 'both';
+
+/** The real inbox actions (IPC): dismiss, or a reminder and/or a calendar event for something from a group. */
 export function useInboxActions() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const act = useCallback(async (item: InboxItem, action: 'dismiss' | 'calendar') => {
+  const act = useCallback(async (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string } | undefined> => {
     setBusyId(item.id);
     setNote(null);
     try {
-      const res = await window.hollo?.inboxAction(item.id, action);
+      const res = await window.hollo?.inboxAction(item.id, action, opts);
       if (res && !res.ok) setNote({ id: item.id, text: res.summary, ok: false });
       else setHidden((h) => new Set(h).add(item.id));
+      return res;
     } catch (err) {
       setNote({ id: item.id, text: (err as Error)?.message || 'Something went wrong', ok: false });
+      return undefined;
     } finally {
       setBusyId(null);
     }

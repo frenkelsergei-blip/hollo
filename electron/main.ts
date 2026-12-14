@@ -1,4 +1,5 @@
 // Must run before anything reads the data folder
+import { openToPhone } from './engine/phoneExtensions';
 import { connectedProviders, flushUsageLog, initUsageLog, usageCsvAll, usageReport } from './engine/usageLog';
 import { holloNotification, initNotifications } from './notify';
 import './appPaths';
@@ -61,6 +62,7 @@ import {
   MemoryItem,
   ModelRoutingMode,
   HomeLayout,
+  InboxItem,
   UserProfile,
   AppearanceSettings,
   BrainSettings,
@@ -147,6 +149,8 @@ import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelp
 import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCodeReports } from './engine/helperRunner';
 import { notifyOwner } from './engine/telegramChat';
 import { deliver, setDelivery } from './engine/deliver';
+import { sourceMetaFor } from './engine/inboxSources';
+import { localStamp, offerEvent, offerNotes, type OfferAction, parseStamp, suggestRemindAt } from './engine/inboxOffer';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
 import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
@@ -667,6 +671,69 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
     };
   }
   return null;
+}
+
+/**
+ * You said yes to what Hollo offered for a group item: a reminder, a calendar event, or both. They go in
+ * your connected calendar and the computer's to-do app (Apple Reminders on a Mac), which reach the phone
+ * on their own even when this computer is off. What worked is kept on the item, so trying again adds only the rest.
+ */
+async function offerAction(item: InboxItem, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
+  const he = /[\u0590-\u05FF]/.test(item.title);
+  const notes = offerNotes(item, sourceMetaFor(item.source).label);
+  const said: string[] = [];
+  const problems: string[] = [];
+  const mark = (what: 'reminder' | 'calendar') => getStore().updateState((d) => {
+    const it = d.inbox.items.find((i) => i.id === item.id);
+    if (it) it.added = { ...it.added, [what]: true };
+  });
+
+  if (action !== 'remind' && !item.added?.calendar) {
+    const ev = offerEvent(item);
+    if (!ev) return { ok: false, summary: he ? 'אין בהודעה תאריך, אז אין מה להוסיף ליומן' : 'The message gave no day, so there is nothing to put on the calendar' };
+    if (isPast(ev.date, ev.time)) return { ok: false, summary: he ? 'זה כבר עבר' : 'That already happened' };
+    const addToComputer = () => executeConnectorAction('mac_system', 'add_event', { title: ev.title, start: ev.time ? `${ev.date} ${ev.time.padStart(5, '0')}` : ev.date, allDay: !ev.time, notes });
+    // The calendar you connected (a family app, Google) comes first and alone, since it usually syncs to
+    // the phone already and a second copy would show twice. The computer's own is for when there is none,
+    // or when it didn't answer.
+    const own = calendarTarget();
+    const first = own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes }) : await addToComputer();
+    const r = first.ok || !own ? first : await addToComputer();
+    if (r.ok) {
+      said.push(r.summary);
+      mark('calendar');
+    } else problems.push(first.summary);
+  }
+
+  if (action !== 'calendar' && !item.added?.reminder) {
+    const asked = opts?.remindAt === undefined ? suggestRemindAt(item) : parseStamp(opts.remindAt);
+    if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
+    else {
+      const r = await executeConnectorAction('mac_system', 'create_reminder', { title: item.title, due: localStamp(asked), notes });
+      if (r.ok) {
+        said.push(r.summary);
+        mark('reminder');
+      } else {
+        // The computer's to-do app said no: keep it in Hollo, and say it won't reach the phone by itself
+        const kept = createReminder({ text: item.title, at: localStamp(asked) });
+        if ('error' in kept) problems.push(r.summary, kept.error);
+        else {
+          said.push(he ? `התזכורת נשמרה ב-Hollo ותופיע רק במחשב הזה (${r.summary})` : `Saved in Hollo, so it only alerts on this computer (${r.summary})`);
+          mark('reminder');
+        }
+      }
+    }
+  }
+
+  const ok = problems.length === 0;
+  if (ok) {
+    getStore().updateState((d) => {
+      const it = d.inbox.items.find((i) => i.id === item.id);
+      if (it) it.status = 'done';
+    });
+  }
+  broadcastState();
+  return { ok, summary: [...said, ...problems].join(' · ') || (he ? 'כבר נוסף' : 'Already added') };
 }
 
 function registerIpcHandlers(): void {
@@ -1304,8 +1371,7 @@ function registerIpcHandlers(): void {
     return getStore().getState().inbox;
   });
   // Your tap on an inbox card: dismiss it, or put the event on your calendar
-  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'open') => {
-    let calendarName = 'your calendar';
+  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => {
     const item = getStore().getState().inbox.items.find((i) => i.id === id);
     if (!item) return { ok: false, summary: 'Not found' };
     if (action === 'open') {
@@ -1346,27 +1412,13 @@ function registerIpcHandlers(): void {
         return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
       }
     }
-    if (action === 'calendar') {
-      if (!item.event) return { ok: false, summary: 'Nothing to add to the calendar' };
-      if (isPast(item.event.date, item.event.time)) return { ok: false, summary: 'That already happened' };
-      const target = calendarTarget();
-      if (!target) return { ok: false, summary: 'No calendar is connected' };
-      const res = await target.add({
-        title: item.event.title,
-        date: item.event.date,
-        time: item.event.time,
-        allDay: !item.event.time,
-        note: [item.detail, `From ${item.source === 'telegram' ? 'Telegram' : 'WhatsApp'} · ${item.chatName}`].filter(Boolean).join('\n'),
-      });
-      if (!res.ok) return { ok: false, summary: res.summary };
-      calendarName = target.name;
-    }
+    if (action === 'calendar' || action === 'remind' || action === 'both') return offerAction(item, action, opts);
     getStore().updateState((d) => {
       const it = d.inbox.items.find((i) => i.id === id);
-      if (it) it.status = action === 'calendar' ? 'done' : 'dismissed';
+      if (it) it.status = 'dismissed';
     });
     broadcastState();
-    return { ok: true, summary: action === 'calendar' ? `Added to ${calendarName}` : 'Dismissed' };
+    return { ok: true, summary: 'Dismissed' };
   });
 
   // Try a personality live: answer a sample question with (unsaved) persona settings
@@ -3810,7 +3862,10 @@ app.whenReady().then(async () => {
       },
       broadcastState,
       broadcast,
-      handle: (name, handler) => handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args)),
+      handle: (name, handler, phone) => {
+        handleIpc(`orion:ext:${name}`, (_e, ...args) => handler(...args));
+        if (phone) openToPhone(name, phone);
+      },
       executeConnectorAction,
       // A plugin brings something up in the chat: it waits in the state, and the chat shows it if
       // Settings → Suggestions allow it, at Hollo's pace (src/components/companion/Nudges.tsx)
@@ -3829,7 +3884,7 @@ app.whenReady().then(async () => {
     });
   }
   // Private inbox: reply reminders and what matters in the groups you follow (local only)
-  startPrivateInbox({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
+  startPrivateInbox({ onChange: broadcastState, onOpen: () => openMainWindow('needs') });
   startPackageTracker({ onChange: broadcastState, onOpen: () => openMainWindow('home') });
   // Watches ("tell me when…"): checked in the background, alert here and in your Telegram chat
   startWatches({

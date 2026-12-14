@@ -1,5 +1,6 @@
 import { clipboard, Notification, shell } from 'electron';
 import { findContactsInDb, isDenied, nameVariants } from '../../engine/contactsDb';
+import { readMailDb } from '../../engine/mailDb';
 import { holloNotification } from '../../notify';
 import { deliver } from '../../engine/deliver';
 import os from 'os';
@@ -690,9 +691,17 @@ const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<C
     }
   },
   async read_mail(params) {
-    const count = Math.max(1, Math.min(20, Math.round(Number(params.count) || 8)));
+    const count = Math.max(1, Math.min(40, Math.round(Number(params.count) || 8)));
+    const unreadOnly = params.unreadOnly === true || params.unreadOnly === 'true';
+    // Straight from Mail's own index when macOS allows it (Full Disk Access): instant, whatever the mailbox size
     try {
-      const mail = parseScriptJson<{ subject: string }>(await jxa(mailScript(count, params.unreadOnly === true || params.unreadOnly === 'true'), 40000));
+      const mail = readMailDb(count, unreadOnly);
+      if (mail) return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : unreadOnly ? 'No unread mail in the inbox' : 'The inbox is empty', data: mail };
+    } catch (err) {
+      console.warn('[mail] index not read, asking the Mail app:', isDenied(err) ? 'no Full Disk Access' : (err as Error).message);
+    }
+    try {
+      const mail = parseScriptJson<{ subject: string }>(await jxa(mailScript(Math.min(20, count), unreadOnly), 40000));
       return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : 'The inbox is empty', data: mail };
     } catch (err) {
       return { ok: false, summary: appleErrorMessage('Mail', err) };
