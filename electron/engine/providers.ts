@@ -742,7 +742,7 @@ export async function invokeModel(
   discoveredOllamaModels?: string[],
   reasoningEffort: ReasoningEffort = 'medium',
   onDelta?: (delta: string) => void,
-  options?: { lowLatency?: boolean; jsonOutput?: boolean },
+  options?: { lowLatency?: boolean; jsonOutput?: boolean; temperature?: number },
 ): Promise<ProviderInvokeResult> {
   const meter: TokenMeter = {};
   const started = Date.now();
@@ -772,7 +772,7 @@ async function invokeModelInner(
   reasoningEffort: ReasoningEffort,
   /** When given, the reply is streamed and each new piece of text is passed here. */
   onDelta: ((delta: string) => void) | undefined,
-  options: { lowLatency?: boolean; jsonOutput?: boolean } | undefined,
+  options: { lowLatency?: boolean; jsonOutput?: boolean; temperature?: number } | undefined,
   meter: TokenMeter,
 ): Promise<ProviderInvokeResult> {
   const started = Date.now();
@@ -814,7 +814,7 @@ async function invokeModelInner(
           think: options?.lowLatency ? false : undefined,
           format: options?.jsonOutput ? 'json' : undefined,
           // Ollama's default context is small and silently truncates long system prompts + tool context
-          options: { num_ctx: 16384, num_predict: options?.jsonOutput ? 2400 : undefined },
+          options: { num_ctx: 16384, temperature: options?.temperature, num_predict: options?.jsonOutput ? 2400 : undefined },
         }),
       },
       90000
@@ -851,7 +851,7 @@ async function invokeModelInner(
         body: JSON.stringify({
           model: name,
           messages,
-          temperature: 0.7,
+          temperature: options?.temperature ?? 0.7,
           stream: streaming,
           ...(streaming ? { stream_options: { include_usage: true } } : {}),
           // Gemma 4 / Qwen 3.5 are thinking models: without this they can spend the whole budget

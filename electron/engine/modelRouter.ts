@@ -694,7 +694,8 @@ function pickEscalationModel(
 let localSlowUntil = 0;
 const LOCAL_COOLDOWN_MS = 10 * 60_000;
 
-export async function quickLocalComplete(state: HolloAppState, system: string, user: string, timeoutMs = 12000): Promise<string | null> {
+/** temperature: 0 for reading facts out of a text; leave it out for writing */
+export async function quickLocalComplete(state: HolloAppState, system: string, user: string, timeoutMs = 12000, temperature?: number): Promise<string | null> {
   if (state.modelRoutingMode === 'cloud_only') return null;
   if (Date.now() < localSlowUntil) return null;
   const healthMap = await getRoutingProviderHealth(state, user, true);
@@ -712,7 +713,7 @@ export async function quickLocalComplete(state: HolloAppState, system: string, u
   if (!model) return null;
   try {
     const result = await Promise.race([
-      invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: user }], state.credentials, allowedOllamaModels, 'low'),
+      invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: user }], state.credentials, allowedOllamaModels, 'low', undefined, temperature === undefined ? undefined : { temperature }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
     ]);
     if (!result) {

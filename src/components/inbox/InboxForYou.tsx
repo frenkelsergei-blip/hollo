@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
+import { Bell, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
-import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, useInboxActions } from '../PrivateInboxCard';
+import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds, mailNeedsCount } from '../MailNeeds';
 import { sinceText } from '../../utils/nudges';
 import { cleanInboxText, formatDueDate, formatInboxDateTime } from '../../../electron/engine/inboxFormat';
@@ -12,6 +12,7 @@ import {
   filterByInboxLayers,
   type TrackedFeedEntry,
 } from '../../../electron/engine/inboxSources';
+import { canOffer, localStamp, offerEvent, suggestRemindAt } from '../../../electron/engine/inboxOffer';
 import { useI18n } from '../../i18n';
 import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
 import { type ChatFilesApi, FilesForYou } from './InboxFiles';
@@ -26,17 +27,46 @@ type DetailTarget =
   | { kind: 'inbox'; item: InboxItem }
   | { kind: 'tracked'; entry: TrackedFeedEntry };
 
+/** Reminder / calendar / both for something a group asked or announced */
+const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: InboxAct) => void }> = ({ item, busy, onPick }) => {
+  const { t } = useI18n();
+  const dated = Boolean(offerEvent(item));
+  return (
+    <>
+      <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => onPick('remind')}>
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />} {t('Remind me')}
+      </button>
+      {dated && (
+        <>
+          <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('calendar')}>
+            <CalendarPlus size={14} /> {t('Calendar')}
+          </button>
+          <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('both')}>{t('Both')}</button>
+        </>
+      )}
+    </>
+  );
+};
+
 const InboxDetailSheet: React.FC<{
   target: DetailTarget | null;
   busy: boolean;
   openNotice?: string;
   onClose: () => void;
   onOpenInbox: (item: InboxItem) => void;
-  onActInbox: (item: InboxItem, action: 'dismiss' | 'calendar') => void;
+  onActInbox: (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }) => void;
   onDismissTracked: (id: string) => void;
 }> = ({ target, busy, openNotice, onClose, onOpenInbox, onActInbox, onDismissTracked }) => {
   const { t, lang } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [remindAt, setRemindAt] = useState('');
+  const offerId = target?.kind === 'inbox' && canOffer(target.item) ? target.item.id : '';
+
+  useEffect(() => {
+    if (offerId && target?.kind === 'inbox') setRemindAt(localStamp(suggestRemindAt(target.item)).replace(' ', 'T'));
+    // Only when another item opens: what you typed stays while the list refreshes behind it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offerId]);
 
   useEffect(() => {
     if (!target) return;
@@ -128,19 +158,18 @@ const InboxDetailSheet: React.FC<{
               <div className="ib-modal__source-text" dir="auto">{sourceText}</div>
             </div>
           )}
+          {item && offerId && (
+            <label className="ib-remind">
+              <Bell size={14} /> <span>{t('Remind me at')}</span>
+              <input type="datetime-local" value={remindAt} onChange={(e) => setRemindAt(e.target.value)} />
+            </label>
+          )}
           {openNotice && <div className="ib-note ib-modal__notice">{openNotice}</div>}
         </div>
 
         <footer className="ib-modal__foot">
-          {item?.event && (
-            <button
-              type="button"
-              className="ib-btn ib-btn--pri"
-              disabled={busy}
-              onClick={() => { onActInbox(item, 'calendar'); onClose(); }}
-            >
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <CalendarPlus size={14} />} {t('Add to calendar')}
-            </button>
+          {item && offerId && (
+            <OfferButtons item={item} busy={busy} onPick={(a) => { onActInbox(item, a, { remindAt }); onClose(); }} />
           )}
           {item ? (
             <button type="button" className="ib-btn" onClick={() => onOpenInbox(item)}>
@@ -182,7 +211,7 @@ const Row: React.FC<{
   error?: string;
   onInspect: (i: InboxItem) => void;
   onOpen: (i: InboxItem) => void;
-  act: (i: InboxItem, a: 'dismiss' | 'calendar') => void;
+  act: (i: InboxItem, a: InboxAct) => void;
 }> = ({ item, busy, error, onInspect, onOpen, act }) => {
   const { t, lang } = useI18n();
   const stamp = formatInboxDateTime(item.at, Date.now(), lang);
@@ -252,10 +281,8 @@ const Row: React.FC<{
         {error && <div className="ib-error">{error}</div>}
       </div>
       <div className="ib-row__acts" onClick={(e) => e.stopPropagation()}>
-        {item.event ? (
-          <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => act(item, 'calendar')}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <CalendarPlus size={14} />} {t('Add to calendar')}
-          </button>
+        {canOffer(item) ? (
+          <OfferButtons item={item} busy={busy} onPick={(a) => act(item, a)} />
         ) : item.link ? (
           <button type="button" className="ib-btn" onClick={() => onOpen(item)}>
             <ExternalLink size={14} /> {t('Open post')}
@@ -417,6 +444,12 @@ export const InboxForYou: React.FC<{
     }
   };
 
+  /** Says where the reminder or event went: it left the list, so there is nothing else to see */
+  const actAndTell = async (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }) => {
+    const res = await act(item, action, opts);
+    if (res?.ok && action !== 'dismiss') showNotice(res.summary);
+  };
+
   const row = (i: InboxItem) => (
     <Row
       key={i.id}
@@ -425,7 +458,7 @@ export const InboxForYou: React.FC<{
       error={note?.id === i.id ? note.text : undefined}
       onInspect={(it) => setSelected({ kind: 'inbox', item: it })}
       onOpen={(it) => void handleOpen(it)}
-      act={(it, a) => void act(it, a)}
+      act={(it, a) => void actAndTell(it, a)}
     />
   );
 
@@ -455,6 +488,8 @@ export const InboxForYou: React.FC<{
 
   const totalSkippable = filteredMsg.length + filteredTracked.length;
   const nothingConnected = connectedSources.length === 0;
+  const whatsappBlocked = Boolean(p?.whatsappEnabled) && state.inbox?.whatsapp?.status === 'needs_access';
+  const remote = Boolean((window as Window & { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
 
   if (nothingConnected) {
     return (
@@ -483,6 +518,21 @@ export const InboxForYou: React.FC<{
         <div className="ib-note ib-toast" role="status">
           <span>{openNotice}</span>
           <button type="button" className="ib-icon" onClick={() => setOpenNotice('')} aria-label={t('Close')}><X size={14} /></button>
+        </div>
+      )}
+
+      {whatsappBlocked && (
+        <div className="ib-note ib-blocked" role="alert">
+          <span>
+            {isHe
+              ? 'macOS חוסם את Hollo מלקרוא את WhatsApp, אז הודעות חדשות לא נסרקות. ב-Full Disk Access הסר את Hollo עם „–”, הוסף אותו שוב עם „+” ופתח אותו מחדש.'
+              : 'macOS is blocking Hollo from reading WhatsApp, so new messages are not scanned. In Full Disk Access, remove Hollo with “–”, add it back with “+” and reopen it.'}
+          </span>
+          {!remote && (
+            <button type="button" className="ib-btn ib-btn--pri" onClick={() => void window.hollo?.openFullDiskAccess?.()}>
+              {isHe ? 'פתח הגדרות' : 'Open settings'}
+            </button>
+          )}
         </div>
       )}
 
@@ -607,7 +657,7 @@ export const InboxForYou: React.FC<{
         openNotice={openNotice}
         onClose={() => setSelected(null)}
         onOpenInbox={(it) => void handleOpen(it)}
-        onActInbox={(it, a) => void act(it, a)}
+        onActInbox={(it, a, opts) => void actAndTell(it, a, opts)}
         onDismissTracked={dismissTracked}
       />
     </div>

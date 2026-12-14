@@ -195,18 +195,31 @@ const found = C.people.whose({ name: { _contains: ${lit(name)} } })().slice(0, $
 JSON.stringify(found.map((p) => { try { return { name: p.name(), organization: p.organization() || '', phones: p.phones().map((x) => ({ label: (x.label() || '').replace(/[_$!<>]/g, ''), value: x.value() })), emails: p.emails().map((x) => ({ label: (x.label() || '').replace(/[_$!<>]/g, ''), value: x.value() })), birthday: p.birthDate() ? p.birthDate().toISOString().slice(0, 10) : '' }; } catch (e) { return null; } }).filter(Boolean));`;
 }
 
+/**
+ * The newest inbox messages through the Mail app. Every detail is a separate question to Mail, and the
+ * text of a message can make it download it, so on a big mailbox this is slow: it stops after a while
+ * and returns what it has, and leaves the previews out once time runs short.
+ */
 export function mailScript(count: number, unreadOnly: boolean): string {
   return `
 const M = Application('Mail');
 const msgs = M.inbox.messages;
 const out = [];
-const total = Math.min(msgs.length, ${count * 4});
-for (let i = 0; i < total && out.length < ${count}; i++) {
+const t0 = Date.now();
+let misses = 0;
+for (let i = 0; i < ${count * 4} && out.length < ${count} && misses < 3 && Date.now() - t0 < 25000; i++) {
   try {
     const m = msgs[i];
-    if (${unreadOnly} && m.readStatus()) continue;
-    out.push({ from: m.sender(), subject: m.subject(), date: m.dateReceived().toISOString(), unread: !m.readStatus(), preview: (m.content() || '').replace(/\\s+/g, ' ').slice(0, 400) });
-  } catch (e) {}
+    const read = m.readStatus();
+    misses = 0;
+    if (${unreadOnly} && read) continue;
+    const item = { from: m.sender(), subject: m.subject(), date: m.dateReceived().toISOString(), unread: !read, preview: '' };
+    out.push(item);
+    if (Date.now() - t0 < 12000) item.preview = (m.content() || '').replace(/\\s+/g, ' ').slice(0, 400);
+  } catch (e) {
+    misses++;
+    if (/-1743|not authori[sz]ed|-600/i.test(String(e))) throw e;
+  }
 }
 JSON.stringify(out);`;
 }
@@ -230,6 +243,7 @@ export function appleErrorMessage(app: string, err: unknown): string {
   if (/-600|isn't running|not running/i.test(msg)) return `${app} didn't start.`;
   // A first use waits on macOS's "allow access?" dialog; when nobody answers it, the script is killed
   if (/timed out|ETIMEDOUT|SIGTERM/i.test(msg) || (err as { killed?: boolean })?.killed) {
+    if (app === 'Mail') return "Mail was too slow to answer, so Hollo couldn't read it this time. It will try again by itself. With Full Disk Access (System Settings → Privacy & Security → Full Disk Access → Hollo), Hollo reads your mail directly and doesn't wait for the Mail app.";
     return `${app} didn't answer in time. macOS is probably asking whether Hollo may use ${app}: look for that dialog on the Mac and allow it, or turn Hollo on in System Settings → Privacy & Security → Automation → ${app}${app === 'Contacts' || app === 'Calendar' || app === 'Reminders' ? ` (and → ${app})` : ''}.${app === 'Contacts' ? ' Or give Hollo Full Disk Access (Settings → Messages privacy shows how): then it reads your contacts directly, without asking the Contacts app.' : ''} Then ask again.`;
   }
   return `Could not read ${app}: ${msg.split('\n')[0].slice(0, 160)}`;

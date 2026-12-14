@@ -20,11 +20,14 @@ import { telegramSource } from './telegram';
 import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
 import { fitBatch } from '../engine/inboxBatch';
 import { isRelevant } from '../engine/relevance';
-import { eventDay } from '../engine/eventDates';
+import { eventDay, resolveDay } from '../engine/eventDates';
 import { holdItem, isDndOn } from '../engine/dndRunner';
 import { repliedAfter } from '../engine/reminders';
 import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/replyNeed';
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
+import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
+import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
+import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
@@ -76,13 +79,13 @@ export function waitedFor(ms: number): string {
 import { inQuietHours } from '../engine/quietHours';
 export { inQuietHours };
 
-function formatForModel(msgs: WaMessage[], numbered = false): string {
+function formatForModel(msgs: WaMessage[], numbered = false, max = 400): string {
   return msgs
     .map((m, i) => {
       const d = new Date(m.at);
       // the full date, with the year: relative words in a message count from the day it was sent
       const stamp = `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${localIso(d)} ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
-      return `${numbered ? `#${i + 1} ` : ''}[${stamp}] ${m.sender}: ${m.text.replace(/\s+/g, ' ').slice(0, 400)}`;
+      return `${numbered ? `#${i + 1} ` : ''}[${stamp}] ${m.sender}: ${(numbered ? m.text.trim().replace(/[ \t]+/g, ' ').replace(/\n\s*/g, '\n   ') : m.text.replace(/\s+/g, ' ')).slice(0, max)}`;
     })
     .join('\n');
 }
@@ -107,11 +110,11 @@ function localIso(d: Date): string {
  * Local model call with one retry. LM Studio can fail when a previous (timed-out) request is still
  * running, so wait a little before trying again.
  */
-async function askLocal(state: HolloAppState, system: string, user: string, timeoutMs: number): Promise<string | null> {
-  const first = await quickLocalComplete(state, system, user, timeoutMs);
+async function askLocal(state: HolloAppState, system: string, user: string, timeoutMs: number, temperature?: number): Promise<string | null> {
+  const first = await quickLocalComplete(state, system, user, timeoutMs, temperature);
   if (first) return first;
   await new Promise((r) => setTimeout(r, 4000));
-  return quickLocalComplete(state, system, user, timeoutMs);
+  return quickLocalComplete(state, system, user, timeoutMs, temperature);
 }
 
 function parseJson<T>(raw: string | null): T | null {
@@ -212,24 +215,51 @@ async function updateReplyNudges(state: HolloAppState, chats: PrivateChatInfo[])
 // ---------- Watched groups ----------
 
 interface Extracted {
-  items?: Array<{ type?: string; title?: string; date?: string; time?: string; detail?: string; msg?: number; said?: string }>;
+  items?: Array<{ type?: string; title?: string; date?: string; time?: string; detail?: string; msg?: number; said?: string; bring?: unknown }>;
 }
+
+/** A kindergarten's weekly letter is long, and what to bring is usually its last lines: read it whole */
+const MESSAGE_MAX = 6000;
+/** Longer than this, a message is read on its own: in a batch a small model skims it */
+const LONG_MESSAGE = 700;
+
+/** Messages in portions a small model reads well: short ones together, a long one alone */
+function portions(msgs: WaMessage[]): WaMessage[][] {
+  const out: WaMessage[][] = [];
+  let cur: WaMessage[] = [];
+  let used = 0;
+  for (const m of msgs) {
+    const long = m.text.length > LONG_MESSAGE;
+    if (cur.length && (long || used + m.text.length > 3000)) { out.push(cur); cur = []; used = 0; }
+    if (long) { out.push([m]); continue; }
+    cur.push(m);
+    used += m.text.length;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+const SOURCE_MAX = MESSAGE_MAX;
+const bringLine = (things: string[]) => (things.length ? `${/[\u0590-\u05FF]/.test(things.join('')) ? 'להביא' : 'Bring'}: ${things.join(', ')}` : '');
 
 async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
   const read = await readMessages(chat.id, { sinceMs: since, limit: 150, fromSince: true });
   const theirs = read.filter((m) => !m.fromMe);
   if (theirs.length === 0) return { items: [], cursor: read.length ? read[read.length - 1].at : since };
   // As many as the model can read; the rest waits for the next scan (the cursor stops where it read)
-  const { batch: msgs, cursor } = fitBatch(theirs, read, since, (m) => formatForModel([m]).length, 9000);
+  const { batch: msgs, cursor } = fitBatch(theirs, read, since, (m) => formatForModel([m], true, MESSAGE_MAX).length, 12000);
   const today = new Date();
-  const ask = () => askLocal(
+  const ask = (part: WaMessage[], temperature: number) => askLocal(
     state,
     [
       `You help a busy parent not miss things in a ${SOURCE_NAME[chat.source]} group ("${chat.name}"). Read the new messages and list ONLY what he must act on or know:`,
       '- events with a day or time (meeting, party, trip, show, early pickup, closed day)',
       '- requests to the parents or to everyone (bring something, pay, sign, reply, volunteer)',
       '- deadlines and changes to the usual schedule',
-      'Ignore greetings, thanks, chit-chat, photos and anything already over.',
+      '- any reminder about a day, even a short one in the middle of small talk that does not say what happens that day ("רק מזכירה לגבי יום חמישי"): give it as a "note" with that day',
+      'Ignore greetings, thanks, chit-chat, photos and anything already over. But a message that mixes small talk with a reminder or a request still counts: take the reminder out of it.',
+      'READ EVERY MESSAGE TO ITS LAST LINE. Long letters from a teacher are mostly about what the children learn (songs, stories, topics): ignore that part. What matters is often at the end: a trip or an event, and a list of what to bring, wear, pay or sign. A topic, season or story the children will learn about, with nothing for the parent to do, is NOT an item.',
+      '- "bring": EVERY thing the message asks to bring, wear or prepare, one per entry, short, in the words of the message (e.g. ["כובע","בקבוק מים","בגדים להחלפה"]). [] when there is none. Never leave out a thing from the list, and never add one that is not written.',
       'GROUPING & CONTEXT (critical):',
       '- If several requests belong to the SAME event or announcement (for example: bringing wine, bringing vegetables, and signing up what each family brings for one party/picnic), MERGE them into ONE item instead of separate items!',
       '- NEVER write a bare context-free title like "להביא יין" or "להביא ירקות". ALWAYS include what event, occasion, or topic it belongs to (e.g. "מסיבת חנוכה בגן: להביא יין וירקות ולרשום מה כל משפחה מביאה").',
@@ -237,40 +267,65 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       'Dates: each message starts with the day it was SENT. "Tomorrow", "today", "tonight" and weekdays count from THAT day, not from today: "מחר" in a message sent on Monday means Tuesday, even if you read it on Tuesday.',
       `"Friday" or "this Friday" means the next Friday on or after the day the message was sent. Calendar (today is the first line):\n${calendarTable(today)}`,
       'For each item also give "msg": the number (#) of the message the item/day comes from, and "said": the exact words in that message that give the day and time, copied as written (e.g. "מחר ב-16:00", "ביום שישי", "12.12"). If a later message changes the day or time, use the later message.',
-      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"clear line in Hebrew including event/topic context","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","detail":"one short clear sentence in Hebrew explaining the full context and what is needed"}]}',
+      'Reply with JSON only: {"items":[{"type":"event" or "note","title":"clear line in Hebrew including event/topic context","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","bring":[],"detail":"one short clear sentence in Hebrew explaining the full context and what is needed"}]}',
+      'Do not write a calendar date in "title" or "detail".',
       'If there is nothing important, reply {"items":[]}.',
     ].join('\n'),
-    formatForModel(msgs, true),
-    120000
+    formatForModel(part, true, MESSAGE_MAX),
+    120000,
+    temperature
   );
-  let raw = await ask();
-  // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
-  const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
-    msgs.map((m) => m.text).join(' ')
-  );
-  if (looksImportant && (parseJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask();
-  if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
-  const parsed = parseJson<Extracted>(raw);
-  if (!parsed) return null; // local model unavailable — try again next scan, from the same point
+  type Found = NonNullable<Extracted['items']>[number] & { src?: WaMessage; things?: string[] };
+  const found: Found[] = [];
+  for (const part of portions(msgs)) {
+    let raw = await ask(part, 0);
+    // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
+    const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
+      part.map((m) => m.text).join(' ')
+    );
+    if (looksImportant && (parseJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask(part, 0.7);
+    if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
+    const parsed = parseJson<Extracted>(raw);
+    if (!parsed) return null; // local model unavailable — try again next scan, from the same point
+    const here: Found[] = (parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }));
+    for (const src of new Set(here.map((f) => f.src))) {
+      if (!src) continue;
+      const same = here.filter((f) => f.src === src);
+      const days = same.map((f) => ({ bring: f.bring, date: eventDay({ said: String(f.said || ''), text: same.length === 1 ? src.text : undefined, modelDate: String(f.date || ''), sentAt: src.at })?.date }));
+      shareBring(days, src.text, bringDay(src.text, src.at)).forEach((list, i) => { same[i].things = list; });
+    }
+    found.push(...here);
+  }
   const now = Date.now();
-  const seen = new Set(state.inbox.items.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
+  // A message read again (after an upgrade): its new card takes the place of the old one, unless you already dealt with that
+  const before = state.inbox.items.filter((i) => i.chatId === chat.id && i.kind !== 'reply_nudge');
+  const handled = before.filter((i) => i.status !== 'new' || i.added?.reminder || i.added?.calendar);
+  const seen = new Set(handled.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
   const items: InboxItem[] = [];
-  for (const it of parsed.items || []) {
-    const title = String(it.title || '').trim().slice(0, 140);
-    if (!title) continue;
+  for (const it of found) {
+    const src = it.src;
+    const named = String(it.title || '').trim().slice(0, 140);
+    if (!named) continue;
+    const bring = it.things || [];
+    // "תזכורת ליום חמישי" says nothing more than the message did: then the message's own words are better
+    const own = src && (isVague({ title: named, bring }) || isVague({ title: src.text })) && src.text.trim().length <= 120 ? cleanInboxText(src.text.trim().replace(/\s*\n\s*/g, ', ')) : '';
+    const title = titleWithBring(own || withoutDay(src ? dropInventedDates(named, src.text) || named : named), bring);
     // The day, worked out from the words the message used and the day THAT message was sent (not from
     // the model's own date: small models count "tomorrow" from today). No usable day → no date at all.
-    const src = Number.isInteger(it.msg) && it.msg! >= 1 && it.msg! <= msgs.length ? msgs[it.msg! - 1] : undefined;
     const said = String(it.said || '').trim().slice(0, 120) || undefined;
     const sentAt = src?.at ?? msgs[msgs.length - 1].at;
     const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
-    let date = day?.date;
+    // No quoted day: the words around the reminder count, not another "today" elsewhere in the message
+    const cued = src && !(said && resolveDay(said, sentAt)) ? reminderIn(src.text, sentAt)?.date : undefined;
+    const date = cued || day?.date;
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] date', { title, said, msg: it.msg, model: it.date, sent: new Date(sentAt).toString(), date, how: day?.how });
+    // In a long letter: no day in the message's words and nothing to bring is the week's topic, not a task
+    if (src && src.text.length > LONG_MESSAGE && !bring.length && !(said && resolveDay(said, sentAt)) && !cued) continue;
     // Already over — nothing to do about it
     if (date && date < localIso(new Date())) continue;
     const time = /^\d{1,2}:\d{2}$/.test(String(it.time || '')) ? String(it.time) : undefined;
     const key = `${chat.id}|${title}|${date || ''}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || (src && handled.some((i) => i.at === src.at && (i.event?.date || i.due) === date && (i.bring?.length || !bring.length)))) continue;
     seen.add(key);
     const isEvent = it.type === 'event' && Boolean(date);
     // Keep nearby thread messages (within 15 min of the matched message) so the detail view shows full context
@@ -281,8 +336,11 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
           .filter((m) => Math.abs(m.at - sentAt) <= 15 * 60_000 && m.text.trim())
           .map((m) => (m.sender ? `${m.sender}: ${m.text.trim()}` : m.text.trim()))
       : [];
-    const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, 1400) || undefined;
-    const cleanedDetail = cleanInboxText(String(it.detail || '').trim()).slice(0, 300) || undefined;
+    const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, SOURCE_MAX) || undefined;
+    // The message's own line about that day, when it has one: a small model gets weekdays and wishes wrong
+    const quoted = src && date ? lineAbout(src.text, date, sentAt) : '';
+    const said1 = cleanInboxText(quoted || (own ? '' : dropInventedDates(String(it.detail || '').trim(), src?.text || '')));
+    const cleanedDetail = [bringLine(bring), said1].filter(Boolean).join('\n').slice(0, 900) || undefined;
     items.push({
       id: `grp-${chat.id}-${now}-${items.length}`,
       source: chat.source,
@@ -295,7 +353,31 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       sourceText,
       at: sentAt,
       event: isEvent ? { title, date, time, said, sentAt } : undefined,
+      bring: bring.length ? bring : undefined,
       due: !isEvent ? date : undefined,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  // A plain reminder with a day that the model passed over: keep it, in the message's own words
+  const covered = [...handled, ...items].map((i) => i.event?.date || i.due).filter((d): d is string => Boolean(d));
+  for (const m of missedReminders(msgs, covered, localIso(new Date()))) {
+    const text = m.msg.text.trim();
+    const bring = bringList(text);
+    const title = titleWithBring(cleanInboxText(m.title) || m.title, bring);
+    items.push({
+      id: `grp-${chat.id}-${now}-${items.length}`,
+      source: chat.source,
+      kind: 'group_note',
+      chatId: chat.id,
+      chatName: chat.name,
+      title,
+      bring: bring.length ? bring : undefined,
+      detail: [bringLine(bring), text.length > m.title.length + 12 ? cleanInboxText(excerptFrom(text, m.cue, 400)) : ''].filter(Boolean).join('\n') || undefined,
+      sender: m.msg.sender || undefined,
+      sourceText: text.slice(0, SOURCE_MAX) || undefined,
+      at: m.msg.at,
+      due: m.date,
       status: 'new',
       createdAt: now,
     });
@@ -416,10 +498,31 @@ function notifyNew(state: HolloAppState, items: InboxItem[]): void {
   }
   holloNotification({
     title: shown.length === 1 ? (first.kind === 'reply_nudge' ? sourceMetaFor(first.source).label : first.kind === 'pick' ? 'Found for you' : first.chatName) : `${shown.length} things for you`,
-    body: shown.length === 1 ? first.title : shown.slice(0, 3).map((i) => i.title).join('\n'),
+    // One thing from a group: what it says, and the question
+    body: shown.length > 1 ? shown.slice(0, 3).map((i) => i.title).join('\n')
+      : canOffer(first) ? `${first.title}\n${/[\u0590-\u05FF]/.test(first.title) ? 'להזכיר לך או להוסיף ליומן?' : 'Remind you, or add it to the calendar?'}` : first.title,
     silent: false,
     onClick: () => onOpen?.(),
   });
+}
+
+/** macOS took the permission back (it can after an update): say so, instead of quietly finding nothing */
+function alertAccessLost(): void {
+  const store = getStore();
+  const { inbox, privacy: p } = store.getState();
+  if (inbox.whatsapp.status === 'ok') {
+    if (inbox.whatsapp.accessAlertedAt) store.updateState((d) => { d.inbox.whatsapp.accessAlertedAt = undefined; });
+    return;
+  }
+  const hadChats = inbox.chats.some((c) => (c.source || 'whatsapp') === 'whatsapp');
+  if (!Notification.isSupported() || !shouldAlertAccessLost({ status: inbox.whatsapp.status, hadChats, alertedAt: inbox.whatsapp.accessAlertedAt, notify: p.notify, quiet: inQuietHours(p.quietFrom, p.quietTo) || isDndOn() })) return;
+  holloNotification({
+    title: 'WhatsApp',
+    body: 'Hollo לא יכול לקרוא את WhatsApp. לחץ כדי להחזיר את ההרשאה.\nHollo can’t read WhatsApp. Click to fix the permission.',
+    silent: false,
+    onClick: () => onOpen?.(),
+  });
+  store.updateState((d) => { d.inbox.whatsapp.accessAlertedAt = Date.now(); });
 }
 
 async function scanInner(opts: { notify: boolean }): Promise<void> {
@@ -455,6 +558,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
     d.inbox.whatsapp = { ...d.inbox.whatsapp, ...(statusPatch.whatsapp as HolloAppState['inbox']['whatsapp']) };
     d.inbox.telegram = { ...(d.inbox.telegram || { status: 'off', detail: '', checkedAt: 0 }), ...(statusPatch.telegram as HolloAppState['inbox']['telegram']) };
   });
+  alertAccessLost();
   // A source that failed this time keeps its last chat list (so pickers and context don't flicker)
   const kept = store.getState().inbox.chats.filter((c) => failed.has(c.source || 'whatsapp'));
   const allChats = [...chats, ...kept].sort((a, b) => b.lastAt - a.lastAt);
@@ -484,6 +588,14 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   const added: InboxItem[] = [];
   const nudges = await updateReplyNudges(store.getState(), chats.filter((c) => live.has(c.source)));
   added.push(...nudges);
+
+  // Reading groups got better: go over the last days once more
+  if ((store.getState().inbox.groupScanVersion || 1) < GROUP_SCAN_VERSION) {
+    store.updateState((d) => {
+      d.inbox.groupCursor = rewindCursors(d.inbox.groupCursor, d.privacy.watchedGroups, now - 3 * DAY);
+      d.inbox.groupScanVersion = GROUP_SCAN_VERSION;
+    });
+  }
 
   const cursors: Record<string, number> = {};
   for (const gid of store.getState().privacy.watchedGroups) {
@@ -520,13 +632,15 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
     }
   }
 
+  // Two groups about the same trip, or "don't forget Thursday" next to the full message: one card
+  const { add, remove } = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
   if (added.length > 0 || Object.keys(cursors).length > 0) {
     store.updateState((d) => {
-      d.inbox.items = dedupeByLink([...added, ...d.inbox.items]).slice(0, 300);
+      d.inbox.items = dedupeByLink([...add, ...d.inbox.items.filter((i) => !remove.includes(i.id))]).slice(0, 300);
       d.inbox.groupCursor = { ...d.inbox.groupCursor, ...cursors };
     });
     onChange?.();
-    if (opts.notify) notifyNew(store.getState(), added);
+    if (opts.notify) notifyNew(store.getState(), add);
   }
 }
 

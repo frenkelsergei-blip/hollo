@@ -942,19 +942,26 @@ export interface InboxItem {
   event?: { title: string; date?: string; time?: string; said?: string; sentAt?: number };
   /** group_note: the day it is about or due, when the message named one (after it, the note is old news) */
   due?: string;
+  /** What the message asks to bring, wear or prepare */
+  bring?: string[];
   /** pick: open the post */
   link?: string;
+  /** What you already said yes to, so trying again after a failure doesn't add it twice */
+  added?: { reminder?: boolean; calendar?: boolean };
   status: 'new' | 'dismissed' | 'done';
   createdAt: number;
 }
 
 export interface PrivateInbox {
-  whatsapp: { status: 'off' | 'ok' | 'needs_access' | 'not_installed' | 'error'; detail: string; checkedAt: number };
+  /** accessAlertedAt: you were told macOS stopped letting Hollo read it (cleared when it can again) */
+  whatsapp: { status: 'off' | 'ok' | 'needs_access' | 'not_installed' | 'error'; detail: string; checkedAt: number; accessAlertedAt?: number };
   telegram: { status: 'off' | 'ok' | 'needs_login' | 'error'; detail: string; checkedAt: number; account?: string };
   chats: PrivateChatInfo[];
   items: InboxItem[];
   /** Per watched group: time of the last message already read */
   groupCursor: Record<string, number>;
+  /** Which way of reading groups went over them last (a better one reads the last days again, once) */
+  groupScanVersion?: number;
 }
 
 /** A parcel you asked Hollo to follow (by tracking number) */

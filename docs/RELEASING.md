@@ -38,6 +38,10 @@ fix as a normal update.
   instead of asking again each time. Gatekeeper still warns on the first install and updates
   stay "assisted". Use the same certificate for every release; keep its backup off the repo.
   Changing certificates makes macOS ask once more.
+- **Builds made on your own Mac** (`npm run dist:mac`): `scripts/sign-local.cjs` signs them with the
+  same certificate when `hollo-signing.p12`, `cert.pem` and `password.txt` are in `~/.hollo-signing`
+  (or `HOLLO_SIGNING_DIR`). A local build and a GitHub release then count as the same app, so either
+  can replace the other without macOS asking again. The build stops if the certificate doesn't work.
 
 ## Settings data
 
