@@ -73,3 +73,70 @@ test('a model named by the user is not swapped', async () => {
     server.close();
   }
 });
+
+// Gemma 4 on a full 24 GB Mac: it loads, then refuses Hollo's long prompt, and no other model fits beside it
+function stuckLmStudio({ streamed }) {
+  const log = [];
+  let loaded = 'google/gemma-4-12b';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const ids = ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b', 'google/gemma-4-12b'];
+      const json = (o) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
+      if (req.url === '/v1/models') return json({ data: ids.map((id) => ({ id })) });
+      if (req.url === '/api/v0/models') return json({ data: ids.map((id) => ({ id, state: id === loaded ? 'loaded' : 'not-loaded', capabilities: ['tool_use'] })) });
+      if (req.url === '/api/v1/models/unload') { loaded = null; log.push(`unload ${JSON.parse(body).instance_id}`); return json({}); }
+      const { model } = JSON.parse(body);
+      log.push(model);
+      const refuse = 'oMLX prefill memory guard rejected this prompt: Prefill would require ~8.19 GB peak';
+      if (model === 'google/gemma-4-12b') {
+        if (streamed) return res.end(`event: error\ndata: ${JSON.stringify({ error: { message: refuse } })}\n\n`);
+        res.statusCode = 400;
+        return json({ error: refuse });
+      }
+      if (model === 'openai/gpt-oss-20b' || loaded) { res.statusCode = 400; return json({ error: { message: `Failed to load model "${model}". Error: Failed to load model.` } }); }
+      if (streamed) return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'hello from qwen' } }] })}\n\ndata: [DONE]\n\n`);
+      json({ choices: [{ message: { content: 'hello from qwen' } }] });
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, log, url: `http://127.0.0.1:${server.address().port}` })));
+}
+
+for (const streamed of [false, true]) {
+  test(`a loaded model that refuses the prompt makes room for one that can answer (${streamed ? 'streamed' : 'whole'})`, async () => {
+    clearLmStudioLoadFailures();
+    const { server, log, url } = await stuckLmStudio({ streamed });
+    try {
+      const r = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low', streamed ? () => {} : undefined);
+      assert.equal(r.text, 'hello from qwen');
+      assert.equal(r.modelUsed, 'qwen/qwen3.5-9b');
+      assert.deepEqual(log, ['google/gemma-4-12b', 'unload google/gemma-4-12b', 'openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+    } finally {
+      server.close();
+    }
+  });
+}
+
+test('when every model is refused the error comes through, after one try each', async () => {
+  clearLmStudioLoadFailures();
+  const tried = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'openai/gpt-oss-20b' }, { id: 'qwen/qwen3.5-9b' }] }));
+      if (req.url === '/api/v0/models') return res.end(JSON.stringify({ data: [] }));
+      tried.push(JSON.parse(body).model);
+      res.statusCode = 400;
+      res.end('Failed to load model');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    await assert.rejects(invokeModel(best, msgs, { lmstudioUrl: `http://127.0.0.1:${server.address().port}` }, [], 'low'), /Failed to load model/);
+    assert.deepEqual(tried, ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+  } finally {
+    server.close();
+  }
+});
