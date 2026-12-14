@@ -450,7 +450,7 @@ back to the Gallery.
 
 | App | What it adds | Shows when |
 |---|---|---|
-| **Inbox** | Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in groups you follow, picks from channels, and the files people sent you. A date or request from a group offers **Remind me** (Apple Reminders on a Mac, Outlook on Windows), **Calendar** or **Both** | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
+| **Inbox** | Your WhatsApp and Telegram in one place: who is waiting for your reply, what came up in groups you follow, picks from channels, and the files people sent you. A date or request from a group offers **Remind me** (Apple Reminders on a Mac, Outlook on Windows), **Calendar** or **Both**. Open a group or channel card to see why it is there, or to **Stop following** that chat | WhatsApp (macOS) or Telegram is turned on in Messages privacy |
 | **Projects** | Your projects with git status, questions about any project, coding jobs | Always; jobs need Claude Code or Codex installed |
 | **Meetings** | Records meetings and calls (or takes a recording), transcribes them on this computer, writes notes and action items | Always |
 | **Computer apps** | Reading the calendar, reminders, contacts and mail when you ask (Apple's apps on a Mac, Outlook on Windows) | With Computer Control on |
