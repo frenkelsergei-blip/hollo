@@ -40,17 +40,20 @@ export function bringList(text: string): string[] {
     }
     const found = listed.length ? listed
       : rest.split(/(?<!\d)[.!?\n](?!\d)/)[0].split(/\s*[,;،]\s*|\s+ו(?=\p{L}{3,}(?:\s|$))/u).map(cleanThing);
-    const things = [...new Set(found)].filter((t) => t.length > 1 && t.length <= 80);
+    const things = [...new Set(found)].filter((t) => t.length > 1 && t.length <= 80 && !NOT_A_THING.test(t));
     if (things.length) return things;
   }
   return [];
 }
 
+/** Coming, answering or signing up is something to do, not a thing to put in a bag ("להביא: השתתפות בזום") */
+const NOT_A_THING = /^(?:ה?השתתפות|ה?נוכחות|ה?הגעה|ה?הרשמה|אישור (?:הגעה|השתתפות)|(?:your )?(?:attendance|participation|presence|registration|rsvp))(?![\p{L}])/iu;
+
 /** The model's list, without things the message never mentions; the message's own list when it gave none */
 export function checkedBring(said: unknown, text: string, whole = true): string[] {
   const have = words(text).map((w) => w.replace(/^[והבלמשכ](?=\p{L}{3})/u, ''));
   const known = (t: string) => words(t).some((w) => w.length >= 3 && have.some((h) => h.startsWith(w.slice(0, 4)) || w.includes(h.slice(0, 4)) && h.length >= 3));
-  const fromModel = (Array.isArray(said) ? said : []).map((x) => cleanThing(String(x ?? ''))).filter((t) => t && t.length <= 80 && known(t));
+  const fromModel = (Array.isArray(said) ? said : []).map((x) => cleanThing(String(x ?? ''))).filter((t) => t && t.length <= 80 && !NOT_A_THING.test(t) && known(t));
   const own = whole ? bringList(text) : [];
   // A list in the message that is longer than the model's: the model stopped early
   return own.length > fromModel.length ? own : [...new Set(fromModel)];

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
+import { Bell, BellOff, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, useInboxActions } from '../PrivateInboxCard';
 import { MailNeeds, mailNeedsCount } from '../MailNeeds';
@@ -56,7 +56,9 @@ const InboxDetailSheet: React.FC<{
   onOpenInbox: (item: InboxItem) => void;
   onActInbox: (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }) => void;
   onDismissTracked: (id: string) => void;
-}> = ({ target, busy, openNotice, onClose, onOpenInbox, onActInbox, onDismissTracked }) => {
+  /** Set when the item comes from a chat you follow */
+  onUnfollow?: (item: InboxItem) => void;
+}> = ({ target, busy, openNotice, onClose, onOpenInbox, onActInbox, onDismissTracked, onUnfollow }) => {
   const { t, lang } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [remindAt, setRemindAt] = useState('');
@@ -163,6 +165,14 @@ const InboxDetailSheet: React.FC<{
               <Bell size={14} /> <span>{t('Remind me at')}</span>
               <input type="datetime-local" value={remindAt} onChange={(e) => setRemindAt(e.target.value)} />
             </label>
+          )}
+          {item && onUnfollow && (
+            <div className="ib-because">
+              <span>{t(item.kind === 'pick' ? 'You see this because you follow this chat for deals and news.' : 'You see this because you follow this group for dates and tasks.')}</span>
+              <button type="button" className="ib-btn ib-btn--ghost" disabled={busy} onClick={() => { onUnfollow(item); onClose(); }}>
+                <BellOff size={14} /> {t('Stop following')}
+              </button>
+            </div>
           )}
           {openNotice && <div className="ib-note ib-modal__notice">{openNotice}</div>}
         </div>
@@ -450,6 +460,13 @@ export const InboxForYou: React.FC<{
     if (res?.ok && action !== 'dismiss') showNotice(res.summary);
   };
 
+  /** Turns the chat off, as in Following. Its other cards go with it */
+  const unfollow = async (item: InboxItem) => {
+    const res = await window.hollo?.setPrivateChatMode?.(item.chatId, 'off').catch(() => null);
+    showNotice(res?.ok ? `${t('Stopped following')} ${item.chatName}` : res?.summary || t('Could not save this choice.'));
+  };
+  const followsIt = (i: InboxItem) => (i.kind === 'pick' ? p?.pickChannels : i.kind === 'reply_nudge' ? undefined : p?.watchedGroups)?.includes(i.chatId);
+
   const row = (i: InboxItem) => (
     <Row
       key={i.id}
@@ -659,6 +676,7 @@ export const InboxForYou: React.FC<{
         onOpenInbox={(it) => void handleOpen(it)}
         onActInbox={(it, a, opts) => void actAndTell(it, a, opts)}
         onDismissTracked={dismissTracked}
+        onUnfollow={selected?.kind === 'inbox' && followsIt(selected.item) ? (it) => void unfollow(it) : undefined}
       />
     </div>
   );
