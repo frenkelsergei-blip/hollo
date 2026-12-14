@@ -8,14 +8,16 @@
  *   mkdir -p /tmp/hollo-eval && cp ~/Library/Application\ Support/orion-personal-assistant/orion-state.json /tmp/hollo-eval/
  *   npm run build:electron && EVAL_DATA=/tmp/hollo-eval ./node_modules/.bin/electron scripts/eval-tools.js
  * EVAL_MODELS=lmstudio:gemma-3-12b,claude:haiku picks models by id (default: every enabled model,
- * local first). EVAL_ONLY=3,7 runs some cases. EVAL_OUT=/tmp/tools.json writes the rows.
+ * local first). EVAL_CASES=holdout runs the second set (never used while changing prompts).
+ * EVAL_DIST=<folder> tests another build. EVAL_ONLY=3,7 runs some cases. EVAL_OUT=/tmp/tools.json writes the rows.
  */
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..');
-const { cases } = require('./tool-eval-cases.json');
+const DIST = path.resolve(ROOT, process.env.EVAL_DIST || 'dist-electron');
+const { cases } = require(process.env.EVAL_CASES === 'holdout' ? './tool-eval-cases-holdout.json' : './tool-eval-cases.json');
 
 app.setName('orion-personal-assistant');
 app.setPath('userData', process.env.EVAL_DATA || '/tmp/hollo-eval');
@@ -31,14 +33,30 @@ function grade(c, actions) {
     const v = first.params?.[k];
     if (v === undefined || !new RegExp(re, 'i').test(typeof v === 'string' ? v : JSON.stringify(v))) return { ok: false, why: `${k}=${JSON.stringify(v)}` };
   }
+  for (const [k, day] of Object.entries(c.weekday || {})) {
+    const d = new Date(`${String(first.params?.[k] || '').slice(0, 10)}T12:00`);
+    if (d.getDay() !== day) return { ok: false, why: `wrong day: ${k}=${JSON.stringify(first.params?.[k])}` };
+  }
   return { ok: true };
 }
 
+// What the local server really sent back, before Hollo reads it: an empty answer in Hollo may be a
+// tool call or reasoning in another field of the reply
+let lastReply = null;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (...args) => {
+  const res = await realFetch(...args);
+  if (/\/v1\/chat\/completions/.test(String(args[0]))) {
+    lastReply = await res.clone().json().then((j) => ({ finish: j?.choices?.[0]?.finish_reason, message: j?.choices?.[0]?.message, usage: j?.usage }), () => null);
+  }
+  return res;
+};
+
 app.whenReady().then(async () => {
-  const { getStore } = require(path.join(ROOT, 'dist-electron/store.js'));
-  const { buildAgentToolInstructions, extractAndStripActions } = require(path.join(ROOT, 'dist-electron/engine/actionExecutor.js'));
-  const { localZoneText } = require(path.join(ROOT, 'dist-electron/engine/modelRouter.js'));
-  const { invokeModel } = require(path.join(ROOT, 'dist-electron/engine/providers.js'));
+  const { getStore } = require(path.join(DIST, 'store.js'));
+  const { buildAgentToolInstructions, extractAndStripActions } = require(path.join(DIST, 'engine/actionExecutor.js'));
+  const { localZoneText } = require(path.join(DIST, 'engine/modelRouter.js'));
+  const { invokeModel } = require(path.join(DIST, 'engine/providers.js'));
   const state = getStore().getState();
   const wanted = (process.env.EVAL_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const local = (m) => /^(lmstudio|ollama)/.test(m.provider || m.id);
@@ -63,6 +81,7 @@ app.whenReady().then(async () => {
     console.log(`\n=== ${model.id} ===`);
     for (const c of picked) {
       const t = Date.now();
+      lastReply = null;
       let text = '';
       try {
         const r = await invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: c.say }], state.credentials, [], 'low');
@@ -74,7 +93,7 @@ app.whenReady().then(async () => {
       const g = text.startsWith('ERROR') ? { ok: false, why: text.slice(0, 120) } : grade(c, actions);
       if (g.ok) pass += 1;
       const got = actions.map((a) => `${a.connector}.${a.action} ${JSON.stringify(a.params || {})}`).join(' | ') || '(no tool)';
-      rows.push({ text: text.slice(0, 600), model: model.id, n: c.n, say: c.say, ok: g.ok, why: g.why, got, secs: Math.round((Date.now() - t) / 100) / 10 });
+      rows.push({ reply: lastReply, text: text.slice(0, 600), model: model.id, n: c.n, say: c.say, ok: g.ok, why: g.why, got, secs: Math.round((Date.now() - t) / 100) / 10 });
       console.log(`${g.ok ? 'PASS' : 'FAIL'} ${String(c.n).padStart(2)} ${c.say}\n        ${got.slice(0, 220)}${g.ok ? '' : `\n        → ${g.why}; expected ${c.expect.join(' or ') || 'no tool'}`}`);
     }
     console.log(`RESULT ${model.id}: ${pass}/${picked.length}`);
