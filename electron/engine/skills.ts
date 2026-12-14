@@ -6,7 +6,7 @@
  * Following a chat always waits for your OK on a card that shows exactly which chat matched.
  * Chat names are matched here, on this computer. They are never sent to a model to resolve.
  */
-import { pruneUnchosenNudges } from './replyRules';
+import { pruneUnchosen } from './replyRules';
 import { MessagePreferences, HolloAppState, PrivacySettings, PrivateChatInfo, PrivateChatMode, UserProfile } from '../types';
 import { getStore } from '../store';
 import { clearWidgetCache, getWidgetData } from './widgetData';
@@ -72,7 +72,7 @@ export function applyPrivacyPatch(patch: Partial<PrivacySettings>): PrivacySetti
       }
     }
     // Someone you stopped choosing (or an app back on Only chosen): their reminders go now
-    d.inbox.items = pruneUnchosenNudges(d.inbox.items, d.privacy);
+    d.inbox.items = pruneUnchosen(d.inbox.items, d.privacy);
   });
   onChanged();
   // Re-read when what Hollo reads changed (not for wording/notification tweaks)
