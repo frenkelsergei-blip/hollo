@@ -14,7 +14,7 @@ import { Notification } from 'electron';
 import { getStore } from '../store';
 import { InboxItem, HolloAppState, PrivateChatInfo } from '../types';
 import { quickLocalComplete } from '../engine/modelRouter';
-import { pruneUnchosenNudges, replyReminderAllowed } from '../engine/replyRules';
+import { pruneUnchosen, replyReminderAllowed } from '../engine/replyRules';
 import { whatsappSource } from './whatsapp';
 import { telegramSource } from './telegram';
 import { MessageSource, ReadOpts, SourceMessage, sourceOf } from './source';
@@ -28,6 +28,7 @@ import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
+import { cleanLine, openingWords, strayAlphabet } from '../engine/scriptGuard';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
 type WaMessage = SourceMessage;
@@ -269,6 +270,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       'For each item also give "msg": the number (#) of the message the item/day comes from, and "said": the exact words in that message that give the day and time, copied as written (e.g. "מחר ב-16:00", "ביום שישי", "12.12"). If a later message changes the day or time, use the later message.',
       'Reply with JSON only: {"items":[{"type":"event" or "note","title":"clear line in Hebrew including event/topic context","date":"YYYY-MM-DD or \'\'","time":"HH:MM or \'\'","msg":3,"said":"words from the message","bring":[],"detail":"one short clear sentence in Hebrew explaining the full context and what is needed"}]}',
       'Do not write a calendar date in "title" or "detail".',
+      'Write Hebrew in Hebrew letters only. Never use Arabic, Russian or any other alphabet, unless the message itself is written in it.',
       'If there is nothing important, reply {"items":[]}.',
     ].join('\n'),
     formatForModel(part, true, MESSAGE_MAX),
@@ -306,14 +308,18 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const src = it.src;
     const named = String(it.title || '').trim().slice(0, 140);
     if (!named) continue;
-    const bring = it.things || [];
+    const all = src?.text ?? msgs.map((m) => m.text).join('\n');
+    const bring = (it.things || []).filter((thing) => !strayAlphabet(thing, all));
+    const sentAt = src?.at ?? msgs[msgs.length - 1].at;
+    // Words in an alphabet the message doesn't use: the model's slip, so the message names it instead
+    const named1 = strayAlphabet(named, all) ? (src ? reminderIn(src.text, sentAt)?.title || openingWords(src.text) : '') : named;
     // "תזכורת ליום חמישי" says nothing more than the message did: then the message's own words are better
     const own = src && (isVague({ title: named, bring }) || isVague({ title: src.text })) && src.text.trim().length <= 120 ? cleanInboxText(src.text.trim().replace(/\s*\n\s*/g, ', ')) : '';
-    const title = titleWithBring(own || withoutDay(src ? dropInventedDates(named, src.text) || named : named), bring);
+    const title = titleWithBring(own || withoutDay(src ? dropInventedDates(named1, src.text) || named1 : named1), bring);
+    if (!title) continue;
     // The day, worked out from the words the message used and the day THAT message was sent (not from
     // the model's own date: small models count "tomorrow" from today). No usable day → no date at all.
     const said = String(it.said || '').trim().slice(0, 120) || undefined;
-    const sentAt = src?.at ?? msgs[msgs.length - 1].at;
     const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
     // No quoted day: the words around the reminder count, not another "today" elsewhere in the message
     const cued = src && !(said && resolveDay(said, sentAt)) ? reminderIn(src.text, sentAt)?.date : undefined;
@@ -339,7 +345,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, SOURCE_MAX) || undefined;
     // The message's own line about that day, when it has one: a small model gets weekdays and wishes wrong
     const quoted = src && date ? lineAbout(src.text, date, sentAt) : '';
-    const said1 = cleanInboxText(quoted || (own ? '' : dropInventedDates(String(it.detail || '').trim(), src?.text || '')));
+    const said1 = cleanInboxText(quoted || (own ? '' : cleanLine(dropInventedDates(String(it.detail || '').trim(), src?.text || ''), all)));
     const cleanedDetail = [bringLine(bring), said1].filter(Boolean).join('\n').slice(0, 900) || undefined;
     items.push({
       id: `grp-${chat.id}-${now}-${items.length}`,
@@ -440,10 +446,12 @@ async function scanPicks(
       `He is interested in: ${interests}`,
       'Pick at most 5 posts: a good deal on something he wants, or a product / news item that clearly matches his interests. Skip everything else (unrelated deals, generic ads, repeats).',
       'Reply with JSON only: {"picks":[{"n":<post number>,"title":"short line in Hebrew: what it is, with the price if there is one","why":"very short reason in Hebrew"}]}',
+      'Write Hebrew in Hebrew letters only. Never use Arabic, Russian or any other alphabet, unless the post itself is written in it.',
       'If nothing fits, reply {"picks":[]}.',
     ].join('\n'),
     list,
-    120000
+    120000,
+    0
   );
   const parsed = parseJson<Picked>(raw);
   if (!parsed) return null;
@@ -452,8 +460,10 @@ async function scanPicks(
   const seenLinks = new Set(state.inbox.items.filter((i) => i.link).map(linkKey));
   for (const pick of (parsed.picks || []).slice(0, 5)) {
     const post = batch[Number(pick.n) - 1];
-    const title = String(pick.title || '').trim().slice(0, 160);
-    if (!post || !title) continue;
+    if (!post || !String(pick.title || '').trim()) continue;
+    // A title with words in another alphabet is the model's slip: the post's own first line instead
+    const title = cleanLine(String(pick.title).trim().slice(0, 160), post.msg.text, cleanInboxText(openingWords(post.msg.text)));
+    if (!title) continue;
     // The same post is often forwarded twice in one channel: one card per link per chat
     if (post.msg.link) {
       const key = linkKey({ chatId: post.chat.id, link: post.msg.link });
@@ -461,7 +471,7 @@ async function scanPicks(
       seenLinks.add(key);
     }
     const cleanSnippet = cleanInboxText(post.msg.text).slice(0, 200);
-    const why = cleanInboxText(String(pick.why || '')).slice(0, 140);
+    const why = cleanLine(cleanInboxText(String(pick.why || '')).slice(0, 140), post.msg.text);
     const detail = cleanSnippet && cleanSnippet.length > why.length + 12 ? cleanSnippet : why || cleanSnippet || undefined;
     const dealUrl = extractDealUrl(post.msg.text);
     items.push({
@@ -581,7 +591,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
     }
     d.inbox.items = d.inbox.items.filter((i) => now - i.createdAt < (i.kind === 'pick' ? KEEP_PICKS_MS : KEEP_ITEMS_MS));
     // Reminders about people you didn't choose (or no longer choose) go away
-    d.inbox.items = pruneUnchosenNudges(d.inbox.items, d.privacy);
+    d.inbox.items = pruneUnchosen(d.inbox.items, d.privacy);
   });
   onChange?.();
 
@@ -636,11 +646,12 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   const { add, remove } = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
   if (added.length > 0 || Object.keys(cursors).length > 0) {
     store.updateState((d) => {
-      d.inbox.items = dedupeByLink([...add, ...d.inbox.items.filter((i) => !remove.includes(i.id))]).slice(0, 300);
+      // Pruned here too: you may have stopped following a group while this was reading it
+      d.inbox.items = dedupeByLink([...pruneUnchosen(add, d.privacy), ...d.inbox.items.filter((i) => !remove.includes(i.id))]).slice(0, 300);
       d.inbox.groupCursor = { ...d.inbox.groupCursor, ...cursors };
     });
     onChange?.();
-    if (opts.notify) notifyNew(store.getState(), add);
+    if (opts.notify) notifyNew(store.getState(), pruneUnchosen(add, store.getState().privacy));
   }
 }
 

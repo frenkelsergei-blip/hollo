@@ -18,6 +18,7 @@ import {
   ruleVerdict, toItem, triagePrompt,
 } from './mailTriage';
 import { localDay } from './evening';
+import { cleanLine } from './scriptGuard';
 
 const SCAN_EVERY_MS = 15 * 60_000;
 const BATCH = 10;
@@ -90,7 +91,7 @@ async function scanInner(): Promise<MailItem[]> {
       const v = verdicts.find((x) => x.n === k + 1);
       // A company or a no-reply address never "waits for your reply", whatever the model says
       const verdict = v ? (v.verdict === 'reply' && c.rule.category === 'notification' ? 'fyi' : v.verdict) : c.rule.verdict;
-      decided.push({ m: c.m, verdict, category: v?.category || c.rule.category, why: v?.why, due: v?.due });
+      decided.push({ m: c.m, verdict, category: v?.category || c.rule.category, why: cleanLine(v?.why || '', `${c.m.from} ${c.m.subject} ${c.m.preview || ''}`) || undefined, due: v?.due });
     });
   }
 
