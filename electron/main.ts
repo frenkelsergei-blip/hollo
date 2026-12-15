@@ -2912,7 +2912,7 @@ function registerIpcHandlers(): void {
       }
 
       const toolInstructions = buildAgentToolInstructions(store.getState());
-      const combinedContext = [toolInstructions, ...contextBlocks].filter(Boolean).join('\n\n');
+      const combinedContext = contextBlocks.filter(Boolean).join('\n\n');
 
       // Live streaming of the reply to the windows (tool-call tags and <think> blocks hidden)
       const streamId = typeof payload.requestId === 'string' && /^reply-[a-z0-9-]{1,80}$/i.test(payload.requestId)
@@ -2944,6 +2944,7 @@ function registerIpcHandlers(): void {
         overrideProvider: payload.overrideProvider,
         overrideModelName: payload.overrideModelName,
         reasoningEffort: payload.reasoningEffort,
+        stableSystemContext: toolInstructions,
         extraSystemContext: combinedContext,
         voiceMode: payload.voiceMode,
         lowLatency: payload.liveCall === true && payload.voiceMode === true,
@@ -3084,7 +3085,7 @@ function registerIpcHandlers(): void {
                 [],
                 store.getState(),
                 {
-                  extraSystemContext: canAct ? toolInstructions : undefined,
+                  stableSystemContext: canAct ? toolInstructions : undefined,
                   overrideModelId: payload.overrideModelId,
                   overrideProvider: payload.overrideProvider,
                   overrideModelName: payload.overrideModelName,

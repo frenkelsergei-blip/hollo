@@ -54,7 +54,7 @@ export function buildAgentToolInstructions(state: HolloAppState): string {
   const sampleCity = state.profile?.city || 'Tel Aviv';
   const lines: string[] = [
     'AGENTIC ACTION CAPABILITY (You are a real personal assistant that can ACT, not just chat):',
-    'IMPORTANT: If the Live Tool Context below ALREADY contains the live data needed to answer (e.g. Live Weather Data, Live Web Search Results, or Live Calendar Snapshot), answer directly using that data and do NOT emit an action tag.',
+    'IMPORTANT: If the Live Tool Context that comes with the message ALREADY contains the live data needed to answer (e.g. Live Weather Data, Live Web Search Results, or Live Calendar Snapshot), answer directly using that data and do NOT emit an action tag.',
     'When the user asks you to PERFORM a new action or fetch missing live data, emit ONE OR MORE tags using this EXACT JSON schema (connector name MUST NOT include a dot):',
     '[[ORION_ACTION:{"connector":"web_search","action":"search","params":{"query":"Arsenal next match"}}]]',
     'Available connectors & actions:',
