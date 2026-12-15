@@ -94,7 +94,7 @@ export interface HolloExtension {
   /** A live context block for a chat turn when the classifier suggested one of its connectors */
   chatContext?: (state: HolloAppState, suggested: string[], userLabel: string) => Promise<{ block: string; trace?: ToolTraceEntry } | null>;
   /** Put an event on its calendar ("Add to calendar" on a message) */
-  addCalendarEvent?: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string }) => Promise<ConnectorActionResult>;
+  addCalendarEvent?: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; /** the group it came from, to put it on the right person */ chat?: string }) => Promise<ConnectorActionResult>;
   /** Dashboard widget data by widget type */
   widgetData?: Record<string, (state: HolloAppState, config: Record<string, unknown>) => unknown>;
   /** Multi-agent missions: run a goal across several agents */

@@ -655,7 +655,7 @@ async function remoteStatusNow() {
  * Where "Add to calendar" puts an event: an extension's calendar, else Google Calendar when it is
  * connected. Null when there is none (the button is hidden then).
  */
-function calendarTarget(): { name: string; add: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string }) => Promise<{ ok: boolean; summary: string }> } | null {
+function calendarTarget(): { name: string; add: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; chat?: string }) => Promise<{ ok: boolean; summary: string }> } | null {
   const state = getStore().getState();
   const ext = extensions().find((x) => x.addCalendarEvent && x.connectors?.some((c) => state.connectorEnabled[c.id]));
   if (ext) return { name: ext.connectors?.find((c) => state.connectorEnabled[c.id])?.name || 'your calendar', add: ext.addCalendarEvent! };
@@ -697,7 +697,7 @@ async function offerAction(item: InboxItem, action: OfferAction, opts?: { remind
     // the phone already and a second copy would show twice. The computer's own is for when there is none,
     // or when it didn't answer.
     const own = calendarTarget();
-    const first = own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes }) : await addToComputer();
+    const first = own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes, chat: item.chatName }) : await addToComputer();
     const r = first.ok || !own ? first : await addToComputer();
     if (r.ok) {
       said.push(r.summary);
