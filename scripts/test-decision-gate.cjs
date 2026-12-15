@@ -1,0 +1,104 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const http = require('node:http');
+const { asksToBring, gateState, isAdOrSale, scoreMessages, pickForCheck, ownWords, checkPrompt, itemsFromChecks } = require('../dist-electron/engine/decisionGate');
+const { bringList } = require('../dist-electron/engine/groupItems');
+
+const at = (h, m = 0) => new Date(2026, 11, 9, h, m).getTime();
+const msg = (text, h, sender = 'הורה') => ({ text, sender, at: at(h) });
+
+test('the decision model reads the target with the messages before it', () => {
+  const s = gateState('גן הדס', [msg('מסיבת חנוכה ביום רביעי בגן', 8), msg('מעולה', 9)], msg('נתחיל ב-11', 10));
+  assert.match(s, /Group chat: "גן הדס"/);
+  assert.match(s, /Earlier messages[\s\S]*מסיבת חנוכה/);
+  assert.match(s, /TARGET message \[2026-12-09 10:00\] הורה:\nנתחיל ב-11$/);
+  assert.doesNotMatch(gateState('גן הדס', [msg('א', 8)], msg('ב', 9), 0), /Earlier/);
+});
+
+test('ads and sale posts never reach the chat model', () => {
+  assert.equal(isAdOrSale('גן הדס', 'אוזניות ב-99 ₪ https://example.com/x'), true);
+  assert.equal(isAdOrSale('דילים סודיים', 'משהו'), true);
+  assert.equal(isAdOrSale('גן הדס', 'מחר טיול, להביא כובע'), false);
+  assert.equal(isAdOrSale('גן הדס', 'התמונות מהטיול https://example.com/p'), false);
+});
+
+test('a message goes to the check when either probability reaches the threshold', () => {
+  const ms = [msg('א', 8), msg('ב', 9), msg('ג 50 ₪ https://x.y', 10)];
+  assert.deepEqual(pickForCheck('גן', ms, [{ act: 0.1, bring: 0.05 }, { act: 0.2, bring: 0.35 }, { act: 0.99, bring: 0 }], 0.3), [false, true, false]);
+});
+
+test('the day the model quotes must be the message\'s own', () => {
+  assert.equal(ownWords('מחר (יום שני, 2026-12-07)', 'אבקש לשלוח מחר מגפים'), true);
+  assert.equal(ownWords('ביום חמישי ב-17:00', 'מעולה, תודה רבה'), false);
+  assert.equal(ownWords('', 'כל דבר'), true);
+});
+
+test('checks become items only for marked messages answered yes, with their own words', () => {
+  const part = [msg('מחר טיול, להביא כובע', 8), msg('תודה', 9), msg('אני יכולה להביא יין', 10)];
+  const { items, missing } = itemsFromChecks(
+    [
+      { msg: 1, task: true, title: 'טיול', said: 'מחר', bring: ['כובע'] },
+      { msg: 2, task: true, title: 'לא סומן' },
+      { msg: 3, task: false },
+      { msg: 7, task: true, title: 'מחוץ לטווח' },
+    ],
+    part,
+    [true, false, true]
+  );
+  assert.deepEqual(items.map((i) => i.msg), [1]);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(itemsFromChecks([], part, [true, false, true]).missing, [1, 3]);
+  assert.deepEqual(itemsFromChecks([{ msg: 1, task: true, title: 'טיול', said: 'ביום שישי' }], part, [true, false, false]).items, []);
+});
+
+test('the check prompt names the group and asks for one answer per marked message', () => {
+  const p = checkPrompt('WhatsApp', 'גן הדס', 'Wednesday 2026-12-09 = TODAY');
+  assert.match(p, /WhatsApp group \("גן הדס"\)/);
+  assert.match(p, /CHECK/);
+  assert.match(p, /"checks"/);
+  assert.match(p, /2026-12-09 = TODAY/);
+});
+
+test('no decision server: null, so the scan reads the usual way', async () => {
+  const got = await scoreMessages({ enabled: true, url: 'http://127.0.0.1:9' }, 'גן', [], [msg('א', 8)], undefined, 2000);
+  assert.equal(got, null);
+});
+
+test('scores from a System One server, one call per message, with earlier messages as context', async () => {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d)).on('end', () => {
+      const b = JSON.parse(body);
+      seen.push(b);
+      const yes = /טיול/.test(b.state.split('TARGET message')[1]);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ answers: { act: { noul: yes ? 0.9 : 0.1 }, bring: { noul: yes ? 0.8 : 0.05 } } }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const got = await scoreMessages({ enabled: true, url }, 'גן', [msg('בוקר טוב', 7)], [msg('מחר טיול', 8), msg('תודה', 9)]);
+    assert.deepEqual(got, [{ act: 0.9, bring: 0.8 }, { act: 0.1, bring: 0.05 }]);
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].model, 'd3');
+    assert.deepEqual(Object.keys(seen[0].questions), ['act', 'bring']);
+    assert.match(seen[1].state, /Earlier messages[\s\S]*בוקר טוב[\s\S]*מחר טיול/);
+  } finally {
+    server.close();
+  }
+});
+
+test('"להביא לידיעתכם" is not a list of things to bring', () => {
+  assert.deepEqual(bringList('ברצוננו להביא לידיעתכם כי מחר בין 09:00 ל-15:00 יתבצעו בדיקות'), []);
+  assert.deepEqual(bringList('מחר טיול. נא להביא: כובע, בקבוק מים'), ['כובע', 'בקבוק מים']);
+});
+
+test('the model\'s bring list counts only when the message asks to bring something', () => {
+  assert.equal(asksToBring('ניפגש ב-10:30 לכיבוד קל וסופגניות'), false);
+  assert.equal(asksToBring('ברצוננו להביא לידיעתכם שמחר יש בדיקות'), false);
+  assert.equal(asksToBring('יש להגיע לגן עד 08:15, עם:\n- מגפיים'), true);
+  assert.equal(asksToBring('תרשמו פה מה כל משפחה מביאה'), true);
+  assert.equal(asksToBring('נא לשלוח מחר מגפיים'), true);
+});

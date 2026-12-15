@@ -1,5 +1,6 @@
 import type { DndState } from './engine/dnd';
 import type { MailInboxState } from './engine/mailTriage';
+import type { DecisionGateSettings } from './engine/decisionGate';
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
 
@@ -899,6 +900,8 @@ export interface PrivacySettings {
   mailVips?: string[];
   /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
   hiddenSources?: string[];
+  /** Group scans: a small local decision model flags the messages the chat model then checks (off unless set) */
+  decisionGate?: DecisionGateSettings;
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */

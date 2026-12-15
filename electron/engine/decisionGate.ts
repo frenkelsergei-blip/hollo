@@ -1,0 +1,201 @@
+/**
+ * Decision gate for group scans (off by default: privacy.decisionGate).
+ *
+ * A small local decision model (D3-nano behind a Jev "System One" endpoint, e.g. vllm-metal on
+ * 127.0.0.1:8791) reads every new group message with the few messages before it and gives a probability
+ * that it asks the parent to act or to bring something. Only the messages it flags go to the local chat
+ * model, which checks each one and pulls out the details. On real kindergarten groups this found almost
+ * every request the plain scan missed (same-day events, place changes, polls, sign-up lists), while the
+ * chat model reads less than half of the messages.
+ *
+ * Pure helpers here, for the tests; the scan itself is in private/inbox.ts. When the decision server
+ * does not answer, scoreMessages gives null and the scan reads the batch the usual way.
+ */
+
+export interface DecisionGateSettings {
+  enabled: boolean;
+  /** Jev System One endpoint (POST {url}/v1/systemone). Default http://127.0.0.1:8791 */
+  url?: string;
+  /** Model name the server expects. Default "d3" */
+  model?: string;
+  /** A message goes to the chat model when either probability reaches this. Default 0.3 */
+  threshold?: number;
+}
+
+export interface GateMessage {
+  text: string;
+  sender: string;
+  at: number;
+}
+
+export interface GateScore {
+  act: number;
+  bring: number;
+}
+
+export const GATE_DEFAULTS = { url: 'http://127.0.0.1:8791', model: 'd3', threshold: 0.3 };
+
+const ACT =
+  'The TARGET message announces or reminds about something for everyone in the group: a planned event with a day or time, ' +
+  'a request addressed to all the parents (bring, pay, sign, reply, register), a deadline, or a change to the usual schedule or place. ' +
+  'It does NOT count if the target is a question, an answer to someone\'s question, one person offering or saying what they themselves ' +
+  'will bring or do, chit-chat, thanks, photos, a report of what already happened, a lost item, an advertisement or something for sale.';
+const BRING =
+  'The TARGET message asks everyone in the group to bring, send, wear or prepare specific things for an upcoming event. ' +
+  'One person saying what they themselves will bring does not count, and neither does something that already happened.';
+
+const stamp = (at: number) => {
+  const d = new Date(at);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/** What the decision model reads for one message: the group, up to `ctx` earlier messages, then the target */
+export function gateState(chatName: string, before: GateMessage[], target: GateMessage, ctx = 6, cut = 300, targetCut = 2500): string {
+  const earlier = ctx > 0 ? before.slice(-ctx) : [];
+  const lines = [`Group chat: "${chatName}".`];
+  if (earlier.length) {
+    lines.push('Earlier messages (context only):');
+    for (const m of earlier) lines.push(`[${stamp(m.at)}] ${m.sender.slice(0, 20)}: ${m.text.slice(0, cut)}`);
+  }
+  lines.push('', `TARGET message [${stamp(target.at)}] ${target.sender.slice(0, 20)}:`, target.text.slice(0, targetCut));
+  return lines.join('\n');
+}
+
+const LINK = /https?:\/\/\S+/i;
+const SALE = /₪|ש"ח|מבצע|הנחה|קופון|למכירה|מוכר(?:ת|ים)?(?=\s|$)|כרטיסים|דיל|\bsale\b|discount|coupon/i;
+
+/** Cheap rule before any model: a deals group, or a link together with a price or a sale word */
+export function isAdOrSale(chatName: string, text: string): boolean {
+  return /דילים|deals/i.test(chatName) || (LINK.test(text) && SALE.test(text));
+}
+
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; json(): Promise<any> }>;
+
+/**
+ * Scores for each message (in order). `before` are messages already read, for context.
+ * Null when the decision server can't be reached or answers nonsense: the caller reads the usual way.
+ */
+export async function scoreMessages(
+  settings: DecisionGateSettings,
+  chatName: string,
+  before: GateMessage[],
+  msgs: GateMessage[],
+  fetchFn: Fetch = fetch as unknown as Fetch,
+  timeoutMs = 15000
+): Promise<GateScore[] | null> {
+  const url = `${(settings.url || GATE_DEFAULTS.url).replace(/\/+$/, '')}/v1/systemone`;
+  const questions = { act: { type: 'noul', instructions: ACT }, bring: { type: 'noul', instructions: BRING } };
+  const all = [...before, ...msgs];
+  const out: GateScore[] = [];
+  for (let k = before.length; k < all.length; k++) {
+    let got: GateScore | null = null;
+    // A long message may not fit the small model's window: try with less context
+    for (const [ctx, cut, targetCut] of [[6, 300, 2500], [3, 150, 1500], [0, 0, 1000]] as const) {
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        const res = await fetchFn(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: settings.model || GATE_DEFAULTS.model, state: gateState(chatName, all.slice(0, k), all[k], ctx, cut, targetCut), questions }),
+          signal: ctl.signal,
+        }).finally(() => clearTimeout(timer));
+        if (!res.ok) continue;
+        const a = (await res.json())?.answers;
+        const act = Number(a?.act?.noul);
+        const bring = Number(a?.bring?.noul);
+        if (Number.isFinite(act) && Number.isFinite(bring)) {
+          got = { act, bring };
+          break;
+        }
+      } catch {
+        // unreachable server: no point trying shorter context
+        if (k === before.length && out.length === 0) return null;
+      }
+    }
+    if (!got) return null;
+    out.push(got);
+  }
+  return out;
+}
+
+/** Which messages the chat model should check */
+export function pickForCheck(chatName: string, msgs: GateMessage[], scores: GateScore[], threshold = GATE_DEFAULTS.threshold): boolean[] {
+  return msgs.map((m, i) => !isAdOrSale(chatName, m.text) && Math.max(scores[i]?.act ?? 0, scores[i]?.bring ?? 0) >= threshold);
+}
+
+/**
+ * The words the model quotes for the day or time must be in the message itself (a small model sometimes
+ * borrows them from a neighbour). Its own notes in brackets don't count. Nothing quoted: fine.
+ */
+export function ownWords(said: unknown, text: string): boolean {
+  const words = (String(said ?? '').replace(/\([^)]*\)/g, ' ').toLowerCase().match(/[\p{L}\d:.]+/gu) || []).filter((w) => w.length >= 2);
+  if (!words.length) return true;
+  const t = text.toLowerCase();
+  return words.some((w) => t.includes(w));
+}
+
+const ASKS_TO_BRING = /להביא(?!\s+לידיעת)|תביאו|הביאו|לשלוח|שלחו|להצטייד|ציוד|(?:להגיע|לבוא)[^.\n]{0,40}עם|ללבוש|מביאה?|מביאים|\bbring\b|\bwear\b/i;
+
+/**
+ * Keep the chat model's list of things to bring only when the message asks to bring something at all:
+ * a small model likes to turn "we meet at 10:30 for coffee and doughnuts" into a list
+ */
+export function asksToBring(text: string): boolean {
+  return ASKS_TO_BRING.test(text);
+}
+
+/** The chat model's instructions for checking the flagged messages (the rest of the batch is context) */
+export function checkPrompt(sourceName: string, chatName: string, calendar: string): string {
+  return [
+    `You check messages from a ${sourceName} group ("${chatName}") for a busy parent. A first filter marked some NEW messages with CHECK.`,
+    'For EACH marked message decide: does it give the parent something to act on or know about, for everyone in the group?',
+    'YES when it announces or reminds about an event with a day or time (also today or tonight), asks everyone to bring, pay, sign,' +
+      ' reply, vote or sign up (also "is anyone interested in / who wants to join" asked to all), sets a deadline, changes the time or place of something, or cancels or postpones something.',
+    'In a family group, a plan with a time that includes the reader (dinner, a visit) is YES.',
+    'NO when it is one person saying what they themselves will bring or do, a question or answer between two people, thanks,' +
+      ' photos, chit-chat, an opinion or a reply in a discussion, a report of what already happened today ("היום זכינו", "היה מקסים"),' +
+      ' a lost item, an advertisement, a deal, tickets or something for sale.',
+    'Judge each marked message by ITS OWN words: never give it the day, time or list of another message.',
+    'Read the earlier messages to understand what a short message refers to (e.g. "נתחיל ב-11" refers to the event above it).',
+    'For a YES, also give: "type" ("event" or "note"), "title" (clear Hebrew line with the event or topic), "date" (YYYY-MM-DD or ""), "time" (HH:MM or ""),' +
+      ' "said" (the exact words with the day/time, as written, or ""), "bring": every thing the message asks everyone to bring, wear or prepare, in its words ([] if none),' +
+      ' and "detail" (one short sentence in Hebrew). A cancelled or postponed activity: "בוטל" or "נדחה" in the title.',
+    'Dates: each message starts with the day it was SENT. "Tomorrow", "today" and weekdays count from THAT day.',
+    `Calendar (today is the first line):\n${calendar}`,
+    'Do not write a calendar date in "title" or "detail". Write Hebrew in Hebrew letters only.',
+    'Reply with JSON only: {"checks":[{"msg":3,"task":true,"type":"event","title":"...","date":"","time":"","said":"...","bring":[],"detail":"..."}]} with one entry per marked message.',
+  ].join('\n');
+}
+
+export interface Check {
+  msg?: number;
+  task?: boolean;
+  type?: string;
+  title?: string;
+  date?: string;
+  time?: string;
+  said?: string;
+  bring?: unknown;
+  detail?: string;
+}
+
+/**
+ * The chat model's answer turned into scan items: only YES answers, only for messages that were marked,
+ * only when the quoted day/time is the message's own. `missing` lists marked messages it didn't answer.
+ */
+export function itemsFromChecks(checks: Check[] | undefined, part: GateMessage[], marked: boolean[]): { items: Array<Check & { msg: number }>; missing: number[] } {
+  const items: Array<Check & { msg: number }> = [];
+  const answered = new Set<number>();
+  for (const c of checks || []) {
+    const k = c?.msg;
+    if (!Number.isInteger(k) || k! < 1 || k! > part.length || !marked[k! - 1]) continue;
+    answered.add(k!);
+    if (c.task !== true || !String(c.title || '').trim()) continue;
+    if (!ownWords(c.said, part[k! - 1].text)) continue;
+    items.push({ ...c, msg: k! });
+  }
+  const missing = marked.map((m, i) => (m && !answered.has(i + 1) ? i + 1 : 0)).filter(Boolean);
+  return { items, missing };
+}
