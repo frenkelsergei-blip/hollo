@@ -73,11 +73,17 @@ app.whenReady().then(async () => {
   const only = (process.env.EVAL_ONLY || '').split(',').map(Number).filter((n) => n > 0);
   const picked = cases.map((c, i) => ({ ...c, n: i + 1 })).filter((c) => !only.length || only.includes(c.n));
   const now = new Date();
+  const clock = `Current local date & time: ${now.toLocaleString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${localZoneText(now)})`;
+  // EVAL_ORDER=late: the clock after the tool list, as Hollo sends it from Dec 15 on (the prompt cache survives the minute)
+  const late = process.env.EVAL_ORDER === 'late';
+  // EVAL_ORDER=user: the clock with the message, as Hollo sends it from Dec 15 on
+  const inTurn = process.env.EVAL_ORDER === 'user';
   const system = [
     `You are ${state.assistantName || 'Hollo'}, the user's personal assistant.`,
-    `Current local date & time: ${now.toLocaleString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} (${localZoneText(now)})`,
+    late || inTurn ? '' : clock,
     buildAgentToolInstructions(state),
-  ].join('\n\n');
+    late ? clock : '',
+  ].filter(Boolean).join('\n\n');
 
   const rows = [];
   for (const model of models) {
@@ -88,7 +94,7 @@ app.whenReady().then(async () => {
       lastReply = null;
       let text = '';
       try {
-        const r = await invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: c.say }], state.credentials, [], 'low');
+        const r = await invokeModel(model, [{ role: 'system', content: system }, { role: 'user', content: inTurn ? `[From Hollo, not written by the user]\n${clock}\n\n[The user's message]\n${c.say}` : c.say }], state.credentials, [], 'low');
         text = r.text || '';
       } catch (e) {
         text = `ERROR ${e instanceof Error ? e.message : String(e)}`;

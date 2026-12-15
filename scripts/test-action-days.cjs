@@ -29,3 +29,9 @@ test('the date moves, the time and the range stay', () => {
   assert.equal(alignToRequestedDay(q, 'עד מחר ב-12', NOW), false);
   assert.equal(alignToRequestedDay({ text: 'x' }, 'ביום חמישי', NOW), false);
 });
+
+test('a calendar look-up by day moves too', () => {
+  const p = { day: '2026-12-24' };
+  assert.equal(alignToRequestedDay(p, 'תקבע לי פגישה עם דני ביום חמישי ב-14:00', NOW), true);
+  assert.equal(p.day, '2026-12-17');
+});

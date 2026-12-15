@@ -11,7 +11,7 @@ import { explicitDays, ymd } from './eventDates';
 const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const EN_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** The date fields of Hollo's actions, the main one first */
-const KEYS = ['start', 'at', 'due', 'date', 'when', 'from', 'end', 'to', 'until'];
+const KEYS = ['start', 'at', 'due', 'date', 'day', 'when', 'from', 'end', 'to', 'until'];
 
 const plus = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
