@@ -27,6 +27,7 @@ import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/reply
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
+import { cancelledBy, cancelLine, cancelTitle, dropNegated, isCancel, notForYou, related } from '../engine/groupSense';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
 import { modelJson } from '../engine/modelJson';
 import { cleanLine, openingWords, strayAlphabet } from '../engine/scriptGuard';
@@ -233,7 +234,7 @@ function portions(msgs: WaMessage[]): WaMessage[][] {
 const SOURCE_MAX = MESSAGE_MAX;
 const bringLine = (things: string[]) => (things.length ? `${/[\u0590-\u05FF]/.test(things.join('')) ? 'להביא' : 'Bring'}: ${things.join(', ')}` : '');
 
-async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
+async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number; cancelled?: string[] } | null> {
   const read = await readMessages(chat.id, { sinceMs: since, limit: 150, fromSince: true });
   const theirs = read.filter((m) => !m.fromMe);
   if (theirs.length === 0) return { items: [], cursor: read.length ? read[read.length - 1].at : since };
@@ -298,12 +299,30 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   const handled = before.filter((i) => i.status !== 'new' || i.added?.reminder || i.added?.calendar);
   const seen = new Set(handled.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
   const items: InboxItem[] = [];
+  // A plan that a later message in this batch cancels: one card, "בוטל", on the plan's day
+  const cancels = cancelledBy(msgs);
+  const planCards = new Set(found.filter((f) => f.src && cancels.has(f.src)).map((f) => cancels.get(f.src!)));
+  const cancelled: string[] = [];
+  const todayIso = localIso(new Date());
   for (const it of found) {
     const src = it.src;
-    const named = String(it.title || '').trim().slice(0, 140);
+    // An ad, one parent's offer to bring or drive, a thank-you for what was already done: not a task
+    if (src && notForYou(src.text, src.at)) continue;
+    // The cancelling message's own card, when the plan it cancels has one (that one becomes the card)
+    if (src && planCards.has(src)) continue;
+    const cancelBy = src ? cancels.get(src) : undefined;
+    const isCancelMsg = Boolean(src && !cancelBy && isCancel(src.text));
+    // What a cancelling message cancels: a plan in this batch, else a card from an earlier scan
+    const plan = isCancelMsg ? [...cancels].find(([, c]) => c === src)?.[0] : undefined;
+    const oldPlan = isCancelMsg && !plan
+      ? before.find((o) => !isCancel(o.title) && (o.event?.date || o.due || '') >= todayIso && related(src!.text, `${o.title}\n${o.sourceText || ''}`))
+      : undefined;
+    const rawName = String(it.title || '').trim().slice(0, 140);
+    const named = cancelBy ? cancelTitle(rawName, cancelBy.text) : isCancelMsg && !isCancel(rawName) ? cancelTitle(rawName || oldPlan?.title || '', src!.text) : rawName;
     if (!named) continue;
     const all = src?.text ?? msgs.map((m) => m.text).join('\n');
-    const bring = (it.things || []).filter((thing) => !strayAlphabet(thing, all));
+    // Nothing to bring for what was cancelled, and never what the message says is not needed
+    const bring = cancelBy || isCancelMsg ? [] : dropNegated((it.things || []).filter((thing) => !strayAlphabet(thing, all)), all);
     const sentAt = src?.at ?? msgs[msgs.length - 1].at;
     // Words in an alphabet the message doesn't use: the model's slip, so the message names it instead
     const named1 = strayAlphabet(named, all) ? (src ? reminderIn(src.text, sentAt)?.title || openingWords(src.text) : '') : named;
@@ -317,7 +336,11 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
     // No quoted day: the words around the reminder count, not another "today" elsewhere in the message
     const cued = src && !(said && resolveDay(said, sentAt)) ? reminderIn(src.text, sentAt)?.date : undefined;
-    const date = cued || day?.date;
+    // A cancellation that names no day is about the plan's day
+    const planDay = plan ? eventDay({ said, text: plan.text, modelDate: String(it.date || ''), sentAt: plan.at })?.date : oldPlan ? oldPlan.event?.date || oldPlan.due : undefined;
+    const ownDay = src && isCancelMsg ? cued || (resolveDay(src.text, sentAt) ? day?.date : undefined) : undefined;
+    const date = isCancelMsg && planDay ? ownDay || planDay : cued || day?.date;
+    if (oldPlan && !handled.includes(oldPlan) && !cancelled.includes(oldPlan.id)) cancelled.push(oldPlan.id);
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] date', { title, said, msg: it.msg, model: it.date, sent: new Date(sentAt).toString(), date, how: day?.how });
     // In a long letter: no day in the message's words and nothing to bring is the week's topic, not a task
     if (src && src.text.length > LONG_MESSAGE && !bring.length && !(said && resolveDay(said, sentAt)) && !cued) continue;
@@ -339,7 +362,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, SOURCE_MAX) || undefined;
     // The message's own line about that day, when it has one: a small model gets weekdays and wishes wrong
     const quoted = src && date ? lineAbout(src.text, date, sentAt) : '';
-    const said1 = cleanInboxText(quoted || (own ? '' : cleanLine(dropInventedDates(String(it.detail || '').trim(), src?.text || ''), all)));
+    const said1 = cancelBy ? cleanInboxText(cancelBy.text.trim()) : cleanInboxText(quoted || (own ? '' : cleanLine(dropInventedDates(String(it.detail || '').trim(), src?.text || ''), all)));
     const cleanedDetail = [bringLine(bring), said1].filter(Boolean).join('\n').slice(0, 900) || undefined;
     items.push({
       id: `grp-${chat.id}-${now}-${items.length}`,
@@ -361,7 +384,28 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   }
   // A plain reminder with a day that the model passed over: keep it, in the message's own words
   const covered = [...handled, ...items].map((i) => i.event?.date || i.due).filter((d): d is string => Boolean(d));
-  for (const m of missedReminders(msgs, covered, localIso(new Date()))) {
+  // A plan and its cancellation that the model passed over (Qwen often answers nothing): one card, in code
+  for (const [plan, by] of cancels) {
+    const day = eventDay({ text: plan.text, sentAt: plan.at })?.date;
+    if (!day || day < todayIso || items.some((i) => (i.event?.date || i.due) === day && isCancel(i.title))) continue;
+    items.push({
+      id: `grp-${chat.id}-${now}-${items.length}`,
+      source: chat.source,
+      kind: 'group_note',
+      chatId: chat.id,
+      chatName: chat.name,
+      title: cleanInboxText(cancelLine(by.text)) || cancelTitle('', by.text),
+      detail: cleanInboxText(by.text.trim()).slice(0, 900) || undefined,
+      sender: by.sender || undefined,
+      sourceText: `${plan.text.trim()}\n\n${by.text.trim()}`.slice(0, SOURCE_MAX),
+      at: by.at,
+      due: day,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  const plain = msgs.filter((m) => !notForYou(m.text, m.at) && !cancels.has(m));
+  for (const m of missedReminders(plain, covered, localIso(new Date()))) {
     const text = m.msg.text.trim();
     const bring = bringList(text);
     const title = titleWithBring(cleanInboxText(m.title) || m.title, bring);
@@ -382,7 +426,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       createdAt: now,
     });
   }
-  return { items, cursor };
+  return { items, cursor, cancelled };
 }
 
 // ---------- Channels: picks by your interests ----------
@@ -602,6 +646,8 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   }
 
   const cursors: Record<string, number> = {};
+  // Cards a later message cancelled (and you had not acted on): their "בוטל" card takes their place
+  const cancelledCards: string[] = [];
   for (const gid of store.getState().privacy.watchedGroups) {
     const chat = byId.get(gid);
     if (!chat) continue;
@@ -612,6 +658,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
       if (!res) continue;
       cursors[gid] = res.cursor;
       added.push(...res.items);
+      cancelledCards.push(...(res.cancelled || []));
     } catch (err) {
       console.warn('[inbox] group scan failed:', (err as Error).message);
     }
@@ -637,7 +684,9 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   }
 
   // Two groups about the same trip, or "don't forget Thursday" next to the full message: one card
-  const { add, remove } = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
+  const merged = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
+  const add = merged.add;
+  const remove = [...merged.remove, ...cancelledCards];
   if (added.length > 0 || Object.keys(cursors).length > 0) {
     store.updateState((d) => {
       // Pruned here too: you may have stopped following a group while this was reading it

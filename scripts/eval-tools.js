@@ -44,7 +44,10 @@ function grade(c, actions) {
 // tool call or reasoning in another field of the reply
 let lastReply = null;
 const realFetch = globalThis.fetch;
+const bodies = [];
 globalThis.fetch = async (...args) => {
+  // EVAL_BODIES=/path.json: keeps the exact requests Hollo sent, to replay them for timing
+  if (process.env.EVAL_BODIES && /\/v1\/chat\/completions/.test(String(args[0]))) try { bodies.push(JSON.parse(args[1].body)); } catch {}
   const res = await realFetch(...args);
   if (/\/v1\/chat\/completions/.test(String(args[0]))) {
     lastReply = await res.clone().json().then((j) => ({ finish: j?.choices?.[0]?.finish_reason, message: j?.choices?.[0]?.message, usage: j?.usage }), () => null);
@@ -57,6 +60,7 @@ app.whenReady().then(async () => {
   const { buildAgentToolInstructions, extractAndStripActions } = require(path.join(DIST, 'engine/actionExecutor.js'));
   const { localZoneText } = require(path.join(DIST, 'engine/modelRouter.js'));
   const { invokeModel } = require(path.join(DIST, 'engine/providers.js'));
+  const alignDays = fs.existsSync(path.join(DIST, 'engine/actionDays.js')) ? require(path.join(DIST, 'engine/actionDays.js')).alignToRequestedDay : null;
   const state = getStore().getState();
   const wanted = (process.env.EVAL_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const local = (m) => /^(lmstudio|ollama)/.test(m.provider || m.id);
@@ -90,6 +94,8 @@ app.whenReady().then(async () => {
         text = `ERROR ${e instanceof Error ? e.message : String(e)}`;
       }
       const { actions } = extractAndStripActions(text);
+      // What Hollo does with them before they run: the day you named wins (builds from Dec 15 on)
+      if (alignDays && !process.env.EVAL_RAW) for (const a of actions) alignDays(a.params, c.say, new Date());
       const g = text.startsWith('ERROR') ? { ok: false, why: text.slice(0, 120) } : grade(c, actions);
       if (g.ok) pass += 1;
       const got = actions.map((a) => `${a.connector}.${a.action} ${JSON.stringify(a.params || {})}`).join(' | ') || '(no tool)';
@@ -99,5 +105,6 @@ app.whenReady().then(async () => {
     console.log(`RESULT ${model.id}: ${pass}/${picked.length}`);
   }
   if (process.env.EVAL_OUT) fs.writeFileSync(process.env.EVAL_OUT, JSON.stringify(rows, null, 2));
+  if (process.env.EVAL_BODIES) fs.writeFileSync(process.env.EVAL_BODIES, JSON.stringify(bodies));
   app.exit(0); // quit() can hang on the store
 });

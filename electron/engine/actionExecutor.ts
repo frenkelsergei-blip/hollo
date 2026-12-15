@@ -1,4 +1,5 @@
 import { limits as deadlineLimits, withDeadline } from './deadline';
+import { alignToRequestedDay } from './actionDays';
 import { isMac } from '../platform';
 import { extensions } from '../extensions';
 import { HolloAppState } from '../types';
@@ -456,6 +457,8 @@ export function prepareActions(actions: ParsedOrionAction[]): { ready: ParsedOri
   const notes: string[] = [];
   const state = getStore().getState();
   for (const a of actions) {
+    // The day you named wins over the model's date ("ביום חמישי" put on a Tuesday)
+    if (trustedText) alignToRequestedDay(a.params, trustedText, new Date());
     // Your own file's name never goes to a web search (a model once searched DuckDuckGo for it)
     if (a.connector === 'web_search' && mentionsLocalFile(trustedText)) {
       notes.push(/[\u0590-\u05FF]/.test(trustedText) ? 'לא חיפשתי את הקובץ שלך באינטרנט: קבצים במחשב שלך לא נשלחים לחיפוש ברשת.' : "I didn't search the web for your file: files on your computer aren't sent to a web search.");

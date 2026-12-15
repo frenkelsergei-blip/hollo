@@ -50,6 +50,10 @@ const { getStore } = require(path.join(ROOT, 'store.js'));
 const inbox = require(path.join(ROOT, 'private/inbox.js'));
 
 let model = '';
+// EVAL_BODIES=/path.json: keeps the exact requests, to replay them for timing
+const bodies = [];
+const sent = (b) => { if (process.env.EVAL_BODIES) bodies.push(b); return b; };
+process.on('exit', () => { if (process.env.EVAL_BODIES) fs.writeFileSync(process.env.EVAL_BODIES, JSON.stringify(bodies)); });
 let calls = [];
 router.quickLocalComplete = async (_state, system, user, timeoutMs = 12000, temperature) => {
   if (process.env.EVAL_DUMP) { calls.push({ system, user, text: '{"items":[]}', secs: 0 }); return '{"items":[]}'; }
@@ -64,7 +68,7 @@ router.quickLocalComplete = async (_state, system, user, timeoutMs = 12000, temp
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // A wrong turn can loop for minutes: the cap is far above any good answer
-      body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: temperature ?? 0.7, reasoning_effort: effort, max_tokens: 2500 }),
+      body: JSON.stringify(sent({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: temperature ?? 0.7, reasoning_effort: effort, max_tokens: 2500 })),
       signal: AbortSignal.timeout(Math.max(timeoutMs, 120000)),
     });
     const body = await res.json();

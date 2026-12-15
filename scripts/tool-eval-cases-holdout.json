@@ -29,6 +29,8 @@
     { "say": "Play something by Fleetwood Mac", "expect": ["mac_system.play_music", "music.play", "spotify.play"] },
     { "say": "אילו תזכורות יש לי?", "expect": ["reminders.list_reminders", "mac_system.list_reminders"] },
     { "say": "תודה רבה, עזרת לי מאוד!", "expect": [] },
-    { "say": "Translate 'good morning' to Spanish", "expect": [] }
+    { "say": "Translate 'good morning' to Spanish", "expect": [] },
+    { "say": "תכניס ליומן ארוחת ערב אצל ההורים ביום שישי ב-19:30", "expect": ["calendar.add_event", "mac_system.add_event", "microsoft365.add_event", "google_workspace.create_event"], "params": { "start": "19:30" }, "weekday": { "start": 5 } },
+    { "say": "Add a call with the accountant on Wednesday at 11 to my calendar", "expect": ["calendar.add_event", "mac_system.add_event", "microsoft365.add_event", "google_workspace.create_event"], "params": { "start": "11:00" }, "weekday": { "start": 3 } }
   ]
 }
