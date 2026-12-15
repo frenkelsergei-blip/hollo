@@ -142,7 +142,7 @@ import { setMemoryHooks } from './connectors/builtin/memory';
 import { FILE_TEXT_FOR_MODEL } from './connectors/builtin/files';
 import { bigFiles, careReport, carePlatform, installedApps, macAppPathOk } from './engine/computerCare';
 import { checkUserFile } from './engine/fileSearch';
-import { asksForAction, claimsActionDone, claimsReadDone, notDoneText, notReadText } from './engine/claims';
+import { asksForAction, asksToRemember, claimsActionDone, claimsMemorySaved, claimsReadDone, forceToolNudge, memoryNotSavedText, notDoneText, notReadText, rememberFact, unbackedClaim } from './engine/claims';
 import { fileContextBlock, mentionsLocalFile, parseFileReadIntent, pickFoundPath } from './engine/fileIntent';
 import { claimsReminderSet, fixDoubleOffset, parseReminderIntent, setText as reminderSetText } from './engine/reminders';
 import { addressedHelper, helperBadge, helpersListText, parseCodeTask, parseHelperIntent, privateReportLine } from './engine/helpers';
@@ -2951,10 +2951,36 @@ function registerIpcHandlers(): void {
       let answeredRouting = result.routing;
 
       // Parse & execute any [[ORION_ACTION:...]] emitted autonomously by the assistant
-      const { cleanText, actions } = extractAndStripActions(result.text);
-      withConversation(actions, conv.id, userMsg.content);
+      const firstPass = extractAndStripActions(result.text);
+      let actions = firstPass.actions;
       // (a reply that was only stray action JSON is not shown raw)
-      let finalReplyText = actions.length > 0 || /"connector"\s*:/.test(result.text) ? cleanText : cleanText || result.text;
+      let finalReplyText = actions.length > 0 || /"connector"\s*:/.test(result.text) ? firstPass.cleanText : firstPass.cleanText || result.text;
+
+      // "שמרתי את זה בזיכרון" / "reminder set" with no tool tag: nothing happened. Ask the model once
+      // more, told plainly, for the tool call; if it still won't and you asked it to remember
+      // something, save it here. Whatever is left unbacked is corrected below, before the answer goes out.
+      const claimed = actions.length === 0 ? unbackedClaim(userMsg.content, finalReplyText, claimsReminderSet) : null;
+      if (claimed) {
+        const again = await routeAndExecute(userMsg.content, history, store.getState(), {
+          privateData: isPrivate || readFileContext || Boolean(conv.localOnly),
+          overrideModelId: payload.overrideModelId,
+          overrideProvider: payload.overrideProvider,
+          overrideModelName: payload.overrideModelName,
+          reasoningEffort: payload.reasoningEffort,
+          extraSystemContext: [combinedContext, forceToolNudge(claimed, finalReplyText)].join('\n\n'),
+          voiceMode: payload.voiceMode,
+        }).catch(() => null);
+        const retried = again ? extractAndStripActions(again.text) : null;
+        if (retried?.actions.length) {
+          actions = retried.actions;
+          if (retried.cleanText) finalReplyText = retried.cleanText;
+          if (again?.routing) answeredRouting = again.routing;
+        } else if (claimed === 'memory') {
+          const fact = rememberFact(userMsg.content);
+          if (fact) actions = [{ connector: 'memory', action: 'save', params: { ...fact, tags: ['personal'] } }];
+        }
+      }
+      withConversation(actions, conv.id, userMsg.content);
 
       // Sending messages / external writes wait for the user's OK (also protects against
       // instructions hidden in web pages that the model may have read)
@@ -3145,6 +3171,16 @@ function registerIpcHandlers(): void {
       // "I've read the file, the secret word is…" with no file read: say so plainly
       if (localFileAsk && !toolTrace.some((t) => t.status === 'ok' && /^(files|mac_system)$/.test(t.connectorId) && /read|find|search/.test(t.action)) && claimsReadDone(finalReplyText)) {
         finalReplyText = notReadText(/[\u0590-\u05FF]/.test(userMsg.content));
+      }
+
+      // "שמרתי את זה בזיכרון" with nothing saved (Memory off, a private chat, the model wouldn't): say so
+      const memorySaved = toolTrace.some((t) => t.status === 'ok' && t.connectorId === 'memory' && /save|update/.test(t.action)) ||
+        pendingActions.some((a) => a.connector === 'memory');
+      if (!memorySaved && asksToRemember(userMsg.content) && (claimsMemorySaved(finalReplyText) || claimsActionDone(finalReplyText))) {
+        finalReplyText = memoryNotSavedText(/[\u0590-\u05FF]/.test(userMsg.content));
+      } else if (pendingActions.some((a) => a.connector === 'memory') && claimsMemorySaved(finalReplyText)) {
+        // Waiting for your OK is not saved yet
+        finalReplyText = /[\u0590-\u05FF]/.test(userMsg.content) ? 'לשמור את זה בזיכרון? אשר למטה.' : 'Save this to memory? Approve it below.';
       }
 
       // "I've prepared that draft" with no tool run and nothing waiting for OK: say so plainly
