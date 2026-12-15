@@ -36,6 +36,8 @@ export interface Nudge {
   /** the chip's second line: when, and where it came from, so a chip makes sense on its own */
   chipSub?: string;
   actions: NudgeAction[];
+  /** More about it, shown when the card is tapped open (what the message said) */
+  details?: string;
   /** 0–100: how much it matters (engine/suggestions.ts compares it with the level). Higher first. */
   weight: number;
   /** A suggestion a plugin sent (state.pluginSuggestionInbox): its id, to clear it once done */
@@ -96,6 +98,11 @@ export function sinceText(at: number, now: number, he: boolean): string {
   return he ? `מ-${when}, ${ago}` : `since ${when}, ${ago}`;
 }
 
+/** The message's own text, without the line breaks a long announcement has */
+function cleanDetail(text?: string): string {
+  return (text || '').replace(/\s+/g, ' ').trim();
+}
+
 function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
   const he = HE.test(`${item.title} ${item.detail ?? ''}`);
   const src = item.source === 'telegram' ? 'Telegram' : 'WhatsApp';
@@ -124,12 +131,14 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
         + (item.event.said ? (he ? ` בהודעה כתוב: "${clip(item.event.said, 60)}".` : ` The message says: "${clip(item.event.said, 60)}".`) : '')
         + (he ? ' להזכיר לך או להוסיף ליומן?' : ' Want a reminder, or should I add it to the calendar?'),
       card: { title: item.event.title, sub: [when, item.chatName].filter(Boolean).join(' · ') },
+      details: clip(cleanDetail(item.detail) || item.event.said || '', 400) || undefined,
       chip: he ? `להוסיף ליומן: ${clip(item.event.title, 34)}` : `Add to calendar: ${clip(item.event.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
         { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', done: he ? 'נוסף ליומן' : 'Added to the calendar' },
         { label: he ? 'שניהם' : 'Both', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו תזכורת ואירוע' : 'Reminder and event added' },
+        { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
     };
@@ -140,11 +149,13 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       key: `inbox:${item.id}`, kind: 'needs-you:event', source: item.chatName, eyebrow: he ? 'מקבוצה' : 'From a group', icon: 'event', weight: 66, rtl: he,
       text: he ? `ב${item.chatName} ביקשו: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. להזכיר לך?` : `${item.chatName} asked: ${clip(item.title, 150)}${when ? ` (${when})` : ''}. Want a reminder?`,
       card: { title: clip(item.title, 150), sub: [when, item.chatName].filter(Boolean).join(' · ') },
+      details: clip(cleanDetail(item.detail) || '', 400) || undefined,
       chip: he ? `להזכיר: ${clip(item.title, 34)}` : `Remind me: ${clip(item.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
         ...(item.due ? [{ label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox' as const, id: item.id, action: 'calendar' as const, done: he ? 'נוסף ליומן' : 'Added to the calendar' }] : []),
+        { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא צריך' : 'No need', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
     };

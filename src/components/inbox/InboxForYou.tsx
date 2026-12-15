@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { Bell, BellOff, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, useInboxActions } from '../PrivateInboxCard';
-import { MailNeeds, mailNeedsCount } from '../MailNeeds';
+import { mailNeedsCount } from '../MailNeeds';
+import { InboxMail, mailSectionCount } from './InboxMail';
 import { sinceText } from '../../utils/nudges';
 import { cleanInboxText, formatDueDate, formatInboxDateTime } from '../../../electron/engine/inboxFormat';
 import {
@@ -371,6 +372,9 @@ export const InboxForYou: React.FC<{
   const hiddenSources = useMemo(() => new Set((p?.hiddenSources || []).map((s) => s.toLowerCase())), [p?.hiddenSources]);
   const allSources = useMemo(() => discoverInboxSources(state), [state]);
   const connectedSources = useMemo(() => allSources.filter((s) => s.connected), [allSources]);
+  // Layers list only what can put something here. Followed YouTube, podcasts and news feeds live in
+  // Discover and never reach the Inbox, so a switch for them would do nothing.
+  const layerSources = useMemo(() => connectedSources.filter((s) => s.category !== 'feeds' || s.id === 'x'), [connectedSources]);
 
   const dismissTracked = (id: string) => {
     setDismissedTracked((prev) => {
@@ -431,7 +435,8 @@ export const InboxForYou: React.FC<{
     () => trackedEntries.filter((e) => sourceFilter === 'all' || e.sourceId.toLowerCase() === sourceFilter),
     [trackedEntries, sourceFilter],
   );
-  const showMailBlock = mailVisible && (sourceFilter === 'all' || sourceFilter === 'mail');
+  // In All, email is one more section and only when it has something; under its own filter it always shows
+  const showMailBlock = mailVisible && (sourceFilter === 'mail' || (sourceFilter === 'all' && mailSectionCount(state) > 0));
 
   const { recent, older } = useMemo(() => splitByAge(filteredMsg), [filteredMsg]);
   const replies = recent.filter((i) => i.kind === 'reply_nudge');
@@ -439,7 +444,7 @@ export const InboxForYou: React.FC<{
   const deals = recent.filter((i) => i.kind === 'pick');
   const filesPart = sourceFilter === 'all' ? <FilesForYou state={state} files={files} onOpenFiles={onOpenFiles} /> : null;
   const dayAgo = Date.now() - 86400000;
-  const hasFiles = Boolean(files.view?.active) && (files.view?.items || []).some((i) => i.status === 'new' || (i.status === 'kept' && i.auto && (i.decidedAt || 0) > dayAgo));
+  const hasFiles = sourceFilter === 'all' && Boolean(files.view?.active) && (files.view?.items || []).some((i) => i.status === 'new' || (i.status === 'kept' && i.auto && (i.decidedAt || 0) > dayAgo));
 
   const showNotice = (msg: string) => {
     setOpenNotice(msg);
@@ -504,6 +509,7 @@ export const InboxForYou: React.FC<{
   };
 
   const totalSkippable = filteredMsg.length + filteredTracked.length;
+  const filterLabel = sourceFilter === 'all' ? '' : filterChips.find((c) => c.id === sourceFilter)?.label || sourceFilter;
   const nothingConnected = connectedSources.length === 0;
   const whatsappBlocked = Boolean(p?.whatsappEnabled) && state.inbox?.whatsapp?.status === 'needs_access';
   const remote = Boolean((window as Window & { __ORION_REMOTE__?: boolean }).__ORION_REMOTE__);
@@ -565,7 +571,7 @@ export const InboxForYou: React.FC<{
             </button>
           ))}
           <div className="ib-filters__acts">
-            {connectedSources.length > 0 && (
+            {layerSources.length > 0 && (
               <button
                 type="button"
                 className="ib-btn ib-btn--ghost"
@@ -573,7 +579,7 @@ export const InboxForYou: React.FC<{
                 onClick={() => setLayersOpen((v) => !v)}
               >
                 <Layers size={14} /> {isHe ? 'שכבות' : 'Layers'}
-                {hiddenSources.size > 0 && <small>({connectedSources.length - [...connectedSources].filter((s) => hiddenSources.has(s.id)).length}/{connectedSources.length})</small>}
+                {layerSources.some((s) => hiddenSources.has(s.id)) && <small>({layerSources.filter((s) => !hiddenSources.has(s.id)).length}/{layerSources.length})</small>}
               </button>
             )}
             {totalSkippable > 1 && (
@@ -589,7 +595,7 @@ export const InboxForYou: React.FC<{
         <div className="ib-layers-bar" role="region" aria-label={isHe ? 'שכבות אינבוקס' : 'Inbox layers'}>
           <span className="ib-layers-bar__lbl">{isHe ? 'הצג באינבוקס:' : 'Show in Inbox:'}</span>
           <div className="ib-layers-bar__pills">
-            {connectedSources.map((s) => (
+            {layerSources.map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -605,8 +611,6 @@ export const InboxForYou: React.FC<{
         </div>
       )}
 
-      {showMailBlock && <MailNeeds state={state} />}
-
       {replies.length > 0 && (
         <section className="ib-section">
           <SectionLabel icon={<MessageCircle size={15} />} label={t('Waiting for your reply')}
@@ -614,6 +618,7 @@ export const InboxForYou: React.FC<{
           {replies.map(row)}
         </section>
       )}
+      {showMailBlock && <InboxMail state={state} alwaysShow={sourceFilter === 'mail'} />}
       {groups.length > 0 && (
         <section className="ib-section">
           <SectionLabel icon={<Users size={15} />} label={t('From your groups')}
@@ -663,8 +668,14 @@ export const InboxForYou: React.FC<{
       )}
       {!replies.length && !groups.length && !deals.length && !filteredTracked.length && !older.length && !hasFiles && !showMailBlock && (
         <section className="ib-card ib-empty">
-          <h3>{t('You’re all caught up')}</h3>
-          <p>{isHe ? 'כשמגיעים הודעות, מיילים, אירועים מקבוצות, עדכונים ממקורות במעקב או קבצים — הכל מופיע כאן.' : 'When messages, emails, group dates, tracked updates, or files arrive from your connected sources, they appear here.'}</p>
+          <h3>{filterLabel ? (isHe ? `אין כרגע כלום מ-${filterLabel}` : `Nothing from ${filterLabel} right now`) : t('You’re all caught up')}</h3>
+          <p>
+            {filterLabel
+              ? (isHe
+                ? `כשמישהו מחכה לתשובה שלך, או כשקבוצה שאתה עוקב אחריה כותבת על תאריך, משימה או מבצע ב-${filterLabel}, זה יופיע כאן.`
+                : `When someone waits for your reply, or a chat you follow on ${filterLabel} mentions a date, a task or a deal, it shows up here.`)
+              : (isHe ? 'כשמגיעים הודעות, מיילים, אירועים מקבוצות, עדכונים ממקורות במעקב או קבצים — הכל מופיע כאן.' : 'When messages, emails, group dates, tracked updates, or files arrive from your connected sources, they appear here.')}
+          </p>
           <button type="button" className="ib-btn" onClick={onOpenFollowing}>{isHe ? 'ניהול מקורות ומעקבים' : 'Manage sources'}</button>
         </section>
       )}

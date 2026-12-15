@@ -317,11 +317,11 @@ const NudgeMenu: React.FC<{ n: Nudge; anchor: HTMLElement; label: string; why: s
   );
 };
 
-/** Two buttons at most, in one row, as in the concept: the main thing, and "not now". The rest stay a tap on the card. */
-function openOf(n: Nudge): NudgeAction | undefined {
-  const shown = compact(n.actions);
-  return n.actions.find((a) => !shown.includes(a));
-}
+/**
+ * Two buttons at most, in one row, as in the concept: the main thing, and "not now". Tapping the card opens
+ * it: what the message said and every choice. A tap on the card never does anything by itself (it once
+ * added group dates to the calendar, which nobody could tell had happened).
+ */
 
 function compact(actions: NudgeAction[]): NudgeAction[] {
   if (actions.length <= 2) return actions;
@@ -335,13 +335,17 @@ export const NudgeLine: React.FC<{ item: ShownNudge; result?: string; old?: bool
   const n = item.nudge;
   const Icon = NUDGE_ICON[n.icon];
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const shown = compact(n.actions);
+  const more = Boolean(n.details) || shown.length < n.actions.length;
   return (
     <div className="cmp-msg cmp-msg--orion cmp-nudge" data-old={old ? 'true' : undefined} data-long="true" dir={n.rtl ? 'rtl' : 'ltr'}>
       <span className="cmp-msg__mark" aria-hidden><HolloMark size={22} color="currentColor" /></span>
       <div className="cmp-msg__body">
         <p className="cmp-nudge__text" dir="auto">{n.text}<time className="cmp-time" dateTime={new Date(item.at).toISOString()}>{stamp(item.at, n.rtl)}</time></p>
-        <div className="cmp-nudge__card" data-tap={openOf(n) && !result ? 'true' : undefined}
-          onClick={(e) => { const o = openOf(n); if (o && !result && !(e.target as HTMLElement).closest('button')) onAction(n, o); }}>
+        <div className="cmp-nudge__card" data-tap={more && !result ? 'true' : undefined} data-open={open ? 'true' : undefined}
+          role={more && !result ? 'button' : undefined} aria-expanded={more && !result ? open : undefined}
+          onClick={(e) => { if (more && !result && !(e.target as HTMLElement).closest('button')) setOpen((v) => !v); }}>
           <span className="cmp-nudge__icon">{n.holiday ? <HolidayIcon icon={n.holiday.icon} hue={n.holiday.hue} size="s" /> : <Icon size={19} strokeWidth={1.7} />}</span>
           {api && !result && (
             <span className="cmp-nudge__more-wrap">
@@ -354,11 +358,12 @@ export const NudgeLine: React.FC<{ item: ShownNudge; result?: string; old?: bool
             <small dir="auto">{n.eyebrow}</small>
             {n.card && <strong dir="auto">{n.card.title}</strong>}
             {n.card?.sub && <span dir="auto">{n.card.sub}</span>}
+            {open && !result && n.details && <p className="cmp-nudge__details" dir="auto">{n.details}</p>}
             {result ? (
               <em className="cmp-nudge__done"><Check size={15} strokeWidth={2} /> {result}</em>
             ) : (
               <div className="cmp-nudge__actions">
-                {compact(n.actions).map((a) => (
+                {(open ? n.actions : shown).map((a) => (
                   <button key={a.label} type="button" data-primary={'primary' in a && a.primary ? 'true' : undefined} onClick={() => onAction(n, a)}>{a.label}</button>
                 ))}
               </div>
