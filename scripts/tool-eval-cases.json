@@ -29,6 +29,8 @@
     { "say": "תנגן משהו של אריק איינשטיין", "expect": ["mac_system.play_music", "music.play", "spotify.play"] },
     { "say": "What timers do I have running?", "expect": ["reminders.list_reminders"] },
     { "say": "Hi! How are you today?", "expect": [] },
-    { "say": "כמה זה 15 אחוז מ-240?", "expect": [] }
+    { "say": "כמה זה 15 אחוז מ-240?", "expect": [] },
+    { "say": "Put dinner with the Cohens in my calendar on Sunday at 19:00", "expect": ["calendar.add_event", "mac_system.add_event", "microsoft365.add_event", "google_workspace.create_event"], "params": { "start": "19:00" }, "weekday": { "start": 0 } },
+    { "say": "תוסיף ליומן תור לרופא שיניים ביום שני ב-8:30", "expect": ["calendar.add_event", "mac_system.add_event", "microsoft365.add_event", "google_workspace.create_event"], "params": { "start": "0?8:30" }, "weekday": { "start": 1 } }
   ]
 }
