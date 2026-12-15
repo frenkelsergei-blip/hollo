@@ -362,7 +362,11 @@ export async function morningSportsHighlights(followedTeams: Array<{ name: strin
   if (ucl?.results?.length) {
     const uclRecent = ucl.results.filter((g) => g.startMs >= since).slice(0, 4);
     if (uclRecent.length) {
-      lines.push(`Champions League recent: ${uclRecent.map((g) => `${g.home} ${g.homeScore}–${g.awayScore} ${g.away}`).join('; ')}`);
+      // one line per game, so a game already told in an earlier brief can be left out on its own
+      for (const g of uclRecent) {
+        const game = `${g.home} ${g.homeScore}–${g.awayScore} ${g.away}`;
+        if (!lines.some((l) => l.startsWith(game))) lines.push(`${game} (Champions League)`);
+      }
     }
   }
   return lines;

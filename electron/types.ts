@@ -1218,6 +1218,8 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** News the morning brief already told (item key → day first told), so a later brief does not repeat it */
+  briefTold?: Record<string, string>;
   /** Tonight's evening summary (engine/evening.ts) */
   eveningSummary?: DailyBrief;
   /** The smart inbox's mail (engine/mailTriage.ts) */
