@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const { rankLocalChatModels, bestLocalChatModel } = require('../dist-electron/engine/localPick');
 
 test('takes the best chat model of what is installed', () => {
-  assert.equal(bestLocalChatModel(['google/gemma-4-12b', 'openai/gpt-oss-20b', 'qwen/qwen3.5-9b']), 'openai/gpt-oss-20b');
-  assert.equal(bestLocalChatModel(['google/gemma-4-12b', 'qwen/qwen3.5-9b']), 'qwen/qwen3.5-9b');
+  assert.equal(bestLocalChatModel(['google/gemma-4-12b', 'openai/gpt-oss-20b', 'qwen/qwen3.5-9b']), 'qwen/qwen3.5-9b');
+  assert.equal(bestLocalChatModel(['google/gemma-4-12b', 'openai/gpt-oss-20b']), 'openai/gpt-oss-20b');
   assert.equal(bestLocalChatModel(['gemma3:12b', 'llama3.2:3b']), 'gemma3:12b');
 });
 

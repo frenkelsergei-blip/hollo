@@ -23,9 +23,9 @@ function fakeLmStudio({ loaded = ['google/gemma-4-12b'] } = {}) {
       }
       const { model } = JSON.parse(body);
       asked.push(model);
-      if (model === 'openai/gpt-oss-20b') {
+      if (model === 'qwen/qwen3.5-9b') {
         res.statusCode = 400;
-        return res.end(JSON.stringify({ error: { message: 'Failed to load model "openai/gpt-oss-20b". Error: Model loading was stopped due to insufficient system resources.' } }));
+        return res.end(JSON.stringify({ error: { message: 'Failed to load model "qwen/qwen3.5-9b". Error: Model loading was stopped due to insufficient system resources.' } }));
       }
       res.end(JSON.stringify({ choices: [{ message: { content: `hello from ${model}` } }] }));
     });
@@ -53,11 +53,11 @@ test('when nothing is loaded, a refused load falls to the next model and is skip
   const { server, asked, url } = await fakeLmStudio({ loaded: [] });
   try {
     const first = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low');
-    assert.equal(first.text, 'hello from qwen/qwen3.5-9b');
-    assert.deepEqual(asked, ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+    assert.equal(first.text, 'hello from openai/gpt-oss-20b');
+    assert.deepEqual(asked, ['qwen/qwen3.5-9b', 'openai/gpt-oss-20b']);
     const second = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low');
-    assert.equal(second.text, 'hello from qwen/qwen3.5-9b');
-    assert.deepEqual(asked.slice(2), ['qwen/qwen3.5-9b'], 'no second try of the refused model');
+    assert.equal(second.text, 'hello from openai/gpt-oss-20b');
+    assert.deepEqual(asked.slice(2), ['openai/gpt-oss-20b'], 'no second try of the refused model');
   } finally {
     server.close();
   }
@@ -67,8 +67,8 @@ test('a model named by the user is not swapped', async () => {
   clearLmStudioLoadFailures();
   const { server, url } = await fakeLmStudio();
   try {
-    const named = { ...best, id: 'lmstudio:gpt-oss-20b', modelName: 'openai/gpt-oss-20b' };
-    await assert.rejects(invokeModel(named, msgs, { lmstudioUrl: url }, [], 'low'), /insufficient system resources/);
+    const named = { ...best, id: 'lmstudio:qwen3.5-9b', modelName: 'qwen/qwen3.5-9b' };
+    await assert.rejects(invokeModel(named, msgs, { lmstudioUrl: url }, [], 'low'), /Failed to load model/);
   } finally {
     server.close();
   }
@@ -111,7 +111,7 @@ for (const streamed of [false, true]) {
       const r = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low', streamed ? () => {} : undefined);
       assert.equal(r.text, 'hello from qwen');
       assert.equal(r.modelUsed, 'qwen/qwen3.5-9b');
-      assert.deepEqual(log, ['google/gemma-4-12b', 'unload google/gemma-4-12b', 'openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+      assert.deepEqual(log, ['google/gemma-4-12b', 'unload google/gemma-4-12b', 'qwen/qwen3.5-9b']);
     } finally {
       server.close();
     }
@@ -135,7 +135,7 @@ test('when every model is refused the error comes through, after one try each', 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   try {
     await assert.rejects(invokeModel(best, msgs, { lmstudioUrl: `http://127.0.0.1:${server.address().port}` }, [], 'low'), /Failed to load model/);
-    assert.deepEqual(tried, ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+    assert.deepEqual(tried, ['qwen/qwen3.5-9b', 'openai/gpt-oss-20b']);
   } finally {
     server.close();
   }
