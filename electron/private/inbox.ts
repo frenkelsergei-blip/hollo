@@ -27,6 +27,7 @@ import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/reply
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
+import { Check, GATE_DEFAULTS, asksToBring, checkPrompt, itemsFromChecks, pickForCheck, scoreMessages } from '../engine/decisionGate';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
 import { cleanLine, openingWords, strayAlphabet } from '../engine/scriptGuard';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
@@ -243,6 +244,49 @@ function portions(msgs: WaMessage[]): WaMessage[][] {
 const SOURCE_MAX = MESSAGE_MAX;
 const bringLine = (things: string[]) => (things.length ? `${/[\u0590-\u05FF]/.test(things.join('')) ? 'להביא' : 'Bring'}: ${things.join(', ')}` : '');
 
+type GroupItem = NonNullable<Extracted['items']>[number] & { src?: WaMessage };
+
+/**
+ * The decision gate's way of reading a batch (engine/decisionGate.ts): null when the decision server
+ * doesn't answer (read the usual way), 'unavailable' when the chat model doesn't (try again next scan).
+ */
+async function gatedRead(state: HolloAppState, chat: PrivateChatInfo, msgs: WaMessage[], since: number, today: Date): Promise<GroupItem[] | null | 'unavailable'> {
+  const gate = state.privacy.decisionGate!;
+  // The few messages before this batch, so a short "we start at 11" has something to refer to
+  const earlier = (await readMessages(chat.id, { sinceMs: since - 2 * DAY, limit: 150, fromSince: true }).catch(() => [] as WaMessage[]))
+    .filter((m) => m.at <= since && m.text.trim())
+    .slice(-6);
+  const scores = await scoreMessages(gate, chat.name, earlier, msgs);
+  if (!scores) return null;
+  const marked = pickForCheck(chat.name, msgs, scores, gate.threshold ?? GATE_DEFAULTS.threshold);
+  const out: GroupItem[] = [];
+  let at = 0;
+  for (const part of portions(msgs)) {
+    const flags = marked.slice(at, at + part.length);
+    const context = [...earlier, ...msgs.slice(0, at)].slice(-8);
+    at += part.length;
+    if (!flags.some(Boolean)) continue;
+    const user = [
+      context.length ? `Earlier messages in this group (context only, already read, do not list them):\n${formatForModel(context, false, 300)}\n\nNEW messages:` : '',
+      part.map((m, k) => formatForModel([m], true, MESSAGE_MAX).replace(/^#1 /, `#${k + 1}${flags[k] ? ' CHECK' : ''} `)).join('\n'),
+    ].filter(Boolean).join('\n');
+    const system = checkPrompt(SOURCE_NAME[chat.source], chat.name, calendarTable(today));
+    let raw = await askLocal(state, system, user, 120000, 0);
+    let parsed = parseJson<{ checks?: Check[] }>(raw);
+    // No answer for a marked message: ask once more, like the usual scan does for a batch that looks important
+    if (!parsed || itemsFromChecks(parsed.checks, part, flags).missing.length) {
+      const again = parseJson<{ checks?: Check[] }>((raw = await askLocal(state, system, user, 120000, 0.7)));
+      if (again && (!parsed || itemsFromChecks(again.checks, part, flags).missing.length < itemsFromChecks(parsed.checks, part, flags).missing.length)) parsed = again;
+    }
+    if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] gated check output:', raw);
+    if (!parsed) return 'unavailable';
+    for (const c of itemsFromChecks(parsed.checks, part, flags).items) {
+      out.push({ type: c.type, title: c.title, date: c.date, time: c.time, said: c.said, bring: asksToBring(part[c.msg - 1].text) ? c.bring : [], detail: c.detail, msg: c.msg, src: part[c.msg - 1] });
+    }
+  }
+  return out;
+}
+
 async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
   const read = await readMessages(chat.id, { sinceMs: since, limit: 150, fromSince: true });
   const theirs = read.filter((m) => !m.fromMe);
@@ -279,7 +323,21 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   );
   type Found = NonNullable<Extracted['items']>[number] & { src?: WaMessage; things?: string[] };
   const found: Found[] = [];
-  for (const part of portions(msgs)) {
+  const withBring = (here: Found[]) => {
+    for (const src of new Set(here.map((f) => f.src))) {
+      if (!src) continue;
+      const same = here.filter((f) => f.src === src);
+      const days = same.map((f) => ({ bring: f.bring, date: eventDay({ said: String(f.said || ''), text: same.length === 1 ? src.text : undefined, modelDate: String(f.date || ''), sentAt: src.at })?.date }));
+      shareBring(days, src.text, bringDay(src.text, src.at)).forEach((list, i) => { same[i].things = list; });
+    }
+    return here;
+  };
+  // Decision gate (off by default): a small decision model flags the messages that may need you, the chat
+  // model checks only those. No answer from the decision server: read the usual way below
+  const gated = state.privacy.decisionGate?.enabled ? await gatedRead(state, chat, msgs, since, today) : null;
+  if (gated === 'unavailable') return null;
+  if (gated) found.push(...withBring(gated));
+  else for (const part of portions(msgs)) {
     let raw = await ask(part, 0);
     // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
     const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
@@ -289,14 +347,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
     const parsed = parseJson<Extracted>(raw);
     if (!parsed) return null; // local model unavailable — try again next scan, from the same point
-    const here: Found[] = (parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }));
-    for (const src of new Set(here.map((f) => f.src))) {
-      if (!src) continue;
-      const same = here.filter((f) => f.src === src);
-      const days = same.map((f) => ({ bring: f.bring, date: eventDay({ said: String(f.said || ''), text: same.length === 1 ? src.text : undefined, modelDate: String(f.date || ''), sentAt: src.at })?.date }));
-      shareBring(days, src.text, bringDay(src.text, src.at)).forEach((list, i) => { same[i].things = list; });
-    }
-    found.push(...here);
+    found.push(...withBring((parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }))));
   }
   const now = Date.now();
   // A message read again (after an upgrade): its new card takes the place of the old one, unless you already dealt with that
