@@ -6,7 +6,11 @@ import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
 
-for (const legacy of ['orion-personal-assistant', 'Orion']) {
+// HOLLO_USER_DATA: a separate data folder (a test profile next to your real one; also HOLLO_HOME for
+// ~/.hollo). Two Hollos with different data folders can run side by side.
+const own = process.env.HOLLO_USER_DATA?.trim();
+if (own) app.setPath('userData', path.resolve(own));
+else for (const legacy of ['orion-personal-assistant', 'Orion']) {
   const dir = path.join(app.getPath('appData'), legacy);
   if (fs.existsSync(path.join(dir, 'orion-state.json'))) {
     app.setPath('userData', dir);

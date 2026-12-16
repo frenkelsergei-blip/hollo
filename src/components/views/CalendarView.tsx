@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, MoreHorizontal, Plus, RefreshCw, Repeat, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, MoreHorizontal, Plus, RefreshCw, Repeat, Trash2, Users, X } from 'lucide-react';
 import type { HolloAppState } from '../../types/hollo';
 import type { CalendarSettingsPatch, CalendarView as CalendarData, EventInput } from '../../../electron/calendarHub';
 import type { CalendarDef, CalendarEntry, CalendarState, HolloEvent } from '../../../electron/engine/calendar';
@@ -86,11 +86,15 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const days = useMemo(() => (mode === 'list' ? [] : gridDays(anchor, mode, sunday)), [anchor, mode, sunday]);
   const range = useMemo(() => {
     if (mode === 'list') {
-      // This month's list starts today: what is coming, not what is over
+      // The list starts today and shows the coming month: what is ahead, not what is over (late in a
+      // month, "this month" would be a few days). Another month, from the arrows, is that month.
       const a = dateOf(anchor);
       const first = isoOf(new Date(a.getFullYear(), a.getMonth(), 1, 12));
+      const last = isoOf(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12));
       const now = todayIso();
-      return { from: now.slice(0, 7) === first.slice(0, 7) ? now : first, to: isoOf(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12)) };
+      if (now.slice(0, 7) !== first.slice(0, 7)) return { from: first, to: last };
+      const month = isoOf(new Date(dateOf(now).getTime() + 30 * 86_400_000));
+      return { from: now, to: month > last ? month : last };
     }
     return { from: days[0], to: days[days.length - 1] };
   }, [anchor, mode, days]);
@@ -276,6 +280,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
                       <b dir="auto">{e.title}</b>
                       <small>
                         {c?.name}
+                        {e.who ? ` · ${e.who}` : ''}
                         {e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}
                         {e.location ? ` · ${e.location}` : ''}
                         {e.copiedTo?.length ? ` · synced to ${e.copiedTo.join(', ')}` : ''}
@@ -481,7 +486,7 @@ const DayDialog: React.FC<{
               <span className="hcal-row__time">{e.allDay ? 'All day' : `${e.time}${e.endTime ? `–${e.endTime}` : ''}`}</span>
               <span className="hcal-row__main">
                 <b dir="auto">{e.title}</b>
-                <small>{c?.name}{e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}{e.location ? ` · ${e.location}` : ''}{e.copiedTo?.length ? ` · synced to ${e.copiedTo.join(', ')}` : ''}</small>
+                <small>{c?.name}{e.who ? ` · ${e.who}` : ''}{e.alsoIn?.length ? ` · also in ${e.alsoIn.join(', ')}` : ''}{e.location ? ` · ${e.location}` : ''}{e.copiedTo?.length ? ` · synced to ${e.copiedTo.join(', ')}` : ''}</small>
               </span>
             </button>
           );
@@ -603,6 +608,12 @@ const EntryDialog: React.FC<{ entry: CalendarEntry; cal?: CalendarDef; onClose: 
           <Clock size={15} />
           <span>{entry.allDay ? 'All day' : `${entry.time}${entry.endTime ? ` – ${entry.endTime}` : ''}`}</span>
         </div>
+        {entry.who && (
+          <div className="hcal-entry__row">
+            <Users size={15} />
+            <span dir="auto">{entry.who}</span>
+          </div>
+        )}
         {entry.location && (
           <div className="hcal-entry__row">
             <MapPin size={15} />
