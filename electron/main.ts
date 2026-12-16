@@ -758,8 +758,8 @@ async function offerActionOnce(itemId: string, action: OfferAction, opts?: { rem
       said.push(calendarAddedText({ where, date: ev.date, time: ev.time, who: r === first ? first.who : undefined }, he));
       // A group Hollo doesn't know the person of: the event went on you, and this says how to change that
       if (r === first && first.ownerUnknown) said.push(he
-        ? `לא ידעתי של מי הקבוצה "${item.chatName}", אז האירוע נרשם עליך. אם היא של אחד הילדים, תכתוב לי למשל "${item.chatName} זה הגן של אור", ומעכשיו זה יירשם עליו.`
-        : `I don't know whose group "${item.chatName}" is, so it went on you. If it's one of the kids', tell me (like "${item.chatName} is Or's kindergarten") and the next ones go on them.`);
+        ? `לא ידעתי של מי הקבוצה "${item.chatName}", אז האירוע נרשם עליך. אם היא של מישהו אחר במשפחה, תכתוב לי של מי (למשל "${item.chatName} זה של נועה"), ומעכשיו האירועים ממנה יירשמו עליו.`
+        : `I don't know whose group "${item.chatName}" is, so it went on you. If it's someone else's in the family, tell me whose (like "${item.chatName} is Noa's") and the next ones go on them.`);
       mark('calendar');
     } else problems.push(first.summary);
   }

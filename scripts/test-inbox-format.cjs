@@ -199,10 +199,10 @@ describe('briefFacts', () => {
   it('drops stale undated group notes older than 24h and tags dated items with TODAY or TOMORROW', () => {
     const now = new Date(2026, 11, 11, 8, 0).getTime();
     const items = [
-      { kind: 'group_note', title: 'להביא ירקות לילדים', chatName: 'גן אלה הורים 2027', at: now - 48 * 3600_000 },
-      { kind: 'group_note', title: 'מסיבת חנוכה: להביא יין', chatName: 'גן אלה הורים 2027', at: now - 4 * 3600_000 },
-      { kind: 'group_event', title: 'מסיבת חנוכה', chatName: 'גן אלה הורים 2027', at: now - 72 * 3600_000, event: { date: '2026-12-12', time: '16:30' } },
-      { kind: 'group_event', title: 'אירוע ישן', chatName: 'גן אלה הורים 2027', at: now - 96 * 3600_000, event: { date: '2026-12-10' } },
+      { kind: 'group_note', title: 'להביא ירקות לילדים', chatName: 'גן ורד הורים 2027', at: now - 48 * 3600_000 },
+      { kind: 'group_note', title: 'מסיבת חנוכה: להביא יין', chatName: 'גן ורד הורים 2027', at: now - 4 * 3600_000 },
+      { kind: 'group_event', title: 'מסיבת חנוכה', chatName: 'גן ורד הורים 2027', at: now - 72 * 3600_000, event: { date: '2026-12-12', time: '16:30' } },
+      { kind: 'group_event', title: 'אירוע ישן', chatName: 'גן ורד הורים 2027', at: now - 96 * 3600_000, event: { date: '2026-12-10' } },
     ];
     const selected = selectBriefGroupItems(items, now);
     assert.equal(selected.length, 2);
