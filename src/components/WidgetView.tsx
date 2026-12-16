@@ -16,11 +16,13 @@ import {
   Plug,
   Maximize2,
   Check,
+  AlertCircle,
+  Loader2,
   Pin,
   PinOff,
   X,
 } from 'lucide-react';
-import { NUDGE_ICON, useNudges } from './companion/Nudges';
+import { FAILED, NUDGE_ICON, resultState, useNudges } from './companion/Nudges';
 import type { Nudge, NudgeAction } from '../utils/nudges';
 import { paletteStyle } from './companion/palettes';
 import { Character } from './Character';
@@ -359,7 +361,7 @@ const WidgetNudge: React.FC<{ nudge: Nudge; result?: string; onAction: (n: Nudge
           {nudge.card && <strong dir="auto">{nudge.card.title}</strong>}
           {nudge.card?.sub && <span dir="auto">{nudge.card.sub}</span>}
           {result ? (
-            <em><Check size={13} strokeWidth={2} /> {result}</em>
+            <em role="status">{resultState(result) === 'busy' ? <Loader2 size={13} strokeWidth={2} className="animate-spin" /> : resultState(result) === 'error' ? <AlertCircle size={13} strokeWidth={2} /> : <Check size={13} strokeWidth={2} />} {result.replace(FAILED, '')}</em>
           ) : (
             <div className="orion-widget__nudge-actions">
               {main && <button type="button" data-primary="true" onClick={() => onAction(nudge, main)}>{main.label}</button>}

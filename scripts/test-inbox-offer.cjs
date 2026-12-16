@@ -52,3 +52,20 @@ describe('WhatsApp access lost', () => {
     assert.equal(shouldAlertAccessLost({ ...base, status: 'ok' }), false);
   });
 });
+
+describe('an event put on a calendar from chat', () => {
+  const { addedEvent, remindAtForEvent } = require('../dist-electron/engine/inboxOffer.js');
+  it('is read back from each calendar tool', () => {
+    assert.deepEqual(addedEvent('calendar', 'add_event', { title: 'Dentist', start: '2026-12-23 17:15' }), { title: 'Dentist', date: '2026-12-23', time: '17:15' });
+    assert.deepEqual(addedEvent('bayitos', 'add_event', { title: 'חווה', date: '2026-12-23', allDay: true }), { title: 'חווה', date: '2026-12-23' });
+    assert.deepEqual(addedEvent('bayitos', 'add_event', { title: 'חוג', date: '2026-12-23', time: '9:30' }), { title: 'חוג', date: '2026-12-23', time: '09:30' });
+    assert.deepEqual(addedEvent('google_workspace', 'create_event', { title: 'Call', start: '2026-12-23T10:00' }), { title: 'Call', date: '2026-12-23', time: '10:00' });
+    assert.equal(addedEvent('reminders', 'remind_at', { text: 'x', at: '2026-12-23 10:00' }), null);
+    assert.equal(addedEvent('calendar', 'add_event', { title: '', start: '2026-12-23' }), null);
+  });
+  it('gets its reminder at the same time a group card would pick', () => {
+    assert.equal(localStamp(remindAtForEvent('2026-12-23', '17:15', at('2026-12-16 21:00'))), '2026-12-22 19:00');
+    assert.equal(localStamp(remindAtForEvent('2026-12-17', '11:00', at('2026-12-16 21:00'))), '2026-12-17 10:00');
+    assert.equal(localStamp(remindAtForEvent('2026-12-17', undefined, at('2026-12-16 21:00'))), '2026-12-17 08:00');
+  });
+});

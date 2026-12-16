@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, CalendarClock, CalendarPlus, Check, Clock, EyeOff, Info, ListFilter, MessageCircle, MoreHorizontal, Newspaper, Puzzle, Settings2, Sparkles, Sun, Tag, ThumbsUp, Trophy } from 'lucide-react';
+import { AlertCircle, Ban, CalendarClock, CalendarPlus, Check, Clock, EyeOff, Info, ListFilter, Loader2, MessageCircle, MoreHorizontal, Newspaper, Puzzle, Settings2, Sparkles, Sun, Tag, ThumbsUp, Trophy } from 'lucide-react';
 import { HolloMark } from '../HolloMark';
 import { stamp } from '../../utils/stamp';
 import { playTodayBrief } from '../../utils/brief';
@@ -33,6 +33,13 @@ export interface ShownNudge { nudge: Nudge; at: number }
  * middle of one, Hollo doesn't break in with unrelated things: no new cards, and chips only for
  * suggestions that are about what you are talking about.
  */
+/** A result that didn't work starts with this (shown with a warning mark, not a tick) */
+export const FAILED = '\u26a0 ';
+/** Still adding, done, or didn't work: what the mark beside a card's answer is */
+export function resultState(result: string): 'busy' | 'ok' | 'error' {
+  return result.startsWith(FAILED) ? 'error' : result.endsWith('…') ? 'busy' : 'ok';
+}
+
 export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: string) => void, talk = '') {
   // Settings → Features → Suggestions in chat off is the same as level Off
   const legacy = state.persona?.proactive;
@@ -135,17 +142,28 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     // One tap is enough: more while the first is still adding would add it again
     if (running.current.has(n.key)) return;
     running.current.add(n.key);
+    const heL = /[\u0590-\u05FF]/.test(a.label);
+    const failed = heL ? 'לא הצליח. נסה שוב.' : 'That didn’t work. Try again.';
+    if (a.kind === 'remind') {
+      // Set right here (not by asking the model in words): the same every time, in any chat
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: heL ? 'מוסיף…' : 'Adding…' }));
+      const res = await window.hollo?.remindAt?.({ text: a.text, at: a.at, minutesBefore: a.minutesBefore }).catch(() => null).finally(() => running.current.delete(n.key));
+      learnFrom(n, 'acted');
+      close(n, !res ? `${FAILED}${failed}` : res.ok ? res.summary : `${FAILED}${res.summary}`);
+      return;
+    }
     // Something on screen at once: adding to a family calendar can take a few seconds
     const adds = a.action === 'remind' || a.action === 'calendar' || a.action === 'both';
     if (adds) {
       acted.current.set(n.key, n);
-      setDone((d) => ({ ...d, [n.key]: /[\u0590-\u05FF]/.test(a.label) ? 'מוסיף…' : 'Adding…' }));
+      setDone((d) => ({ ...d, [n.key]: heL ? 'מוסיף…' : 'Adding…' }));
     }
     const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null).finally(() => running.current.delete(n.key));
     if (a.action === 'open') { learnFrom(n, 'acted'); return; }
     learnFrom(n, a.action === 'dismiss' ? 'skipped' : 'acted');
     // Short here when it worked: the details are written in the chat under it
-    close(n, !res ? (/[\u0590-\u05FF]/.test(a.label) ? 'לא הצליח. נסה שוב.' : 'That didn’t work. Try again.') : !res.ok ? res.summary : a.action === 'dismiss' ? undefined : a.done || res.summary || a.label);
+    close(n, !res ? `${FAILED}${failed}` : !res.ok ? `${FAILED}${res.summary}` : a.action === 'dismiss' ? undefined : a.done || res.summary || a.label);
   }, [close, onAsk, learnFrom]);
 
   /** One choice in the "…" menu: becomes a rule you can undo, and Hollo says it back in one line */
@@ -376,7 +394,9 @@ export const NudgeLine: React.FC<{ item: ShownNudge; result?: string; old?: bool
             {n.card?.sub && <span dir="auto">{n.card.sub}</span>}
             {open && !result && n.details && <p className="cmp-nudge__details" dir="auto">{n.details}</p>}
             {result ? (
-              <em className="cmp-nudge__done"><Check size={15} strokeWidth={2} /> {result}</em>
+              <em className="cmp-nudge__done" data-state={resultState(result)} role="status">
+                {resultState(result) === 'busy' ? <Loader2 size={15} strokeWidth={2} className="animate-spin" /> : resultState(result) === 'error' ? <AlertCircle size={15} strokeWidth={2} /> : <Check size={15} strokeWidth={2} />} {result.replace(FAILED, '')}
+              </em>
             ) : (
               <div className="cmp-nudge__actions">
                 {(open ? n.actions : shown).map((a) => (

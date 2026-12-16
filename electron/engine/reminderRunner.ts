@@ -21,6 +21,11 @@ let timer: NodeJS.Timeout | null = null;
 export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer']; private?: boolean } = {}): Reminder | { error: string } {
   const req = readReminderParams(params, new Date());
   if ('error' in req) return req;
+  // The same reminder asked again (a second tap, a card and a chat both asking, a model retry) is the one
+  // already set, not a second alert
+  const same = (getStore().getState().reminders || []).find((x) => x.status === 'scheduled' && x.at === req.at
+    && x.text.trim().toLowerCase() === req.text.trim().toLowerCase() && !x.repeat === !req.repeat && !x.timer && !opts.timer);
+  if (same) return same;
   const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin, timer: opts.timer, private: opts.private });
   getStore().updateState((d) => {
     d.reminders = [...pruneReminders(d.reminders, Date.now()), r];

@@ -60,10 +60,36 @@ export function suggestRemindAt(item: OfferItem, now = Date.now()): number {
     const evening = at(today, 0, EVENING_HOUR);
     return evening > soon ? evening : at(today, 1, MORNING_HOUR);
   }
+  return remindAtForEvent(day, item.event?.time, now);
+}
+
+/** The same rule for any event on a day (and maybe a time): the evening before, else an hour before or that morning */
+export function remindAtForEvent(day: string, time: string | undefined, now = Date.now()): number {
+  const soon = now + 5 * 60_000;
+  const at = (d: Date, plusDays: number, hour: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + plusDays, hour).getTime();
   const d = new Date(`${day}T00:00`);
-  const start = item.event?.time ? parseStamp(`${day} ${item.event.time.padStart(5, '0')}`) : null;
+  const start = time ? parseStamp(`${day} ${time.padStart(5, '0')}`) : null;
   const options = [at(d, -1, EVENING_HOUR), ...(start !== null ? [start - HOUR] : [at(d, 0, MORNING_HOUR)])];
   return options.find((t) => t > soon) ?? Math.ceil((now + HOUR) / 60_000) * 60_000;
+}
+
+/**
+ * An event just added to a calendar from chat ("put it in the calendar"), read back from the tool call:
+ * its title, day and time. Null when it isn't a calendar add or has no usable day.
+ */
+export function addedEvent(connector: string, action: string, params: Record<string, unknown>): { title: string; date: string; time?: string } | null {
+  const adds = (connector === 'calendar' && action === 'add_event') || (connector === 'bayitos' && action === 'add_event')
+    || (connector === 'google_workspace' && action === 'create_event') || (connector === 'mac_system' && action === 'add_event')
+    || (connector === 'microsoft365' && action === 'add_event');
+  if (!adds) return null;
+  const title = String(params.title ?? '').trim();
+  if (!title) return null;
+  // "start": "2026-12-23 17:15" / "2026-12-23T17:15" / "2026-12-23"; or date + time (the family hub)
+  const start = String(params.start ?? '').trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?/.exec(start || String(params.date ?? '').trim());
+  if (!m) return null;
+  const time = params.allDay === true ? undefined : (m[2] || (/^\d{1,2}:\d{2}$/.test(String(params.time ?? '').trim()) ? String(params.time).trim() : undefined));
+  return { title, date: m[1], ...(time ? { time: time.padStart(5, '0') } : {}) };
 }
 
 /** The event to add, or null when the message gave no day */

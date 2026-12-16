@@ -79,6 +79,8 @@ export interface CalendarEntry {
   endTime?: string;
   allDay: boolean;
   location?: string;
+  /** Whom it is for, from a family calendar ("Or"); none when it is everyone's */
+  who?: string;
   /** Hollo can change it here (Hollo events; account events when writing is allowed) */
   editable: boolean;
   /** Names of the accounts it was copied to */
