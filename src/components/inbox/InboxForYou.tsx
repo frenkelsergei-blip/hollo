@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, BellOff, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
+import { Bell, BellOff, CalendarDays, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
 import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, useInboxActions } from '../PrivateInboxCard';
 import { mailNeedsCount } from '../MailNeeds';
@@ -30,18 +30,23 @@ type DetailTarget =
 
 /** A reminder, or the calendar with a reminder, for something a group asked or announced */
 const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: InboxAct) => void }> = ({ item, busy, onPick }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const dated = Boolean(offerEvent(item));
+  // Say on hover when the reminder would be, so the date on the row is never taken for it
+  const remindWhen = new Date(suggestRemindAt(item)).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const he = lang === 'he';
   // With a day: the calendar and its reminder in one tap comes first; a reminder alone beside it
   const remind = (
-    <button key="remind" type="button" className={dated ? 'ib-btn' : 'ib-btn ib-btn--pri'} disabled={busy} onClick={() => onPick('remind')}>
+    <button key="remind" type="button" className={dated ? 'ib-btn' : 'ib-btn ib-btn--pri'} disabled={busy} onClick={() => onPick('remind')}
+      title={he ? `תזכורת ב-Hollo: ${remindWhen}` : `A Hollo reminder: ${remindWhen}`}>
       {busy && !dated ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />} {t(dated ? 'Just remind me' : 'Remind me')}
     </button>
   );
   return (
     <>
       {dated && (
-        <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => onPick('both')}>
+        <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => onPick('both')}
+          title={he ? `מוסיף ליומן, ותזכורת ב-Hollo: ${remindWhen}` : `Adds it to the calendar, and a Hollo reminder: ${remindWhen}`}>
           {busy ? <Loader2 size={14} className="animate-spin" /> : <CalendarPlus size={14} />} {t('Calendar + reminder')}
         </button>
       )}
@@ -272,6 +277,8 @@ const Row: React.FC<{
   }
 
   const Glyph = item.kind === 'pick' ? Tag : item.event ? CalendarPlus : Megaphone;
+  // The time on the first line is when the group posted it; the date below is the event's (or due) day
+  const posted = stamp ? (lang === 'he' ? `נשלח ${stamp}` : `Posted ${stamp.replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}`) : '';
   const when = item.event ? inboxEventWhen(item.event) : item.due ? `${lang === 'he' ? 'עד' : 'Due'} ${formatDueDate(item.due, Date.now(), lang)}` : '';
   const cleanedDetail = cleanInboxText(item.detail);
   return swipe(
@@ -281,12 +288,12 @@ const Row: React.FC<{
         <div className="ib-row__t1">
           <bdi>{item.chatName}</bdi>
           <SourceTag source={inboxSource(item)} />
-          {stamp && <time className="ib-time" dateTime={new Date(item.at).toISOString()} title={fullStamp}>{stamp}</time>}
+          {posted && <time className="ib-time" dateTime={new Date(item.at).toISOString()} title={fullStamp}>{posted}</time>}
         </div>
         <div className="ib-row__t3" dir="auto"><bdi>{item.title}</bdi></div>
         {(when || cleanedDetail) && (
           <div className="ib-row__t2" dir="auto">
-            {when && <span className="ib-when">{when}</span>}
+            {when && <span className="ib-when">{item.event ? <CalendarDays size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}<bdi>{when}</bdi></span>}
             {cleanedDetail && <bdi>{cleanedDetail}</bdi>}
           </div>
         )}

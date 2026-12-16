@@ -107,7 +107,8 @@ body:has(.cmp-app[data-night]) .ib-modal .ib-src[data-src='telegram'] { color: #
 .ib-remind input { font: inherit; color: var(--text-primary, #2a1d15); background: var(--ib-card2, transparent); border: 1px solid var(--rule, rgba(60, 35, 20, 0.16)); border-radius: 10px; padding: 6px 10px; }
 .ib-because { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--ib-muted); }
 .ib-because .ib-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
-.ib-when { color: var(--ib-accent); font-weight: 500; margin-inline-end: 8px; }
+.ib-when { color: var(--ib-accent); font-weight: 500; margin-inline-end: 8px; display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
+.ib-when svg { flex: none; }
 .ib-row__acts { display: flex; gap: 6px; align-items: center; flex: none; margin-inline-start: auto; justify-content: flex-end; }
 .ib-why, .ib-warn { font-size: 12.5px; color: var(--ib-muted); margin-top: 6px; display: flex; gap: 6px; align-items: center; line-height: 1.4; }
 .ib-why svg { color: var(--ib-accent); flex: none; }
@@ -290,7 +291,7 @@ html:root .orion-page.inbox-page > .ib-tabs + * { margin-top: 18px; }
 
 /* ---------- Posted timestamps, clickable rows, toast, and detail modal / bottom sheet ---------- */
 .ib-time {
-  margin-inline-start: auto;
+  /* Right after the chat's name, as part of its header: on its own at the far end it floated mid-row, next to the buttons */
   font-size: 12px;
   font-weight: 500;
   color: var(--ib-faint);
@@ -298,6 +299,7 @@ html:root .orion-page.inbox-page > .ib-tabs + * { margin-top: 18px; }
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+.ib-time::before { content: '·'; margin-inline-end: 8px; }
 .ib-row--clickable { cursor: pointer; }
 .ib-row--clickable:hover {
   border-color: color-mix(in srgb, var(--ib-accent) 28%, var(--rule, rgba(60, 35, 20, 0.14)));
