@@ -87,11 +87,24 @@ jobs:
           if [ -n "$NOTARY_ID" ]; then
             export APPLE_ID="$NOTARY_ID" APPLE_APP_SPECIFIC_PASSWORD="$NOTARY_PASSWORD" APPLE_TEAM_ID="$NOTARY_TEAM"
           fi
+          # Windows signing turns on once WIN_SIGN_SHA1 exists: the thumbprint of a code-signing
+          # certificate from a CA Windows trusts (docs/RELEASING.md). Then nothing may stay unsigned.
+          if [ -n "$WIN_SIGN_SHA1" ] && [ "$RUNNER_OS" = "Windows" ]; then export WIN_SIGN_REQUIRED=1; fi
           npm run release
         env:
+          WIN_SIGN_SHA1: ${{ secrets.WIN_SIGN_SHA1 }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAC_CERT: ${{ secrets.MAC_CERT_P12_BASE64 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           NOTARY_ID: ${{ secrets.APPLE_ID }}
           NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Every Windows program file is signed (Smart App Control)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          WIN_SIGN_SHA1: ${{ secrets.WIN_SIGN_SHA1 }}
+        run: |
+          # Without a certificate this only reports; with one, any unsigned file fails the release
+          strict=""; [ -n "$WIN_SIGN_SHA1" ] && strict="--strict"
+          node scripts/check-win-signatures.cjs $strict release/win-unpacked release/*.exe

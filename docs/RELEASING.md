@@ -25,8 +25,28 @@ fix as a normal update.
 
 ## Signing
 
-- **Windows**: works unsigned (SmartScreen warns on the first install). With a code-signing
-  certificate, the updater also checks the publisher of every download.
+- **Windows**: unsigned builds install with a SmartScreen warning, but **Smart App Control blocks
+  them outright** (it is on by default on new Windows 11 PCs). Smart App Control runs an app it
+  doesn't know yet only if every .exe, .dll and .node file it loads has a valid signature from a
+  certificate authority Windows trusts; a self-signed certificate doesn't count. Signing is ready
+  in the build (`scripts/sign-win.cjs`, `build.win.signExts` in package.json) and switches on with
+  a certificate:
+  - Get a code-signing certificate whose key lives on a token or in the cloud, as all CAs now
+    require (for one person outside the US and Canada, Certum's "Open Source Code Signing" with
+    SimplySign is the cheapest; Azure Artifact Signing only takes individuals in the US and Canada).
+  - Connect the token so the certificate shows up in the Windows certificate store, and copy its
+    SHA-1 thumbprint (`certutil -user -store My`).
+  - **On your own Windows PC**: `set WIN_SIGN_SHA1=<thumbprint>` then `npm run dist:win`. Every
+    file is signed with `signtool` and timestamped (`WIN_SIGN_TIMESTAMP_URL`, Certum's by default).
+  - **In the Release workflow**: add the `WIN_SIGN_SHA1` secret only once the runner can reach the
+    token too; with it set, a file that can't be signed stops the build.
+  - Check a build with `npm run check:win-signatures -- release/win-unpacked "release/Hollo Setup <version>.exe"`
+    (Windows only). The Release workflow runs it after every Windows build: it reports unsigned files
+    and, once signing is on, fails the run so the draft isn't published.
+  - Running from source (`npm run dev`) loads Electron and native modules from `node_modules`, which
+    aren't signed with your certificate, so it won't start while Smart App Control is on. Develop on a
+    PC with Smart App Control off, or test the signed installer.
+  With a signed build, the updater also checks the publisher of every download.
 - **macOS**: unsigned builds update in "assisted" mode (Hollo downloads and opens the DMG). With an
   Apple Developer ID, add the secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
   `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` to the repository; the workflow then signs and
