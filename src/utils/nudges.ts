@@ -138,8 +138,9 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       chip: he ? `להוסיף ליומן: ${clip(item.event.title, 34)}` : `Add to calendar: ${clip(item.event.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
-        { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
-        { label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' },
+        // An event with a day: the calendar and its reminder in one tap first, a reminder alone beside it
+        { label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox', id: item.id, action: 'both', primary: true, done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' },
+        { label: he ? 'רק תזכורת' : 'Just remind me', kind: 'inbox', id: item.id, action: 'remind', done: he ? 'נוספה תזכורת' : 'Reminder added' },
         { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],

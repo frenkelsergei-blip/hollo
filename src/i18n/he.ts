@@ -192,6 +192,7 @@ export const HE_STRINGS: Record<string, string> = {
   'Remind me at': 'להזכיר לי ב',
   'Both': 'שניהם',
   'Calendar + reminder': 'ליומן + תזכורת',
+  'Just remind me': 'רק תזכורת',
   'Original message': 'ההודעה המקורית',
   'Open link': 'פתח קישור',
   'Stop following': 'להפסיק לעקוב',
