@@ -140,3 +140,12 @@ test('when every model is refused the error comes through, after one try each', 
     server.close();
   }
 });
+
+test('a loaded test model or retrained copy is not used: the best known model is', async () => {
+  const { pickBestLmStudioModel } = require('../dist-electron/engine/providers');
+  clearLmStudioLoadFailures();
+  const ids = ['qwen/qwen3.5-9b', 'icecee-qwen3.5-9b-tool-calling-mlx', 'bench-gguf-q4', 'google/gemma-4-12b'];
+  assert.equal(await pickBestLmStudioModel('http://127.0.0.1:9', ids, new Set(['icecee-qwen3.5-9b-tool-calling-mlx'])), 'qwen/qwen3.5-9b');
+  assert.equal(await pickBestLmStudioModel('http://127.0.0.1:9', ids, new Set(['bench-gguf-q4'])), 'qwen/qwen3.5-9b');
+  assert.equal(await pickBestLmStudioModel('http://127.0.0.1:9', ids, new Set(['google/gemma-4-12b', 'icecee-qwen3.5-9b-tool-calling-mlx'])), 'google/gemma-4-12b');
+});
