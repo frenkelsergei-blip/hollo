@@ -32,16 +32,20 @@ type DetailTarget =
 const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: InboxAct) => void }> = ({ item, busy, onPick }) => {
   const { t } = useI18n();
   const dated = Boolean(offerEvent(item));
+  // With a day: the calendar and its reminder in one tap comes first; a reminder alone beside it
+  const remind = (
+    <button key="remind" type="button" className={dated ? 'ib-btn' : 'ib-btn ib-btn--pri'} disabled={busy} onClick={() => onPick('remind')}>
+      {busy && !dated ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />} {t(dated ? 'Just remind me' : 'Remind me')}
+    </button>
+  );
   return (
     <>
-      <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => onPick('remind')}>
-        {busy ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />} {t('Remind me')}
-      </button>
       {dated && (
-        <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('both')}>
-          <CalendarPlus size={14} /> {t('Calendar + reminder')}
+        <button type="button" className="ib-btn ib-btn--pri" disabled={busy} onClick={() => onPick('both')}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <CalendarPlus size={14} />} {t('Calendar + reminder')}
         </button>
       )}
+      {remind}
     </>
   );
 };

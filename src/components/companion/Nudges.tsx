@@ -361,7 +361,11 @@ function compact(actions: NudgeAction[]): NudgeAction[] {
   if (actions.length <= 2) return actions;
   const main = actions.find((a) => 'primary' in a && a.primary) ?? actions[0];
   const no = actions.find((a) => a.kind === 'dismiss' || (a.kind === 'inbox' && a.action === 'dismiss'));
-  return no && no !== main ? [main, no] : [main, ...actions.filter((a) => a !== main).slice(0, 1)];
+  // Calendar + reminder, or a reminder alone: both choices stay in sight, not behind a tap
+  const adds = (a: NudgeAction) => a.kind === 'inbox' && (a.action === 'remind' || a.action === 'both' || a.action === 'calendar');
+  const other = adds(main) ? actions.find((a) => a !== main && adds(a)) : undefined;
+  const keep = [main, ...(other ? [other] : [])];
+  return no && no !== main ? [...keep, no] : [...keep, ...actions.filter((a) => !keep.includes(a)).slice(0, 1)];
 }
 
 /** One suggestion in the chat: Hollo's line, a small card, and buttons that do it right here. */
