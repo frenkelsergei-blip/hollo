@@ -86,8 +86,11 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
   const days = useMemo(() => (mode === 'list' ? [] : gridDays(anchor, mode, sunday)), [anchor, mode, sunday]);
   const range = useMemo(() => {
     if (mode === 'list') {
+      // This month's list starts today: what is coming, not what is over
       const a = dateOf(anchor);
-      return { from: isoOf(new Date(a.getFullYear(), a.getMonth(), 1, 12)), to: isoOf(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12)) };
+      const first = isoOf(new Date(a.getFullYear(), a.getMonth(), 1, 12));
+      const now = todayIso();
+      return { from: now.slice(0, 7) === first.slice(0, 7) ? now : first, to: isoOf(new Date(a.getFullYear(), a.getMonth() + 1, 0, 12)) };
     }
     return { from: days[0], to: days[days.length - 1] };
   }, [anchor, mode, days]);
@@ -356,7 +359,7 @@ export const CalendarView: React.FC<{ state: HolloAppState; phone?: boolean }> =
           </div>
           <div className="hcal-tools">
             <span className="hcal-seg">
-              {(['week', 'month', 'list'] as Mode[]).map((m) => <button key={m} type="button" data-on={mode === m ? '' : undefined} onClick={() => setMode(m)}>{m === 'list' ? 'List' : m === 'week' ? 'Week' : 'Month'}</button>)}
+              {(['week', 'month', 'list'] as Mode[]).map((m) => <button key={m} type="button" data-on={mode === m ? '' : undefined} onClick={() => { setMode(m); setAnchor(todayIso()); setSelected(todayIso()); }}>{m === 'list' ? 'List' : m === 'week' ? 'Week' : 'Month'}</button>)}
             </span>
             <button type="button" className="hcal-btn" data-on={selected === today && (mode === 'week' ? days.includes(today) : anchor.slice(0, 7) === today.slice(0, 7)) ? '' : undefined} onClick={goToday}>Today</button>
             <button type="button" className="hcal-btn hcal-btn--icon" onClick={() => void load(true)} aria-label="Refresh" disabled={loading}>{loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}</button>
