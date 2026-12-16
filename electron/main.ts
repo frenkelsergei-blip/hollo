@@ -679,11 +679,33 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
  * a card in chat, Telegram when connected); a copy in the computer's to-do app (Apple Reminders on a Mac)
  * is added only when you turned that on. What worked is kept on the item, so trying again adds only the rest.
  */
+/** The chat that hears about what a group card added: the open one unless it is private, else the latest */
+function chatForNotes() {
+  const d = getStore().getState();
+  const open = d.conversations.find((c) => c.id === d.activeConversationId && !c.private);
+  return open || [...d.conversations].filter((c) => !c.private).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
+const offersRunning = new Map<string, Promise<{ ok: boolean; summary: string }>>();
 async function offerAction(item: InboxItem, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
+  // A second tap while the first is still adding (a family calendar can take a second) gets the same
+  // answer instead of adding it again
+  const running = offersRunning.get(item.id);
+  if (running) return running;
+  const p = offerActionOnce(item.id, action, opts).finally(() => offersRunning.delete(item.id));
+  offersRunning.set(item.id, p);
+  return p;
+}
+
+async function offerActionOnce(itemId: string, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
+  // Read fresh: an earlier tap may have added part of it already
+  const item = getStore().getState().inbox.items.find((i) => i.id === itemId);
+  if (!item) return { ok: false, summary: 'That item is gone' };
   const he = /[\u0590-\u05FF]/.test(item.title);
   const notes = offerNotes(item, sourceMetaFor(item.source).label);
   const said: string[] = [];
   const problems: string[] = [];
+  let reminderCard: ChatMessage['reminder'];
   const mark = (what: 'reminder' | 'calendar') => getStore().updateState((d) => {
     const it = d.inbox.items.find((i) => i.id === item.id);
     if (it) it.added = { ...it.added, [what]: true };
@@ -710,9 +732,10 @@ async function offerAction(item: InboxItem, action: OfferAction, opts?: { remind
     const asked = opts?.remindAt === undefined ? suggestRemindAt(item) : parseStamp(opts.remindAt);
     if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
     else {
-      const kept = createReminder({ text: item.title, at: localStamp(asked) });
+      const kept = createReminder({ text: item.title, at: localStamp(asked) }, chatForNotes()?.id);
       if ('error' in kept) problems.push(kept.error);
       else {
+        reminderCard = { id: kept.id, text: kept.text, at: kept.at, eventAt: kept.eventAt, status: 'set' };
         said.push(reminderSetText(kept));
         mark('reminder');
         // The to-do app copy is extra: when it fails, the reminder in Hollo still stands
@@ -725,12 +748,20 @@ async function offerAction(item: InboxItem, action: OfferAction, opts?: { remind
   }
 
   const ok = problems.length === 0;
-  if (ok) {
-    getStore().updateState((d) => {
-      const it = d.inbox.items.find((i) => i.id === item.id);
-      if (it) it.status = 'done';
-    });
-  }
+  // What was added is said in the chat too, so it is still there after the card goes away
+  const lines = [...said, ...problems];
+  const chat = chatForNotes();
+  getStore().updateState((d) => {
+    const it = d.inbox.items.find((i) => i.id === item.id);
+    if (it && ok) it.status = 'done';
+    const conv = chat && d.conversations.find((c) => c.id === chat.id);
+    if (conv && lines.length) {
+      const now = Date.now();
+      const head = he ? `מ${item.chatName}: ${item.title}` : `From ${item.chatName}: ${item.title}`;
+      conv.messages.push({ id: `msg-offer-${crypto.randomUUID()}`, role: 'assistant', timestamp: now, content: [head, ...lines.map((l) => `• ${l}`)].join('\n'), ...(reminderCard ? { reminder: reminderCard } : {}) });
+      conv.updatedAt = now;
+    }
+  });
   broadcastState();
   return { ok, summary: [...said, ...problems].join(' · ') || (he ? 'כבר נוסף' : 'Already added') };
 }
@@ -1411,7 +1442,8 @@ function registerIpcHandlers(): void {
         return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
       }
     }
-    if (action === 'calendar' || action === 'remind' || action === 'both') return offerAction(item, action, opts);
+    // Adding to the calendar always brings a reminder with it
+    if (action === 'calendar' || action === 'remind' || action === 'both') return offerAction(item, action === 'calendar' ? 'both' : action, opts);
     getStore().updateState((d) => {
       const it = d.inbox.items.find((i) => i.id === id);
       if (it) it.status = 'dismissed';
