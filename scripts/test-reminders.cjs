@@ -245,3 +245,13 @@ test('"if Dani doesn\'t reply" is a reply follow-up: not a plain reminder, kept 
   assert.equal(r.repliedAfter([{ fromMe: true, at: 2000 }, { fromMe: false, at: 500 }], since), false);
   assert.equal(r.repliedAfter([{ fromMe: true, at: 2000 }, { fromMe: false, at: 3000 }], since), true);
 });
+
+test('the game card button text is read as a reminder, and one set in a private chat is marked private', () => {
+  const { parseReminderIntent } = require('../dist-electron/engine/reminders');
+  const r = parseReminderIntent('Remind me half an hour before Real Ávila vs Real Madrid (tomorrow at 22:00).', NOW);
+  assert.equal(r.text, 'Real Ávila vs Real Madrid');
+  assert.equal(r.eventAt, at(9, 22, 0));
+  assert.equal(r.at, at(9, 21, 30));
+  assert.equal(newReminder(r, { now: NOW.getTime(), private: true }).private, true);
+  assert.equal(newReminder(r, { now: NOW.getTime() }).private, undefined);
+});

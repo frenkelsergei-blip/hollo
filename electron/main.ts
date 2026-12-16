@@ -2483,13 +2483,14 @@ function registerIpcHandlers(): void {
 
       // "Remind me half an hour before the game tomorrow at 22:00": read here, not by the model (it once
       // tried a 1379-minute Mac timer, subtracted the 30 minutes twice, or said "done" without setting it)
-      const reminderIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.reminders !== false
+      // In a private chat too: it is read here, on this computer, and the reminder stays off Telegram
+      const reminderIntent = !payload.forceDelegate && store.getState().connectorEnabled.reminders !== false
         ? parseReminderIntent(userMsg.content, new Date()) : null;
       if (reminderIntent) {
         const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
         const params = reminderIntent.eventAt
-          ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
-          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}) };
+          ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id, ...(isPrivate ? { private: true } : {}) }
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}), ...(isPrivate ? { private: true } : {}) };
         let content: string;
         let pendingActions: PendingAction[] | undefined;
         let reminder: ChatMessage['reminder'];
@@ -2499,11 +2500,11 @@ function registerIpcHandlers(): void {
           pendingActions = [{ id: `act-reminder-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
           content = he ? 'לקבוע את התזכורת?' : 'Set this reminder?';
         } else {
-          const r = createReminder(params, conv.id);
+          const r = createReminder(params, conv.id, { private: isPrivate });
           if ('error' in r) {
             content = r.error;
           } else {
-            content = reminderSetText(r);
+            content = reminderSetText(r) + (isPrivate ? (he ? '\n(שיחה פרטית: ההתראה תגיע רק במחשב הזה, לא ב-Telegram)' : '\n(Private chat: the alert comes on this computer only, not on Telegram)') : '');
             reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' };
           }
         }
@@ -2966,6 +2967,14 @@ function registerIpcHandlers(): void {
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );
       const allowedActions = preparedActions;
+      // A private chat drops actions it can't take; with nothing else said, the reply would be empty
+      const droppedPrivate = isPrivate ? actions.filter((a) => !privateSafe.includes(a.connector)) : [];
+      if (droppedPrivate.length && !finalReplyText.trim()) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        finalReplyText = he
+          ? 'זו שיחה פרטית, ובה אני לא מבצע את הפעולה הזו. אפשר לבקש אותה בשיחה רגילה.'
+          : "This is a private chat, so I don't take that action here. Ask in a regular chat.";
+      }
       if (actionNotes.length) finalReplyText = [finalReplyText, ...actionNotes].filter(Boolean).join('\n\n');
       // Where the request came from and what the model had read decide which writes need your OK
       const fromPhone = Boolean(e?.remote);
@@ -3936,7 +3945,7 @@ app.whenReady().then(async () => {
         title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),
         from: assistantNameOf(getStore().getState()),
         body: text.replace(/^[^:]+: /, '').slice(0, 220),
-        telegram: `⏰ ${text}`,
+        telegram: reminder.private ? null : `⏰ ${text}`,
         open: 'home',
         notice: { title: `⏰ ${reminder.text}`, body: text },
       });
