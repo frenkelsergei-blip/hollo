@@ -30,6 +30,7 @@
     "dist": "npm run build:dist && electron-builder",
     "dist:mac": "npm run build:dist && electron-builder --mac",
     "dist:win": "npm run build:dist && electron-builder --win",
+    "check:win-signatures": "node scripts/check-win-signatures.cjs",
     "test:update": "npm run build:electron && node --test scripts/test-app-update.cjs",
     "release": "npm run build:dist && electron-builder --publish always",
     "build:personal": "npm run build:electron && node scripts/build-personal.mjs"
@@ -136,7 +137,17 @@
       "icon": "resources/icon.png",
       "target": [
         "nsis"
-      ]
+      ],
+      "signExts": [
+        ".dll",
+        ".node"
+      ],
+      "signtoolOptions": {
+        "sign": "./scripts/sign-win.cjs",
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      }
     },
     "nsis": {
       "oneClick": false,
