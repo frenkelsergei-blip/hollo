@@ -481,6 +481,7 @@ body:has(.cmp-app[data-night]) .ib-modal__foot .ib-btn--pri { color: #2a1608; }
 }
 body:has(.cmp-app[data-night]) .ib-modal__foot .ib-btn--ghost { color: #cbb5a2; }
 .ib-modal__skip { margin-inline-start: auto; }
+.ib-verdict { display: inline-flex; gap: 4px; }
 .ib-modal .ib-icon {
   display: inline-grid;
   place-items: center;

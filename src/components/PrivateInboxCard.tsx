@@ -112,13 +112,15 @@ export function inboxEventWhen(e?: InboxItem['event']): string {
 }
 
 export type InboxAct = 'dismiss' | 'calendar' | 'remind' | 'both';
+/** remindAt: when to remind; label: your verdict on a card Hollo found (kept only when privacy.cardLabels is on) */
+export type InboxActOpts = { remindAt?: string; label?: 'wrong' | 'not_needed' };
 
 /** The real inbox actions (IPC): dismiss, or a reminder and/or a calendar event for something from a group. */
 export function useInboxActions() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const act = useCallback(async (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string } | undefined> => {
+  const act = useCallback(async (item: InboxItem, action: InboxAct, opts?: InboxActOpts): Promise<{ ok: boolean; summary: string } | undefined> => {
     setBusyId(item.id);
     setNote(null);
     try {

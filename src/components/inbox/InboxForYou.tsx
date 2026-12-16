@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, BellOff, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, Trash2, User, Users, X } from 'lucide-react';
+import { Bell, BellOff, CalendarPlus, Check, Clock, ExternalLink, Layers, Link2, Loader2, Mail, Megaphone, MessageCircle, Sparkles, Tag, ThumbsDown, Trash2, User, Users, X } from 'lucide-react';
 import type { HolloAppState, InboxItem, NavView } from '../../types/hollo';
-import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, useInboxActions } from '../PrivateInboxCard';
+import { inboxEventWhen, inboxSource, openInboxChat, pendingInbox, splitByAge, type InboxAct, type InboxActOpts, useInboxActions } from '../PrivateInboxCard';
 import { mailNeedsCount } from '../MailNeeds';
 import { InboxMail, mailSectionCount } from './InboxMail';
 import { sinceText } from '../../utils/nudges';
@@ -16,6 +16,7 @@ import {
 import { canOffer, localStamp, offerEvent, suggestRemindAt } from '../../../electron/engine/inboxOffer';
 import { useI18n } from '../../i18n';
 import { Avatar, SectionLabel, SourceTag, Swipe } from './InboxBits';
+import { isLabelable } from '../../../electron/engine/cardVerdict';
 import { type ChatFilesApi, FilesForYou } from './InboxFiles';
 
 /**
@@ -49,17 +50,38 @@ const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: Inbox
   );
 };
 
+/**
+ * Two small buttons in place of the one that removes a card Hollo found by itself, when you keep
+ * your verdicts to train a model of your own (privacy.cardLabels, off by default):
+ * thumbs down = Hollo was wrong, there is nothing to do; X = right, but you don't need it.
+ */
+const VerdictButtons: React.FC<{ busy: boolean; onPick: (label: 'wrong' | 'not_needed') => void; className?: string; size?: number }> = ({ busy, onPick, className = 'ib-icon', size = 16 }) => {
+  const { t } = useI18n();
+  return (
+    <>
+      <button type="button" className={className} disabled={busy} onClick={(e) => { e.stopPropagation(); onPick('wrong'); }} title={t('Wrong: nothing to do here')} aria-label={t('Wrong: nothing to do here')}>
+        <ThumbsDown size={size} />
+      </button>
+      <button type="button" className={className} disabled={busy} onClick={(e) => { e.stopPropagation(); onPick('not_needed'); }} title={t("Right, but I don't need it")} aria-label={t("Right, but I don't need it")}>
+        <X size={size} />
+      </button>
+    </>
+  );
+};
+
 const InboxDetailSheet: React.FC<{
   target: DetailTarget | null;
   busy: boolean;
   openNotice?: string;
   onClose: () => void;
   onOpenInbox: (item: InboxItem) => void;
-  onActInbox: (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }) => void;
+  onActInbox: (item: InboxItem, action: InboxAct, opts?: InboxActOpts) => void;
   onDismissTracked: (id: string) => void;
+  /** Keep your verdicts on cards Hollo found (privacy.cardLabels) */
+  labels?: boolean;
   /** Set when the item comes from a chat you follow */
   onUnfollow?: (item: InboxItem) => void;
-}> = ({ target, busy, openNotice, onClose, onOpenInbox, onActInbox, onDismissTracked, onUnfollow }) => {
+}> = ({ target, busy, openNotice, onClose, onOpenInbox, onActInbox, onDismissTracked, labels, onUnfollow }) => {
   const { t, lang } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [remindAt, setRemindAt] = useState('');
@@ -196,6 +218,11 @@ const InboxDetailSheet: React.FC<{
               <Link2 size={14} /> {t('Open link')}
             </a>
           )}
+          {item && labels && isLabelable(item) ? (
+            <span className="ib-modal__skip ib-verdict">
+              <VerdictButtons busy={busy} className="ib-btn ib-btn--ghost" size={14} onPick={(label) => { onActInbox(item, 'dismiss', { label }); onClose(); }} />
+            </span>
+          ) : (
           <button
             type="button"
             className="ib-btn ib-btn--ghost ib-modal__skip"
@@ -209,6 +236,7 @@ const InboxDetailSheet: React.FC<{
             {item?.kind === 'reply_nudge' ? <Check size={14} /> : <X size={14} />}
             {t(item?.kind === 'reply_nudge' ? 'Done' : 'Skip')}
           </button>
+          )}
         </footer>
       </div>
     </div>,
@@ -222,12 +250,17 @@ const Row: React.FC<{
   error?: string;
   onInspect: (i: InboxItem) => void;
   onOpen: (i: InboxItem) => void;
-  act: (i: InboxItem, a: InboxAct) => void;
-}> = ({ item, busy, error, onInspect, onOpen, act }) => {
+  act: (i: InboxItem, a: InboxAct, opts?: InboxActOpts) => void;
+  /** Keep your verdicts on cards Hollo found (privacy.cardLabels) */
+  labels?: boolean;
+}> = ({ item, busy, error, onInspect, onOpen, act, labels }) => {
   const { t, lang } = useI18n();
   const stamp = formatInboxDateTime(item.at, Date.now(), lang);
   const fullStamp = item.at ? new Date(item.at).toLocaleString() : '';
-  const dismiss = (
+  const verdicts = Boolean(labels) && isLabelable(item);
+  const dismiss = verdicts ? (
+    <VerdictButtons busy={busy} onPick={(label) => act(item, 'dismiss', { label })} />
+  ) : (
     <button
       type="button"
       className="ib-icon"
@@ -240,7 +273,7 @@ const Row: React.FC<{
     </button>
   );
   const swipe = (row: React.ReactNode) => (
-    <Swipe label={t(item.kind === 'reply_nudge' ? 'Done' : 'Remove')} disabled={busy} onSwipe={() => act(item, 'dismiss')}>
+    <Swipe label={t(item.kind === 'reply_nudge' ? 'Done' : 'Remove')} disabled={busy} onSwipe={() => act(item, 'dismiss', verdicts ? { label: 'not_needed' } : undefined)}>
       {row}
     </Swipe>
   );
@@ -369,6 +402,7 @@ export const InboxForYou: React.FC<{
   const noticeTimer = useRef<number | null>(null);
 
   const p = state.privacy;
+  const labels = Boolean(p?.cardLabels);
   const hiddenSources = useMemo(() => new Set((p?.hiddenSources || []).map((s) => s.toLowerCase())), [p?.hiddenSources]);
   const allSources = useMemo(() => discoverInboxSources(state), [state]);
   const connectedSources = useMemo(() => allSources.filter((s) => s.connected), [allSources]);
@@ -460,7 +494,7 @@ export const InboxForYou: React.FC<{
   };
 
   /** Says where the reminder or event went: it left the list, so there is nothing else to see */
-  const actAndTell = async (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }) => {
+  const actAndTell = async (item: InboxItem, action: InboxAct, opts?: InboxActOpts) => {
     const res = await act(item, action, opts);
     if (res?.ok && action !== 'dismiss') showNotice(res.summary);
   };
@@ -480,7 +514,8 @@ export const InboxForYou: React.FC<{
       error={note?.id === i.id ? note.text : undefined}
       onInspect={(it) => setSelected({ kind: 'inbox', item: it })}
       onOpen={(it) => void handleOpen(it)}
-      act={(it, a) => void actAndTell(it, a)}
+      act={(it, a, o) => void actAndTell(it, a, o)}
+      labels={labels}
     />
   );
 
@@ -687,6 +722,7 @@ export const InboxForYou: React.FC<{
         onOpenInbox={(it) => void handleOpen(it)}
         onActInbox={(it, a, opts) => void actAndTell(it, a, opts)}
         onDismissTracked={dismissTracked}
+        labels={labels}
         onUnfollow={selected?.kind === 'inbox' && followsIt(selected.item) ? (it) => void unfollow(it) : undefined}
       />
     </div>

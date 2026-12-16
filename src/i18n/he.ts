@@ -189,6 +189,8 @@ export const HE_STRINGS: Record<string, string> = {
   'Reply': 'השב',
   'Add to calendar': 'הוסף ליומן',
   'Remind me': 'תזכורת',
+  'Wrong: nothing to do here': 'טעות, אין פה משימה',
+  "Right, but I don't need it": 'נכון, אבל לא צריך',
   'Remind me at': 'להזכיר לי ב',
   'Both': 'שניהם',
   'Original message': 'ההודעה המקורית',
