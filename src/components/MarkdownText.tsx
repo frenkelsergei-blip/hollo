@@ -78,7 +78,10 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({ content }) => {
               if (/^[-*•]\s+/.test(trimmed)) {
                 return (
                   <div key={lIdx} dir="auto" className="flex items-start gap-2 ps-1">
-                    <span className="mt-[7px] w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--accent-primary)' }} />
+                    {/* The dot sits in a box one line tall, so it is centred on the first line at any text size */}
+                    <span className="h-[1lh] flex items-center shrink-0" aria-hidden="true">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--accent-primary)' }} />
+                    </span>
                     <span className="flex-1">{renderInline(trimmed.replace(/^[-*•]\s+/, ''))}</span>
                   </div>
                 );
