@@ -28,7 +28,7 @@ type DetailTarget =
   | { kind: 'inbox'; item: InboxItem }
   | { kind: 'tracked'; entry: TrackedFeedEntry };
 
-/** Reminder / calendar / both for something a group asked or announced */
+/** A reminder, or the calendar with a reminder, for something a group asked or announced */
 const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: InboxAct) => void }> = ({ item, busy, onPick }) => {
   const { t } = useI18n();
   const dated = Boolean(offerEvent(item));
@@ -38,12 +38,9 @@ const OfferButtons: React.FC<{ item: InboxItem; busy: boolean; onPick: (a: Inbox
         {busy ? <Loader2 size={14} className="animate-spin" /> : <Bell size={14} />} {t('Remind me')}
       </button>
       {dated && (
-        <>
-          <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('calendar')}>
-            <CalendarPlus size={14} /> {t('Calendar')}
-          </button>
-          <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('both')}>{t('Both')}</button>
-        </>
+        <button type="button" className="ib-btn" disabled={busy} onClick={() => onPick('both')}>
+          <CalendarPlus size={14} /> {t('Calendar + reminder')}
+        </button>
       )}
     </>
   );

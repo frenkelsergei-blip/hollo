@@ -136,8 +136,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
-        { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', done: he ? 'נוסף ליומן' : 'Added to the calendar' },
-        { label: he ? 'שניהם' : 'Both', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו תזכורת ואירוע' : 'Reminder and event added' },
+        { label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' },
         { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
@@ -154,7 +153,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
-        ...(item.due ? [{ label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox' as const, id: item.id, action: 'calendar' as const, done: he ? 'נוסף ליומן' : 'Added to the calendar' }] : []),
+        ...(item.due ? [{ label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox' as const, id: item.id, action: 'both' as const, done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' }] : []),
         { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא צריך' : 'No need', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],

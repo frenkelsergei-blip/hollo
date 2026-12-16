@@ -122,11 +122,15 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     if (n.pluginSuggestionId) save({ doneIds: [n.pluginSuggestionId] });
   }, [save]);
 
+  const running = useRef(new Set<string>());
   const run = useCallback(async (n: Nudge, a: NudgeAction) => {
     if (a.kind === 'ask') { close(n, a.label); learnFrom(n, 'acted'); onAsk(a.prompt); return; }
     if (a.kind === 'brief') { close(n, a.label); learnFrom(n, 'acted'); void playTodayBrief(); return; }
     if (a.kind === 'dismiss') { close(n); learnFrom(n, 'skipped'); return; }
-    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null);
+    // One tap is enough: more while the first is still adding would add it again
+    if (running.current.has(n.key)) return;
+    running.current.add(n.key);
+    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null).finally(() => running.current.delete(n.key));
     if (a.action === 'open') { learnFrom(n, 'acted'); return; }
     learnFrom(n, a.action === 'dismiss' ? 'skipped' : 'acted');
     close(n, res && !res.ok ? res.summary : a.action === 'dismiss' ? undefined : res?.summary || a.done || a.label);
