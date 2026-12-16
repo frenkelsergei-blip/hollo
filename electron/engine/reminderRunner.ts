@@ -18,10 +18,10 @@ export interface ReminderDeps {
 let deps: ReminderDeps | null = null;
 let timer: NodeJS.Timeout | null = null;
 
-export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer'] } = {}): Reminder | { error: string } {
+export function createReminder(params: Record<string, unknown>, conversationId?: string, opts: { unlessReply?: Reminder['unlessReply']; plugin?: { id: string; name: string }; timer?: Reminder['timer']; private?: boolean } = {}): Reminder | { error: string } {
   const req = readReminderParams(params, new Date());
   if ('error' in req) return req;
-  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin, timer: opts.timer });
+  const r = newReminder(req, { conversationId, unlessReply: opts.unlessReply, plugin: opts.plugin, timer: opts.timer, private: opts.private });
   getStore().updateState((d) => {
     d.reminders = [...pruneReminders(d.reminders, Date.now()), r];
   });
@@ -46,8 +46,10 @@ export function cancelReminder(id: string): Reminder | null {
 
 /** The chat it was set in, unless that's gone or private; otherwise the chat you used last. */
 function targetConversation(d: HolloAppState, r: Reminder) {
-  const own = r.conversationId ? d.conversations.find((c) => c.id === r.conversationId && !c.private) : undefined;
+  const own = r.conversationId ? d.conversations.find((c) => c.id === r.conversationId && (!c.private || r.private)) : undefined;
   if (own) return own;
+  // One set in a private chat goes back there only, never into another chat
+  if (r.private) return undefined;
   const active = d.conversations.find((c) => c.id === d.activeConversationId && !c.private);
   return active || [...d.conversations].filter((c) => !c.private).sort((a, b) => b.updatedAt - a.updatedAt)[0];
 }

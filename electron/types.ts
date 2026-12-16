@@ -1023,6 +1023,8 @@ export interface Reminder {
   pluginName?: string;
   /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
   timer?: { minutes: number };
+  /** Set in a private chat: it comes back in that chat and as a notification on this computer, never on Telegram */
+  private?: boolean;
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */
