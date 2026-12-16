@@ -62,6 +62,7 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
   const filesMode = useFilesModeOf(state, cfg);
   const replyAll = (src: 'whatsapp' | 'telegram') => p.replyReminders?.[src] === 'everyone';
 
+  const tasksApp = state.hostPlatform === 'win32' ? 'Outlook tasks' : 'Apple Reminders';
   const appsOn = { whatsapp: Boolean(p.whatsappEnabled), telegram: Boolean(p.telegramEnabled) };
   const chats = useMemo(() => (state.inbox?.chats || []).map((c) => ({ ...c, source: (c.source || 'whatsapp') as 'whatsapp' | 'telegram' })).filter((c) => appsOn[c.source]), [state.inbox?.chats, appsOn.whatsapp, appsOn.telegram]); // eslint-disable-line react-hooks/exhaustive-deps
   const bySource = useMemo(() => chats.filter((c) => source === 'all' || c.source === source), [chats, source]);
@@ -369,6 +370,11 @@ export const InboxFollowing: React.FC<{ state: HolloAppState; files: ChatFilesAp
         <div className="ib-set">
           <span><b>Pause reply reminders</b><small>Groups and channels keep working</small></span>
           <button type="button" role="switch" aria-checked={Boolean(p.replyPaused)} className="ib-switch" data-on={p.replyPaused ? '' : undefined} onClick={() => void prefs({ replyPaused: !p.replyPaused })}><i /></button>
+        </div>
+        <h3>Group reminders</h3>
+        <div className="ib-set">
+          <span><b>Also add to {tasksApp}</b><small>{name} reminds you itself either way: a notification here, a card in chat, and Telegram when it's connected</small></span>
+          <button type="button" role="switch" aria-checked={Boolean(p.copyRemindersToTasks)} aria-label={`Also add group reminders to ${tasksApp}`} className="ib-switch" data-on={p.copyRemindersToTasks ? '' : undefined} onClick={() => void prefs({ copyRemindersToTasks: !p.copyRemindersToTasks })}><i /></button>
         </div>
         <h3>Deals &amp; news</h3>
         <div className="ib-set ib-set--wide">

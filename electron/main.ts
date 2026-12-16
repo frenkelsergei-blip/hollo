@@ -674,9 +674,10 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
 }
 
 /**
- * You said yes to what Hollo offered for a group item: a reminder, a calendar event, or both. They go in
- * your connected calendar and the computer's to-do app (Apple Reminders on a Mac), which reach the phone
- * on their own even when this computer is off. What worked is kept on the item, so trying again adds only the rest.
+ * You said yes to what Hollo offered for a group item: a reminder, a calendar event, or both. The event goes
+ * in your connected calendar. The reminder is always Hollo's own (Reminders & Routines: a notification here,
+ * a card in chat, Telegram when connected); a copy in the computer's to-do app (Apple Reminders on a Mac)
+ * is added only when you turned that on. What worked is kept on the item, so trying again adds only the rest.
  */
 async function offerAction(item: InboxItem, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
   const he = /[\u0590-\u05FF]/.test(item.title);
@@ -709,17 +710,15 @@ async function offerAction(item: InboxItem, action: OfferAction, opts?: { remind
     const asked = opts?.remindAt === undefined ? suggestRemindAt(item) : parseStamp(opts.remindAt);
     if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
     else {
-      const r = await executeConnectorAction('mac_system', 'create_reminder', { title: item.title, due: localStamp(asked), notes });
-      if (r.ok) {
-        said.push(r.summary);
+      const kept = createReminder({ text: item.title, at: localStamp(asked) });
+      if ('error' in kept) problems.push(kept.error);
+      else {
+        said.push(reminderSetText(kept));
         mark('reminder');
-      } else {
-        // The computer's to-do app said no: keep it in Hollo, and say it won't reach the phone by itself
-        const kept = createReminder({ text: item.title, at: localStamp(asked) });
-        if ('error' in kept) problems.push(r.summary, kept.error);
-        else {
-          said.push(he ? `התזכורת נשמרה ב-Hollo ותופיע רק במחשב הזה (${r.summary})` : `Saved in Hollo, so it only alerts on this computer (${r.summary})`);
-          mark('reminder');
+        // The to-do app copy is extra: when it fails, the reminder in Hollo still stands
+        if (getStore().getState().privacy.copyRemindersToTasks) {
+          const r = await executeConnectorAction('mac_system', 'create_reminder', { title: item.title, due: localStamp(asked), notes });
+          said.push(r.ok ? r.summary : (he ? `לא הצלחתי להוסיף עותק לתזכורות של המחשב (${r.summary})` : `No copy in the computer's to-do app (${r.summary})`));
         }
       }
     }
