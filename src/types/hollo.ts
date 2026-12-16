@@ -983,13 +983,15 @@ export interface PrivacySettings {
   mailInbox?: boolean;
   /** People whose mail always matters (names or addresses) */
   mailVips?: string[];
+  /** Reminders from group cards also go to the computer's to-do app (Apple Reminders / Outlook tasks) as a copy. Hollo keeps its own either way. Off by default */
+  copyRemindersToTasks?: boolean;
   /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
   hiddenSources?: string[];
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
 export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
-export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources'>;
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources' | 'copyRemindersToTasks'>;
 
 export interface PrivateChatInfo {
   /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */
