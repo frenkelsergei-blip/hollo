@@ -1,4 +1,4 @@
-import { BEST_LOCAL, bestLocalChatModel, rankLocalChatModels } from './localPick';
+import { BEST_LOCAL, KNOWN_FAMILY_SCORE, bestLocalChatModel, localChatScore, rankLocalChatModels } from './localPick';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -135,7 +135,8 @@ export async function pickBestLmStudioModel(baseUrl: string, available: string[]
   const inMemory = loaded === undefined ? await loadedLmStudioModels(baseUrl) : loaded;
   if (inMemory && inMemory.size > 0) {
     // Prefer an already-loaded non-coder/non-vision chat model first to avoid slow swaps or memory guardrails
-    const loadedGeneral = usable.find((m) => inMemory.has(m) && !/coder|code|-vl\b|-vl-|vision|llava|ocr/i.test(m));
+    // ...from a family Hollo knows: a test model or a retrained copy someone loaded is not a reason to use it
+    const loadedGeneral = usable.find((m) => inMemory.has(m) && localChatScore(m) < KNOWN_FAMILY_SCORE && !/coder|code|-vl\b|-vl-|vision|llava|ocr/i.test(m));
     if (loadedGeneral) return loadedGeneral;
     if (refused.length) {
       const loadedAny = usable.find((m) => inMemory.has(m));

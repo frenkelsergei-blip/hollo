@@ -31,13 +31,27 @@ const FAMILIES: RegExp[] = [
 /** Coding-only and see-only models answer chat worse: used only when nothing else is there */
 const LAST = /coder|code|-vl\b|-vl-|vision|llava|ocr/i;
 
+/** Scores below this are models of a family Hollo knows (see localChatScore) */
+export const KNOWN_FAMILY_SCORE = FAMILIES.length;
+
+/** Someone's retraining of a family model: not what the family's results are about */
+const RETRAINED = /distill|fine-?tun|lora|abliterat|uncensor|merge|tool-?call/i;
+
+/**
+ * Lower is better. A model counts as its family only when its own name starts with it
+ * ("qwen/qwen3.5-9b", "qwen3.5-9b-mlx@8bit"); "someone-qwen3.5-9b-tool-calling" is a retrained copy,
+ * ranked with the unknown models, after every family.
+ */
+export function localChatScore(n: string): number {
+  const own = n.slice(n.lastIndexOf('/') + 1);
+  const family = RETRAINED.test(own) ? -1 : FAMILIES.findIndex((re) => re.exec(own)?.index === 0);
+  return (LAST.test(n) ? 100 : 0) + (family < 0 ? FAMILIES.length : family);
+}
+
 /** Rank installed model names for everyday chat, best first (non-chat models dropped). */
 export function rankLocalChatModels(names: string[]): string[] {
   const chat = [...new Set(names)].filter((n) => n && !NOT_CHAT.test(n));
-  const score = (n: string) => {
-    const family = FAMILIES.findIndex((re) => re.test(n));
-    return (LAST.test(n) ? 100 : 0) + (family < 0 ? FAMILIES.length : family);
-  };
+  const score = localChatScore;
   return chat
     .map((n, i) => ({ n, i, s: score(n) }))
     .sort((a, b) => a.s - b.s || a.i - b.i)

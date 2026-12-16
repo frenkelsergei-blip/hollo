@@ -23,3 +23,10 @@ test('no chat model: none', () => {
   assert.equal(bestLocalChatModel(undefined), null);
   assert.equal(bestLocalChatModel(['nomic-embed-text:latest', 'whisper-large', 'gpt-oss:120b-cloud']), null);
 });
+
+test('a retrained copy of a family model ranks after every family', () => {
+  const listed = ['icecee-qwen3.5-9b-tool-calling-mlx', 'qwen3.5-9b-mlx@8bit', 'qwen/qwen3.5-9b', 'google/gemma-4-12b', 'qwen3.5-9b-tool-calling', 'bench-icecee'];
+  assert.deepEqual(rankLocalChatModels(listed), ['qwen3.5-9b-mlx@8bit', 'qwen/qwen3.5-9b', 'google/gemma-4-12b', 'icecee-qwen3.5-9b-tool-calling-mlx', 'qwen3.5-9b-tool-calling', 'bench-icecee']);
+  assert.equal(bestLocalChatModel(['icecee-qwen3.5-9b-tool-calling-mlx', 'google/gemma-4-12b']), 'google/gemma-4-12b');
+  assert.equal(bestLocalChatModel(['lmstudio-community/gemma-4-12b-it-GGUF', 'mlx-community/Qwen3.5-9B-MLX-4bit']), 'mlx-community/Qwen3.5-9B-MLX-4bit');
+});
