@@ -170,6 +170,7 @@ import { warmUpKokoro } from './voice/kokoro';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
+import { recordCardLabel } from './engine/cardLabels';
 import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
   buildAgentToolInstructions,
@@ -1371,7 +1372,7 @@ function registerIpcHandlers(): void {
     return getStore().getState().inbox;
   });
   // Your tap on an inbox card: dismiss it, or put the event on your calendar
-  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => {
+  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string; label?: 'wrong' | 'not_needed' }) => {
     const item = getStore().getState().inbox.items.find((i) => i.id === id);
     if (!item) return { ok: false, summary: 'Not found' };
     if (action === 'open') {
@@ -1412,7 +1413,13 @@ function registerIpcHandlers(): void {
         return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
       }
     }
-    if (action === 'calendar' || action === 'remind' || action === 'both') return offerAction(item, action, opts);
+    const labelsOn = getStore().getState().privacy.cardLabels;
+    if (action === 'calendar' || action === 'remind' || action === 'both') {
+      const res = await offerAction(item, action, opts);
+      if (res.ok) recordCardLabel(app.getPath('userData'), labelsOn, item, 'accept', { action });
+      return res;
+    }
+    if (opts?.label === 'wrong' || opts?.label === 'not_needed') recordCardLabel(app.getPath('userData'), labelsOn, item, opts.label);
     getStore().updateState((d) => {
       const it = d.inbox.items.find((i) => i.id === id);
       if (it) it.status = 'dismissed';

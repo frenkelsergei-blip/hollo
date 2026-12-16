@@ -985,6 +985,8 @@ export interface PrivacySettings {
   mailVips?: string[];
   /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
   hiddenSources?: string[];
+  /** Your own verdicts on the cards Hollo finds in groups, kept on this computer to train a model of your own (off by default; no setting in the app) */
+  cardLabels?: boolean;
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
@@ -1518,7 +1520,7 @@ export interface HolloBridge {
   packageRemove: (number: string) => Promise<TrackedPackage[]>;
   openFullDiskAccess?: () => Promise<void>;
   openAutomationSettings?: () => Promise<void>;
-  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => Promise<{ ok: boolean; summary: string }>;
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string; label?: 'wrong' | 'not_needed' }) => Promise<{ ok: boolean; summary: string }>;
   remoteStatus: () => Promise<RemoteAccessStatus>;
   updateRemote: (patch: Partial<RemoteAccessSettings>) => Promise<RemoteAccessStatus>;
   rotateRemotePin: () => Promise<RemoteAccessStatus>;
