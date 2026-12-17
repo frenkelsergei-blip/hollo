@@ -10,6 +10,7 @@ import { hasLocalModelEndpoint } from './modelMode';
 import { repairMixedScript } from './speechText';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
 import { recordModelCall } from './usageLog';
+import { keepLoaded } from './lmStudioResident';
 
 const execFileAsync = promisify(execFile);
 
@@ -861,6 +862,17 @@ async function invokeModelInner(
       },
       90000
     );
+    // Load it to stay (not just for this request), so the next one does not wait for it to load.
+    // Not enough memory for the best one: the next one down the list, as below
+    let kept = await keepLoaded(live.baseUrl, chosenModel);
+    while (best && kept === 'refused') {
+      lmsLoadFailedUntil.set(chosenModel, Date.now() + LMS_LOAD_COOLDOWN_MS);
+      const next = await pickBestLmStudioModel(live.baseUrl, live.models);
+      if (next === chosenModel) break;
+      console.warn(`[lmstudio] ${chosenModel} could not be loaded; using ${next} for ${LMS_LOAD_COOLDOWN_MS / 60_000} min`);
+      chosenModel = next;
+      kept = await keepLoaded(live.baseUrl, chosenModel);
+    }
     let res = await ask(chosenModel);
     if (!res.ok) {
       let body = await res.text().catch(() => '');
@@ -1153,6 +1165,8 @@ export async function embedTexts(texts: string[], state: HolloAppState, kind: 'q
   if (!live || !model || !canEmbedLocally()) return null;
   // nomic models expect a task prefix
   const prefix = /nomic/i.test(model) ? (kind === 'query' ? 'search_query: ' : 'search_document: ') : '';
+  // Loaded on purpose: when LM Studio loads it by itself, it unloads the chat model to make room
+  await keepLoaded(live.baseUrl, model);
   try {
     const res = await fetchJsonWithTimeout(
       `${live.baseUrl}/v1/embeddings`,
