@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const http = require('node:http');
-const { asksToBring, gateState, isAdOrSale, scoreMessages, pickForCheck, ownWords, checkPrompt, itemsFromChecks } = require('../dist-electron/engine/decisionGate');
+const { asksToBring, gateState, isAdOrSale, scoreMessages, pickForCheck, ownWords, checkPrompt, itemsFromChecks, gateDate } = require('../dist-electron/engine/decisionGate');
 const { bringList } = require('../dist-electron/engine/groupItems');
 
 const at = (h, m = 0) => new Date(2026, 11, 9, h, m).getTime();
@@ -101,4 +101,34 @@ test('the model\'s bring list counts only when the message asks to bring somethi
   assert.equal(asksToBring('יש להגיע לגן עד 08:15, עם:\n- מגפיים'), true);
   assert.equal(asksToBring('תרשמו פה מה כל משפחה מביאה'), true);
   assert.equal(asksToBring('נא לשלוח מחר מגפיים'), true);
+});
+
+// Invented: a farm-visit letter on Sunday names the day; the details sent the evening before name none
+const sun = new Date(2026, 11, 13, 18, 30).getTime();
+const wedEve = new Date(2026, 11, 16, 18, 30).getTime();
+const letter = { text: 'הורים יקרים, ביום חמישי 17/12 נצא לביקור בחווה. להגיע עד 08:15 עם מגפיים', at: sun };
+const details = 'לקראת הביקור בחווה, כמה דגשים: יש להגיע לגן עד 08:15, נעליים סגורות ומטריה';
+
+test('a message that names no day takes the day of an earlier message about the same thing, never the day it was sent', () => {
+  // The model put it on the day the message was sent (Wednesday)
+  assert.equal(gateDate('2026-12-16', details, wedEve, [letter]), '2026-12-17');
+  // The earlier letter is no longer in the window, but Hollo already made a card for it
+  assert.equal(gateDate('2026-12-16', details, wedEve, [{ text: 'ביקור בחווה. להביא: מגפיים', date: '2026-12-17' }]), '2026-12-17');
+  // Nothing earlier about it: no day rather than the wrong one
+  assert.equal(gateDate('2026-12-16', details, wedEve, []), '');
+  assert.equal(gateDate('2026-12-16', details, wedEve, [{ text: 'מסיבת חנוכה ביום שני 14/12', at: sun }]), '');
+  // An earlier mention whose day already passed doesn't count
+  assert.equal(gateDate('', details, wedEve, [{ text: 'ביקור בחווה ב-10/12', at: new Date(2026, 11, 6).getTime() }]), '');
+});
+
+test('a message that names its own day keeps the model\'s date', () => {
+  assert.equal(gateDate('2026-12-17', 'מחר ביקור בחווה, להגיע עד 08:15', wedEve, []), '2026-12-17');
+  assert.equal(gateDate('2026-12-16', 'הערב מסיבה בגן', wedEve, []), '2026-12-16');
+  assert.equal(gateDate('2026-12-23', 'הביקור בחווה נדחה ליום רביעי 23/12', wedEve, [letter]), '2026-12-23');
+});
+
+test('"the same thing" goes by what it is, not by words every letter has', () => {
+  const { sameThing } = require('../dist-electron/engine/decisionGate');
+  assert.ok(sameThing('לקראת הביקור בחווה, להגיע עד 08:15', 'ביום חמישי נצא לביקור בחווה'));
+  assert.ok(!sameThing('לקראת הביקור בחווה, להגיע עד 08:15', 'מסיבת חנוכה, להגיע עד 08:15 עם כל הילדים'));
 });
