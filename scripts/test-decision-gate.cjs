@@ -117,6 +117,10 @@ test('a message that names no day takes the day of an earlier message about the 
   // Nothing earlier about it: no day rather than the wrong one
   assert.equal(gateDate('2026-12-16', details, wedEve, []), '');
   assert.equal(gateDate('2026-12-16', details, wedEve, [{ text: 'מסיבת חנוכה ביום שני 14/12', at: sun }]), '');
+  // The card this very message made before (read again), with the wrong day, doesn't count
+  assert.equal(gateDate('2026-12-16', details, wedEve, [{ text: `ביקור בחווה\n${details}`, date: '2026-12-16' }, { text: 'ביקור בחווה', date: '2026-12-16' }]), '');
+  // A later card about it (the visit moved) counts when it is read again
+  assert.equal(gateDate('', details, wedEve, [letter, { text: 'הביקור בחווה נדחה', date: '2026-12-23' }]), '2026-12-23');
   // An earlier mention whose day already passed doesn't count
   assert.equal(gateDate('', details, wedEve, [{ text: 'ביקור בחווה ב-10/12', at: new Date(2026, 11, 6).getTime() }]), '');
 });
