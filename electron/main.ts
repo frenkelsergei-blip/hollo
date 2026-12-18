@@ -150,7 +150,7 @@ import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCo
 import { notifyOwner } from './engine/telegramChat';
 import { deliver, setDelivery } from './engine/deliver';
 import { sourceMetaFor } from './engine/inboxSources';
-import { addedEvent, localStamp, offerEvent, offerNotes, type OfferAction, parseStamp, remindAtForEvent, suggestRemindAt } from './engine/inboxOffer';
+import { addedEvent, likelySameEvent, localStamp, offerEvent, offerNotes, type OfferAction, parseStamp, remindAtForEvent, suggestRemindAt } from './engine/inboxOffer';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
 import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
@@ -674,9 +674,14 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
 }
 
 /** "Added to Family hub on 23.12 at 17:15, for Or", in the language of what was added */
+/** "2026-12-23" → "23.12" */
+function dayMonth(date: string): string {
+  const [, mo, d] = date.split('-');
+  return `${Number(d)}.${Number(mo)}`;
+}
+
 function calendarAddedText(a: { where: string; date: string; time?: string; who?: string }, he: boolean): string {
-  const [, mo, d] = a.date.split('-');
-  const day = `${Number(d)}.${Number(mo)}`;
+  const day = dayMonth(a.date);
   return he
     ? `נוסף ליומן (${a.where}) ב-${day}${a.time ? ` ב-${a.time}` : ''}${a.who ? `, על שם ${a.who}` : ''}`
     : `Added to ${a.where} on ${day}${a.time ? ` at ${a.time}` : ''}${a.who ? `, for ${a.who}` : ''}`;
@@ -746,14 +751,20 @@ async function offerActionOnce(itemId: string, action: OfferAction, opts?: { rem
     const ev = offerEvent(item);
     if (!ev) return { ok: false, summary: he ? 'אין בהודעה תאריך, אז אין מה להוסיף ליומן' : 'The message gave no day, so there is nothing to put on the calendar' };
     if (isPast(ev.date, ev.time)) return { ok: false, summary: he ? 'זה כבר עבר' : 'That already happened' };
+    // Already there from an earlier message about it (a change of time, what to bring): say so, don't add it twice
+    const onCal = await calendarView(ev.date, ev.date).then((v) => v.entries.find((e) => e.date === ev.date && likelySameEvent(e.title, ev.title))).catch(() => undefined);
+    if (onCal) {
+      said.push(he ? `כבר ביומן ב-${dayMonth(ev.date)}: "${onCal.title}"${onCal.who ? ` (${onCal.who})` : ''}. לא הוספתי שוב.` : `Already on the calendar on ${dayMonth(ev.date)}: "${onCal.title}"${onCal.who ? ` (${onCal.who})` : ''}. Not added again.`);
+      mark('calendar');
+    }
     const addToComputer = () => executeConnectorAction('mac_system', 'add_event', { title: ev.title, start: ev.time ? `${ev.date} ${ev.time.padStart(5, '0')}` : ev.date, allDay: !ev.time, notes });
     // The calendar you connected (a family app, Google) comes first and alone, since it usually syncs to
     // the phone already and a second copy would show twice. The computer's own is for when there is none,
     // or when it didn't answer.
     const own = calendarTarget();
-    const first: { ok: boolean; summary: string; who?: string; ownerUnknown?: boolean } = own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes, chat: item.chatName }) : await addToComputer();
-    const r = first.ok || !own ? first : await addToComputer();
-    if (r.ok) {
+    const first: { ok: boolean; summary: string; who?: string; ownerUnknown?: boolean } = onCal ? { ok: true, summary: '' } : own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes, chat: item.chatName }) : await addToComputer();
+    const r = onCal || first.ok || !own ? first : await addToComputer();
+    if (onCal) { /* said above */ } else if (r.ok) {
       const where = r === first && own ? own.name : (he ? 'היומן של המחשב' : 'the computer\'s calendar');
       said.push(calendarAddedText({ where, date: ev.date, time: ev.time, who: r === first ? first.who : undefined }, he));
       // A group Hollo doesn't know the person of: the event went on you, and this says how to change that
@@ -766,7 +777,15 @@ async function offerActionOnce(itemId: string, action: OfferAction, opts?: { rem
 
   if (action !== 'calendar' && !item.added?.reminder) {
     const asked = opts?.remindAt === undefined ? suggestRemindAt(item) : parseStamp(opts.remindAt);
-    if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
+    // A reminder already waiting for the same event, from an earlier card about it, is enough
+    const ev = offerEvent(item);
+    const waiting = ev && asked !== null && (getStore().getState().reminders || []).find((r) => r.status === 'scheduled' && !r.timer
+      && Math.abs(new Date(r.at).getTime() - asked) < 36 * 3600_000 && likelySameEvent(r.text, item.title));
+    if (waiting) {
+      said.push(he ? `כבר קבעת תזכורת לזה, לא קבעתי עוד אחת. ${reminderSetText(waiting)}` : `You already have a reminder for it, so no second one. ${reminderSetText(waiting)}`);
+      reminderCard = { id: waiting.id, text: waiting.text, at: waiting.at, eventAt: waiting.eventAt, status: 'set' };
+      mark('reminder');
+    } else if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
     else {
       const kept = createReminder({ text: item.title, at: localStamp(asked) }, chatForNotes()?.id);
       if ('error' in kept) problems.push(kept.error);

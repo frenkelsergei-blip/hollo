@@ -112,3 +112,34 @@ export function offerNotes(item: OfferItem, sourceLabel: string): string {
 export function shouldAlertAccessLost(o: { status: string; hadChats: boolean; alertedAt?: number; notify: boolean; quiet: boolean }): boolean {
   return o.status === 'needs_access' && o.hadChats && !o.alertedAt && o.notify && !o.quiet;
 }
+
+// Words that say nothing about which event it is
+const GENERIC = new Set(['להביא', 'עדכון', 'ילדים', 'הילדים', 'ילד', 'ילדה', 'שינוי', 'מועד', 'יום', 'היום', 'מחר', 'פעילות',
+  'הגן', 'בגן', 'לגן', 'גן', 'של', 'על', 'את', 'עם', 'לכל', 'כל', 'או', 'גם', 'אל', 'כי', 'זה',
+  'the', 'and', 'for', 'with', 'bring', 'update', 'kids', 'children', 'day', 'today', 'tomorrow', 'activity']);
+const PREFIX = /^[ובהלמכש]/;
+
+/** The words that name an event: before "להביא:" / "Bring:", without one-letter Hebrew prefixes */
+function eventWords(title: string): Set<string> {
+  const head = title.split(/\.?\s*(?:להביא|bring)\s*:/i)[0];
+  const out = new Set<string>();
+  for (const raw of head.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
+    if (GENERIC.has(raw)) continue;
+    const bare = raw.length >= 4 && PREFIX.test(raw) ? raw.slice(1) : raw;
+    if (bare.length < 3 || GENERIC.has(bare)) continue;
+    out.add(bare);
+  }
+  return out;
+}
+
+/**
+ * Two titles on the same day that are likely the same event: they share a word that names it
+ * ("ביקור בחווה החקלאית" and "שינוי מועד הפעילות בחווה" share "חווה"). Used so a second message about
+ * something already on the calendar, or already reminded, does not add it again.
+ */
+export function likelySameEvent(a: string, b: string): boolean {
+  const wa = eventWords(a);
+  for (const w of eventWords(b)) if (wa.has(w)) return true;
+  return false;
+}
+
