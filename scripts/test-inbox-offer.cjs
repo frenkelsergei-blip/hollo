@@ -69,3 +69,13 @@ describe('an event put on a calendar from chat', () => {
     assert.equal(localStamp(remindAtForEvent('2026-12-17', undefined, at('2026-12-16 21:00'))), '2026-12-17 08:00');
   });
 });
+
+it('a second message about the same event is seen as the same event', () => {
+  const { likelySameEvent } = require('../dist-electron/engine/inboxOffer.js');
+  assert.strictEqual(likelySameEvent('עדכון ילדים על שינוי מועד הפעילות בחווה', 'ביקור בחווה החקלאית בנהלל. להביא: מטריה, שם הילד/ה (כתיבה)'), true);
+  assert.strictEqual(likelySameEvent('פעילות בחווה', 'ביקור בחווה. להביא: מגפיים'), true);
+  assert.strictEqual(likelySameEvent('מסיבת חנוכה', 'ביקור בחווה. להביא: מגפיים'), false);
+  assert.strictEqual(likelySameEvent('עדכון ילדים', 'עדכון ילדים על שינוי'), false);
+  assert.strictEqual(likelySameEvent('Swim class party', 'Party at the pool'), true);
+  assert.strictEqual(likelySameEvent('Bring: boots', 'Bring: boots'), false);
+});
