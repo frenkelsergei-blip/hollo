@@ -167,6 +167,7 @@ import crypto from 'crypto';
 import { connectAzureSpeechViaCli, synthesizeSpeech, synthMacVoice, testTtsProvider, warmUpTts } from './voice/tts';
 import { downloadLocalModel, localModelStatus, removeLocalModel, type LocalModelId } from './voice/localModels';
 import { warmUpKokoro } from './voice/kokoro';
+import { keepsAnyLoaded, releaseLoaded } from './engine/lmStudioResident';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
@@ -3989,8 +3990,14 @@ app.on('before-quit', () => {
   flushUsageLog();
 });
 
-app.on('will-quit', () => {
+app.on('will-quit', (e) => {
   globalShortcut.unregisterAll();
+  // The models Hollo loaded in LM Studio to keep replies quick: unloaded, so the memory is free
+  // while Hollo is closed (3 s at most, then Hollo quits anyway)
+  if (keepsAnyLoaded()) {
+    e.preventDefault();
+    void releaseLoaded().finally(() => app.quit());
+  }
 });
 
 /** "It reads: Parents 2B (WhatsApp). Only on this computer." */
