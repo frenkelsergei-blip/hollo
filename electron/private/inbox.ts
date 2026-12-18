@@ -27,7 +27,7 @@ import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/reply
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
-import { Check, GATE_DEFAULTS, asksToBring, checkPrompt, itemsFromChecks, pickForCheck, scoreMessages } from '../engine/decisionGate';
+import { Check, EarlierMention, GATE_DEFAULTS, asksToBring, checkPrompt, gateDate, itemsFromChecks, pickForCheck, scoreMessages } from '../engine/decisionGate';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
 import { cleanLine, openingWords, strayAlphabet } from '../engine/scriptGuard';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
@@ -256,6 +256,8 @@ async function gatedRead(state: HolloAppState, chat: PrivateChatInfo, msgs: WaMe
   const earlier = (await readMessages(chat.id, { sinceMs: since - 2 * DAY, limit: 150, fromSince: true }).catch(() => [] as WaMessage[]))
     .filter((m) => m.at <= since && m.text.trim())
     .slice(-6);
+  // Cards Hollo already made for this group, oldest first (a later letter often names no day: it is in the first one)
+  const cards = state.inbox.items.filter((i) => i.chatId === chat.id && i.kind !== 'reply_nudge').sort((a, b) => a.createdAt - b.createdAt);
   const scores = await scoreMessages(gate, chat.name, earlier, msgs);
   if (!scores) return null;
   const marked = pickForCheck(chat.name, msgs, scores, gate.threshold ?? GATE_DEFAULTS.threshold);
@@ -281,7 +283,14 @@ async function gatedRead(state: HolloAppState, chat: PrivateChatInfo, msgs: WaMe
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] gated check output:', raw);
     if (!parsed) return 'unavailable';
     for (const c of itemsFromChecks(parsed.checks, part, flags).items) {
-      out.push({ type: c.type, title: c.title, date: c.date, time: c.time, said: c.said, bring: asksToBring(part[c.msg - 1].text) ? c.bring : [], detail: c.detail, msg: c.msg, src: part[c.msg - 1] });
+      const src = part[c.msg - 1];
+      // A message that names no day: the day from an earlier message or card about the same thing, or none
+      const before: EarlierMention[] = [
+        ...cards.map((i) => ({ text: `${i.title}\n${i.sourceText || ''}`, date: i.event?.date || i.due })),
+        ...[...earlier, ...msgs].filter((m) => m.at < src.at).map((m) => ({ text: m.text, at: m.at })),
+      ];
+      const date = gateDate(c.date, src.text, src.at, before);
+      out.push({ type: c.type, title: c.title, date, time: c.time, said: c.said, bring: asksToBring(part[c.msg - 1].text) ? c.bring : [], detail: c.detail, msg: c.msg, src: part[c.msg - 1] });
     }
   }
   return out;

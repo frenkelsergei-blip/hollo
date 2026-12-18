@@ -12,6 +12,8 @@
  * does not answer, scoreMessages gives null and the scan reads the batch the usual way.
  */
 
+import { explicitDays, relativeDay, ymd } from './eventDates';
+
 export interface DecisionGateSettings {
   enabled: boolean;
   /** Jev System One endpoint (POST {url}/v1/systemone). Default http://127.0.0.1:8791 */
@@ -198,4 +200,49 @@ export function itemsFromChecks(checks: Check[] | undefined, part: GateMessage[]
   }
   const missing = marked.map((m, i) => (m && !answered.has(i + 1) ? i + 1 : 0)).filter(Boolean);
   return { items, missing };
+}
+
+// Words that say nothing about WHAT an event is (so "להגיע עד 08:15" doesn't tie two different events)
+const PLAIN = new Set(('הורים יקרים שלום להורי הגן בגן לגן גן יום ביום מחר היום הערב השבוע שבוע הבא הבאה ראשון שני שלישי רביעי חמישי שישי שבת ' +
+  'להביא להגיע יש נא אנא מבקשת מבקשים כל ילד ילדה ילדים הילדים עם של את על לא גם עד השעה בשעה כמה חשוב חשובים תודה ' +
+  'לקראת דגשים נתראה מחכה לנו the a an to for of and at on is are please bring reminder').split(' '));
+const words = (t: string) => new Set((t.toLowerCase().replace(/[״"׳']/g, '').match(/[\p{L}]+/gu) || [])
+  .map((w) => (/^[והבלמשכ]/.test(w) && w.length > 4 && !PLAIN.has(w) ? w.slice(1) : w))
+  .filter((w) => w.length >= 3 && !PLAIN.has(w))
+  .map((w) => w.slice(0, 4)));
+/** Two messages about the same thing: they share a word that names it ("בחווה" / "החווה") */
+export function sameThing(a: string, b: string): boolean {
+  const x = words(a);
+  return [...words(b)].some((w) => x.has(w));
+}
+
+/** Something said earlier about an event: a message from the group, or a card Hollo already made for it */
+export interface EarlierMention {
+  text: string;
+  /** When it was sent (a message) */
+  at?: number;
+  /** The day already worked out for it (a card) */
+  date?: string;
+}
+
+/**
+ * The day for a checked message's card. A message that names a day itself ("מחר", "ביום חמישי", "17/12")
+ * keeps the model's date (Hollo checks it against the words later). One that names no day ("לקראת הביקור
+ * בחווה, להגיע עד 08:15") takes the day from an earlier message or card about the same thing, the newest
+ * first, or none. Never the day the message was sent: a reminder sent the evening before is not for tonight.
+ */
+export function gateDate(modelDate: string | undefined, text: string, sentAt: number, earlier: EarlierMention[]): string {
+  const model = /^\d{4}-\d{2}-\d{2}$/.test(modelDate || '') ? modelDate! : '';
+  if (explicitDays(text, sentAt).length || relativeDay(text, sentAt)) return model;
+  const sentDay = ymd(new Date(sentAt));
+  const days: string[] = [];
+  for (const e of [...earlier].reverse()) {
+    if (!sameThing(text, e.text)) continue;
+    const when = e.date || (e.at !== undefined ? explicitDays(e.text, e.at)[0]?.date || relativeDay(e.text, e.at)?.date : undefined);
+    if (when && when >= sentDay) days.push(when);
+  }
+  if (!days.length) return '';
+  // The model read the same earlier messages: its day wins when one of them says it
+  if (model && model !== sentDay && days.includes(model)) return model;
+  return days[0];
 }
