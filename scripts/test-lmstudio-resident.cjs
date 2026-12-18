@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { keepLoaded, keepsAnyLoaded, releaseLoaded, residentModels } = require('../dist-electron/engine/lmStudioResident.js');
+const { keepLoaded, keepsAnyLoaded, releaseLoaded, residentModels, unloadIdle, IDLE_MS } = require('../dist-electron/engine/lmStudioResident.js');
 
 /** A pretend LM Studio: lists models, loads and unloads them, can refuse to load */
 async function fakeServer({ loaded = [], refuse = [] } = {}) {
@@ -78,4 +78,19 @@ test('a model LM Studio will not load is not asked again for a while; the reques
 
 test('no LM Studio answering: unknown, nothing thrown', async () => {
   assert.equal(await keepLoaded('http://127.0.0.1:9', 'chat-a'), 'unknown');
+});
+
+test('a model Hollo has not used for a while is unloaded, so the memory is free; one in use stays', async () => {
+  const s = await fakeServer();
+  await keepLoaded(s.url, 'chat-a');
+  await keepLoaded(s.url, 'embed-b');
+  assert.deepEqual(await unloadIdle(Date.now() + 60_000), [], 'used a minute ago: stays');
+  assert.deepEqual(await unloadIdle(Date.now() + IDLE_MS + 1000), ['chat-a', 'embed-b']);
+  assert.deepEqual(s.unloads, ['chat-a', 'embed-b']);
+  assert.equal(keepsAnyLoaded(), false);
+  // Asked again later: loaded again
+  assert.equal(await keepLoaded(s.url, 'chat-a'), 'loaded');
+  assert.deepEqual(s.loads, ['chat-a', 'embed-b', 'chat-a']);
+  await releaseLoaded();
+  await s.close();
 });

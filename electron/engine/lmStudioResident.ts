@@ -9,7 +9,8 @@
  * purpose, through LM Studio's REST API, stays until someone unloads it.
  *
  * Hollo loads a model this way only when it is not in memory at all, and unloads what it loaded
- * when it quits. When LM Studio cannot say (an older version without the REST API), the request
+ * once it has not used it for 15 minutes, and when it quits: memory is not held for nothing, and
+ * another app or model can have it. When LM Studio cannot say (an older version without the REST API), the request
  * goes on as before and LM Studio loads it by itself.
  */
 async function fetchJsonWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -24,6 +25,40 @@ async function fetchJsonWithTimeout(url: string, init: RequestInit, timeoutMs: n
 
 /** Models Hollo loaded and keeps loaded, by server */
 const resident = new Map<string, Set<string>>();
+/** When Hollo last asked for each model it keeps loaded */
+const lastUsed = new Map<string, number>();
+/** Not used for this long: unloaded, so the memory is free for something else */
+export const IDLE_MS = 15 * 60_000;
+let idleTimer: ReturnType<typeof setInterval> | null = null;
+
+async function unload(baseUrl: string, model: string): Promise<void> {
+  await fetchJsonWithTimeout(`${baseUrl}/api/v1/models/unload`, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ instance_id: model }),
+  }, 3000).catch(() => undefined);
+}
+
+/** Unload what Hollo loaded and has not used for IDLE_MS (checked every minute) */
+export async function unloadIdle(now = Date.now()): Promise<string[]> {
+  const idle: Array<{ baseUrl: string; model: string }> = [];
+  for (const [baseUrl, models] of resident) {
+    for (const model of models) {
+      if (now - (lastUsed.get(`${baseUrl} ${model}`) || 0) >= IDLE_MS) idle.push({ baseUrl, model });
+    }
+  }
+  for (const { baseUrl, model } of idle) {
+    resident.get(baseUrl)?.delete(model);
+    lastUsed.delete(`${baseUrl} ${model}`);
+  }
+  if (!keepsAnyLoaded() && idleTimer) {
+    clearInterval(idleTimer);
+    idleTimer = null;
+  }
+  await Promise.all(idle.map(({ baseUrl, model }) => unload(baseUrl, model)));
+  return idle.map((x) => x.model);
+}
 /** A load in progress, so two requests at once do not load two copies */
 const loading = new Map<string, Promise<KeepResult>>();
 /** A model LM Studio would not load stays out of this for a while */
@@ -50,6 +85,7 @@ export const LOAD_REFUSED = /insufficient system resources|not enough memory|out
 /** Make sure `model` is in memory and stays there. */
 export async function keepLoaded(baseUrl: string, model: string): Promise<KeepResult> {
   const key = `${baseUrl} ${model}`;
+  lastUsed.set(key, Date.now());
   if (resident.get(baseUrl)?.has(model)) {
     // Someone may have unloaded it in LM Studio since: check, it is cheap
     const now = await loadedIds(baseUrl);
@@ -79,6 +115,11 @@ export async function keepLoaded(baseUrl: string, model: string): Promise<KeepRe
       }
       if (!resident.has(baseUrl)) resident.set(baseUrl, new Set());
       resident.get(baseUrl)!.add(model);
+      lastUsed.set(key, Date.now());
+      if (!idleTimer) {
+        idleTimer = setInterval(() => void unloadIdle(), 60_000);
+        idleTimer.unref?.();
+      }
       return 'loaded';
     } catch {
       failedUntil.set(key, Date.now() + RETRY_AFTER_MS);
@@ -103,10 +144,10 @@ export function keepsAnyLoaded(): boolean {
 export async function releaseLoaded(): Promise<void> {
   const all = [...resident.entries()].flatMap(([baseUrl, models]) => [...models].map((m) => ({ baseUrl, m })));
   resident.clear();
-  await Promise.all(all.map(({ baseUrl, m }) => fetchJsonWithTimeout(`${baseUrl}/api/v1/models/unload`, {
-    method: 'POST',
-    redirect: 'error',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ instance_id: m }),
-  }, 3000).catch(() => undefined)));
+  lastUsed.clear();
+  if (idleTimer) {
+    clearInterval(idleTimer);
+    idleTimer = null;
+  }
+  await Promise.all(all.map(({ baseUrl, m }) => unload(baseUrl, m)));
 }
