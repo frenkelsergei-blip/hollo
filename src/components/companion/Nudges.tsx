@@ -112,13 +112,19 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     });
   }, []);
 
+  const running = useRef(new Set<string>());
+  const acted = useRef(new Map<string, Nudge>());
   const close = useCallback((n: Nudge, result?: string) => {
     setLog((cur) => {
       const next = { ...cur, closed: { ...cur.closed, [n.key]: Date.now() } };
       writeLog(next);
       return next;
     });
-    if (result) setDone((d) => ({ ...d, [n.key]: result }));
+    if (result) {
+      // Kept, so the answer stays on screen after what it was about is no longer pending
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: result }));
+    }
     if (n.pluginSuggestionId) save({ doneIds: [n.pluginSuggestionId] });
   }, [save]);
 
@@ -126,10 +132,20 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     if (a.kind === 'ask') { close(n, a.label); learnFrom(n, 'acted'); onAsk(a.prompt); return; }
     if (a.kind === 'brief') { close(n, a.label); learnFrom(n, 'acted'); void playTodayBrief(); return; }
     if (a.kind === 'dismiss') { close(n); learnFrom(n, 'skipped'); return; }
-    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null);
+    // One tap is enough: more while the first is still adding would add it again
+    if (running.current.has(n.key)) return;
+    running.current.add(n.key);
+    // Something on screen at once: adding to a family calendar can take a few seconds
+    const adds = a.action === 'remind' || a.action === 'calendar' || a.action === 'both';
+    if (adds) {
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: /[\u0590-\u05FF]/.test(a.label) ? 'מוסיף…' : 'Adding…' }));
+    }
+    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null).finally(() => running.current.delete(n.key));
     if (a.action === 'open') { learnFrom(n, 'acted'); return; }
     learnFrom(n, a.action === 'dismiss' ? 'skipped' : 'acted');
-    close(n, res && !res.ok ? res.summary : a.action === 'dismiss' ? undefined : res?.summary || a.done || a.label);
+    // Short here when it worked: the details are written in the chat under it
+    close(n, !res ? (/[\u0590-\u05FF]/.test(a.label) ? 'לא הצליח. נסה שוב.' : 'That didn’t work. Try again.') : !res.ok ? res.summary : a.action === 'dismiss' ? undefined : a.done || res.summary || a.label);
   }, [close, onAsk, learnFrom]);
 
   /** One choice in the "…" menu: becomes a rule you can undo, and Hollo says it back in one line */
@@ -169,7 +185,7 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
   const setLevel = useCallback((l: SuggestLevel) => save({ prefs: { ...prefsRef.current, level: l } }), [save]);
 
   const now = Date.now();
-  const shown: ShownNudge[] = all
+  const shown: ShownNudge[] = [...all, ...[...acted.current.values()].filter((n) => done[n.key] && !all.some((x) => x.key === n.key))]
     .filter((n) => log.shown[n.key] && now - log.shown[n.key] < 12 * 3600_000 && (!log.closed[n.key] || done[n.key]))
     .map((n) => ({ nudge: n, at: log.shown[n.key] }))
     .sort((a, b) => a.at - b.at);
