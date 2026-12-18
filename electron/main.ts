@@ -782,8 +782,21 @@ async function offerActionOnce(itemId: string, action: OfferAction, opts?: { rem
     const waiting = ev && asked !== null && (getStore().getState().reminders || []).find((r) => r.status === 'scheduled' && !r.timer
       && Math.abs(new Date(r.at).getTime() - asked) < 36 * 3600_000 && likelySameEvent(r.text, item.title));
     if (waiting) {
-      said.push(he ? `כבר קבעת תזכורת לזה, לא קבעתי עוד אחת. ${reminderSetText(waiting)}` : `You already have a reminder for it, so no second one. ${reminderSetText(waiting)}`);
-      reminderCard = { id: waiting.id, text: waiting.text, at: waiting.at, eventAt: waiting.eventAt, status: 'set' };
+      // The newer message may say what to bring: that goes into the reminder you already have
+      const bring = item.title.match(/(?:להביא|bring)\s*:\s*(.+)$/i)?.[1]?.trim();
+      let text = waiting.text;
+      if (bring && !waiting.text.includes(bring)) {
+        text = `${waiting.text.split(/\.?\s*(?:להביא|bring)\s*:/i)[0].trim()}. ${he ? 'להביא' : 'Bring'}: ${bring}`;
+        getStore().updateState((d) => {
+          const r = (d.reminders || []).find((x) => x.id === waiting.id);
+          if (r) r.text = text;
+        });
+      }
+      const now = { ...waiting, text };
+      said.push(text !== waiting.text
+        ? (he ? `כבר קבעת תזכורת לזה, אז לא קבעתי עוד אחת. הוספתי לה מה להביא. ${reminderSetText(now)}` : `You already have a reminder for it, so no second one; I added what to bring. ${reminderSetText(now)}`)
+        : (he ? `כבר קבעת תזכורת לזה, אז לא קבעתי עוד אחת. ${reminderSetText(now)}` : `You already have a reminder for it, so no second one. ${reminderSetText(now)}`));
+      reminderCard = { id: waiting.id, text, at: waiting.at, eventAt: waiting.eventAt, status: 'set' };
       mark('reminder');
     } else if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
     else {
