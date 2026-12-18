@@ -236,10 +236,13 @@ export function gateDate(modelDate: string | undefined, text: string, sentAt: nu
   if (explicitDays(text, sentAt).length || relativeDay(text, sentAt)) return model;
   const sentDay = ymd(new Date(sentAt));
   const days: string[] = [];
+  const own = text.trim().slice(0, 200);
   for (const e of [...earlier].reverse()) {
+    // A card made from this very message before (it is being read again) doesn't count
+    if (own && e.text.includes(own)) continue;
     if (!sameThing(text, e.text)) continue;
     const when = e.date || (e.at !== undefined ? explicitDays(e.text, e.at)[0]?.date || relativeDay(e.text, e.at)?.date : undefined);
-    if (when && when >= sentDay) days.push(when);
+    if (when && when > sentDay) days.push(when);
   }
   if (!days.length) return '';
   // The model read the same earlier messages: its day wins when one of them says it
