@@ -162,3 +162,34 @@ test('"I\'ve read the file, the secret word is Banana" with no file read is caug
   for (const s of ['Which file do you mean?', 'Give me the path.']) assert.equal(c.claimsReadDone(s), false, s);
   assert.match(c.notReadText(false), /didn't read the file/);
 });
+
+test('"שמרתי את זה בזיכרון" with no tool behind it: caught, retried, and the fact still saved', () => {
+  const c = require('../dist-electron/engine/claims');
+  const { claimsReminderSet } = require('../dist-electron/engine/reminders');
+  for (const s of ['תזכור שהחניה שלי בקומה 3', 'זכור: הקוד של השער הוא 4512', 'אל תשכח שדני אלרגי לבוטנים', 'תרשום לך שהפגישה עם רון בוטלה', 'Remember that my car is a blue Mazda', "Don't forget that Dana is vegetarian", 'Save this to memory: the wifi password is on the fridge'])
+    assert.equal(c.asksToRemember(s), true, s);
+  for (const s of ['Do you remember my car?', 'מה אתה זוכר עליי?', 'תזכיר לי מחר ב-9 להתקשר לאמא', 'What is the weather tomorrow?', 'שמור את הקובץ'])
+    assert.equal(c.asksToRemember(s), false, s);
+  for (const s of ['שמרתי את זה בזיכרון.', 'בסדר, אזכור את זה.', 'רשמתי.', "Got it, I'll remember that.", 'Saved to memory.', 'Noted!'])
+    assert.equal(c.claimsMemorySaved(s), true, s);
+  for (const s of ['מה לשמור?', 'What should I remember?', 'Your car is a blue Mazda.'])
+    assert.equal(c.claimsMemorySaved(s), false, s);
+
+  assert.deepEqual(c.rememberFact('תזכור שהחניה שלי בקומה 3'), { title: 'החניה שלי בקומה 3', content: 'החניה שלי בקומה 3' });
+  assert.equal(c.rememberFact('זכור: הקוד של השער הוא 4512').content, 'הקוד של השער הוא 4512');
+  assert.equal(c.rememberFact('Remember that my car is a blue Mazda.').content, 'my car is a blue Mazda');
+  assert.equal(c.rememberFact('Hollo, please remember that Dana is vegetarian').content, 'Dana is vegetarian');
+  assert.equal(c.rememberFact('תזכור'), null);
+
+  assert.equal(c.unbackedClaim('תזכור שהחניה שלי בקומה 3', 'שמרתי את זה בזיכרון.', claimsReminderSet), 'memory');
+  assert.equal(c.unbackedClaim('תזכיר לי בעוד 10 דקות לכבות את התנור', 'קבעתי לך תזכורת.', claimsReminderSet), 'reminder');
+  assert.equal(c.unbackedClaim('Remind me at 5pm to call Mom', "Reminder set, I'll remind you at 5pm.", claimsReminderSet), 'reminder');
+  assert.equal(c.unbackedClaim('Draft an email to dana@example.com', "I've drafted the email.", claimsReminderSet), 'action');
+  assert.equal(c.unbackedClaim('תזכור שהחניה שלי בקומה 3', 'מה בדיוק לשמור?', claimsReminderSet), null);
+  assert.equal(c.unbackedClaim('What is the weather?', 'Done!', claimsReminderSet), null);
+
+  const nudge = c.forceToolNudge('memory', 'שמרתי את זה בזיכרון.');
+  assert.match(nudge, /NO \[\[ORION_ACTION/);
+  assert.match(nudge, /connector="memory", action="save"/);
+  assert.match(c.memoryNotSavedText(true), /לא שמרתי/);
+});
