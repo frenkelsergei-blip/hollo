@@ -20,7 +20,7 @@
     "test:weather": "node --test scripts/test-weather-scene.cjs",
     "test:characters": "npm run build:electron && node --test scripts/test-characters.cjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs scripts/test-harmony.cjs scripts/test-local-pick.cjs scripts/test-lmstudio-fallback.cjs",
+    "test:model-routing": "npm run build:electron && node --test scripts/test-model-routing.cjs scripts/test-harmony.cjs scripts/test-local-pick.cjs scripts/test-lmstudio-fallback.cjs scripts/test-lmstudio-resident.cjs",
     "test:meetings": "npm run build:electron && node --test scripts/test-meetings.cjs",
     "test:voice": "npm run build:electron && node --test scripts/test-local-voice.cjs scripts/test-speech-stream.cjs scripts/test-speak-times.cjs scripts/test-speech-text.cjs scripts/test-whisper-install.cjs",
     "test:help": "npm run build:electron && node --test scripts/test-help-center.cjs scripts/test-plugin-sites.cjs scripts/test-spaces.cjs scripts/test-gallery.cjs",

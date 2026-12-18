@@ -6,6 +6,7 @@ const { invokeModel, clearLmStudioLoadFailures } = require('../dist-electron/eng
 
 function fakeLmStudio({ loaded = ['google/gemma-4-12b'] } = {}) {
   const asked = [];
+  const loads = [];
   const loadedSet = new Set(loaded);
   const server = http.createServer((req, res) => {
     let body = '';
@@ -22,6 +23,16 @@ function fakeLmStudio({ loaded = ['google/gemma-4-12b'] } = {}) {
         }));
       }
       const { model } = JSON.parse(body);
+      // Hollo loads a model to keep it loaded: refused like a chat request that would load it
+      if (req.url === '/api/v1/models/load') {
+        loads.push(model);
+        if (model === 'openai/gpt-oss-20b') {
+          res.statusCode = 400;
+          return res.end(JSON.stringify({ error: { message: 'Failed to load model "openai/gpt-oss-20b". Error: Model loading was stopped due to insufficient system resources.' } }));
+        }
+        loadedSet.add(model);
+        return res.end(JSON.stringify({ instance_id: model, status: 'loaded' }));
+      }
       asked.push(model);
       if (model === 'openai/gpt-oss-20b') {
         res.statusCode = 400;
@@ -30,7 +41,7 @@ function fakeLmStudio({ loaded = ['google/gemma-4-12b'] } = {}) {
       res.end(JSON.stringify({ choices: [{ message: { content: `hello from ${model}` } }] }));
     });
   });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, asked, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, asked, loads, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
 const best = { id: 'lmstudio:local', provider: 'lmstudio', modelName: 'local-model', tier: 'local', enabled: true };
@@ -50,14 +61,16 @@ test('an already-loaded chat model answers directly without forcing a memory-fai
 
 test('when nothing is loaded, a refused load falls to the next model and is skipped afterwards', async () => {
   clearLmStudioLoadFailures();
-  const { server, asked, url } = await fakeLmStudio({ loaded: [] });
+  const { server, asked, loads, url } = await fakeLmStudio({ loaded: [] });
   try {
     const first = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low');
     assert.equal(first.text, 'hello from qwen/qwen3.5-9b');
-    assert.deepEqual(asked, ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+    assert.deepEqual(loads, ['openai/gpt-oss-20b', 'qwen/qwen3.5-9b']);
+    assert.deepEqual(asked, ['qwen/qwen3.5-9b'], 'the refused model is not asked to answer');
     const second = await invokeModel(best, msgs, { lmstudioUrl: url }, [], 'low');
     assert.equal(second.text, 'hello from qwen/qwen3.5-9b');
-    assert.deepEqual(asked.slice(2), ['qwen/qwen3.5-9b'], 'no second try of the refused model');
+    assert.deepEqual(asked.slice(1), ['qwen/qwen3.5-9b'], 'no second try of the refused model');
+    assert.deepEqual(loads.length, 2, 'and not loaded again');
   } finally {
     server.close();
   }
