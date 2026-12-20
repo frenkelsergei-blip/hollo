@@ -1,6 +1,6 @@
 import { clipboard, Notification, shell } from 'electron';
 import { findContactsInDb, isDenied, nameVariants } from '../../engine/contactsDb';
-import { readMailDb } from '../../engine/mailDb';
+import { mailIndexFile, readMailDb } from '../../engine/mailDb';
 import { holloNotification } from '../../notify';
 import { deliver } from '../../engine/deliver';
 import os from 'os';
@@ -693,10 +693,14 @@ const APPLE_READS: Record<string, (params: Record<string, unknown>) => Promise<C
   async read_mail(params) {
     const count = Math.max(1, Math.min(40, Math.round(Number(params.count) || 8)));
     const unreadOnly = params.unreadOnly === true || params.unreadOnly === 'true';
+    // Mail's index only gets new mail while the Mail app runs: closed, it keeps showing the same old inbox
+    // and nothing new ever "needs you". Open it in the background (hidden, not in front) and give it a moment.
+    const reopened = mailSetUp() && !(await isAppRunning('Mail')) && await openMailHidden();
+    const note = reopened ? ' (Apple Mail was closed, so Hollo opened it in the background to get new mail)' : '';
     // Straight from Mail's own index when macOS allows it (Full Disk Access): instant, whatever the mailbox size
     try {
       const mail = readMailDb(count, unreadOnly);
-      if (mail) return { ok: true, summary: mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : unreadOnly ? 'No unread mail in the inbox' : 'The inbox is empty', data: mail };
+      if (mail) return { ok: true, summary: (mail.length ? `${mail.length} message${mail.length === 1 ? '' : 's'} in the inbox` : unreadOnly ? 'No unread mail in the inbox' : 'The inbox is empty') + note, data: mail };
     } catch (err) {
       console.warn('[mail] index not read, asking the Mail app:', isDenied(err) ? 'no Full Disk Access' : (err as Error).message);
     }
@@ -716,6 +720,27 @@ function asString(value: string): string {
 async function osa(script: string): Promise<string> {
   const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 8000 });
   return stdout.trim();
+}
+
+/** Mail has been set up on this Mac (no Full Disk Access to tell: assume it has) */
+function mailSetUp(): boolean {
+  try {
+    return mailIndexFile() !== null;
+  } catch {
+    return true;
+  }
+}
+
+/** Starts Apple Mail hidden and waits for it to fetch. False when it could not be started. */
+async function openMailHidden(): Promise<boolean> {
+  try {
+    await execFileAsync('open', ['-g', '-j', '-a', 'Mail'], { timeout: 10000 });
+  } catch (err) {
+    console.warn('[mail] Apple Mail could not be opened:', (err as Error).message);
+    return false;
+  }
+  await new Promise((r) => setTimeout(r, 30_000));
+  return true;
 }
 
 async function isAppRunning(name: string): Promise<boolean> {
