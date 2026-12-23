@@ -8,7 +8,7 @@ import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/chara
 export type { PrintLayer, WardrobeItem };
 
 /** Comes with Hollo: shirts and a cap, with original logos only. */
-type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' };
+type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees' };
 
 export const BUILTIN_WEAR: DisplayWear[] = [
   {
@@ -144,6 +144,38 @@ export const BUILTIN_WEAR: DisplayWear[] = [
       { type: 'stripe', value: Array.from({ length: 16 }, (_, i) => (i % 2 ? '#25306b' : '#f7f1e8')).join(','), size: 0.045, rotate: 0 },
       { type: 'logo', value: 'mark:hollo', x: 0.12, y: 0.1, size: 0.15, color: '#ec5a32' },
     ],
+    source: 'builtin',
+  },
+  {
+    id: 'dungarees',
+    name: 'Builder dungarees',
+    slot: 'shirt',
+    style: 'tee',
+    cut: 'dungarees',
+    color: '#4a72a8',
+    trim: '#f0c070',
+    source: 'builtin',
+  },
+  {
+    id: 'magnet-tee',
+    name: 'Magnet tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#ffd766',
+    trim: '#e0483c',
+    print: [
+      { type: 'logo', value: 'path:M8 6H18V24A6 6 0 0 0 30 24V6H40V24A16 16 0 0 1 8 24Z', y: 0.02, size: 0.3, color: '#e0483c' },
+      { type: 'logo', value: 'path:M8 6H18V14H8Z M30 6H40V14H30Z', y: 0.02, size: 0.3, color: '#7a6a5e' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'rainbow-tee',
+    name: 'Rainbow tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#fff6ea',
+    print: [{ type: 'stripe', value: '#e8604c,#f5a03c,#f8d04e,#7dbb6a,#5a9fd4,#8a72c4', size: 0.055, rotate: 0 }],
     source: 'builtin',
   },
   {
@@ -313,7 +345,7 @@ export function paintPrint(
       // bands across the front, slanted, long enough to run off both sides
       const cols = l.value.split(',').filter(Boolean);
       ctx.rotate(((l.rotate ?? -35) * Math.PI) / 180); // 0 = straight across
-      const len = 3 * K;
+      const len = 9 * K; // all the way round the widest body
       cols.forEach((c, i) => {
         ctx.fillStyle = c;
         ctx.fillRect(-len / 2, (i - cols.length / 2) * h, len, h + 0.5);
