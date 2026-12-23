@@ -6,11 +6,13 @@
 import * as THREE from 'three';
 
 let detail = 1;
-export function setDetail(level: 'high' | 'low'): void {
-  detail = level === 'low' ? 0.42 : 1;
+/** 'mid' is a creature of the magnet world close up; 'tiny' one that is drawn in one piece, far away or on a phone */
+export type Detail = 'high' | 'mid' | 'low' | 'tiny';
+export function setDetail(level: Detail): void {
+  detail = { high: 1, mid: 0.6, low: 0.42, tiny: 0.24 }[level];
 }
 /** How many steps to use where the full figure has n */
-export const steps = (n: number, min = 6): number => (detail === 1 ? n : Math.max(Math.min(n, min), Math.round(n * detail)));
+export const steps = (n: number, min = 6): number => (detail === 1 ? n : Math.max(Math.min(n, detail < 0.3 ? Math.ceil(min * 0.5) : min), Math.round(n * detail)));
 
 export const sphereGeo = (r = 1, w = 32, h = 16, ...rest: number[]) => new THREE.SphereGeometry(r, steps(w, 10), steps(h, 7), ...rest);
 export const torusGeo = (r = 1, tube = 0.4, radial = 12, tubular = 48, arc?: number) => new THREE.TorusGeometry(r, tube, steps(radial, 5), steps(tubular, 14), arc);
