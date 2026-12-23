@@ -506,10 +506,12 @@ export interface CompanionLook {
   /** Footwear colour, when you changed it */
   footwearColor?: string;
   capeColor?: string;
+  /** The neck piece's colour, when you changed it */
+  neckColor?: string;
   lantern?: string;
   /** The shirt's colour, when you changed it */
   shirtColor?: string;
-  /** A cap's colour, when you changed it */
+  /** The hat's or cap's colour, when you changed it */
   headColor?: string;
   /** A cap's size: small and perched on top, or big over the whole top of the head */
   capFit?: 'small' | 'big';
