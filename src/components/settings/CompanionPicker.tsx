@@ -16,7 +16,9 @@ import {
   FOOTWEAR_DEFAULT_COLORS,
   FRAME_COLORS,
   FRAME_STYLES,
+  HEAD_DEFAULT_COLORS,
   IRIS_SWATCH,
+  NECK_DEFAULT_COLORS,
   matchingPreset,
   wornItems,
 } from '../avatar/companion/looks';
@@ -37,6 +39,7 @@ const GROUPS: Array<{ id: PickerGroup; label: string; icon: React.ReactNode }> =
 
 const MATERIAL_META: Record<string, { title: string; subtitle: string }> = {
   plush: { title: 'Plush', subtitle: 'Soft velvet glow' },
+  fur: { title: 'Fur', subtitle: 'Fluffy, like a teddy bear' },
   sewn: { title: 'Sewn cloth', subtitle: 'Woven fabric and stitched seams' },
   clay: { title: 'Clay', subtitle: 'Hand-sculpted satin' },
   vinyl: { title: 'Vinyl toy', subtitle: 'Bright glossy lacquer' },
@@ -246,6 +249,7 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
   );
   const wearing = (c: UserCharacter) => (Object.keys(c.look) as Array<keyof CompanionLook>).every((k) => (look[k] || '') === (c.look[k] || ''));
   const groups = GROUPS.filter((g) => g.id !== 'characters' || !partsOnly);
+  const bodyAccent = `#${companionAccent(new Color(look.color)).getHexString()}`;
   const activeFootwear = look.footwear && look.footwear !== 'none' ? look.footwear : null;
   const defaultFootwearHex = activeFootwear ? FOOTWEAR_DEFAULT_COLORS[activeFootwear] || '#7551a5' : '#7551a5';
 
@@ -425,7 +429,12 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                   value={look[g.key] ?? (g.key === 'lantern' ? 'classic' : undefined)}
                   onPick={(v) => {
                     if (g.key === 'lantern') onPreviewNight?.();
-                    set(g.key === 'markings' ? { markings: v, markShade: undefined } : ({ [g.key]: v } as Partial<CompanionLook>));
+                    // a colour belongs to the piece it was picked for: another hat comes in its own
+                    const patch = { [g.key]: v } as Partial<CompanionLook>;
+                    if (g.key === 'markings') patch.markShade = undefined;
+                    if (g.key === 'head' && v !== look.head) patch.headColor = undefined;
+                    if (g.key === 'neck' && v !== look.neck) patch.neckColor = undefined;
+                    set(patch);
                   }}
                   swatch={g.swatch ? (id) => (g.key === 'iris' ? IRIS_SWATCH[id] : id) : undefined}
                 />
@@ -497,10 +506,32 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 <ColorSubRow
                   label="Cape colour"
                   hint="The fabric and matching trim."
-                  value={look.capeColor || `#${companionAccent(new Color(look.color)).getHexString()}`}
+                  value={look.capeColor || bodyAccent}
                   canReset={Boolean(look.capeColor)}
                   onReset={() => set({ capeColor: undefined })}
                   onPick={(capeColor) => set({ capeColor })}
+                />
+              )}
+
+              {g.key === 'neck' && look.neck in NECK_DEFAULT_COLORS && (
+                <ColorSubRow
+                  label="Its colour"
+                  hint="Pick any colour you like."
+                  value={look.neckColor || NECK_DEFAULT_COLORS[look.neck] || bodyAccent}
+                  canReset={Boolean(look.neckColor)}
+                  onReset={() => set({ neckColor: undefined })}
+                  onPick={(neckColor) => set({ neckColor })}
+                />
+              )}
+
+              {g.key === 'head' && look.head in HEAD_DEFAULT_COLORS && (
+                <ColorSubRow
+                  label="Its colour"
+                  hint="Pick any colour you like."
+                  value={look.headColor || HEAD_DEFAULT_COLORS[look.head] || bodyAccent}
+                  canReset={Boolean(look.headColor)}
+                  onReset={() => set({ headColor: undefined })}
+                  onPick={(headColor) => set({ headColor })}
                 />
               )}
 

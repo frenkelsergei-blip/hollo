@@ -37,3 +37,4 @@ src/personal/
 # Security audit reports: private until the findings are fixed
 *audit-report*.html
 *counter-report*.html
+dist-characters/
