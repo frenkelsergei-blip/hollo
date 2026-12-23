@@ -81,6 +81,61 @@ function dotted(cloth, dots) {
   return t;
 }
 
+/** Hand knitting: columns of plump V stitches, as a bump map and as the soft shade between the stitches */
+let knitting;
+function knitMaps() {
+  if (knitting) return knitting;
+  const size = 256, n = 4, make = () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+    return [canvas, canvas.getContext('2d')];
+  };
+  const [bump, bx] = make(), [shade, sx] = make();
+  bx.fillStyle = '#202020';
+  sx.fillStyle = '#d2c6bf';
+  for (const x of [bx, sx]) x.fillRect(0, 0, size, size);
+  const w = size / n, leg = (x, cx, cy, s, width, color) => {
+    x.strokeStyle = color;
+    x.lineWidth = width;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.moveTo(cx + s * w * 0.36, cy - w * 0.44);
+    x.quadraticCurveTo(cx + s * w * 0.34, cy + w * 0.12, cx + s * w * 0.09, cy + w * 0.46);
+    x.stroke();
+  };
+  for (let row = -1; row <= n; row++) for (let col = 0; col < n; col++) for (const s of [-1, 1]) {
+    const cx = (col + 0.5) * w, cy = (row + 0.5) * w;
+    for (let k = 0; k < 7; k++) {
+      const v = Math.round(70 + 185 * Math.sin(((k + 1) / 7) * Math.PI * 0.5)), t = Math.round(222 + 33 * ((k + 1) / 7));
+      leg(bx, cx, cy, s, w * 0.40 * (1 - k / 7.5), `rgb(${v} ${v} ${v})`);
+      leg(sx, cx, cy, s, w * 0.42 * (1 - k / 9), `rgb(${t} ${t - 3} ${t - 5})`);
+    }
+  }
+  return (knitting = { bump, shade });
+}
+/** Chunky wool: `across` and `along` say how many times four stitches fit; vertex colours give its stripes */
+function chunky(c, withRim, tint, across, along) {
+  const { bump, shade } = knitMaps(), map = (canvas, srgb) => {
+    const t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(across, along);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  return withRim(c.clothMaterial(map(shade, true), '#ffffff', { vertexColors: true, bumpMap: map(bump), bumpScale: 0.8, roughness: 0.95, sheen: 0.55, sheenRoughness: 0.55, sheenColor: mix(tint, '#ffffff', 0.5) }), 0.45);
+}
+/** A fluffy ball of yarn ends */
+function pompom(r) {
+  const g = sphereGeo(1, 40, 28), p = g.attributes.position, q = new V3();
+  for (let i = 0; i < p.count; i++) {
+    q.fromBufferAttribute(p, i).normalize();
+    const k = 0.9 + 0.13 * Math.abs(Math.sin(q.x * 17 + q.y * 9) * Math.sin(q.y * 15 - q.z * 8) * Math.sin(q.z * 16 + q.x * 7)) ** 0.5;
+    p.setXYZ(i, q.x * r * k, q.y * r * k, q.z * r * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A leaf or ribbon end: `spine` runs along it, `wide(u)` is half its width, and it cups a little */
 function petal(sweep, spine, wide, across, thick, cup = 0.25) {
   const p = new V3(), t = new V3(), up = new V3();
@@ -326,71 +381,56 @@ export const NECKS = {
     c.orientOn(knot, y, Math.PI);
     c.acc.add(knot);
   },
-  /** A thick hand-knitted scarf: two full wraps, one tucked over the other, and two wide striped ends */
-  scarf(c, { sweep, withRim, textileMap, layer: neck, bulk }) {
+  /** A chunky knitted scarf: loose folds round the neck, and two ends that hang from under them with pompoms */
+  scarf(c, { sweep, withRim, layer: neck, bulk }) {
     const layer = lerp(neck, bulk, 0.8);
-    const main = c.pickedColor('neckColor', c.suitingColor()), stripe = mix(main, '#fff8ee', 0.82);
-    const knit = (x, y) => {
-      const t = textileMap('sweater-knit').clone();
-      t.repeat.set(x, y);
-      t.needsUpdate = true;
-      return t;
-    };
-    const wool = (x, y) => withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, bumpMap: knit(x, y), bumpScale: 0.42, roughness: 0.96, sheen: 0.6, sheenRoughness: 0.6, sheenColor: mix(main, '#ffffff', 0.45) }), 0.45);
-    const line = neckline(c.faceY - 0.40, 0.13);
-    const wrap = (down, tilt, tall, deep, phase) => sweep((u, v, out) => {
-      const phi = u * TAU, a = -v * TAU;
-      const arms = smoothstep(Math.abs(Math.sin(phi)), 0.8, 0.98); // flatter under the arms
-      const soft = 1 + 0.07 * Math.sin(phi * 3 + phase) + 0.05 * Math.sin(phi * 7 + phase * 2);
-      const y = line(phi) - down - tilt * Math.sin(phi + 0.35);
-      const n = Math.cos(a), k = Math.sign(n) * Math.abs(n) ** 0.8;
-      return c.surface(y + tall * soft * Math.sin(a), phi, layer * 0.8 + Math.max(-0.008, deep * soft * (1 - 0.45 * arms) * (0.42 + 0.58 * k)), out);
-    }, 176, 26, true, (u, v) => {
-      // the wool is deeper in colour where it turns in, so the wraps read as round
-      const n = Math.cos(v * TAU);
-      return main.clone().multiplyScalar(0.80 + 0.22 * smoothstep(n, -0.3, 0.75));
+    const main = c.pickedColor('neckColor', c.suitingColor()), cream = mix(main, '#fff6e8', 0.88), soft = mix(main, '#fff1dc', 0.42);
+    const line = neckline(c.faceY - 0.41, 0.15);
+    // cloth, not a ring: the folds run at a slant and cross from edge to edge as they go round
+    const wrap = (down, tilt, tall, deep, turns, phase) => sweep((u, v, out) => {
+      const phi = u * TAU, a = -v * TAU, front = 0.5 + 0.5 * Math.cos(phi);
+      const arms = smoothstep(Math.abs(Math.sin(phi)), 0.8, 0.98);
+      const y = line(phi) - down - tilt * Math.sin(phi + 0.5) - 0.035 * front ** 3;
+      const side = Math.cos(a), k = Math.sign(side) * Math.abs(side) ** 0.7, h = tall * (0.92 + 0.12 * Math.sin(phi * 2 + phase) + 0.10 * front);
+      const s = Math.sin(a);
+      const folds = side > 0 ? side ** 0.5 * (0.036 * Math.cos(s * 4.4 + phi * turns + phase) + 0.013 * Math.cos(s * 7.5 - phi * (turns + 1) + phase * 2)) : 0;
+      return c.surface(y + h * s, phi, layer * 0.85 + Math.max(-0.01, (deep * (0.38 + 0.62 * k) + folds) * (1 - 0.42 * arms)), out);
+    }, 208, 40, true, (u, v) => {
+      const s = Math.sin(-v * TAU), side = Math.cos(v * TAU), phi = u * TAU;
+      const fold = 0.5 + 0.5 * Math.cos(s * 4.4 + phi * turns + phase);
+      return main.clone().multiplyScalar((0.80 + 0.20 * smoothstep(side, -0.3, 0.6)) * (0.80 + 0.22 * fold));
     });
-    const loop = wool(15, 1.6);
-    add(c, wrap(-0.035, -0.012, 0.082, 0.082, 0.4), loop).castShadow = true;
-    add(c, wrap(0.068, 0.045, 0.074, 0.098, 2.1), loop).castShadow = true;
+    const yarn = chunky(c, withRim, main, 31, 4);
+    add(c, wrap(0.088, 0.030, 0.086, 0.088, 2, 2.4), yarn).castShadow = true;
+    add(c, wrap(-0.030, -0.028, 0.098, 0.108, -1, 0.5), yarn).castShadow = true;
 
-    const phi0 = 0.46, yk = line(phi0) - 0.10, end = wool(1.6, 3.2);
-    const fringe = [];
-    [{ side: -0.075, drift: -0.13, len: 0.40, wide: 0.098, off: 0.062 }, { side: 0.06, drift: 0.16, len: 0.32, wide: 0.094, off: 0.045 }].forEach((t) => {
-      const len = Math.min(t.len, yk - 0.21);
+    // the ends come out from under the folds, a little apart, one longer than the other
+    const phi0 = 0.40, top = line(phi0) + 0.03, end = chunky(c, withRim, main, 3.4, 2.8), balls = [];
+    [{ side: -0.105, drift: -0.12, len: 0.60, wide: 0.112, off: 0.140 }, { side: 0.10, drift: 0.15, len: 0.50, wide: 0.106, off: 0.122 }].forEach((t) => {
+      const len = Math.min(t.len, top - 0.20);
       const at = (u, x, off, out) => {
-        const y = yk - u * len;
-        return c.surface(y, phi0 + t.side + t.drift * (len / t.len) * u * u + x / Math.max(0.3, c.radiusAt(y)), t.off + layer * 0.7 + off, out);
+        const y = top - u * len;
+        return c.surface(y, phi0 + t.side + t.drift * (len / t.len) * u * u + x / Math.max(0.3, c.radiusAt(y)), t.off * (0.62 + 0.38 * smoothstep(u, 0.05, 0.26) - 0.20 * smoothstep(u, 0.4, 1)) + layer * 0.75 + off, out);
       };
-      const g = sweep((u, v, out) => {
-        const a = v * TAU, w = t.wide * (0.72 + 0.28 * smoothstep(u, 0, 0.45));
-        const cs = Math.cos(a), sn = Math.sin(a);
-        return at(u, w * Math.sign(cs) * Math.abs(cs) ** 0.7, 0.024 * Math.sign(sn) * Math.abs(sn) ** 0.75 + 0.008 * Math.cos(cs * 5) * (1 - u) + 0.006 * Math.sin(u * 7), out);
-      }, 44, 26, false, (u) => ((u > 0.52 && u < 0.66) || (u > 0.78 && u < 0.92) ? stripe : main));
-      add(c, g, end).castShadow = true;
-      for (let k = 0; k < 7; k++) {
-        const x = ((k - 3) / 3) * t.wide * 0.86;
-        fringe.push(tubeOf([at(0.97, x, 0, new V3()), at(1 + 0.06 / len, x * 1.04, 0.004, new V3()), at(1 + 0.085 / len, x * 1.07, 0, new V3())], 0.0125));
-        const tip = at(1 + 0.085 / len, x * 1.07, 0, new V3());
-        fringe.push(sphereGeo(0.0145, 10, 8).translate(tip.x, tip.y, tip.z));
+      const strip = sweep((u, v, out) => {
+        const a = -v * TAU, w = t.wide * (0.80 + 0.20 * smoothstep(u, 0.1, 0.6)), cs = Math.cos(a), sn = Math.sin(a);
+        const x = Math.sign(cs) * Math.abs(cs) ** 0.6;
+        const round = u > 0.97 ? 0.8 : 1;
+        return at(u, w * x * round, -0.024 * round * Math.sign(sn) * Math.abs(sn) ** 0.7 + 0.012 * Math.cos(x * 4.4 + 0.6) * (1 - 0.6 * u) + 0.007 * Math.sin(u * 6), out);
+      }, 90, 32, false, (u, v) => {
+        const k = 1.02 + 0.13 * Math.cos(Math.cos(v * TAU) * 4.4 + 0.6);
+        const stripe = u > 0.92 ? main : u > 0.80 ? cream : u > 0.73 ? main : u > 0.61 ? cream : main;
+        return stripe.clone().multiplyScalar(stripe === cream ? 1.08 : k);
+      }), uv = strip.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), 1 - uv.getX(i)); // the stitches hang down the length
+      add(c, strip, end).castShadow = true;
+      // each end is gathered along its hem into three little pompoms
+      for (const k of [-1, 0, 1]) {
+        const p = at(1.03 + (k ? 0 : 0.03), k * t.wide * 0.74, 0.004, new V3());
+        balls.push([pompom(0.048).rotateY(k + t.side * 9).translate(p.x, p.y, p.z), k ? cream : soft]);
       }
     });
-    add(c, mergeGeometries(fringe.map((g) => (g.index ? g.toNonIndexed() : g))), withRim(c.clothMaterial(null, main, { roughness: 0.98, bumpScale: 0.1 }), 0.4)).castShadow = true;
-    // a plump knot that holds the ends, pulled in a little where the wool turns
-    const knot = sphereGeo(1, 36, 26), kp = knot.attributes.position, shade = new Float32Array(kp.count * 3);
-    for (let i = 0; i < kp.count; i++) {
-      const x = kp.getX(i), y = kp.getY(i), z = kp.getZ(i), fold = Math.exp(-(((x * 0.8 + y * 0.6 - 0.25) / 0.16) ** 2)) * Math.max(0, z);
-      const pull = 1 - 0.12 * fold;
-      kp.setXYZ(i, x * 0.096 * pull, y * 0.088 * pull, z * 0.068 * pull);
-      const k = (0.84 + 0.18 * smoothstep(z, -0.2, 0.7)) * (1 - 0.16 * fold);
-      shade.set([main.r * k, main.g * k, main.b * k], i * 3);
-    }
-    knot.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-    knot.computeVertexNormals();
-    const tied = add(c, knot, wool(3, 1.6));
-    c.surface(yk + 0.012, phi0, 0.088 + layer * 0.7, tied.position);
-    c.orientOn(tied, yk + 0.012, phi0, 0.25);
-    tied.castShadow = true;
+    for (const color of [cream, soft]) add(c, mergeGeometries(balls.filter((b) => b[1] === color).map((b) => b[0])), withRim(c.clothMaterial(null, color, { roughness: 1, bumpScale: 0.5, sheen: 0.6 }), 0.4)).castShadow = true;
   },
   /** A cape that hangs from the shoulders to the floor behind, with a soft rolled collar and a gold button */
   cape(c, { sweep, withRim, textileMap, layer }) {
