@@ -3884,8 +3884,9 @@ export class Companion {
     });
 
     if (this.furry) {
-      const { eyes, mouth, mouthTall, cheeks } = this.furFace;
+      const { eyes, eyeFlat, mouth, mouthTall, cheeks } = this.furFace;
       this.eyes.forEach((e, i) => { eyes.value[i].set(e.g.position.x, e.g.position.y, e.g.position.z, 0.12 * p.eyeScale); });
+      eyeFlat.value = THREE.MathUtils.lerp(0.72, 1.7, THREE.MathUtils.clamp(1.3 - open * 1.6, 0, 1)); // the fur closes in with the lids
       this.surface(my - h * 0.2, fy + p.mouthShift / this.radiusAt(my), 0, FACE);
       mouth.value.set(FACE.x, FACE.y, FACE.z, w * 1.05);
       mouthTall.value = h * 0.9 + 0.028;

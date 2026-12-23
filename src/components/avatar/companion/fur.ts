@@ -42,6 +42,8 @@ function strandField(): THREE.Data3DTexture {
 /** Where the face is now, in the body's own space: centre and half width of each eye and of the mouth; the cheeks blush through the fur. */
 export interface FurFace {
   eyes: { value: THREE.Vector4[] };
+  /** How flat the bare patch round the eyes is: 0.72 for open eyes, more when they are only a line */
+  eyeFlat: { value: number };
   mouth: { value: THREE.Vector4 };
   /** Half the height of the mouth, for when it opens */
   mouthTall: { value: number };
@@ -49,6 +51,7 @@ export interface FurFace {
 }
 export const furFace = (): FurFace => ({
   eyes: { value: [new THREE.Vector4(0, -9, 0, 0.1), new THREE.Vector4(0, -9, 0, 0.1)] },
+  eyeFlat: { value: 0.72 },
   mouth: { value: new THREE.Vector4(0, -9, 0, 0.1) },
   mouthTall: { value: 0.03 },
   cheeks: { value: [new THREE.Vector4(0, -9, 0, 0), new THREE.Vector4(0, -9, 0, 0)] },
@@ -56,10 +59,10 @@ export const furFace = (): FurFace => ({
 
 const HEAD = (face: boolean) => `
   uniform float uFurLen; uniform vec3 uFurScale; varying float vFur;
-  ${face ? `uniform vec4 uFurEyes[2]; uniform vec4 uFurMouth; uniform float uFurMouthTall;
+  ${face ? `uniform vec4 uFurEyes[2]; uniform float uFurEyeFlat; uniform vec4 uFurMouth; uniform float uFurMouthTall;
   float furAt(vec3 p) {
     float k = 1.0;
-    for (int i = 0; i < 2; i ++) { vec3 d = p - uFurEyes[i].xyz; d.y *= 0.72; k = min(k, smoothstep(0.92, 1.4, length(d) / uFurEyes[i].w)); }
+    for (int i = 0; i < 2; i ++) { vec3 d = p - uFurEyes[i].xyz; d.y *= uFurEyeFlat; k = min(k, smoothstep(0.92, 1.4, length(d) / uFurEyes[i].w)); }
     vec3 m = p - uFurMouth.xyz; m.y *= uFurMouth.w / uFurMouthTall; k = min(k, smoothstep(0.85, 1.3, length(m) / uFurMouth.w));
     // the muzzle is clipped a little shorter than the rest, like on a real plush toy
     return k * mix(0.5, 1.0, smoothstep(0.18, 0.6, distance(p, uFurMouth.xyz)));
@@ -73,6 +76,7 @@ function uniforms(shader: Shader, length: number, scale: THREE.Vector3, face: Fu
   shader.uniforms.uFurScale = { value: scale };
   if (face) {
     shader.uniforms.uFurEyes = face.eyes;
+    shader.uniforms.uFurEyeFlat = face.eyeFlat;
     shader.uniforms.uFurMouth = face.mouth;
     shader.uniforms.uFurMouthTall = face.mouthTall;
     shader.uniforms.uFurCheeks = face.cheeks;
@@ -119,7 +123,7 @@ function furLayers(m: THREE.MeshPhysicalMaterial, layers: number, length: number
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 fq = vRoot * 3.7; vec2 st = texture(uStrands, fq).rg; float tuft = texture(uStrands, vRoot * 0.9).r;
         float far = smoothstep(0.55, 1.7, length(fwidth(fq)) * 12.0); // strands thinner than a dot melt together
-        float tall = vH / mix(0.58, 1.0, clamp(st.g * 0.6 + smoothstep(0.35, 0.75, tuft) * 0.55, 0.0, 1.0));
+        float tall = vH / mix(0.66, 1.0, clamp(st.g * 0.85 + smoothstep(0.35, 0.75, tuft) * 0.2, 0.0, 1.0));
         float cut = mix(0.34, 0.86, tall), cover = smoothstep(cut - 0.10, cut + 0.07, st.r);
         cover = mix(cover, 1.0 - smoothstep(0.35, 1.0, vH) * 0.8, far);
         if (vFur < 0.04 || cover < 0.12 || tall > 1.02) discard;
@@ -127,6 +131,25 @@ function furLayers(m: THREE.MeshPhysicalMaterial, layers: number, length: number
         diffuseColor.rgb *= mix(0.50, 1.12, pow(vH, 0.9)) * mix(0.88, 1.10, st.g);
         ${face ? 'for (int i = 0; i < 2; i ++) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.24, 0.30), uFurCheeks[i].w * smoothstep(0.17, 0.02, distance(vRoot, uFurCheeks[i].xyz)));' : ''}`);
   });
+}
+
+/** The layers of the big body follow every second line of its mesh: a quarter of the triangles, and strands hide the rest. */
+function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (geometry.userData.fur) return geometry.userData.fur as THREE.BufferGeometry;
+  const { points, segments } = (geometry as THREE.LatheGeometry).parameters ?? {};
+  const rows = (points?.length ?? 0) - 1;
+  if (!points || rows % 2 || segments % 2 || segments < 48) return geometry;
+  const index: number[] = [];
+  for (let i = 0; i < segments; i += 2) for (let j = 0; j < rows; j += 2) {
+    const a = i * (rows + 1) + j, d = a + 2 * (rows + 1);
+    index.push(a, d, a + 2, d + 2, a + 2, d); // the same winding as LatheGeometry
+  }
+  const light = new THREE.BufferGeometry();
+  for (const name in geometry.attributes) light.setAttribute(name, geometry.attributes[name]);
+  light.setIndex(index);
+  geometry.userData.fur = light;
+  geometry.addEventListener('dispose', () => light.dispose()); // they share their buffers, so they go together
+  return light;
 }
 
 /** Grows fur on a mesh. The mesh keeps its material; the fur is its child and goes with it. */
@@ -138,7 +161,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.045, layers = 16, face = 
   coat.customProgramCacheKey = material.customProgramCacheKey;
   furLayers(coat, layers, length, scale, face);
   furSkin(material, length, scale, face);
-  const fur = new THREE.InstancedMesh(mesh.geometry, coat, layers);
+  const fur = new THREE.InstancedMesh(lighter(mesh.geometry), coat, layers);
   const id = new THREE.Matrix4();
   for (let i = 0; i < layers; i++) fur.setMatrixAt(i, id);
   fur.receiveShadow = true;
