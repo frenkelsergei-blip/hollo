@@ -675,7 +675,7 @@ export class Companion {
     this.p = {
       lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0, sleep: 0,
       earPerk: 0, earDroop: 0, earFold: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
-      gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, chin: 0,
+      gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, armUp: 0, chin: 0,
       mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
     };
     this.tex = { fuzz: fuzzTexture(), clay: clayTexture(), knit: knitTexture() };
@@ -3671,6 +3671,14 @@ export class Companion {
       e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
     // Arms: the right hand comes up to the chin when thinking
+    // armUp: short arms slide up the sides and stretch, so that raised hands reach out over the head
+    for (const { pv, side } of this.arms) {
+      if (!p.armUp && !pv.userData.home) continue;
+      const home = (pv.userData.home ??= pv.position.clone()), y = THREE.MathUtils.lerp(home.y, Math.max(home.y, 0.84 * H), p.armUp);
+      const moved = side * (this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2));
+      pv.position.set(home.x + moved, y, home.z);
+      pv.scale.y = 1 + 0.45 * p.armUp;
+    }
     this.arms[0].pv.rotation.z = -p.armL;
     this.arms[1].pv.rotation.z = p.armR + p.chin * 1.1;
     this.arms[1].pv.rotation.y = p.chin * 1.25;

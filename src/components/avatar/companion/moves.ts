@@ -95,7 +95,27 @@ const MOVE_LIST = {
   airflip: { name: 'Flip in the air', seconds: 0.6, when: 'air', at: (k, _t, H) => { const s = airborne(k); return { p: tuck(s), reach: [1.1 * s, 1.1 * s], feet: feetIn(H, s), over: { flip: TAU * whirl(k) } }; } },
   airback: { name: 'Backflip in the air', seconds: 0.65, when: 'air', at: (k, _t, H) => { const s = airborne(k); return { p: tuck(s), reach: [1.1 * s, 1.1 * s], feet: feetIn(H, s), over: { flip: -TAU * whirl(k) } }; } },
   airspin: { name: 'Corkscrew', seconds: 0.7, when: 'air', at: (k) => { const s = airborne(k); return { p: { ...glad, happy: s, mouthOpen: 0.5 * s, armL: 1.45 * s, armR: 1.45 * s, squash: 1 + 0.06 * s, earFold: 0.4 * s }, spin: 2 * TAU * whirl(k), over: { roll: 0.3 * s } }; } },
-  dive: { name: 'Dive', seconds: 1.2, loop: true, when: 'air', at: (_k, t) => { const s = ease(t / 0.3), w = 0.06 * sin(t * 16) * s; return { p: { ...glad, smile: 1, mouthOpen: 0.4 * s, eyeScale: 1 + 0.05 * s, armL: 2.75 * s + w, armR: 2.75 * s - w, squash: 1 + 0.07 * s, earFold: 0.8 * s, gazeY: 0.5 * s }, feet: [{ toes: -0.9 * s }, { toes: -0.9 * s }], over: { flip: 2.1 * s } }; } },
+  dive: { name: 'Dive', seconds: 0.5, loop: true, when: 'air', at: (_k, t, H) => {
+    // hands swing back, then round and out over the head; the body tips over after them and stretches, the feet kick
+    const back = ease(t / 0.12) * (1 - ease((t - 0.12) / 0.16)), swing = ease((t - 0.14) / 0.3), long = ease((t - 0.3) / 0.25), tip = ease((t - 0.12) / 0.75);
+    const kick = sin(t * TAU * 4) * long, foot = (v: number): Step => ({ up: -0.05 * H * long, forward: (0.1 * v - 0.03 * long) * H, toes: -1.15 * long - 0.35 * v });
+    return {
+      p: { smile: 0.75, mouthOpen: 0.3 * back, browRaise: 0.6 - 0.5 * long, browTilt: 0.16 * long, eyeOpen: 1 - 0.12 * long, gazeY: 0.7 * long, facePitch: 0.16 * long,
+        armL: 0.9 * back + 2.95 * swing + 0.05 * kick, armR: 0.9 * back + 2.95 * swing - 0.05 * kick, armUp: ease((t - 0.2) / 0.28), squash: 1 - 0.13 * back + 0.15 * long, earFold: long },
+      reach: [-1.1 * back, -1.1 * back], feet: [foot(kick), foot(-kick)],
+      over: { flip: -0.22 * back + 2.4 * tip + 0.03 * kick, roll: 0.1 * sin(t * 3.2) * long },
+    };
+  } },
+  stroke: { name: 'Swim under water', seconds: 1.5, loop: true, when: 'go', at: (k, t, H) => {
+    // glide with the hands ahead, pull them out and back, bring them in under the chin, shoot ahead with a kick
+    const on = ease(t / 0.35), pull = ease((k - 0.3) / 0.3), back = ease((k - 0.68) / 0.24), out = pull * (1 - back), under = ease((k - 0.55) / 0.15) * (1 - ease((k - 0.78) / 0.14));
+    const legs = ease((k - 0.58) / 0.16) * (1 - ease((k - 0.78) / 0.1)), snap = ease((k - 0.78) / 0.1) * (1 - ease((k - 0.9) / 0.1)), wave = sin(k * TAU);
+    const arm = on * (2.95 - 2.3 * out), foot: Step = { up: H * on * (0.07 * legs - 0.05), forward: 0.08 * H * legs, toes: on * (-1.1 + 1.5 * legs), out: on * (0.7 * legs + 0.5 * snap) };
+    return {
+      p: { smile: 0.95, happy: 0, mouthOpen: 0.08 * out, browRaise: 0.8, eyeScale: 1.05, gazeY: 0.6 * on, facePitch: 0.2 * on, armL: arm, armR: arm, armUp: on * (1 - out), squash: 1 + on * (0.1 - 0.17 * max(legs, 0.6 * out)), earFold: on * (0.9 - 0.4 * legs) },
+      reach: [1.25 * under * on, 1.25 * under * on], feet: [foot, foot], over: { flip: on * (1.15 - 0.14 * out + 0.06 * wave) },
+    };
+  } },
   roll: { name: 'Roll', seconds: 0.62, loop: true, when: 'go', at: (k, t, H) => { const s = ease(t / 0.12), a = TAU * k; return { p: { ...tuck(s), hop: rolling(a, H) }, reach: [1.2 * s, 1.2 * s], feet: feetIn(H, s, rolling(a, H)), over: { flip: a } }; } },
   cartwheel: { name: 'Cartwheel', seconds: 1.15, when: 'go', at: (k, _t, H) => { const s = span(k, 0.2), a = TAU * whirl((k - 0.1) / 0.8), hop = s * (0.07 * H + 0.1 * H * sin(a / 2) ** 2); return { p: { ...glad, happy: s, mouthOpen: 0.45 * s, armL: 1.95 * s, armR: 1.95 * s, hop, earFold: s }, feet: [{ up: hop, out: 0.35 * s }, { up: hop, out: 0.35 * s }], over: { roll: -a } }; } },
   headspin: { name: 'Head spin', seconds: 2.6, at: (k, _t, H) => { const s = ease((k - 0.05) / 0.2) * ease((0.97 - k) / 0.2), spin = TAU * 3 * ease((k - 0.2) / 0.6), kick = sin(k * TAU * 5) * s; return { p: { ...glad, happy: s, mouthOpen: 0.4 * s, hop: H * (0.045 * s + 0.17 * sin(PI * s)), armL: 1.25 * s, armR: 1.25 * s, tilt: 0.06 * sin(k * TAU * 6) * s, earFold: s }, spin, feet: [{ toes: 0.5 * kick, out: 0.4 * s }, { toes: -0.5 * kick, out: 0.4 * s }], over: { flip: PI * s } }; } },
