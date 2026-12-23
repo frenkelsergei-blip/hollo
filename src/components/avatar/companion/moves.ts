@@ -14,7 +14,10 @@ export interface MovePose {
   feet?: [Step, Step];
   /** A turn of the whole body, in radians */
   spin?: number;
+  /** The whole body goes over round its middle, in radians: forward (+) or back (-), and onto its left (+) or right (-) side */
+  over?: Over;
 }
+export type Over = { flip?: number; roll?: number };
 type Step = { up?: number; forward?: number; toes?: number; out?: number };
 export interface Move {
   name: string;
@@ -22,6 +25,11 @@ export interface Move {
   seconds: number;
   /** Goes on until something else is asked for */
   loop?: boolean;
+  /**
+   * 'air': made for the middle of a jump or a fall, so it brings no height of its own.
+   * 'go': made for a character on the way; the app moves it along, about its own height for each round.
+   */
+  when?: 'air' | 'go';
   /** k: 0 to 1 through the move; t: seconds; H: the body's height */
   at(k: number, t: number, H: number): MovePose;
 }
@@ -38,6 +46,28 @@ const TAU = PI * 2;
 const ease = (x: number) => { const v = min(1, max(0, x)); return v * v * (3 - 2 * v); };
 /** Rises at the start, falls at the end, so a move begins and ends standing */
 const span = (k: number, edge = 0.18) => ease(k / edge) * ease((1 - k) / edge);
+/** A turn that starts and ends softly but is quick in between, like a body let go in the air */
+const whirl = (u: number) => { const v = min(1, max(0, u)); return v - (0.7 * sin(v * TAU)) / TAU; };
+/** How much higher the middle of the body has to be, for it to roll on the ground and not through it */
+const rolling = (a: number, H: number) => H * (0.1 * abs(sin(a)) + 0.02 * cos(a) - 0.02);
+/** Curled up: hands and feet in, eyes shut with joy */
+const tuck = (s: number) => ({ squash: 1 - 0.1 * s, armL: 0.45 * s, armR: 0.45 * s, happy: s, smile: 1, mouthOpen: 0.35 * s, earFold: s });
+const feetIn = (H: number, s: number, hop = 0): [Step, Step] => { const f = { up: hop + 0.05 * H * s, forward: 0.09 * H * s, toes: 0.7 * s }; return [f, f]; };
+/** Crouch, fly and land, for everything that starts and ends on the ground */
+const leap = (k: number, up = 0.2, down = 0.8) => ({
+  crouch: ease(k / (up * 0.75)) * (1 - ease((k - up * 0.75) / (up * 0.35))),
+  u: min(1, max(0, (k - up) / (down - up))),
+  air: k > up && k < down ? sin(((k - up) / (down - up)) * PI) : 0,
+  land: ease((k - down + 0.02) / 0.05) * (1 - ease((k - down - 0.05) / (1 - down - 0.05))),
+});
+const over = (dir: 1 | -1, high: number) => (k: number, _t: number, H: number): MovePose => {
+  const { crouch, u, air, land } = leap(k), s = sin(PI * min(1, max(0, (u - 0.05) / 0.9))) ** 0.6, hop = high * H * air, curl = tuck(s);
+  return {
+    p: { ...curl, hop, squash: 1 - 0.2 * crouch + 0.06 * air - 0.12 * s - 0.17 * land, armL: 1.5 * air * (1 - s) + 0.45 * s + 0.5 * land, armR: 1.5 * air * (1 - s) + 0.45 * s + 0.5 * land, lean: 0.1 * dir * crouch, happy: max(s, ease((k - 0.85) / 0.05) * ease((1 - k) / 0.08)) },
+    reach: [-0.8 * crouch + 1.1 * s, -0.8 * crouch + 1.1 * s], feet: feetIn(H, s, hop), over: { flip: dir * TAU * whirl(u) },
+  };
+};
+const airborne = (k: number) => sin(PI * k) ** 0.6;
 const glad = { smile: 1, mouthOpen: 0.22, eyeScale: 1.03 };
 
 const MOVE_LIST = {
@@ -59,6 +89,26 @@ const MOVE_LIST = {
   stomp: { name: 'Stomp', seconds: 1.4, at: (k, _t, H) => { const s = span(k, 0.12), a = max(0, sin(k * TAU * 3)), b = max(0, -sin(k * TAU * 3)); return { p: { smile: 0.1, browRaise: 0.1, browTilt: 0, tilt: 0.09 * s * (b - a), squash: 1 - 0.03 * s, armL: 0.55 * s, armR: 0.55 * s, mouthWidth: 0.8 }, feet: [{ up: 0.10 * H * a * s, toes: 0.25 * a * s }, { up: 0.10 * H * b * s, toes: 0.25 * b * s }], reach: [0.5 * s * (a - b), 0.5 * s * (b - a)] }; } },
   sit: { name: 'Sit', seconds: 2, loop: true, at: (_k, t) => { const s = ease(t / 0.35); return { p: { ...glad, mouthOpen: 0.05, squash: 1 - 0.05 * s, lean: -0.05 * s, tilt: 0.025 * sin(t * 1.4), armL: 0.3 * s, armR: 0.3 * s }, feet: [{ forward: 0.17 * s, up: 0.05 * s + 0.02 * s * max(0, sin(t * 3)), toes: 1.05 * s, out: 0.10 * s }, { forward: 0.17 * s, up: 0.05 * s + 0.02 * s * max(0, -sin(t * 3)), toes: 1.05 * s, out: 0.10 * s }] }; } },
   sleep: { name: 'Sleep', seconds: 4, loop: true, at: (_k, t) => { const s = ease(t / 0.8); return { p: { sleep: s, eyeOpen: 1 - s, mouthWidth: 0.6, mouthOpen: s * (0.05 + 0.04 * sin(t * 1.4)), mouthRound: 0.6 * s, tilt: 0.09 * s, lean: 0.05 * s, browRaise: 0.4 } }; } },
+  // ---------- acrobatics ----------
+  somersault: { name: 'Somersault', seconds: 1.15, at: over(1, 0.78) },
+  backflip: { name: 'Backflip', seconds: 1.2, at: over(-1, 0.86) },
+  airflip: { name: 'Flip in the air', seconds: 0.6, when: 'air', at: (k, _t, H) => { const s = airborne(k); return { p: tuck(s), reach: [1.1 * s, 1.1 * s], feet: feetIn(H, s), over: { flip: TAU * whirl(k) } }; } },
+  airback: { name: 'Backflip in the air', seconds: 0.65, when: 'air', at: (k, _t, H) => { const s = airborne(k); return { p: tuck(s), reach: [1.1 * s, 1.1 * s], feet: feetIn(H, s), over: { flip: -TAU * whirl(k) } }; } },
+  airspin: { name: 'Corkscrew', seconds: 0.7, when: 'air', at: (k) => { const s = airborne(k); return { p: { ...glad, happy: s, mouthOpen: 0.5 * s, armL: 1.45 * s, armR: 1.45 * s, squash: 1 + 0.06 * s, earFold: 0.4 * s }, spin: 2 * TAU * whirl(k), over: { roll: 0.3 * s } }; } },
+  dive: { name: 'Dive', seconds: 1.2, loop: true, when: 'air', at: (_k, t) => { const s = ease(t / 0.3), w = 0.06 * sin(t * 16) * s; return { p: { ...glad, smile: 1, mouthOpen: 0.4 * s, eyeScale: 1 + 0.05 * s, armL: 2.75 * s + w, armR: 2.75 * s - w, squash: 1 + 0.07 * s, earFold: 0.8 * s, gazeY: 0.5 * s }, feet: [{ toes: -0.9 * s }, { toes: -0.9 * s }], over: { flip: 2.1 * s } }; } },
+  roll: { name: 'Roll', seconds: 0.62, loop: true, when: 'go', at: (k, t, H) => { const s = ease(t / 0.12), a = TAU * k; return { p: { ...tuck(s), hop: rolling(a, H) }, reach: [1.2 * s, 1.2 * s], feet: feetIn(H, s, rolling(a, H)), over: { flip: a } }; } },
+  cartwheel: { name: 'Cartwheel', seconds: 1.15, when: 'go', at: (k, _t, H) => { const s = span(k, 0.2), a = TAU * whirl((k - 0.1) / 0.8), hop = s * (0.07 * H + 0.1 * H * sin(a / 2) ** 2); return { p: { ...glad, happy: s, mouthOpen: 0.45 * s, armL: 1.95 * s, armR: 1.95 * s, hop, earFold: s }, feet: [{ up: hop, out: 0.35 * s }, { up: hop, out: 0.35 * s }], over: { roll: -a } }; } },
+  headspin: { name: 'Head spin', seconds: 2.6, at: (k, _t, H) => { const s = ease((k - 0.05) / 0.2) * ease((0.97 - k) / 0.2), spin = TAU * 3 * ease((k - 0.2) / 0.6), kick = sin(k * TAU * 5) * s; return { p: { ...glad, happy: s, mouthOpen: 0.4 * s, hop: H * (0.045 * s + 0.17 * sin(PI * s)), armL: 1.25 * s, armR: 1.25 * s, tilt: 0.06 * sin(k * TAU * 6) * s, earFold: s }, spin, feet: [{ toes: 0.5 * kick, out: 0.4 * s }, { toes: -0.5 * kick, out: 0.4 * s }], over: { flip: PI * s } }; } },
+  jacks: { name: 'Star jumps', seconds: 0.9, loop: true, at: (k, _t, H) => { const o = 0.5 - 0.5 * cos(k * TAU * 2), j = abs(sin(k * TAU * 2)); return { p: { ...glad, mouthOpen: 0.3, armL: 0.25 + 2.1 * o, armR: 0.25 + 2.1 * o, hop: 0.11 * H * j, squash: 0.96 + 0.08 * j }, feet: [{ up: 0.11 * H * j, out: 0.5 * o }, { up: 0.11 * H * j, out: 0.5 * o }] }; } },
+  // ---------- dances ----------
+  floss: { name: 'Floss', seconds: 1.6, loop: true, at: (_k, t) => { const b = t * PI / 0.4, side = Math.tanh(2.2 * sin(b)), front = sin(b / 2) > 0 ? 1 : -1; return { p: { ...glad, happy: 1, tilt: -0.13 * side, yaw: 0.1 * side, armL: 0.55 + 0.6 * side, armR: 0.55 - 0.6 * side, squash: 0.97 + 0.03 * abs(side), mouthWidth: 0.9 }, reach: [0.75 * side * front, 0.75 * side * front], feet: [{ toes: 0.12 * max(0, side) }, { toes: 0.12 * max(0, -side) }] }; } },
+  disco: { name: 'Disco', seconds: 1.92, loop: true, at: (k, t, H) => { const right = k < 0.5, u = (k * 2) % 1, point = ease(u / 0.16) * ease((1 - u) / 0.16), beat = abs(sin((t / 0.48) * PI)), up = 0.35 + 1.75 * point, low = 0.35 + 0.45 * point; return { p: { ...glad, happy: 1, mouthOpen: 0.32, armL: right ? low : up, armR: right ? up : low, tilt: (right ? 1 : -1) * 0.13 * point, yaw: (right ? -1 : 1) * 0.22 * point, gazeX: right ? 0.6 : -0.6, hop: 0.02 * H * beat, squash: 0.96 + 0.06 * beat }, feet: right ? [{ toes: 0.35 * beat }, {}] : [{}, { toes: 0.35 * beat }] }; } },
+  robot: { name: 'Robot dance', seconds: 3.2, loop: true, at: (k) => { const beats = [[0.3, 1.55, 0.35, 0], [1.55, 0.3, -0.35, 0], [1.55, 1.55, 0, 0.1], [0.3, 0.3, 0.3, -0.1], [2.3, 0.3, -0.2, 0.1], [0.3, 2.3, 0.2, -0.1], [1.55, 1.55, -0.35, 0], [0.9, 0.9, 0, 0]], n = beats.length, i = Math.floor(k * n) % n, e = ease(((k * n) % 1) / 0.28), a = beats[(i + n - 1) % n], b = beats[i], q = a.map((v, j) => v + (b[j] - v) * e), jolt = 0.02 * sin(e * PI * 3) * (1 - e); return { p: { smile: 0.5, mouthWidth: 0.7, browRaise: 0.8, eyeScale: 1.03, armL: q[0] + jolt * 3, armR: q[1] + jolt * 3, yaw: q[2] + jolt, tilt: q[3] + jolt, squash: 1 - 0.03 * sin(e * PI) }, reach: [i % 2 ? 0.9 * e : 0.9 * (1 - e), i % 2 ? 0.9 * (1 - e) : 0.9 * e] }; } },
+  moonwalk: { name: 'Moonwalk', seconds: 1.2, loop: true, when: 'go', at: (k, _t, H) => { const s = sin(k * TAU), c = cos(k * TAU), foot = (v: number, lift: number): Step => ({ forward: 0.13 * H * v, toes: -0.55 * max(0, lift), up: 0.045 * H * max(0, lift) }); return { p: { ...glad, happy: 0, mouthOpen: 0.1, lean: 0.1, tilt: 0.035 * s, armL: 0.4, armR: 0.4, hop: 0 }, reach: [0.6 * s, -0.6 * s], feet: [foot(c, s), foot(-c, -s)] }; } },
+  // ---------- feelings ----------
+  flex: { name: 'So strong', seconds: 2, at: (k) => { const s = span(k, 0.15), b = max(0, sin(k * TAU * 2.5 - 0.6)); return { p: { ...glad, mouthOpen: 0.12, browTilt: 0.1, armL: s * (1.75 + 0.6 * b), armR: s * (1.75 + 0.6 * b), squash: 1 + s * (0.05 * b - 0.01), lean: -0.1 * s } }; } },
+  hug: { name: 'Hug', seconds: 2.2, at: (k, t) => { const s = span(k, 0.22); return { p: { happy: s, smile: 1, armL: s * 0.55, armR: s * 0.55, tilt: 0.09 * s * sin(t * 3.4), squash: 1 - 0.05 * s, earDroop: 0.35 * s, lean: 0.05 * s }, reach: [1.35 * s, 1.35 * s] }; } },
+  kiss: { name: 'Blow a kiss', seconds: 1.9, at: (k) => { const hold = ease(k / 0.16) * (1 - ease((k - 0.42) / 0.12)), send = ease((k - 0.42) / 0.12) * ease((1 - k) / 0.2); return { p: { chin: hold, armR: 0.95 * send, mouthRound: 0.9 * hold, mouthOpen: 0.12 * hold, mouthWidth: 1 - 0.45 * hold, smile: 0.85 + 0.15 * send, happy: max(hold, send), lean: 0.09 * send, tilt: 0.06 * (hold + send), earPerk: 0.4 * send }, reach: [0, 1.0 * send] }; } },
 } satisfies Record<string, Move>;
 export type MoveId = keyof typeof MOVE_LIST;
 export const MOVES: Readonly<Record<MoveId, Move>> = MOVE_LIST;
@@ -70,7 +120,7 @@ export interface MovableCompanion {
   arms: Array<{ pv: Joint; side: number }>;
   feetGroup: { children: unknown[] };
   feetRest: Array<{ position: unknown; rotation: unknown }>;
-  root: { rotation: { y: number } };
+  root: { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number; order: string }; scale: { y: number }; userData: Record<string, unknown> };
   pose(t: number): void;
 }
 
@@ -82,6 +132,31 @@ export function resetFeet(c: MovableCompanion): void {
     foot.position.copy(rest.position);
     foot.rotation.copy(rest.rotation);
   });
+}
+
+/**
+ * Turns the whole figure over round its middle. Call it after pose(), and every frame, so that it stands again
+ * once a move asks for nothing (`turn` left out).
+ */
+export function turnOver(c: MovableCompanion, turn?: Over): void {
+  const { root } = c, home = root.userData.home as { x: number; z: number } | undefined;
+  if (!turn) {
+    if (!home) return;
+    Object.assign(root.position, home);
+    root.rotation.x = root.rotation.z = 0;
+    delete root.userData.home;
+    return;
+  }
+  const { x, z } = home ?? (root.userData.home = { x: root.position.x, z: root.position.z }) as { x: number; z: number };
+  const { flip = 0, roll = 0 } = turn, yaw = root.rotation.y, middle = (c.shape.H / 2) * root.scale.y;
+  root.rotation.order = 'YXZ'; // it goes over the way it looks
+  root.rotation.x = flip;
+  root.rotation.z = roll;
+  // where the turn takes the middle of the body, to bring it back
+  const mx = -sin(roll) * middle, my = cos(roll) * cos(flip) * middle, mz = cos(roll) * sin(flip) * middle;
+  root.position.x = x - (mx * cos(yaw) + mz * sin(yaw));
+  root.position.y += middle - my;
+  root.position.z = z - (mz * cos(yaw) - mx * sin(yaw));
 }
 
 /**
@@ -97,6 +172,7 @@ export function doMove(c: MovableCompanion, id: MoveId, t: number, clock = t): b
   c.pose(clock);
   resetFeet(c);
   if (pose.spin) c.root.rotation.y += pose.spin;
+  turnOver(c, pose.over);
   if (pose.reach) for (const a of c.arms) a.pv.rotation.x -= pose.reach[a.side < 0 ? 0 : 1];
   if (pose.feet) {
     // the body's hop already carries the feet (they hang from the same root), so a step is what is left above it

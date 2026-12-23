@@ -674,7 +674,7 @@ export class Companion {
     this.opts = { ...DEFAULTS };
     this.p = {
       lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0, sleep: 0,
-      earPerk: 0, earDroop: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
+      earPerk: 0, earDroop: 0, earFold: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
       gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, chin: 0,
       mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
     };
@@ -3667,7 +3667,7 @@ export class Companion {
     for (const e of this.ears) {
       const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
       const lop = e.type === 'lop' ? -1 : 1;
-      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5;
+      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
       e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
     // Arms: the right hand comes up to the chin when thinking
