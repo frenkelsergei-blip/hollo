@@ -1,7 +1,7 @@
 // @ts-nocheck — plain JS on the Companion's own rig, like companion.ts
 /**
- * More things to wear, each fitted to the body it is put on: hats (hard hat, cowboy hat, chef's hat, flower
- * wreath), neck pieces (backpack, bell, flower garland), dungarees and socks. companion.ts calls these with
+ * More things to wear, each fitted to the body it is put on: hats (beret, sprout, hard hat, cowboy hat,
+ * chef's hat, flower wreath), bows, neck pieces (bandana, scarf, cape, backpack, bell, flower garland), dungarees and socks. companion.ts calls these with
  * itself (`c`) and its own building tools (`kit`), so a new piece needs no change there but one line.
  */
 import * as THREE from 'three';
@@ -59,7 +59,111 @@ const bouquet = (c, key) => {
   return [own, '#fff6ea', `#${t.clone().lerp(new THREE.Color('#ffffff'), 0.45).getHexString()}`];
 };
 
+/** The line cloth lies on round the neck: low in front, higher behind, so it reads as a neck and not as a belt */
+const neckline = (y0, lift) => (phi) => y0 + lift * (0.5 - 0.5 * Math.cos(phi)) ** 1.3;
+const mix = (color, other, k) => new THREE.Color(color).lerp(new THREE.Color(other), k);
+
+/** Small round dots in a loose diagonal pattern, printed on cloth */
+function dotted(cloth, dots) {
+  const size = 128, canvas = Object.assign(document.createElement('canvas'), { width: size, height: size }), x = canvas.getContext('2d');
+  x.fillStyle = `#${cloth.getHexString()}`;
+  x.fillRect(0, 0, size, size);
+  x.fillStyle = `#${dots.getHexString()}`;
+  for (const [a, b] of [[32, 32], [96, 96]]) {
+    x.beginPath();
+    x.arc(a, b, 12, 0, TAU);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** A leaf or ribbon end: `spine` runs along it, `wide(u)` is half its width, and it cups a little */
+function petal(sweep, spine, wide, across, thick, cup = 0.25) {
+  const p = new V3(), t = new V3(), up = new V3();
+  return sweep((u, v, out) => {
+    const a = -v * TAU, w = wide(u), k = Math.cos(a);
+    spine.getPoint(u, p);
+    spine.getTangent(u, t);
+    up.crossVectors(across, t).normalize();
+    out.copy(p).addScaledVector(across, w * k).addScaledVector(up, thick * Math.sin(a) * Math.min(1, w / thick) + cup * w * (k * k - 0.4));
+  }, 28, 20);
+}
+
+/** A soft bow: two full loops gathered into a round knot, with two ribbon ends if asked */
+export function buildBow({ sweep, withRim }, color, tails = false) {
+  const g = new THREE.Group();
+  const cloth = (c) => withRim(new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.62, sheen: 0.7, sheenRoughness: 0.42, sheenColor: mix(c, '#ffffff', 0.45) }), 0.4);
+  const main = cloth(color), knotCloth = cloth(color.clone().offsetHSL(0, 0.02, -0.035));
+  const put = (geometry, material) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  for (const s of [-1, 1]) {
+    put(sweep((u, v, out) => {
+      // u runs from the knot to the round end of the loop
+      const a = -v * TAU * s, x = 0.225 * Math.sin((u * Math.PI) / 2) ** 0.9;
+      const tall = (0.026 + 0.088 * smoothstep(u, 0, 0.62)) * Math.sqrt(Math.max(0, 1 - Math.max(0, (u - 0.62) / 0.38) ** 2.4));
+      const deep = (0.022 + 0.036 * Math.sin(Math.PI * Math.min(1, u * 0.86 + 0.1))) * Math.sqrt(Math.max(0, 1 - Math.max(0, (u - 0.7) / 0.3) ** 2.2));
+      const folds = 1 + 0.16 * Math.cos(a * 5) * (1 - smoothstep(u, 0.05, 0.6)); // pleats that open away from the knot
+      out.set(s * (0.012 + x), tall * Math.sin(a) * (1 + 0.04 * folds) + 0.018 * u * u, deep * Math.cos(a) * folds + 0.016 - x * x * 0.75);
+    }, 34, 40), main);
+    if (tails) put(petal(sweep, new THREE.CatmullRomCurve3([new V3(s * 0.01, -0.02, 0.012), new V3(s * 0.06, -0.09, 0.024), new V3(s * 0.115, -0.185, 0.002)]),
+      (u) => 0.02 + 0.03 * u - 0.05 * smoothstep(u, 0.9, 1) ** 2, new V3(1, s * 0.5, 0).normalize(), 0.0085), main);
+  }
+  put(sphereGeo(1, 28, 20).scale(0.046, 0.054, 0.042).translate(0, 0, 0.026), knotCloth);
+  return g;
+}
+
 export const HATS = {
+  /** A felt beret: a full, soft top that slouches to one side over a snug band */
+  beret(c, { sweep, withRim }) {
+    const { H } = c.shape;
+    const color = c.pickedColor('headColor', c.suitingColor().offsetHSL(0, -0.02, 0.02));
+    const felt = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: 0.94, sheen: 0.8, sheenRoughness: 0.5, sheenColor: mix(color, '#ffffff', 0.4), bumpMap: c.tex.fuzz, bumpScale: 0.35, side: THREE.DoubleSide }), 0.45);
+    const rb = Math.max(0.33, c.radiusAt(H * 0.86) * 1.24), rim = rb * 0.72;
+    const seat = c.yAtRadius(rim * 0.98), rise = H - seat + 0.075; // always clears the top of the head
+    const beret = new THREE.Group();
+    // from the band out to the full edge and back over the top; the pleats fade before the middle
+    const line = new THREE.CatmullRomCurve3([[rim, -0.012], [rb * 0.9, 0.012], [rb, rise * 0.34], [rb * 0.94, rise * 0.64], [rb * 0.70, rise * 0.88], [rb * 0.34, rise * 0.99], [0.001, rise]].map(([r, y]) => new V3(r, y, 0)));
+    const q = new V3();
+    const top = new THREE.Mesh(sweep((u, v, out) => {
+      const a = u * TAU;
+      line.getPoint(v, q);
+      const side = Math.sin(a) * smoothstep(v, 0.05, 0.5) * (1 - smoothstep(v, 0.75, 1));
+      const pleat = 1 + 0.012 * Math.cos(a * 14) * (1 - smoothstep(v, 0.05, 0.42));
+      const r = q.x * pleat * (1 + 0.13 * side);
+      out.set(r * Math.sin(a), q.y - 0.055 * side * (q.x / rb), r * Math.cos(a));
+    }, 112, 44, true), felt);
+    const band = new THREE.Mesh(torusGeo(rim, 0.026, 14, 72).rotateX(Math.PI / 2).translate(0, -0.012, 0), withRim(new THREE.MeshPhysicalMaterial({ color: color.clone().offsetHSL(0, 0, -0.06), roughness: 0.9, sheen: 0.5 }), 0.4));
+    const stalk = new THREE.Mesh(tubeOf([new V3(0, rise - 0.012, 0), new V3(0.004, rise + 0.024, 0), new V3(0.02, rise + 0.055, 0)], 0.016), felt);
+    const tip = new THREE.Mesh(sphereGeo(0.0175, 14, 10).translate(0.02, rise + 0.055, 0), felt);
+    for (const m of [top, band]) m.castShadow = true;
+    beret.add(top, band, stalk, tip);
+    beret.position.set(0.02, seat - 0.004, 0);
+    beret.rotation.set(0.03, 0, -0.13);
+    c.acc.add(beret);
+    c.earHoles([top], color.clone().offsetHSL(0, 0, -0.05));
+  },
+  /** A seedling with two round, cupped leaves */
+  sprout(c, { sweep, withRim }) {
+    const { H } = c.shape, color = c.pickedColor('headColor', '#74bf5c');
+    const green = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: 0.55, sheen: 0.5, sheenColor: '#e2f8cf', clearcoat: 0.2 }), 0.5);
+    const vein = new THREE.MeshPhysicalMaterial({ color: mix(color, '#f4ffe2', 0.45), roughness: 0.6 });
+    const fork = new V3(0.008, H + 0.13, 0.004);
+    add(c, tubeOf([new V3(0, H - 0.03, 0), new V3(0.016, H + 0.055, 0), fork], 0.02), green);
+    [[1, 0.30, 0.13, 0.3], [-1, 0.25, 0.17, -0.25]].forEach(([s, reach, rise, turn]) => {
+      const spine = new THREE.CatmullRomCurve3([[0, 0], [0.42, 0.62], [0.78, 0.98], [1, 0.9]].map(([x, y]) => new V3(s * x * reach * Math.cos(turn), y * rise, x * reach * Math.sin(turn) * 0.8).add(fork)));
+      const across = new V3(-Math.sin(turn) * s, -0.75, Math.cos(turn)).normalize(); // the blades tip forward, so they show from the front
+      add(c, petal(sweep, spine, (u) => 0.012 + reach * 0.32 * Math.sin(Math.PI * Math.min(1, u * 0.96 + 0.02)) ** 0.72 * (1 - 0.25 * u), across, 0.017, 0.3), green).castShadow = true;
+      add(c, tubeOf(Array.from({ length: 9 }, (_, i) => spine.getPoint(0.06 + i * 0.095).add(new V3(0, 0.008, 0.012))), 0.006), vein);
+    });
+  },
   /** A builder's hard hat: a glossy shell with three ridges, a rim all round and a short peak */
   helmet(c, { sweep, withRim }) {
     const { H } = c.shape;
@@ -180,6 +284,147 @@ export const HATS = {
 };
 
 export const NECKS = {
+  /** A dotted kerchief: one piece of cloth, rolled at the neck, falling to a soft point in front and tied behind */
+  bandana(c, { sweep, withRim, layer, bulk }) {
+    const main = c.pickedColor('neckColor', c.suitingColor()), trim = mix(main, '#fff7ea', 0.86);
+    const line = neckline(c.faceY - 0.335, 0.15);
+    const inside = bulk > 0.1; // under an open jacket it is a small neckerchief; over a jumper it lies on the wool
+    const wide = inside ? 0.62 : 1.42;
+    const long = Math.min(inside ? 0.25 : 0.40, c.faceY - 0.335 - 0.14); // on a short body the point stops above the floor
+    const fall = (phi) => {
+      const x = Math.min(1, Math.abs(phi) / wide);
+      const point = 1 - (Math.sqrt(x * x + 0.012) - 0.11) / 0.9; // rounded, not a spike
+      return 0.075 + (long - 0.075) * clamp(point, 0, 1) ** 1.25;
+    };
+    // s = how far down the cloth, off = how far from the body
+    const at = (phi, s, out, more = 0) => {
+      const front = 1 - smoothstep(Math.abs(phi), 0.9, 1.7);
+      const roll = 0.034 * Math.sqrt(Math.max(0, 1 - ((s - 0.034) / 0.036) ** 2));
+      const folds = (0.010 * Math.cos(phi * 7.5) + 0.006 * Math.cos(phi * 13 + 0.8)) * front * smoothstep(s, 0.05, 0.12) * (1 - 0.55 * smoothstep(s, 0.15, 0.4));
+      return c.surface(line(phi) - s, phi, (inside ? 0.02 : lerp(layer, bulk + (bulk > 0.05 ? 0.012 : 0), smoothstep(s, 0.02, 0.13))) + more + Math.max(roll, 0.016 + folds) - 0.012 * (1 - smoothstep(s, 0, 0.012)), out);
+    };
+    const cloth = c.clothMaterial(dotted(main, trim), '#ffffff', { roughness: 0.86, sheen: 0.45, bumpMap: c.tex.fuzz, bumpScale: 0.15, sheenColor: mix(main, '#ffffff', 0.4) });
+    const sheet = sweep((u, v, out) => {
+      const phi = (u - 0.5) * TAU;
+      return at(phi, fall(phi) * v ** 1.25, out);
+    }, 168, 34, true);
+    const p = sheet.attributes.position, uv = sheet.attributes.uv, r = c.radiusAt(c.faceY - 0.45);
+    for (let i = 0; i < p.count; i++) uv.setXY(i, ((uv.getX(i) - 0.5) * TAU * r) / 0.17, p.getY(i) / 0.17);
+    add(c, sheet, withRim(cloth, 0.4)).castShadow = true;
+    // a light ribbon sewn along the lower edge
+    const hem = add(c, sweep((u, v, out) => {
+      const phi = (u - 0.5) * TAU, a = v * TAU;
+      return at(phi, fall(phi) - 0.010 + 0.0165 * Math.cos(a), out, 0.004 + 0.007 * Math.sin(a));
+    }, 200, 12, true), withRim(c.clothMaterial(null, trim, { roughness: 0.85, bumpScale: 0.1 }), 0.3));
+    hem.castShadow = true;
+    // the knot behind, with two short ends
+    const plain = withRim(c.clothMaterial(null, main, { roughness: 0.86, bumpScale: 0.15 }), 0.4);
+    const y = line(Math.PI) - 0.036, knot = new THREE.Group();
+    knot.add(new THREE.Mesh(sphereGeo(1, 24, 18).scale(0.058, 0.05, 0.045), plain));
+    for (const s of [-1, 1]) knot.add(new THREE.Mesh(petal(sweep, new THREE.CatmullRomCurve3([new V3(s * 0.02, 0, 0), new V3(s * 0.085, -0.012, 0.012), new V3(s * 0.155, -0.07, -0.012)]), (u) => 0.016 + 0.05 * Math.sin(Math.PI * Math.min(1, u * 0.93)) ** 0.8, new V3(s * 0.35, 1, 0).normalize(), 0.010), plain));
+    c.surface(y, Math.PI, 0.04 + layer, knot.position);
+    c.orientOn(knot, y, Math.PI);
+    c.acc.add(knot);
+  },
+  /** A thick hand-knitted scarf: two full wraps, one tucked over the other, and two wide striped ends */
+  scarf(c, { sweep, withRim, textileMap, layer: neck, bulk }) {
+    const layer = lerp(neck, bulk, 0.8);
+    const main = c.pickedColor('neckColor', c.suitingColor()), stripe = mix(main, '#fff8ee', 0.82);
+    const knit = (x, y) => {
+      const t = textileMap('sweater-knit').clone();
+      t.repeat.set(x, y);
+      t.needsUpdate = true;
+      return t;
+    };
+    const wool = (x, y) => withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, bumpMap: knit(x, y), bumpScale: 0.42, roughness: 0.96, sheen: 0.6, sheenRoughness: 0.6, sheenColor: mix(main, '#ffffff', 0.45) }), 0.45);
+    const line = neckline(c.faceY - 0.40, 0.13);
+    const wrap = (down, tilt, tall, deep, phase) => sweep((u, v, out) => {
+      const phi = u * TAU, a = -v * TAU;
+      const arms = smoothstep(Math.abs(Math.sin(phi)), 0.8, 0.98); // flatter under the arms
+      const soft = 1 + 0.07 * Math.sin(phi * 3 + phase) + 0.05 * Math.sin(phi * 7 + phase * 2);
+      const y = line(phi) - down - tilt * Math.sin(phi + 0.35);
+      const n = Math.cos(a), k = Math.sign(n) * Math.abs(n) ** 0.8;
+      return c.surface(y + tall * soft * Math.sin(a), phi, layer * 0.8 + Math.max(-0.008, deep * soft * (1 - 0.45 * arms) * (0.42 + 0.58 * k)), out);
+    }, 176, 26, true, (u, v) => {
+      // the wool is deeper in colour where it turns in, so the wraps read as round
+      const n = Math.cos(v * TAU);
+      return main.clone().multiplyScalar(0.80 + 0.22 * smoothstep(n, -0.3, 0.75));
+    });
+    const loop = wool(15, 1.6);
+    add(c, wrap(-0.035, -0.012, 0.082, 0.082, 0.4), loop).castShadow = true;
+    add(c, wrap(0.068, 0.045, 0.074, 0.098, 2.1), loop).castShadow = true;
+
+    const phi0 = 0.46, yk = line(phi0) - 0.10, end = wool(1.6, 3.2);
+    const fringe = [];
+    [{ side: -0.075, drift: -0.13, len: 0.40, wide: 0.098, off: 0.062 }, { side: 0.06, drift: 0.16, len: 0.32, wide: 0.094, off: 0.045 }].forEach((t) => {
+      const len = Math.min(t.len, yk - 0.21);
+      const at = (u, x, off, out) => {
+        const y = yk - u * len;
+        return c.surface(y, phi0 + t.side + t.drift * (len / t.len) * u * u + x / Math.max(0.3, c.radiusAt(y)), t.off + layer * 0.7 + off, out);
+      };
+      const g = sweep((u, v, out) => {
+        const a = v * TAU, w = t.wide * (0.72 + 0.28 * smoothstep(u, 0, 0.45));
+        const cs = Math.cos(a), sn = Math.sin(a);
+        return at(u, w * Math.sign(cs) * Math.abs(cs) ** 0.7, 0.024 * Math.sign(sn) * Math.abs(sn) ** 0.75 + 0.008 * Math.cos(cs * 5) * (1 - u) + 0.006 * Math.sin(u * 7), out);
+      }, 44, 26, false, (u) => ((u > 0.52 && u < 0.66) || (u > 0.78 && u < 0.92) ? stripe : main));
+      add(c, g, end).castShadow = true;
+      for (let k = 0; k < 7; k++) {
+        const x = ((k - 3) / 3) * t.wide * 0.86;
+        fringe.push(tubeOf([at(0.97, x, 0, new V3()), at(1 + 0.06 / len, x * 1.04, 0.004, new V3()), at(1 + 0.085 / len, x * 1.07, 0, new V3())], 0.0125));
+        const tip = at(1 + 0.085 / len, x * 1.07, 0, new V3());
+        fringe.push(sphereGeo(0.0145, 10, 8).translate(tip.x, tip.y, tip.z));
+      }
+    });
+    add(c, mergeGeometries(fringe.map((g) => (g.index ? g.toNonIndexed() : g))), withRim(c.clothMaterial(null, main, { roughness: 0.98, bumpScale: 0.1 }), 0.4)).castShadow = true;
+    // a plump knot that holds the ends, pulled in a little where the wool turns
+    const knot = sphereGeo(1, 36, 26), kp = knot.attributes.position, shade = new Float32Array(kp.count * 3);
+    for (let i = 0; i < kp.count; i++) {
+      const x = kp.getX(i), y = kp.getY(i), z = kp.getZ(i), fold = Math.exp(-(((x * 0.8 + y * 0.6 - 0.25) / 0.16) ** 2)) * Math.max(0, z);
+      const pull = 1 - 0.12 * fold;
+      kp.setXYZ(i, x * 0.096 * pull, y * 0.088 * pull, z * 0.068 * pull);
+      const k = (0.84 + 0.18 * smoothstep(z, -0.2, 0.7)) * (1 - 0.16 * fold);
+      shade.set([main.r * k, main.g * k, main.b * k], i * 3);
+    }
+    knot.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+    knot.computeVertexNormals();
+    const tied = add(c, knot, wool(3, 1.6));
+    c.surface(yk + 0.012, phi0, 0.088 + layer * 0.7, tied.position);
+    c.orientOn(tied, yk + 0.012, phi0, 0.25);
+    tied.castShadow = true;
+  },
+  /** A cape that hangs from the shoulders to the floor behind, with a soft rolled collar and a gold button */
+  cape(c, { sweep, withRim, textileMap, layer }) {
+    const main = c.pickedColor(c.opts.capeColor ? 'capeColor' : 'neckColor', c.suitingColor()), dark = main.clone().offsetHSL(0, 0.03, -0.07);
+    const { H } = c.shape, line = neckline(c.faceY - 0.37, 0.50), bottom = 0.10 * H;
+    // gathered at the shoulders, opening into round folds towards the floor
+    const foldAt = (across) => Math.cos(across * Math.PI * 5) * (0.8 + 0.2 * Math.cos(across * 7 + 1));
+    const drape = (u, v, out) => {
+      const across = (v - 0.5) * 2, turn = across * (1.12 + 0.26 * smoothstep(u, 0, 0.7)), phi = Math.PI + turn;
+      const top = line(phi) - 0.01, wave = foldAt(across);
+      const y = lerp(top, bottom + 0.05 * across * across, u) + 0.016 * wave * u * u;
+      const under = Math.max(c.radiusAt(y), c.radiusAt(clamp(0.44 * H, y, top))); // it falls straight from the widest part
+      const r = under + 0.030 + layer + 0.055 * u + (0.016 + 0.088 * u) * (0.5 + 0.5 * wave);
+      return out.set(r * Math.sin(phi), y, r * Math.cos(phi));
+    };
+    const twill = { bumpMap: textileMap('twill'), bumpScale: 0.2, roughness: 0.74, sheen: 0.75, sheenRoughness: 0.42, sheenColor: mix(main, '#ffffff', 0.4) };
+    add(c, sweep(drape, 44, 110, false, (u, v) => main.clone().multiplyScalar(0.88 + 0.17 * foldAt((v - 0.5) * 2) * (0.5 + 0.5 * u))), withRim(c.clothMaterial(null, '#ffffff', { ...twill, vertexColors: true }), 0.4)).castShadow = true;
+    // a rounded hem down both sides and along the floor
+    const edge = [];
+    for (let i = 1; i <= 16; i++) edge.push(drape(i / 16, 0, new V3()));
+    for (let i = 1; i <= 60; i++) edge.push(drape(1, i / 60, new V3()));
+    for (let i = 15; i >= 1; i--) edge.push(drape(i / 16, 1, new V3()));
+    add(c, tubeOf(edge, 0.0125), withRim(c.clothMaterial(null, dark, twill), 0.4));
+    add(c, sweep((u, v, out) => {
+      const phi = u * TAU, a = -v * TAU, behind = smoothstep(Math.abs(phi - Math.PI), Math.PI, 1.2);
+      const tall = lerp(0.026, 0.062, behind), deep = lerp(0.032, 0.062, behind);
+      return c.surface(line(phi) + tall * Math.sin(a), phi, layer + Math.max(-0.006, deep * (0.45 + 0.55 * Math.cos(a))), out);
+    }, 128, 18, true), withRim(c.clothMaterial(null, dark, twill), 0.45)).castShadow = true;
+    const button = new THREE.Group(), gold = goldOf();
+    button.add(new THREE.Mesh(sphereGeo(1, 28, 18).scale(0.058, 0.058, 0.026), gold), new THREE.Mesh(torusGeo(0.044, 0.0085, 10, 32).translate(0, 0, 0.018), gold));
+    c.surface(line(0), 0, 0.036 + layer, button.position);
+    c.orientOn(button, line(0), 0);
+    c.acc.add(button);
+  },
   /** A little backpack with two straps that go round the arms */
   backpack(c, { sweep, withRim, textileMap, bulk: layer }) {
     const { H } = c.shape;

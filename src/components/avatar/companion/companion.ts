@@ -10,7 +10,7 @@ import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModif
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 import { capsuleGeo, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
-import { HATS, NECKS, buildDungarees, buildSock } from './moreWear';
+import { HATS, NECKS, buildDungarees, buildSock, buildBow } from './moreWear';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
 export const SHAPES = {
@@ -117,7 +117,7 @@ function wovenCloth() {
       const fibre = Math.cos((over ? u : v) * Math.PI * 10) * .07 + (hash(x + y * size) - .5) * .14;
       const i = (y * size + x) * 4;
       const depth = 81 + 124 * yarn + 29 * uneven + 115 * fibre;
-      const tint = 188 + 62 * yarn + 24 * uneven + 60 * fibre; // threads catch the light, the gaps between them stay dark
+      const tint = 222 + 26 * yarn + 12 * uneven + 26 * fibre; // fine and even: the weave shows, but never as a dark grid
       for (let c = 0; c < 3; c++) {
         bumps.data[i + c] = depth;
         grain.data[i + c] = tint;
@@ -136,8 +136,8 @@ function wovenCloth() {
     return texture;
   };
   wovenMaps = {
-    bodyBump: map(height, 9, 5),
-    bodyColor: map(color, 9, 5, true),
+    bodyBump: map(height, 12, 7),
+    bodyColor: map(color, 12, 7, true),
     partBump: map(height, 3, 2),
     partColor: map(color, 3, 2, true),
   };
@@ -478,7 +478,8 @@ function frameOutline(style, r, side) {
 const MATERIALS = {
   // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
-  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .16, env: .78 },
+  fur: { roughness: 0.8, sheen: 0.5, sheenRoughness: 0.45, clearcoat: 0, clearcoatRoughness: 1, bump: 'fuzz', bumpScale: 0.1 },
+  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .10, env: .9 },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
   clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: 'clay', bumpScale: 0.58, env: 0.92 },
   // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
@@ -950,7 +951,7 @@ export class Companion {
         const edge = THREE.MathUtils.smoothstep(h, .12, .20) * (1 - THREE.MathUtils.smoothstep(h, .88, .98));
         // the seam sinks in, and the cloth gathers in little puckers along it
         const pucker = Math.max(0, Math.sin(y * 62)) * Math.exp(-((distance / .085) ** 2));
-        c.multiplyScalar(1 - edge * (.42 * Math.exp(-((distance / .036) ** 2)) + .13 * pucker));
+        c.multiplyScalar(1 - edge * (.20 * Math.exp(-((distance / .036) ** 2)) + .05 * pucker));
       }
       col.setXYZ(i, c.r, c.g, c.b);
     }
@@ -1004,7 +1005,7 @@ export class Companion {
     if (this.join) for (const g of [this.acc, this.faceAcc, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
   }
 
-  /** Fur on the body, arms, ears and bare feet of a plush character. */
+  /** Fur on the body, arms, ears and bare feet of a furry character. */
   buildFur() {
     if (this.bodyFur) {
       this.bodyFur.removeFromParent();
@@ -1012,7 +1013,7 @@ export class Companion {
       this.bodyFur.dispose();
       this.bodyFur = null;
     }
-    this.furry = this.opts.material === 'plush' && this.furLayers > 0;
+    this.furry = this.opts.material === 'fur' && this.furLayers > 0;
     for (const ch of this.cheeks) ch.mesh.visible = !this.furry; // the blush is brushed into the fur instead
     if (!this.furry) return;
     this.furFace ||= furFace();
@@ -1055,7 +1056,7 @@ export class Companion {
         stitches.push(thread);
       }
     }
-    for (const [segments, color] of [[piping, base.clone().multiplyScalar(.64)], [stitches, base.clone().lerp(new THREE.Color('#e6cfab'), .38)]]) {
+    for (const [segments, color] of [[piping, base.clone().multiplyScalar(.80)], [stitches, base.clone().lerp(new THREE.Color('#fff3df'), .62)]]) {
       const geometry = mergeGeometries(segments);
       for (const piece of segments) piece.dispose();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .97 }));
@@ -1823,45 +1824,9 @@ export class Companion {
     pts.push(new THREE.Vector2(0.0001, H + off));
     return latheGeo(pts, 96);
   }
-  bow(color) {
-    const g = new THREE.Group();
-    const c = new THREE.Color(color);
-    const m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.45, sheen: 0.7, sheenRoughness: 0.4, sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.4), clearcoat: 0.1 });
-    const wing = new THREE.Shape();
-    wing.moveTo(0.02, -0.028);
-    wing.quadraticCurveTo(0.09, -0.04, 0.15, -0.072);
-    wing.quadraticCurveTo(0.185, -0.085, 0.188, -0.04);
-    wing.lineTo(0.188, 0.04);
-    wing.quadraticCurveTo(0.185, 0.085, 0.15, 0.072);
-    wing.quadraticCurveTo(0.09, 0.04, 0.02, 0.028);
-    wing.closePath();
-    const wingGeo = new THREE.ExtrudeGeometry(wing, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.026, bevelSize: 0.018, bevelSegments: 8, curveSegments: 24 });
-    wingGeo.translate(0, 0, -0.01);
-    const wp = wingGeo.attributes.position;
-    for (let i = 0; i < wp.count; i++) wp.setZ(i, wp.getZ(i) - wp.getX(i) ** 2 * 0.85); // bent to the round body, so its tips don't stand off
-    wingGeo.computeVertexNormals();
-    for (const s of [-1, 1]) {
-      const w = new THREE.Mesh(wingGeo, m);
-      w.scale.x = s;
-      w.castShadow = true;
-      g.add(w);
-    }
-    const k = new THREE.Shape();
-    const kw = 0.034, kh = 0.04, kr = 0.016;
-    k.moveTo(-kw + kr, -kh);
-    k.lineTo(kw - kr, -kh);
-    k.quadraticCurveTo(kw, -kh, kw, -kh + kr);
-    k.lineTo(kw, kh - kr);
-    k.quadraticCurveTo(kw, kh, kw - kr, kh);
-    k.lineTo(-kw + kr, kh);
-    k.quadraticCurveTo(-kw, kh, -kw, kh - kr);
-    k.lineTo(-kw, -kh + kr);
-    k.quadraticCurveTo(-kw, -kh, -kw + kr, -kh);
-    const knotGeo = new THREE.ExtrudeGeometry(k, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.014, bevelSegments: 6, curveSegments: 12 });
-    const knot = new THREE.Mesh(knotGeo, m);
-    knot.position.z = 0.002;
-    g.add(knot);
-    return g;
+  /** The colour of a hat or neck piece nobody picked one for: it suits the body */
+  suitingColor() {
+    return companionAccent(this.base);
   }
   // ---------- clothes (wardrobe.ts): a shirt wraps the body, a cap sits on the head ----------
   /** A colour the wearer picked for the hat or the neck piece, else the piece's own */
@@ -3127,22 +3092,22 @@ export class Companion {
       // crown: the head's outline, puffed a little and lifted on top so it looks soft and full
       const crownGeo = this.lathe(y0, 0.05, 36);
       const cp = crownGeo.attributes.position;
+      // the brim's hole is wider than the head below it, so the head never shows through; the crown widens to meet it
+      const rEdge = this.radiusAt(y0) + 0.05;
+      const rIn = mint ? rEdge - .014 : Math.max(rEdge - .03, this.radiusAt(Math.max(.05, y0 - .12)) + .025);
+      const foot0 = Math.max(0, (rIn + .008) / Math.hypot(cp.getX(0), cp.getZ(0)) - 1);
       for (let i = 0; i < cp.count; i++) {
         const y = cp.getY(i);
         const k = THREE.MathUtils.clamp((y - y0) / (H + 0.1 - y0), 0, 1);
-        const puff = 1 + 0.09 * Math.sin(k * Math.PI * 0.8);
+        const puff = 1 + 0.10 * Math.sin(k * Math.PI * 0.8) + foot0 * (1 - k) ** 1.6;
         cp.setXYZ(i, cp.getX(i) * puff, y + 0.06 * Math.pow(k, 1.4), cp.getZ(i) * puff);
       }
       crownGeo.computeVertexNormals();
       const crown = new THREE.Mesh(crownGeo, felt);
       crown.castShadow = true;
       crown.receiveShadow = true;
-      const rEdge = this.radiusAt(y0) + 0.05;
-
       // brim: a soft ring with a rounded edge, sloping down all round
-      // the brim's hole is wider than the head below it, so the head never shows through
-      const rIn = mint ? rEdge - .014 : Math.max(rEdge - .03, this.radiusAt(Math.max(.05, y0 - .12)) + .025);
-      const rOut = rIn + (mint ? .223 : .17), drop = mint ? .132 : .11, t = mint ? .019 : .026;
+      const rOut = rIn + (mint ? .195 : .155), drop = mint ? .155 : .135, t = mint ? .019 : .026;
       const prof: THREE.Vector2[] = [];
       const N = 14;
       for (let i = 0; i <= N; i++) {
@@ -3191,11 +3156,12 @@ export class Companion {
       this.acc.add(capGroup);
       this.earHoles([crown], color.clone().offsetHSL(0, -.03, mint ? -.06 : -.13));
     } else if (head === 'bow') {
-      const b = this.bow(this.pickedColor('headColor', '#ff7d9c'));
+      const b = buildBow(KIT, this.pickedColor('headColor', '#ff7d9c'), true);
       const y = 0.86 * H;
       const phi = 0.62;
       this.surface(y, phi, 0.028, b.position);
       this.orientOn(b, y, phi, -0.35);
+      b.scale.setScalar(1.2);
       this.acc.add(b);
     } else if (head === 'crown') {
       const gold = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('headColor', '#f0b844'), roughness: 0.28, metalness: 0.35, clearcoat: 0.55 });
@@ -3269,27 +3235,6 @@ export class Companion {
       hat.position.set(0.05, yb, 0.02);
       hat.rotation.set(0.06, 0, -0.22);
       this.acc.add(hat);
-    } else if (head === 'beret') {
-      // a soft felt beret, slouched to one side, with the little stalk on top
-      const color = this.pickedColor('headColor', companionAccent(this.base).offsetHSL(0, -0.05, -0.08));
-      const felt = new THREE.MeshPhysicalMaterial({ color, roughness: 0.92, sheen: 0.9, sheenRoughness: 0.45, sheenColor: color.clone().lerp(new THREE.Color('#ffffff'), 0.4), bumpMap: this.tex.fuzz, bumpScale: 0.5 });
-      const rTop = this.radiusAt(H * 0.86);
-      const rb = Math.max(0.3, rTop * 1.2);
-      const yb = this.yAtRadius(rb * 0.62);
-      const beret = new THREE.Group();
-      const top = new THREE.Mesh(sphereGeo(rb, 48, 24), felt);
-      top.scale.set(1, 0.34, 1);
-      top.position.y = 0.04;
-      const band = new THREE.Mesh(torusGeo(rb * 0.64, 0.028, 12, 64), felt);
-      band.rotation.x = Math.PI / 2;
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.06, 10), felt);
-      stalk.position.y = 0.05 + rb * 0.3 + 0.02;
-      top.castShadow = true;
-      beret.add(top, band, stalk);
-      beret.position.set(0.04, yb - 0.07, 0.0);
-      beret.rotation.set(0.05, 0, -0.2);
-      this.acc.add(beret);
-      this.earHoles([top], color.clone().offsetHSL(0, 0, -.05));
     } else if (head === 'flower') {
       // a big daisy tucked over one ear
       const fl = new THREE.Group();
@@ -3321,20 +3266,6 @@ export class Companion {
       halo.rotation.set(Math.PI / 2 - 0.22, 0, 0.08);
       halo.position.set(0, H + ({ bunny: .72, antenna: .56, cat: .36 }[this.opts.ears] ?? .2), -0.02); // above the ears, not through them
       this.acc.add(halo);
-    } else if (head === 'sprout') {
-      // a little seedling growing from the top of the head
-      const green = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('headColor', '#6fb65a'), roughness: 0.5, sheen: 0.5, sheenColor: '#d6f5c0', clearcoat: 0.25 });
-      const stemPts = [new THREE.Vector3(0, H - 0.03, 0), new THREE.Vector3(0.01, H + 0.08, 0), new THREE.Vector3(-0.012, H + 0.17, 0.01)];
-      const stem = new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(stemPts), 16, 0.016, 8), green);
-      this.acc.add(stem);
-      for (const s of [-1, 1]) {
-        const leaf = new THREE.Mesh(sphereGeo(0.1, 24, 14), green);
-        leaf.scale.set(1, 0.2, 0.52);
-        leaf.position.set(-0.012 + s * 0.085, H + 0.19 + (s > 0 ? 0.015 : 0), 0.01);
-        leaf.rotation.set(0, s * 0.25, s * 0.42);
-        leaf.castShadow = true;
-        this.acc.add(leaf);
-      }
     }
 
     // what is worn round the neck lies over the shirt, not in it
@@ -3350,134 +3281,15 @@ export class Companion {
     };
     if (NECKS[neck]) {
       NECKS[neck](this, { ...KIT, layer, bulk, strap });
-    } else if (neck === 'scarf') {
-      // knitted wrap with soft folds, sitting a little lower in front; striped tails with fringe
-      const main = this.pickedColor('neckColor', companionAccent(this.base));
-      const stripe = main.clone().lerp(new THREE.Color('#fff8ee'), 0.75);
-      const y0 = this.faceY - 0.4;
-      const knit = this.tex.knit.clone();
-      knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
-      knit.repeat.set(30, 2);
-      knit.needsUpdate = true;
-      const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.95, sheen: 1, sheenRoughness: 0.45, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.5), bumpMap: knit, bumpScale: 2.4 });
-      const TAU = Math.PI * 2;
-      // two wraps: a full one, and a lower one that crosses over it in front — reads as fabric, not a ring
-      const wrap = (yc0, dip, tilt, hh0, t0, phase) => sweep((u, v, out) => {
-        const phi = u * TAU;
-        const fold = 1 + 0.22 * Math.sin(phi * 5 + phase) + 0.08 * Math.sin(phi * 9 + phase * 2);
-        const hh = hh0 * (1 + 0.12 * Math.sin(phi * 4 + phase));
-        // tight under the arms, so the arms rest over the knit instead of sinking into it
-        const side = THREE.MathUtils.smoothstep(Math.abs(Math.sin(phi)), 0.72, 0.97);
-        const t = t0 * fold * (1 - 0.72 * side);
-        const yc = yc0 - dip * Math.cos(phi) - tilt * Math.sin(phi);
-        const a = -v * TAU;
-        const dy = hh * Math.sin(a) * (0.85 + 0.15 * Math.abs(Math.cos(a)));
-        const dn = t * (0.55 + 0.6 * Math.cos(a));
-        this.surface(yc + dy, phi, Math.max(-0.01, dn), out);
-      }, 180, 20, true, () => main);
-      for (const g of [wrap(y0 + 0.02, 0.02, 0, 0.08, 0.05, 0), wrap(y0 - 0.055, 0.035, 0.04, 0.07, 0.07, 1.7)]) {
-        const m = new THREE.Mesh(g, mat);
-        m.castShadow = true;
-        this.acc.add(m);
-      }
-      // knot, then two tails hanging over the chest, off to one side
-      const kphi = 0.5;
-      const ky = y0 - 0.07;
-      const knot = new THREE.Mesh(sphereGeo(0.085, 28, 20), mat);
-      knot.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(knot.geometry.attributes.position.count).fill(0).flatMap(() => [main.r, main.g, main.b]), 3));
-      this.surface(ky, kphi, 0.075, knot.position);
-      this.orientOn(knot, ky, kphi, 0.3);
-      knot.scale.set(1.1, 0.95, 0.7);
-      knot.castShadow = true;
-      this.acc.add(knot);
-      const tails = [
-        { phi: kphi - 0.06, drift: -0.1, len: 0.42, w: 0.075 },
-        { phi: kphi + 0.08, drift: 0.12, len: 0.34, w: 0.07 },
-      ];
-      for (const tl of tails) {
-        tl.len = Math.min(tl.len, ky - 0.04 - 0.16); // on a short body the ends stop above the floor
-        const g = sweep((u, v, out) => {
-          const y = ky - 0.04 - u * tl.len;
-          const r = this.radiusAt(y);
-          const a = v * TAU;
-          const phi = tl.phi + tl.drift * u * u + (tl.w * Math.cos(a) * (1 + 0.15 * u)) / r;
-          const off = 0.062 - 0.012 * u + 0.022 * Math.sin(a) + 0.008 * Math.sin(u * 9) + layer * .6;
-          this.surface(y, phi, off, out);
-        }, 30, 16, false, (u) => (Math.floor(u * 6) % 2 === 1 && u < 0.92 ? stripe : main));
-        const m = new THREE.Mesh(g, mat);
-        m.castShadow = true;
-        this.acc.add(m);
-        // fringe
-        for (let k = 0; k < 4; k++) {
-          const f = new THREE.Mesh(capsuleGeo(0.012, 0.05, 4, 8), new THREE.MeshStandardMaterial({ color: main, roughness: 1 }));
-          const fy = ky - 0.04 - tl.len - 0.035;
-          const fphi = tl.phi + tl.drift + ((k - 1.5) * tl.w * 0.55) / this.radiusAt(fy);
-          this.surface(fy, fphi, 0.05 + layer * .6, f.position);
-          this.orientOn(f, fy, fphi);
-          this.acc.add(f);
-        }
-      }
     } else if (neck === 'bowtie') {
       const tint = this.pickedColor('neckColor', '#2f3650');
-      const b = this.bow(tint);
+      const b = buildBow(KIT, tint);
       const y = this.faceY - 0.43;
       strap(y, .05, .042, .004, this.clothMaterial(null, tint.clone().offsetHSL(0, 0, -.03), { bumpMap: textileMap('twill'), bumpScale: .2 }));
       this.surface(y, 0, 0.042 + layer, b.position);
       this.orientOn(b, y, 0);
-      b.scale.setScalar(0.85);
+      b.scale.setScalar(1.05);
       this.acc.add(b);
-    } else if (neck === 'bandana') {
-      const main = this.pickedColor('neckColor', companionAccent(this.base));
-      const trim = main.clone().lerp(new THREE.Color('#fff5e6'), 0.72);
-      const y0 = this.faceY - 0.39;
-      const mat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85, sheen: 0.8, sheenRoughness: 0.45, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), 0.4), bumpMap: this.tex.fuzz, bumpScale: 0.45 });
-      const TAU = Math.PI * 2;
-      // soft folded neck wrap (dips gently in front like a rolled kerchief)
-      const collar = sweep((u, v, out) => {
-        const phi = u * TAU + Math.PI; // the seam is at the back
-        const yc = y0 - 0.04 * Math.cos(phi);
-        const fold = 1 + 0.16 * Math.sin(phi * 5);
-        const a = -v * TAU;
-        const dy = 0.055 * Math.sin(a);
-        const dn = (0.042 + 0.02 * Math.max(0, Math.cos(phi))) * fold * (0.55 + 0.55 * Math.cos(a));
-        this.surface(yc + dy, phi, Math.max(-0.005, dn), out);
-      }, 120, 18, true, () => main);
-      const cm = new THREE.Mesh(collar, mat);
-      cm.castShadow = true;
-      this.acc.add(cm);
-
-      // the hanging triangle: one soft sheet with rounded edges, bent round the chest
-      const drape = (lx: number, ly: number, lz: number, out: THREE.Vector3) => {
-        const y = y0 - 0.02 + ly;
-        return this.surface(y, lx / Math.max(0.25, this.radiusAt(y)), 0.024 + layer + lz + .008 * Math.sin(lx * 22) * THREE.MathUtils.smoothstep(-ly, 0, .2)
-          - 0.05 * (1 - THREE.MathUtils.smoothstep(-ly, .02, .1)), out); // the top is tucked under the rolled wrap
-      };
-      const tmp = new THREE.Vector3();
-      const curve = new THREE.QuadraticBezierCurve(new THREE.Vector2(0.34, 0.02), new THREE.Vector2(0.24, -0.18), new THREE.Vector2(0.04, -0.34));
-      const tip = new THREE.QuadraticBezierCurve(new THREE.Vector2(0.04, -0.34), new THREE.Vector2(0.02, -0.355), new THREE.Vector2(0, -0.355));
-      const bibGeo = sweep((u, v, out) => {
-        const edge = v < 0.86 ? curve.getPoint(v / 0.86) : tip.getPoint((v - 0.86) / 0.14);
-        const a = u * TAU, sn = Math.sin(a);
-        drape(edge.x * Math.cos(a), edge.y, 0.014 + 0.014 * Math.sign(sn) * Math.abs(sn) ** 0.4 * Math.min(1, edge.x / 0.03), out);
-      }, 72, 36, true);
-      const bm = new THREE.Mesh(bibGeo, new THREE.MeshPhysicalMaterial({ color: main, roughness: 0.85, sheen: 0.8, sheenRoughness: 0.45, sheenColor: mat.sheenColor, bumpMap: this.tex.fuzz, bumpScale: 0.45 }));
-      bm.castShadow = true;
-      this.acc.add(bm);
-      // a light cord sewn on just inside the two lower edges
-      const side: THREE.Vector3[] = [];
-      for (let i = 0; i <= 14; i++) {
-        const q = curve.getPoint(0.1 + i / 14 * 0.86), n = curve.getTangent(0.1 + i / 14 * 0.86);
-        side.push(new THREE.Vector3(q.x + n.y * 0.042, q.y - n.x * 0.042, 0.027));
-      }
-      const line = [...side, ...side.slice().reverse().map((q) => new THREE.Vector3(-q.x, q.y, q.z))];
-      const cord = new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(line.map((q) => drape(q.x, q.y, q.z, new THREE.Vector3()))), 72, 0.0085, 8), new THREE.MeshPhysicalMaterial({ color: trim, roughness: 0.8, sheen: 0.6 }));
-      this.acc.add(cord);
-
-      // cute side knot
-      const knot = new THREE.Mesh(sphereGeo(0.06, 20, 14), new THREE.MeshPhysicalMaterial({ color: main, roughness: 0.82, sheen: 0.8 }));
-      this.surface(y0 + 0.01, 0.62, 0.065, knot.position);
-      knot.scale.set(1.15, 0.9, 0.75);
-      this.acc.add(knot);
     } else if (neck === 'tie') {
       // a smart necktie: a little white collar, a knot, and a wide blade lying on the tummy
       const main = this.pickedColor('neckColor', companionAccent(this.base));
@@ -3578,73 +3390,6 @@ export class Companion {
       const string = mergeGeometries(beads);
       for (const b of beads) b.dispose();
       this.acc.add(new THREE.Mesh(string, pearl));
-    } else if (neck === 'cape') {
-      const main = this.pickedColor(this.opts.capeColor ? 'capeColor' : 'neckColor', companionAccent(this.base));
-      const collarCol = main.clone().offsetHSL(0, 0.04, -0.11);
-      const gold = new THREE.MeshPhysicalMaterial({ color: '#f0b844', roughness: 0.28, metalness: 0.35, clearcoat: 0.55 });
-      const yTop = this.faceY - 0.37;
-      const yBot = Math.max(0.12 * H, yTop - 0.92);
-      const rTop = this.radiusAt(yTop);
-      const TAU = Math.PI * 2;
-
-      // structured shoulder mantle / collar wrapping visibly around the sides
-      const mantleGeo = sweep((u, v, out) => {
-        const phi = Math.PI + (u - 0.5) * 2 * 2.3; // over both shoulders to the clasps in front
-        const a = -v * TAU;
-        // widest behind, narrowing to the clasps
-        const w = 1 - .62 * THREE.MathUtils.smoothstep(Math.abs(u - .5) * 2, .5, 1);
-        const dy = 0.062 * w * Math.sin(a);
-        const dn = 0.045 * w * (0.65 + 0.5 * Math.cos(a));
-        this.surface(yTop + dy, phi, Math.max(-0.005, dn) + layer, out);
-      }, 96, 16, false, () => collarCol);
-      const mantleMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.78, sheen: 0.85 });
-      const mantle = new THREE.Mesh(mantleGeo, mantleMat);
-      mantle.castShadow = true;
-      this.acc.add(mantle);
-
-      // Deep folds spread from the gathered shoulders into a gently uneven hem.
-      const drape = (u, v, out) => {
-        const across = v - .5;
-        const phi = Math.PI + across * 2 * (1.36 + u * .20);
-        const pleat = Math.cos(across * Math.PI * 11 + u * .88) + .38 * Math.sin(across * Math.PI * 19 - u * 1.2);
-        const y = THREE.MathUtils.lerp(yTop, yBot, u)
-          + u ** 2 * (.087 * Math.abs(across) + .036 * pleat);
-        const body = this.radiusAt(y);
-        const loose = .040 + layer + .040 * u + (.010 + .036 * u) * pleat;
-        const r = Math.max(body + .025, Math.max(body, rTop + u * .10) + loose);
-        out.set(r * Math.sin(phi), y, r * Math.cos(phi));
-      };
-      const capeGeo = sweep(drape, 40, 68, false, (u, v) => {
-        const base = u > .96 ? collarCol : main;
-        return base.clone().multiplyScalar(.92 + .10 * Math.cos((v - .5) * Math.PI * 11 + u * .88));
-      });
-      const capeMat = this.clothMaterial(null, '#ffffff', {
-        vertexColors: true, bumpMap: textileMap('twill'), bumpScale: .42, roughness: .62,
-        sheen: .85, sheenRoughness: .40, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), .38),
-      });
-      const hem = Array.from({ length: 57 }, (_, i) => {
-        const out = new THREE.Vector3();
-        drape(1, i / 56, out);
-        return out;
-      });
-      this.acc.add(new THREE.Mesh(capeGeo, capeMat), new THREE.Mesh(
-        tubeGeo(new THREE.CatmullRomCurve3(hem), 72, .011, 8),
-        this.clothMaterial(null, collarCol),
-      ));
-
-      // front collar cord + gold clasps
-      const cordPts = [];
-      for (let i = 0; i <= 20; i++) {
-        const phi = -.84 + (1.68 * i) / 20;
-        cordPts.push(this.surface(yTop - 0.05 * Math.cos(phi * 1.8), phi, 0.018 + layer));
-      }
-      this.acc.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(cordPts), 28, 0.017, 8), gold));
-      for (const s of [-1, 1]) {
-        const clasp = new THREE.Mesh(sphereGeo(0.048, 16, 12), gold);
-        this.surface(yTop, s * 0.86, 0.034 + layer, clasp.position);
-        clasp.scale.z = 0.65;
-        this.acc.add(clasp);
-      }
     }
 
     const frameColor = /^#[0-9a-f]{6}$/i.test(this.opts.faceColor || '') ? this.opts.faceColor : '';
@@ -3892,7 +3637,7 @@ export class Companion {
       mouthTall.value = h * 0.9 + 0.028;
       [-1, 1].forEach((side, i) => {
         this.surface(ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0, FACE);
-        cheeks.value[i].set(FACE.x, FACE.y, FACE.z, 0.2 + p.happy * 0.25);
+        cheeks.value[i].set(FACE.x, FACE.y, FACE.z, 0.14 + p.happy * 0.18);
       });
     }
 

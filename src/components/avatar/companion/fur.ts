@@ -1,5 +1,5 @@
 /**
- * Short plush fur for the 'plush' finish. The skin steps a little inwards and thin layers of strands grow from it
+ * Short, soft fur for the 'fur' finish. The skin steps a little inwards and thin layers of strands grow from it
  * back to where the smooth surface was, so the silhouette, the clothes and the glasses stay exactly in place.
  * One extra draw call for each furry part. The face stays bare round the eyes and the mouth, wherever they look.
  */
@@ -91,7 +91,7 @@ function chain<M extends THREE.Material>(m: M, key: string, extra: (shader: Shad
   return m;
 }
 
-/** The skin under the fur: a step in, and darker, because little light gets down there. */
+/** The skin under the fur: a step in, and a touch warmer, like light that has been through the fur. */
 function furSkin(m: THREE.Material, length: number, scale: THREE.Vector3, face: FurFace | null) {
   chain(m, `skin${face ? 1 : 0}_${length}_${scale.toArray()}`, (shader) => {
     uniforms(shader, length, scale, face);
@@ -99,7 +99,7 @@ function furSkin(m: THREE.Material, length: number, scale: THREE.Vector3, face: 
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFur = furAt(position); transformed -= normalize(normal) / uFurScale * uFurLen * ${INSET.toFixed(2)} * vFur;`);
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying float vFur;\nvoid main() {')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.55, 0.55), vFur);');
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(0.90, 0.84, 0.82), vFur);');
   });
 }
 
@@ -115,20 +115,22 @@ function furLayers(m: THREE.MeshPhysicalMaterial, layers: number, length: number
       .replace('void main() {', `${HEAD(!!face)}\nvarying float vH; varying vec3 vRoot;\nvoid main() {`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vH = float(gl_InstanceID + 1) / ${layers.toFixed(1)}; vFur = furAt(position); vRoot = position * uFurScale;
-        vec3 fn = normalize(normal), hang = vec3(0.0, -1.0, 0.0) + 0.7 * vec3(sin(vRoot.y * 9.0 + vRoot.z * 5.0), sin(vRoot.x * 11.0 + vRoot.z * 7.0), cos(vRoot.y * 8.0 + vRoot.x * 6.0));
+        vec3 fn = normalize(normal), hang = vec3(0.0, -1.0, 0.0) + 0.5 * vec3(sin(vRoot.y * 9.0 + vRoot.z * 5.0), sin(vRoot.x * 11.0 + vRoot.z * 7.0), cos(vRoot.y * 8.0 + vRoot.x * 6.0));
         hang -= fn * dot(fn, hang);
-        transformed += (fn * (vH - ${INSET.toFixed(2)}) + hang * vH * vH * 0.55) / uFurScale * uFurLen * vFur;`);
+        transformed += (fn * (vH - ${INSET.toFixed(2)}) + hang * vH * vH * 0.12) / uFurScale * uFurLen * vFur;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform mediump sampler3D uStrands; varying float vH; varying float vFur; varying vec3 vRoot; ${face ? 'uniform vec4 uFurCheeks[2];' : ''}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 fq = vRoot * 3.7; vec2 st = texture(uStrands, fq).rg; float tuft = texture(uStrands, vRoot * 0.9).r;
+        vec3 fq = vRoot * 4.9; vec2 st = texture(uStrands, fq).rg; float tuft = texture(uStrands, vRoot * 0.9).r;
         float far = smoothstep(0.55, 1.7, length(fwidth(fq)) * 12.0); // strands thinner than a dot melt together
-        float tall = vH / mix(0.66, 1.0, clamp(st.g * 0.85 + smoothstep(0.35, 0.75, tuft) * 0.2, 0.0, 1.0));
+        float tall = vH / mix(0.66, 1.0, clamp(st.g * 0.85 + mix(smoothstep(0.35, 0.75, tuft), 0.5, far) * 0.2, 0.0, 1.0));
         float cut = mix(0.34, 0.86, tall), cover = smoothstep(cut - 0.10, cut + 0.07, st.r);
         cover = mix(cover, 1.0 - smoothstep(0.35, 1.0, vH) * 0.8, far);
         if (vFur < 0.04 || cover < 0.12 || tall > 1.02) discard;
         diffuseColor.a *= cover;
-        diffuseColor.rgb *= mix(0.50, 1.12, pow(vH, 0.9)) * mix(0.88, 1.10, st.g);
+        // soft all the way down: the roots are a fuller shade of the same colour, never dark
+        vec3 own = diffuseColor.rgb;
+        diffuseColor.rgb = mix(pow(own, vec3(1.22)) * mix(vec3(0.90, 0.84, 0.83), vec3(0.99, 0.94, 0.91), smoothstep(0.35, 0.8, min(own.r, min(own.g, own.b)))), own * 1.07 + 0.012, smoothstep(0.05, 0.85, vH)) * mix(0.95, 1.05, st.g) * mix(0.95, 1.04, mix(smoothstep(0.35, 0.75, tuft), 0.5, far));
         ${face ? 'for (int i = 0; i < 2; i ++) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.24, 0.30), uFurCheeks[i].w * smoothstep(0.17, 0.02, distance(vRoot, uFurCheeks[i].xyz)));' : ''}`);
   });
 }
