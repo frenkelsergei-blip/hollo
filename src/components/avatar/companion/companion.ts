@@ -5,6 +5,7 @@
  * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
  */
 import * as THREE from 'three';
+import { furFace, growFur } from './fur';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
@@ -60,6 +61,7 @@ export const IRIS = { ink: '#2c1a22', brown: '#8a5a3c', blue: '#3f7fc4', green: 
 
 const UP = new THREE.Vector3(0, 0, 1);
 const Y = new THREE.Vector3(0, 1, 0);
+const FACE = new THREE.Vector3();
 const clothSeamAngle = (t) => 1.18 + .16 * Math.sin(Math.PI * t) - .48 * t ** 3;
 
 // ---------- textures ----------
@@ -115,7 +117,7 @@ function wovenCloth() {
       const fibre = Math.cos((over ? u : v) * Math.PI * 10) * .07 + (hash(x + y * size) - .5) * .14;
       const i = (y * size + x) * 4;
       const depth = 81 + 124 * yarn + 29 * uneven + 115 * fibre;
-      const tint = 222 + 26 * yarn + 17 * uneven + 52 * fibre;
+      const tint = 188 + 62 * yarn + 24 * uneven + 60 * fibre; // threads catch the light, the gaps between them stay dark
       for (let c = 0; c < 3; c++) {
         bumps.data[i + c] = depth;
         grain.data[i + c] = tint;
@@ -476,7 +478,7 @@ function frameOutline(style, r, side) {
 const MATERIALS = {
   // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.55, bump: 'fuzz', bumpScale: 0.22 },
-  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .085, env: .78 },
+  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .16, env: .78 },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
   clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: 'clay', bumpScale: 0.58, env: 0.92 },
   // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
@@ -624,9 +626,11 @@ function joinParts(group) {
 export class Companion {
   /**
    * detail: 'low' builds the same figure from about a sixth of the triangles, for figures far from the camera.
+   * fur: how many layers of strands the plush finish has; 0 draws it smooth.
    * join: puts parts that share a material together, for games with many figures (always on with 'low').
    */
-  constructor({ detail = 'high', join = detail === 'low' } = {}) {
+  constructor({ detail = 'high', join = detail === 'low', fur = detail === 'low' ? 5 : 20 } = {}) {
+    this.furLayers = fur;
     this.detail = detail;
     this.join = join;
     setDetail(detail);
@@ -944,7 +948,9 @@ export class Companion {
         const h = y / H;
         const distance = Math.abs(Math.abs(phi) - clothSeamAngle(h)) * rr;
         const edge = THREE.MathUtils.smoothstep(h, .12, .20) * (1 - THREE.MathUtils.smoothstep(h, .88, .98));
-        c.multiplyScalar(1 - .27 * edge * Math.exp(-((distance / .032) ** 2)));
+        // the seam sinks in, and the cloth gathers in little puckers along it
+        const pucker = Math.max(0, Math.sin(y * 62)) * Math.exp(-((distance / .085) ** 2));
+        c.multiplyScalar(1 - edge * (.42 * Math.exp(-((distance / .036) ** 2)) + .13 * pucker));
       }
       col.setXYZ(i, c.r, c.g, c.b);
     }
@@ -994,7 +1000,33 @@ export class Companion {
     this.buildClothSeams(sewn ? base : null);
     if (mk === 'heart' || mk === 'star') this.buildHeart(cream, mat);
     this.shadeAll();
+    this.buildFur();
     if (this.join) for (const g of [this.acc, this.faceAcc, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
+  }
+
+  /** Fur on the body, arms, ears and bare feet of a plush character. */
+  buildFur() {
+    if (this.bodyFur) {
+      this.bodyFur.removeFromParent();
+      this.bodyFur.material.dispose();
+      this.bodyFur.dispose();
+      this.bodyFur = null;
+    }
+    this.furry = this.opts.material === 'plush' && this.furLayers > 0;
+    for (const ch of this.cheeks) ch.mesh.visible = !this.furry; // the blush is brushed into the fur instead
+    if (!this.furry) return;
+    this.furFace ||= furFace();
+    this.bodyFur = growFur(this.body, { length: 0.072, layers: this.furLayers, face: this.furFace });
+    const part = (mesh, length) => {
+      mesh.material = Object.assign(mesh.material.clone(), { onBeforeCompile: mesh.material.onBeforeCompile, customProgramCacheKey: mesh.material.customProgramCacheKey });
+      growFur(mesh, { length, layers: Math.ceil(this.furLayers * 0.75) });
+    };
+    for (const { pv } of this.arms) part(pv.children[0], 0.034);
+    if (this.opts.ears !== 'antenna') for (const m of this.earGroup.children.flatMap((pv) => pv.children)) {
+      if (m.material === this.earMat) part(m, 0.038);
+      else m.position.z += 0.012; // the pink inside stays in front of the fur
+    }
+    for (const foot of this.feetGroup.children) if (foot.isMesh) part(foot, 0.038);
   }
 
   buildClothSeams(base) {
@@ -3850,6 +3882,18 @@ export class Companion {
       ch.mesh.material.opacity = 0.55 + p.happy * 0.4;
       this.writePatch(ch, ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0.003);
     });
+
+    if (this.furry) {
+      const { eyes, mouth, mouthTall, cheeks } = this.furFace;
+      this.eyes.forEach((e, i) => { eyes.value[i].set(e.g.position.x, e.g.position.y, e.g.position.z, 0.12 * p.eyeScale); });
+      this.surface(my - h * 0.2, fy + p.mouthShift / this.radiusAt(my), 0, FACE);
+      mouth.value.set(FACE.x, FACE.y, FACE.z, w * 1.05);
+      mouthTall.value = h * 0.9 + 0.028;
+      [-1, 1].forEach((side, i) => {
+        this.surface(ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0, FACE);
+        cheeks.value[i].set(FACE.x, FACE.y, FACE.z, 0.2 + p.happy * 0.25);
+      });
+    }
 
     for (const e of this.ears) {
       const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
