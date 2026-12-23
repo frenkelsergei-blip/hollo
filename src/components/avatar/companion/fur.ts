@@ -306,6 +306,7 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
   soft.transparent = true;
   soft.depthWrite = false;
   soft.side = THREE.DoubleSide;
+  soft.forceSinglePass = true; // three draws see-through things with two sides twice, and here one time is enough
   soft.bumpMap = null;
   soft.clearcoat = 0;
   soft.roughness = 0.95;
@@ -346,7 +347,7 @@ function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   if (geometry.userData.fur) return geometry.userData.fur as THREE.BufferGeometry;
   const { points, segments } = (geometry as THREE.LatheGeometry).parameters ?? {};
   const rows = (points?.length ?? 0) - 1;
-  if (!points || rows % 2 || segments % 2 || segments < 48) return geometry;
+  if (!points || rows % 2 || segments % 2 || segments < 36) return geometry;
   const index: number[] = [];
   for (let i = 0; i < segments; i += 2) for (let j = 0; j < rows; j += 2) {
     const a = i * (rows + 1) + j, d = a + 2 * (rows + 1);
@@ -361,8 +362,8 @@ function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Grows fur on a mesh. The mesh keeps its material; the fur is its children and goes with it. */
-export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers = 16, tufts = 300, face = null, inner = null, comb = [0, -1, 0], sole = false, covered = null, toBody = null }: {
-  length?: number; tuft?: number; layers?: number; tufts?: number; face?: FurFace | null; inner?: FurInner | null; comb?: [number, number, number]; sole?: boolean;
+export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers = 16, tufts = 300, face = null, inner = null, comb = [0, -1, 0], sole = false, behind = true, covered = null, toBody = null }: {
+  length?: number; tuft?: number; layers?: number; tufts?: number; face?: FurFace | null; inner?: FurInner | null; comb?: [number, number, number]; sole?: boolean; behind?: boolean;
   covered?: Covered | null; toBody?: THREE.Matrix4 | null;
 } = {}): THREE.Mesh[] {
   const coat: Coat = { length, tuft, scale: mesh.scale.clone(), face, inner, comb: new THREE.Vector3(...comb), sole };
@@ -392,12 +393,13 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
   fur.renderOrder = -2; // before glass, cheeks and glints
   edge.renderOrder = -1;
   // the same locks once more behind the shells, so nothing bright shines through their thin rim
-  const behind = new THREE.Mesh(edge.geometry, tuftMaterial);
-  behind.renderOrder = -3;
-  for (const m of [behind, fur, edge]) {
+  const back = new THREE.Mesh(edge.geometry, tuftMaterial);
+  back.renderOrder = -3;
+  const all = behind ? [back, fur, edge] : [fur, edge];
+  for (const m of all) {
     m.raycast = () => {};
     m.userData.styleSkip = true;
     mesh.add(m);
   }
-  return [behind, fur, edge];
+  return all;
 }

@@ -17,7 +17,7 @@ import { transform } from 'esbuild';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const from = path.join(root, 'src/components/avatar/companion');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist-characters'));
-const FILES = ['companion', 'geo', 'fur', 'looks', 'moreWear', 'moves', 'wardrobe'];
+const FILES = ['companion', 'creature-kinds', 'creature-parts', 'creatures', 'geo', 'fur', 'looks', 'moreWear', 'moves', 'wardrobe'];
 
 let commit = '';
 try {
