@@ -625,7 +625,7 @@ export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', materia
  * Join a group's still parts that share a material into one mesh each, so the figure costs a few draw
  * calls instead of a hundred. Only for looks that are built once and not taken apart again.
  */
-function joinParts(group) {
+export function joinParts(group) {
   group.updateMatrixWorld(true);
   const home = group.matrixWorld.clone().invert(), byMaterial = new Map(), seen = new Set();
   group.traverse((n) => {
@@ -659,9 +659,11 @@ export class Companion {
   /**
    * detail: 'low' builds the same figure from about a sixth of the triangles, for figures far from the camera.
    * fur: how many layers of strands the plush finish has; 0 draws it smooth.
+   * kind: what makes a creature of the family (creatures.ts) more than its look.
    * join: puts parts that share a material together, for games with many figures (always on with 'low').
    */
-  constructor({ detail = 'high', join = detail === 'low', fur = detail === 'low' ? 5 : 20 } = {}) {
+  constructor({ detail = 'high', join = detail !== 'high', fur = detail === 'high' ? 20 : 5, kind = null } = {}) {
+    this.kind = kind;
     this.furLayers = fur;
     this.detail = detail;
     this.join = join;
@@ -672,8 +674,8 @@ export class Companion {
     this.opts = { ...DEFAULTS };
     this.p = {
       lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0, sleep: 0,
-      earPerk: 0, earDroop: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
-      gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, chin: 0,
+      earPerk: 0, earDroop: 0, earFold: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
+      gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, armUp: 0, chin: 0,
       mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
     };
     this.tex = { fuzz: fuzzTexture(), clay: clayTexture(), knit: knitTexture() };
@@ -738,7 +740,7 @@ export class Companion {
     this.pivot.add(this.limbs, this.earGroup, this.acc, this.faceAcc, this.stitching);
     this.feetGroup = new THREE.Group();
     this.root.add(this.feetGroup);
-    this.configure(this.opts);
+    this.configure(kind ? { ...DEFAULTS, ears: 'none', ...kind.look } : this.opts);
   }
 
   // ---------- surface ----------
@@ -747,9 +749,13 @@ export class Companion {
     const s = THREE.MathUtils.clamp((2 * y) / H - 1, -0.9999, 0.9999);
     return R * f(s, Math.sqrt(1 - s * s));
   }
+  /** How far the body reaches at a height, in one direction. The same all round, unless a creature has a snout. */
+  reach(y, _phi) {
+    return this.radiusAt(y);
+  }
   surface(y, phi, off = 0, out = new THREE.Vector3()) {
     const n = this.normalAt(y, phi);
-    const r = this.radiusAt(y);
+    const r = this.reach(y, phi);
     return out.set(r * Math.sin(phi), y, r * Math.cos(phi)).addScaledVector(n, off);
   }
   normalAt(y, phi, out = new THREE.Vector3()) {
@@ -839,7 +845,7 @@ export class Companion {
       !shapeChanged &&
       Object.keys(DEFAULTS).every((k) => k === 'markShade' || (prevOpts[k] ?? '') === (this.opts[k] ?? ''))
     );
-    this.shape = SHAPES[this.opts.shape] || SHAPES.egg;
+    this.shape = this.kind?.shape || SHAPES[this.opts.shape] || SHAPES.egg;
     if (shapeChanged) this.buildBody();
     const { H } = this.shape;
     this.faceY = this.shape.face * H;
@@ -949,6 +955,7 @@ export class Companion {
         const md = Math.hypot((y - (this.faceY + 0.02)) / 0.19, phi / 0.88);
         c.lerp(maskCol, z > 0 ? 1 - THREE.MathUtils.smoothstep(md, 0.68, 0.96) : 0);
       }
+      this.kind?.paint?.(c, y, phi, this);
       // painted volume, like the concept's figures: the sides and back turn a deeper, richer tone
       // (never grey), the top catches the warm light
       const edge = THREE.MathUtils.smoothstep(Math.abs(phi), 0.6, 2.1);
@@ -1054,15 +1061,15 @@ export class Companion {
     const covered = new Covered();
     for (const group of [this.acc, this.faceAcc]) group.traverse((m) => { if (m.isMesh) covered.add(m, inBody(m)); });
     covered.spread();
-    const many = this.detail === 'low' ? 0.25 : 1;
+    const many = { high: 1, mid: 0.36 }[this.detail] ?? 0.25, { length = 0.085, tuft = this.kind ? 0.1 : 0.13 } = this.kind?.fur || {};
     this.furFace ||= furFace();
     this.surface(this.faceY - 0.06, 0, 0, this.furFace.nose.value);
-    this.bodyFur = growFur(this.body, { length: 0.085, tuft: 0.13, layers: this.furLayers, tufts: 5200 * many, face: this.furFace, covered });
+    this.bodyFur = growFur(this.body, { length, tuft, layers: this.furLayers, tufts: 5200 * many, face: this.furFace, covered });
     const part = (mesh, look) => {
       mesh.material = Object.assign(mesh.material.clone(), { onBeforeCompile: mesh.material.onBeforeCompile, customProgramCacheKey: mesh.material.customProgramCacheKey });
-      growFur(mesh, { length: 0.05, tuft: 0.07, layers: Math.ceil(this.furLayers * 0.75), covered, toBody: inBody(mesh), ...look, tufts: look.tufts * many });
+      growFur(mesh, { length: this.kind ? 0.04 : 0.05, tuft: this.kind ? 0.05 : 0.07, layers: Math.ceil(this.furLayers * (this.kind ? 0.5 : 0.75)), behind: !this.kind, covered, toBody: inBody(mesh), ...look, tufts: look.tufts * many });
     };
-    for (const { pv } of this.arms) part(pv.children[0], { tufts: 500 });
+    for (const { pv } of this.arms) if (pv.children[0]) part(pv.children[0], { tufts: 500, ...this.kind?.armFur });
     if (this.opts.ears !== 'antenna') for (const pv of this.earGroup.children) {
       const outer = pv.children.find((m) => m.material === this.earMat), inn = pv.children.find((m) => m !== outer);
       // the pink inside is brushed onto the same fur, so the whole ear is evenly furry
@@ -1074,6 +1081,7 @@ export class Companion {
       part(outer, { tufts: 900, inner, comb: [0, this.opts.ears === 'lop' ? -1 : 1, 0] });
     }
     for (const foot of this.feetGroup.children) if (foot.isMesh) part(foot, { tufts: 600, comb: [0, 0, 1], sole: true });
+    for (const [mesh, look] of this.furParts || []) part(mesh, look);
   }
 
   /** The panel sewn on a cloth tummy: its middle, half its height and half its width round the body. It stays clear of the mouth. */
@@ -1095,7 +1103,7 @@ export class Companion {
     const piping = [], stitches = [], bright = [];
     // one stitch of thick yarn: it dives into the cloth at both ends and swells in the middle
     const stitch = (list, from, to, r = .0095) => {
-      const g = capsuleGeo(r, from.distanceTo(to), 4, 10);
+      const long = from.distanceTo(to), g = this.detail === 'tiny' ? new THREE.CylinderGeometry(r * 1.3, r * 1.3, long, 3, 1, true) : capsuleGeo(r, long, 4, 10);
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, to.clone().sub(from).normalize()));
       const middle = from.clone().lerp(to, .5);
       list.push(g.translate(middle.x, middle.y, middle.z));
@@ -3551,7 +3559,7 @@ export class Companion {
     for (let i = 0; i <= patch.n; i++) {
       const y = yc + patch.local[i * 2 + 1];
       const phi = phi0 + patch.local[i * 2] / this.radiusAt(y);
-      const r = this.radiusAt(y) + off;
+      const r = this.reach(y, phi) + off;
       v.set(r * Math.sin(phi), y, r * Math.cos(phi));
       pos.setXYZ(i, v.x, v.y, v.z);
     }
@@ -3659,10 +3667,18 @@ export class Companion {
     for (const e of this.ears) {
       const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
       const lop = e.type === 'lop' ? -1 : 1;
-      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5;
+      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
       e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
     // Arms: the right hand comes up to the chin when thinking
+    // armUp: short arms slide up the sides and stretch, so that raised hands reach out over the head
+    for (const { pv, side } of this.arms) {
+      if (!p.armUp && !pv.userData.home) continue;
+      const home = (pv.userData.home ??= pv.position.clone()), y = THREE.MathUtils.lerp(home.y, Math.max(home.y, 0.84 * H), p.armUp);
+      const moved = side * (this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2));
+      pv.position.set(home.x + moved, y, home.z);
+      pv.scale.y = 1 + 0.45 * p.armUp;
+    }
     this.arms[0].pv.rotation.z = -p.armL;
     this.arms[1].pv.rotation.z = p.armR + p.chin * 1.1;
     this.arms[1].pv.rotation.y = p.chin * 1.25;
