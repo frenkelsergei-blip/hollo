@@ -1556,6 +1556,21 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
 .st-char-mat__orb--plush {
   background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--c, #f8886c) 68%, #fff6ea), var(--c, #f8886c) 58%, color-mix(in srgb, var(--c, #f8886c) 74%, #2a1810));
 }
+.st-char-mat__orb--fur {
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--c, #f8886c) 60%, #fff6ea), var(--c, #f8886c) 66%);
+  box-shadow: none;
+}
+.st-char-mat__orb--fur::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -2.5px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--c, #f8886c) 82%, #fff6ea) 0 7deg, transparent 7deg 11deg);
+  filter: blur(0.6px);
+}
 .st-char-mat__orb--sewn {
   background:
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.14) 0 2px, transparent 2px 5px),
