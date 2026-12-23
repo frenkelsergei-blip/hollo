@@ -3107,16 +3107,6 @@ export class Companion {
       crown.receiveShadow = true;
       const rEdge = this.radiusAt(y0) + 0.05;
 
-      // hat band: a slightly darker ribbon round the base of the crown
-      const crownR = (y) => (this.radiusAt(y) + this.normalAt(y, 0).z * .05)
-        * (1 + .09 * Math.sin(THREE.MathUtils.clamp((y - y0) / (H + .1 - y0), 0, 1) * Math.PI * .8));
-      const bandH = mint ? .034 : .078;
-      const band = new THREE.Mesh(sweep((u, v, out) => {
-        const a = u * Math.PI * 2, y = y0 + (mint ? .012 : .034) + bandH * v;
-        const r = crownR(y) + .003 + .011 * Math.sin(Math.PI * v) ** .35;
-        out.set(r * Math.sin(a), y, r * Math.cos(a));
-      }, 96, 10, true), withRim(this.clothMaterial(null, color.clone().offsetHSL(0, -.05, mint ? -.045 : -.15), { bumpMap: textileMap('twill'), bumpScale: .2 }), .4));
-
       // brim: a soft ring with a rounded edge, sloping down all round
       // the brim's hole is wider than the head below it, so the head never shows through
       const rIn = mint ? rEdge - .014 : Math.max(rEdge - .03, this.radiusAt(Math.max(.05, y0 - .12)) + .025);
@@ -3135,6 +3125,20 @@ export class Companion {
         const u = i / N; // underside, back in to the crown
         prof.push(new THREE.Vector2(rIn + (rOut - rIn) * u, y0 - t - drop * Math.pow(u, 1.6)));
       }
+      // hat band: a slightly darker ribbon round the crown; its foot reaches down into the brim's hole and closes it
+      const wall: THREE.Vector2[] = [];
+      for (let i = 0; i < 37 && i < cp.count; i++) wall.push(new THREE.Vector2(Math.hypot(cp.getX(i), cp.getZ(i)), cp.getY(i)));
+      const crownR = (y) => {
+        const i = Math.max(1, wall.findIndex((q) => q.y > y)), lo = wall[i - 1], hi = wall[i];
+        return THREE.MathUtils.lerp(lo.x, hi.x, THREE.MathUtils.clamp((y - lo.y) / (hi.y - lo.y), 0, 1));
+      };
+      const foot = y0 + t * .3, top = wall[0].y + (mint ? .034 : .066);
+      const band = new THREE.Mesh(sweep((u, v, out) => {
+        const a = u * Math.PI * 2, y = THREE.MathUtils.lerp(foot, top, v);
+        const flare = Math.max(0, rIn + .012 - wall[0].x) * (1 - THREE.MathUtils.smoothstep(y, y0 + t, top));
+        const r = crownR(y) + flare + .002 + .011 * Math.sin(Math.PI * Math.min(1, v + .08)) ** .35;
+        out.set(r * Math.sin(a), y, r * Math.cos(a));
+      }, 96, 12, true), withRim(this.clothMaterial(null, color.clone().offsetHSL(0, -.05, mint ? -.045 : -.15), { bumpMap: textileMap('twill'), bumpScale: .2 }), .4));
       const brim = new THREE.Mesh(latheGeo(prof.reverse(), 120), brimMat); // wound so the top faces up
       brim.castShadow = true;
       brim.receiveShadow = true;
