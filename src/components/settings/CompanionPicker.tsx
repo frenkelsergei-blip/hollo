@@ -39,6 +39,7 @@ const GROUPS: Array<{ id: PickerGroup; label: string; icon: React.ReactNode }> =
 
 const MATERIAL_META: Record<string, { title: string; subtitle: string }> = {
   plush: { title: 'Plush', subtitle: 'Soft velvet glow' },
+  fur: { title: 'Fur', subtitle: 'Fluffy, like a teddy bear' },
   sewn: { title: 'Sewn cloth', subtitle: 'Woven fabric and stitched seams' },
   clay: { title: 'Clay', subtitle: 'Hand-sculpted satin' },
   vinyl: { title: 'Vinyl toy', subtitle: 'Bright glossy lacquer' },
