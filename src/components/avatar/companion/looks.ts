@@ -83,6 +83,7 @@ export const COMPANION_OPTIONS = {
   ],
   material: [
     ['plush', 'Plush'],
+    ['fur', 'Fur'],
     ['sewn', 'Sewn cloth'],
     ['clay', 'Clay'],
     ['vinyl', 'Vinyl toy'],
