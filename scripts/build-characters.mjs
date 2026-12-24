@@ -34,6 +34,6 @@ for (const name of FILES) {
   const js = code.replace(/(from\s+|import\s+)"(\.\/[\w-]+)"/g, '$1"$2.js"');
   const missing = [...js.matchAll(/from\s+"\.\/([\w-]+)\.js"/g)].map((m) => m[1]).filter((f) => !FILES.includes(f));
   if (missing.length) throw new Error(`${name}.ts imports ${missing.join(', ')}, which is not in the list of files to copy (FILES)`);
-  fs.writeFileSync(path.join(out, `${name}.js`), `// Made by hollo/scripts/build-characters.mjs${commit ? ` from ${commit}` : ''} (three ${three}). Don't edit: change the source in Hollo.\n${js}`);
+  fs.writeFileSync(path.join(out, `${name}.js`), `// Made by hollo/scripts/build-characters.mjs${commit ? ` from ${commit}` : ''} (three ${three}). Don't edit: change the source in Hollo.\n// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.\n${js}`);
 }
 console.log(`${FILES.length} files in ${out}`);

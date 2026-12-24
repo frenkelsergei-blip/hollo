@@ -201,6 +201,7 @@ macOS and a review. Plugins you made can be shared without changing the app.
 
 ## License
 
-[MIT](LICENSE). The bundled fonts (Fraunces, Inter and others) are under the SIL Open Font License.
+The code is under the [MIT license](LICENSE). The Hollo characters are not: all rights to them are
+reserved, and [LICENSE-CHARACTERS.md](LICENSE-CHARACTERS.md) says what you may do with them. The bundled fonts (Fraunces, Inter and others) are under the SIL Open Font License.
 The local voice and wake word use sherpa-onnx, whose native library includes eSpeak NG (GPL-3.0-or-later).
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

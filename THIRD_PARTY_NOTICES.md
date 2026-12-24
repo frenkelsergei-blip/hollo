@@ -1,6 +1,7 @@
 # Third-party notices
 
-Hollo's own code is under the [MIT license](LICENSE). Some parts it uses are under other licenses.
+Hollo's own code is under the [MIT license](LICENSE), and its characters are under
+[their own license](LICENSE-CHARACTERS.md). Some parts it uses are under other licenses.
 
 ## Local voice and "Hey Hollo"
 
@@ -16,7 +17,8 @@ dictionary into sounds. Its source code is at https://github.com/espeak-ng/espea
 
 What this means:
 
-- Hollo's source code stays MIT. Using it, changing it and sharing it is unaffected.
+- Hollo's source code stays MIT (its characters have their own license). Using it, changing it and
+  sharing it is unaffected.
 - A built copy of the app (an installer or `.app`) contains eSpeak NG, so when you share a
   built copy, that part comes with the GPL's terms: pass on this notice and where to get the
   eSpeak NG source.
