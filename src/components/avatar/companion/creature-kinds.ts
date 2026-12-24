@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { capsuleGeo, latheGeo, sphereGeo, steps, tubeGeo } from './geo';
 import { stitches } from './moreWear';
-import { clamp, color, fade, lerp, line, smoothstep, soft, tinted } from './creature-parts';
+import { cap, clamp, closeSeam, color, fade, lerp, line, patch, smoothstep, soft, tinted, toward } from './creature-parts';
 
 const PI = Math.PI, TAU = PI * 2;
 const faceOf = (c) => c.shape.face * c.shape.H;
@@ -117,16 +117,33 @@ const crest = (d, { n = 6, hex, from = 0.98, to = 0.3, size = 0.17 } = {}) => {
     d.grow(null, soft({ path: new THREE.CatmullRomCurve3([at, at.clone().lerp(tip, 0.5), tip]), side: along, w: (t) => big * 0.72 * (1 - 0.72 * t), d: (t) => 0.05 * (1 - 0.4 * t), ends: [0.05, 0.25], nu: 12, nv: 18, base: hex }));
   }
 };
-/** Thin wings on the back */
-const wings = (d, { at = 0.56, w = 0.2, long = 0.6, up = 0.35, hex = '#ffffff', edge = null, d: deep = 0.03, spread = 0.55, glass = false } = {}) => {
+/** Thin wings on the back. glass: see-through, with veins; small: a second, smaller one under each */
+const wings = (d, { at = 0.56, w = 0.2, long = 0.6, up = 0.35, hex = '#ffffff', edge = null, tip = null, d: deep = 0.03, spread = 0.55, glass = false, small = false } = {}) => {
+  let pane = null;
   for (const side of [-1, 1]) {
     const y = at * d.shape.H, phi = side * (PI - spread), b = d.bone(side < 0 ? 'wingL' : 'wingR', 0, 0, 0);
     d.surface(y, phi, -0.03, b.position);
-    const m = d.grow(b, soft({
-      path: line([0, 0, 0], [side * long * 0.5, up * 0.65, -0.1], [side * long, up, -0.12]), side: new THREE.Vector3(0, 1, 0), w: (t) => w * (0.3 + 0.95 * Math.sin(PI * clamp(t, 0, 1) ** 0.75 * 0.86)), d: deep, ends: [0.12, 0.3], base: hex,
-      paint: edge && ((t, f, x, c) => blend(c, edge, smoothstep(Math.max(Math.abs(x), t * 0.95), 0.62, 0.95))),
-    }));
-    if (glass) { m.material = m.material.clone(); m.material.onBeforeCompile = d.skin.onBeforeCompile; Object.assign(m.material, { transparent: true, opacity: 0.72, map: null, bumpMap: null, side: THREE.DoubleSide, roughness: 0.3 }); }
+    for (const [size, turn] of small ? [[1, 0], [0.66, 1]] : [[1, 0]]) {
+      const reach = long * size, rise = turn ? -up * 0.30 : up;
+      const m = d.grow(b, soft({
+        path: line([0, 0, 0], [side * reach * 0.5, rise * 0.65, -0.1], [side * reach, rise, -0.12]), side: new THREE.Vector3(0, 1, 0), w: (t) => w * size * (0.3 + 0.95 * Math.sin(PI * clamp(t, 0, 1) ** 0.75 * 0.86)), d: deep, ends: [0.12, 0.3], base: hex, nu: glass ? 40 : 26, nv: glass ? 32 : 22,
+        paint: edge && ((t, f, x, c) => {
+          const far = Math.max(Math.abs(x), t * 0.95);
+          if (tip) blend(c, tip, 0.8 * smoothstep(t, 0.25, 0.9));
+          blend(c, edge, smoothstep(far, 0.62, 0.95));
+          if (glass) blend(c, '#7db9e6', 0.55 * Math.max(bell(x, 0.05), bell(Math.abs(x) - 0.42 * smoothstep(t, 0.1, 0.6), 0.05)) * smoothstep(t, 0.02, 0.2) * fade(t, 0.65, 0.9));
+        }),
+      }));
+      if (glass) {
+        if (!pane) {
+          pane = m.material.clone();
+          pane.onBeforeCompile = d.skin.onBeforeCompile;
+          Object.assign(pane, { transparent: true, opacity: 0.8, map: null, bumpMap: null, side: THREE.DoubleSide, roughness: 0.22, emissiveIntensity: 0.38 });
+          pane.emissive.set('#d6ecff');
+        }
+        m.material = pane;
+      }
+    }
   }
 };
 /** A pointed ear, wide at its root and hollow in front */
@@ -203,13 +220,27 @@ export const KINDS = {
       const n = steps(60, 14);
       for (let i = 0; i <= n; i++) { const a = (i / n) * PI * 0.5; points.push(new THREE.Vector2(wide * Math.cos(a) ** 0.72, y0 + up * Math.sin(a))); }
       for (let i = 1; i <= 12; i++) { const k = i / 12; points.unshift(new THREE.Vector2(lerp(wide, 0.5, k), y0 - 0.09 * Math.sin(k * PI))); }
-      const g = latheGeo(points, 150), dots = [[0.2, 0.62, 0.17], [-0.75, 0.4, 0.15], [1.15, 0.42, 0.16], [2.1, 0.62, 0.15], [-1.7, 0.66, 0.17], [2.9, 0.34, 0.16], [-2.5, 0.38, 0.14], [0, 0.99, 0.12]];
+      const g = latheGeo(points, 120), dots = [[0.2, 0.62, 0.17], [-0.75, 0.4, 0.15], [1.15, 0.42, 0.16], [2.1, 0.62, 0.15], [-1.7, 0.66, 0.17], [2.9, 0.34, 0.16], [-2.5, 0.38, 0.14], [0, 0.99, 0.12]];
       const cap = d.bone('cap', 0, 0, 0);
       d.grow(cap, tinted(g, '#ee5f55', (x, y, z, c) => {
         const r = Math.hypot(x, z);
-        if (y < y0 - 0.001 || (r < 0.9 * wide && y < y0 + 0.02)) return blend(c, '#ffe6cf', 1);
-        for (const [a, h, size] of dots) { const e = Math.acos(clamp(h, 0, 1)), qx = Math.sin(a) * Math.sin(e) * wide, qz = Math.cos(a) * Math.sin(e) * wide, qy = y0 + h * up; blend(c, '#fff6e8', fade(Math.hypot(x - qx, (y - qy) * 1.2, z - qz), size - 0.04, size + 0.03)); }
+        // pale below, with fine gills that run out from the middle
+        if (y < y0 - 0.001 || (r < 0.9 * wide && y < y0 + 0.02)) { blend(c, '#ffe6cf', 1); blend(c, '#e9b892', (0.30 + 0.30 * Math.cos(Math.atan2(x, z) * 30)) * fade(r, 0.80 * wide, 0.96 * wide)); } else blend(c, '#ff8a72', 0.55 * smoothstep(y, y0 + 0.4 * up, y0 + up));
       }));
+      // its spots are little felt cushions
+      const on = (a, e, off) => { const ring = wide * Math.cos(e) ** 0.72, n = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e) * 1.15, Math.cos(a) * Math.cos(e)).normalize(); return [Math.sin(a) * ring + n.x * off, y0 + up * Math.sin(e) + n.y * off, Math.cos(a) * ring + n.z * off]; };
+      for (const [a, h, size] of dots) {
+        const e = Math.asin(h), hub = new THREE.Vector3(...on(a, e, 0)), n = new THREE.Vector3(...on(a, e, 1)).sub(hub).normalize(), side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), over = new THREE.Vector3().crossVectors(side, n);
+        const spot = latheGeo([[1, -0.5], [0.99, 0.15], [0.93, 0.55], [0.8, 0.84], [0.5, 0.98], [0, 1]].map(([k, t]) => new THREE.Vector2(k, t)), 40), p = spot.attributes.position, q = new THREE.Vector3();
+        for (let i = 0; i < p.count; i++) {
+          // each point goes straight down onto the cap
+          const u = p.getX(i) * size, v = p.getZ(i) * size;
+          q.copy(hub).addScaledVector(side, u).addScaledVector(over, v);
+          p.setXYZ(i, ...on(Math.atan2(q.x, q.z), h > 0.98 ? Math.acos(clamp((Math.hypot(q.x, q.z) / wide) ** (1 / 0.72), 0, 1)) : Math.asin(clamp((q.y - y0) / up, 0.02, 0.9995)), 0.028 * p.getY(i)));
+        }
+        spot.computeVertexNormals();
+        d.grow(cap, tinted(spot, '#fff6e8'));
+      }
       cap.rotation.x = -0.09;
     },
     move(d, { t, joy, bones }) { bones.cap.rotation.z = 0.02 * Math.sin(t * 1.6); bones.cap.position.y = 0.05 * joy * Math.abs(Math.sin(t * 7)); },
@@ -273,10 +304,10 @@ export const KINDS = {
     paint(c, y, phi, d) {
       const away = 1 - faceIn(y, phi, d, 0.62, 0.5, -0.02);
       const h = y / d.shape.H;
-      blend(c, '#4b2f2b', away * Math.max(...[0.2, 0.47, 0.74].map((at) => fade(Math.abs(h - at), 0.045, 0.085))));
+      blend(c, '#4b2f2b', smoothstep(away, 0, 0.3) * Math.max(...[0.2, 0.47, 0.74].map((at) => fade(Math.abs(h - at), 0.07 * away - 0.025, 0.07 * away + 0.015))));
     },
     build(d) {
-      wings(d, { hex: '#f4fbff', edge: '#cfe8f7', w: 0.23, long: 0.62, up: 0.42, at: 0.68, glass: true });
+      wings(d, { hex: '#ffffff', edge: '#bfe4ff', tip: '#ffd9f0', w: 0.24, long: 0.66, up: 0.46, at: 0.68, glass: true, small: true });
       for (const s of [-1, 1]) {
         const y = 0.94 * d.shape.H, b = d.bone(s < 0 ? 'feelL' : 'feelR', s * 0.17, y, 0.12);
         d.grow(b, soft({ path: line([0, -0.03, 0], [s * 0.03, 0.15, 0.03], [s * 0.13, 0.27, 0.09]), w: (t) => lerp(0.024, 0.058, smoothstep(t, 0.68, 0.85)), ends: [0.1, 0.15], nv: 12, base: '#4b2f2b' }));
@@ -368,17 +399,17 @@ export const KINDS = {
   'c-panda': {
     name: 'פנדה במבו', say: 'במבוק לארוחת בוקר, צהריים וערב.', land: 'forest', height: 1.3, head: 0.12,
     look: { shape: 'round', color: '#fdf8ef', material: 'fur', markings: 'plain' },
-    sculpt: snout({ down: 0.17, h: 0.12, w: 0.19, out: 0.09 }), gloves: '#3a3140', socks: '#3a3140',
-    paint(c, y, phi, d) { eyePatches(c, y, phi, d, '#3a3140', { w: 0.205, h: 0.27, x: 0.28, up: -0.03, turn: 0.5 }); blend(c, '#3a3140', bell(y - 0.44 * d.shape.H, 0.13) ** 0.5 > 0.62 ? smoothstep(Math.abs(phi), 0.95, 1.2) : 0); },
+    sculpt: snout({ down: 0.17, h: 0.12, w: 0.19, out: 0.09 }), sleeves: '#3a3140', gloves: '#3a3140', socks: '#3a3140',
+    paint(c, y, phi, d) { eyePatches(c, y, phi, d, '#3a3140', { w: 0.205, h: 0.27, x: 0.28, up: -0.03, turn: 0.5 }); const far = Math.abs(phi), tall = 0.105 * clamp((far - 1.02) / 0.42, 0, 1) ** 0.3; blend(c, '#3a3140', far > 1.02 ? fade(Math.abs(y / d.shape.H - 0.42), tall - 0.014, tall + 0.014) : 0); },
     ears: (d) => d.earPair({ h: 0.88, out: 0.9, lean: 0.5 }, rounded({ r: 0.18, base: '#3a3140', inner: '#5d5063' }), { tufts: 350 }),
     build(d) { nose(d, { down: 0.11 }); for (const b of d.brows) b.m.visible = false; pompon(d, '#fdf8ef', 0.13); },
   },
   'c-lamb': {
     name: 'כבשה צמרית', say: 'מֶהה! הצמר שלי הוא הכרית הכי נעימה.', land: 'meadow', height: 1.15, head: 0.1,
-    look: { shape: 'round', color: '#fff6e6', material: 'fur', markings: 'plain' }, fur: { length: 0.1, tuft: 0.09 }, gloves: '#e3b893', socks: '#8c6350',
-    // the wool stands in soft curls, and the face looks out of it
-    sculpt(y, phi, d) { const f = faceIn(y, phi, d, 0.42, 0.36); return (1 - f) * (0.035 + 0.05 * Math.sin(y * 13) * Math.sin(phi * 8) * fade(y, d.shape.H * 0.7, d.shape.H * 0.97)) - 0.03 * f + snout({ down: 0.17, h: 0.12, w: 0.18, out: 0.09 })(y, phi, d); },
-    paint(c, y, phi, d) { blend(c, '#e9b48e', faceIn(y, phi, d, 0.42, 0.34)); blend(c, '#d9bfa0', 0.5 * (1 - faceIn(y, phi, d, 0.5, 0.42)) * smoothstep(-Math.sin(y * 13) * Math.sin(phi * 8) * fade(y, d.shape.H * 0.7, d.shape.H * 0.97), 0.1, 0.9)); },
+    look: { shape: 'round', color: '#fff6e6', material: 'fur', markings: 'plain' }, fur: { length: 0.055, tuft: 0.05 }, gloves: '#e3b893', socks: '#8c6350',
+    // the wool stands in round soft curls, and the face looks out of it
+    sculpt(y, phi, d) { const f = faceIn(y, phi, d, 0.42, 0.36); return (1 - faceIn(y, phi, d, 0.62, 0.52, -0.02)) * 0.08 * curls(y, phi, d) - 0.03 * f + snout({ down: 0.17, h: 0.12, w: 0.18, out: 0.09 })(y, phi, d); },
+    paint(c, y, phi, d) { blend(c, '#e9b48e', faceIn(y, phi, d, 0.42, 0.34)); blend(c, '#f3e0c4', 0.6 * (1 - faceIn(y, phi, d, 0.62, 0.52, -0.02)) * (1 - smoothstep(curls(y, phi, d), 0.1, 0.6))); },
     ears: (d) => d.earPair({ h: 0.74, out: 0.98, z: 0.12, lean: 0.1, hang: true }, (s) => soft({ path: line([-s * 0.05, 0.02, 0], [s * 0.16, 0.0, 0.02], [s * 0.3, -0.12, 0.04]), side: new THREE.Vector3(0, 1, 0), w: 0.085, d: 0.045, ends: [0.2, 0.4], base: '#e3b893' }), { tufts: 200 }),
     build(d) { nose(d, { down: 0.11, w: 0.05, h: 0.036, hex: '#d98a83' }); pompon(d, '#fff6e6', 0.13); },
   },
@@ -489,10 +520,10 @@ export const KINDS = {
       const tones = ['#ff9ec4', '#ffc48a', '#ffe58a', '#a8e6b0', '#93cdf5', '#c3a6f2'];
       tones.forEach((hex, i) => {
         const y = H * (0.985 - i * 0.105), at = d.surface(y, PI, -0.02), s = i % 2 ? 1 : -1;
-        d.grow(null, soft({ path: line([0, at.y + 0.05, at.z + 0.14], [s * 0.05, at.y + 0.08, at.z - 0.12], [s * 0.12, at.y - 0.12, at.z - 0.2], [s * 0.1, at.y - 0.3, at.z - 0.1]), w: (t) => 0.13 * Math.sin(PI * (0.25 + 0.75 * t) ** 0.8) + 0.02, d: 0.09, ends: [0.2, 0.25], base: hex }));
+        d.grow(null, soft({ path: line([0, at.y + 0.05, at.z + 0.14], [s * 0.05, at.y + 0.08, at.z - 0.12], [s * 0.13, at.y - 0.13, at.z - 0.21], [s * 0.15, at.y - 0.30, at.z - 0.12], [s * 0.25, at.y - 0.36, at.z - 0.14]), w: (t) => 0.155 * Math.sin(PI * (0.28 + 0.70 * t) ** 0.8) + 0.02, d: (t) => 0.105 * (1 - 0.45 * t), ends: [0.2, 0.16], nu: 48, nv: 30, base: hex, paint: (t, f, x, c) => blend(c, '#ffffff', 0.32 * bell(x + 0.35, 0.22) * smoothstep(f, 0, 0.6)) }));
       });
-      d.grow(null, soft({ path: line([0.02, H * 1.0, 0.0], [0.13, H * 1.0, 0.24], [0.27, H * 0.9, 0.42]), w: (t) => 0.1 * Math.sin(PI * (0.3 + 0.7 * t)) + 0.02, d: 0.06, ends: [0.2, 0.3], base: '#ff9ec4' }));
-      tail(d, [[0, 0, 0.05], [0.18, 0.2, -0.24], [0.52, 0.12, -0.42], [0.66, -0.16, -0.36], [0.86, -0.18, -0.3]], { w: (t) => 0.08 + 0.15 * Math.sin(PI * t ** 0.8), ends: [0.1, 0.25], base: '#ff9ec4', paint: (t, f, x, c) => { c.copy(color(tones[Math.min(5, Math.floor((x * 0.5 + 0.5) * 6))])); } }, null, 0.36);
+      d.grow(null, soft({ path: line([0.02, H * 1.0, 0.0], [0.13, H * 1.0, 0.24], [0.27, H * 0.9, 0.42]), w: (t) => 0.11 * Math.sin(PI * (0.3 + 0.7 * t)) + 0.02, d: 0.07, ends: [0.2, 0.25], nu: 42, nv: 28, base: '#ff9ec4', paint: (t, f, x, c) => blend(c, '#ffffff', 0.32 * bell(x + 0.35, 0.22) * smoothstep(f, 0, 0.6)) }));
+      tail(d, [[0, 0, 0.05], [0.18, 0.2, -0.24], [0.52, 0.12, -0.42], [0.66, -0.16, -0.36], [0.86, -0.18, -0.3]], { w: (t) => 0.08 + 0.15 * Math.sin(PI * t ** 0.8), ends: [0.1, 0.2], nu: 52, nv: 44, base: '#ff9ec4', paint: (t, f, x, c) => { const k = clamp((x * 0.5 + 0.5) * 6 - 0.5, 0, 4.999), i = Math.floor(k); c.copy(color(tones[i])).lerp(color(tones[i + 1]), smoothstep(k - i, 0.2, 0.8)); } }, null, 0.36);
     },
   },
   'c-monkey': {
@@ -518,7 +549,7 @@ export const KINDS = {
       for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
         const y = d.shape.H * (0.84 - i * 0.12), pv = d.bone(`gill${side}${i}`, side * d.radiusAt(y) * 0.9, y, -0.05), long = 0.44 - 0.04 * i;
         pv.userData.baseZ = pv.rotation.z = -side * (0.75 + i * 0.4);
-        d.grow(pv, soft({ path: line([0, -0.06, 0], [side * 0.03, long * 0.5, -0.02], [-side * 0.03, long, -0.06]), w: (t) => 0.06 + 0.055 * Math.sin(PI * t) * (1 + 0.35 * Math.sin(t * 40)), d: 0.04, ends: [0.1, 0.25], nu: 40, base: '#ff8aa6', paint: (t, f, x, c) => blend(c, '#ef5f86', smoothstep(Math.abs(x), 0.4, 0.95)) }));
+        d.grow(pv, soft({ path: line([0, -0.06, 0], [side * 0.03, long * 0.5, -0.02], [-side * 0.03, long, -0.06]), w: (t) => 0.06 + 0.075 * Math.sin(PI * t) * (1 + 0.17 * Math.sin(t * 31)), d: 0.048, ends: [0.1, 0.22], nu: 84, nv: 30, base: '#ff8aa6', paint: (t, f, x, c) => blend(c, '#ef5f86', smoothstep(Math.abs(x), 0.4, 0.95)) }));
         d.ears.push({ pv, side, type: 'own' });
       }
     },
@@ -532,15 +563,20 @@ export const KINDS = {
   },
   'c-lady': {
     name: 'חיפושית נקודה', say: 'כל נקודה היא משאלה אחת.', land: 'meadow', height: 0.95, head: 0.2,
-    look: { shape: 'round', color: '#3d3340', material: 'plush', markings: 'plain' }, socks: '#3d3340',
-    sculpt: (y, phi, d) => 0.05 * smoothstep(wingCase(y, phi, d), 0.2, 0.7),
-    paint(c, y, phi, d) {
-      const k = wingCase(y, phi, d), back = Math.PI - Math.abs(phi);
-      blend(c, '#ffe9d2', faceIn(y, phi, d, 0.47, 0.35, -0.05));
-      blend(c, '#e8483f', smoothstep(k, 0.3, 0.7));
-      if (k > 0.5) { blend(c, '#3d3340', fade(back * d.radiusAt(y), 0.008, 0.045)); spots(c, y, back, d, '#3d3340', [[0.5, 1.12, 0.12], [1.2, 0.98, 0.12], [0.45, 0.66, 0.13], [1.15, 0.5, 0.12], [1.85, 0.76, 0.1]]); }
+    look: { shape: 'round', color: '#5a4a62', material: 'plush', markings: 'plain' }, socks: '#4a3d52',
+    paint(c, y, phi, d) { blend(c, '#ffe9d2', faceIn(y, phi, d, 0.55, 0.37, -0.05)); },
+    build(d) {
+      // two wing cases with a line between them, and felt spots sewn on
+      const back = [0, 0.42, -0.91], lift = 0.055;
+      d.grow(null, cap(d, { axis: back, open: 1.47, lift, rim: 0.012, base: '#ec4a40', crease: (u, a) => 0.42 * bell(Math.cos(u) * Math.sin(a), 0.075) }));
+      const seam = Array.from({ length: 15 }, (_, i) => { const a = lerp(-1.40, 1.43, i / 14) + Math.atan2(0.42, 0.91), v = [0, Math.sin(a), -Math.cos(a)]; return d.surface((d.shape.H / 2) * (1 + v[1]), v[2] > 0 ? 0 : PI, lift * 0.54); });
+      d.grow(null, tinted(tubeGeo(new THREE.CatmullRomCurve3(seam), 44, 0.011, 8), '#5a2430'));
+      for (const s of [-1, 1]) {
+        for (const [h, turn, size] of [[0.80, 0.62, 0.17], [0.50, 0.52, 0.19], [0.63, 1.14, 0.15], [0.33, 1.10, 0.15], [0.24, 0.46, 0.12]]) d.grow(null, patch(d, { axis: toward(h, s * (PI - turn)), size, lift, thick: 0.014, base: '#3a2f3c' }));
+        const b = d.bone(s < 0 ? 'feelL' : 'feelR', s * 0.17, 0.95 * d.shape.H, 0.12);
+        d.grow(b, soft({ path: line([0, -0.03, 0], [s * 0.03, 0.15, 0.03], [s * 0.12, 0.27, 0.08]), w: (t) => lerp(0.024, 0.055, smoothstep(t, 0.68, 0.85)), ends: [0.1, 0.15], nv: 12, base: '#3d3340' }));
+      }
     },
-    build(d) { for (const s of [-1, 1]) { const b = d.bone(s < 0 ? 'feelL' : 'feelR', s * 0.17, 0.95 * d.shape.H, 0.12); d.grow(b, soft({ path: line([0, -0.03, 0], [s * 0.03, 0.15, 0.03], [s * 0.12, 0.27, 0.08]), w: (t) => lerp(0.024, 0.055, smoothstep(t, 0.68, 0.85)), ends: [0.1, 0.15], nv: 12, base: '#3d3340' })); } },
     move(d, { t, bones }) { bones.feelL.rotation.x = 0.12 * Math.sin(t * 3); bones.feelR.rotation.x = 0.12 * Math.sin(t * 3 + 0.8); },
   },
   'c-snail': {
@@ -551,9 +587,9 @@ export const KINDS = {
     sculpt: (y, phi, d) => fade(y, 0.0, 0.5) * (0.12 + 0.6 * smoothstep(Math.abs(phi), 1.7, 3.0)),
     build(d) {
       // the shell is one form rolled up into itself
-      const pts = [], n = 70;
-      for (let i = 0; i <= n; i++) { const k = i / n, a = k * TAU * 2.15 - 1.2, r = 0.56 * (1 - k * 0.86); pts.push(new THREE.Vector3(k * k * 0.3, 0.92 + Math.sin(a) * r, -0.86 + Math.cos(a) * r)); }
-      const shell = (s) => soft({ path: new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x * s, p.y, p.z))), w: (t) => 0.34 * (1 - 0.62 * t), d: (t) => 0.27 * (1 - 0.72 * t), ends: [0.12, 0.1], nu: 90, nv: 22, base: '#e8836a', paint: (t, f, x, c) => { blend(c, '#ffd58f', smoothstep(Math.sin(t * 46), 0.1, 0.5)); } });
+      const pts = [], n = 90;
+      for (let i = 0; i <= n; i++) { const k = i / n, a = k * TAU * 2.3 - 1.2, r = 0.57 * (1 - k) ** 0.92; pts.push(new THREE.Vector3(0.20 * k, 0.92 + Math.sin(a) * r, -0.86 + Math.cos(a) * r)); }
+      const shell = (s) => soft({ path: new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x * s, p.y, p.z))), w: (t) => 0.33 * (1 - 0.56 * t), d: (t) => 0.27 * (1 - 0.66 * t), ends: [0.12, 0.05], nu: 190, nv: 32, base: '#ec8a70', paint: (t, f, x, c) => { blend(c, '#ffd9a0', smoothstep(Math.sin(t * 52), 0.05, 0.6)); blend(c, '#d96f63', 0.55 * smoothstep(-f, 0.25, 0.9)); } });
       const b = d.bone('shell', 0, 0, 0);
       d.grow(b, shell(1)); d.grow(b, shell(-1));
       for (const s of [-1, 1]) { const h = d.bone(s < 0 ? 'feelL' : 'feelR', s * 0.2, 0.95 * d.shape.H, 0.08); d.grow(h, soft({ path: line([0, -0.04, 0], [s * 0.03, 0.17, 0.02], [s * 0.09, 0.3, 0.05]), w: (t) => lerp(0.036, 0.062, smoothstep(t, 0.68, 0.86)), ends: [0.1, 0.18], nv: 14, base: '#f0c48a' })); }
@@ -599,18 +635,35 @@ export const KINDS = {
     sculpt: (y, phi, d) => 0.016 * Math.cos(phi * 26) * fade(y, 0.26, 0.42) * smoothstep(y, 0.02, 0.1),
     paint(c, y, phi, d) { blend(c, '#f29bb5', fade(y, 0.36, 0.4) * (0.72 + 0.28 * Math.cos(phi * 26))); },
     build(d) {
-      // cream in one long swirl, over the edge in soft drops
-      const { H } = d.shape, b = d.bone('cream', 0, 0, 0), pts = [], n = 90;
-      const g = sphereGeo(1, 64, 34), at = g.attributes.position;
+      // whipped cream, piped in one long roll that winds up to the cherry and hangs over the edge in soft drops
+      const { H } = d.shape, b = d.bone('cream', 0, 0, 0), y0 = H * 0.86, rolls = 2.6;
+      const cream = (a, k, out = 0) => {
+        const turn = k * rolls - a / TAU, f = turn - Math.floor(turn), round = Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2)), fat = 0.135 * (1 - 0.35 * k) * round * smoothstep(k, 0, 0.07) + out;
+        const drop = 0.10 * (0.5 + 0.5 * Math.sin(a * 7 + 0.6 * Math.sin(a * 2))) ** 1.4 * fade(k, 0.02, 0.24), wide = 0.92 * (1 - k ** 1.7) + 0.02 * fade(k, 0, 0.2);
+        return { p: [Math.sin(a) * (wide + fat * 0.78), y0 + 0.60 * k ** 0.92 + fat * 0.62 - drop, Math.cos(a) * (wide + fat * 0.78)], round };
+      };
+      const around = steps(132, 36), up = steps(76, 16), g = new THREE.PlaneGeometry(1, 1, around, up + 3), at = g.attributes.position, tint = new Float32Array(at.count * 3), c = new THREE.Color();
       for (let i = 0; i < at.count; i++) {
-        const x = at.getX(i), y = at.getY(i), z = at.getZ(i), a = Math.atan2(x, z), k = (y + 1) / 2, turn = 0.075 * Math.sin(k * 24 - a) * smoothstep(k, 0.25, 0.45) * fade(k, 0.93, 1);
-        const wide = 0.99 * (1 - 0.32 * k * k) + turn, low = y < 0.05 ? 0.07 * Math.sin(a * 7) * fade(k, 0.2, 0.52) : 0;
-        at.setXYZ(i, x * wide, H * 0.86 + (y > 0 ? y * 0.62 : y * 0.2) + low + 0.0, z * wide);
+        const column = i % (around + 1), row = up - Math.floor(i / (around + 1)), a = (column / around) * TAU;
+        const { p, round } = cream(a, Math.max(0, row / up)), under = Math.max(0, -row) / 3;
+        at.setXYZ(i, p[0] * (1 - 0.24 * under), p[1] - 0.035 * Math.sin(under * PI) + 0.03 * under, p[2] * (1 - 0.24 * under));
+        c.set('#fff6ef');
+        blend(c, '#ffc2d2', 0.75 * (1 - smoothstep(round, 0, 0.75)) + 0.35 * under);
+        tint.set([c.r, c.g, c.b], i * 3);
       }
+      g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
       g.computeVertexNormals();
-      d.grow(b, tinted(g, '#fff3ec', (x, y, z, c) => { const k = Math.hypot(Math.sin(x * 23 + 1) * Math.sin(y * 21), Math.sin(z * 22 + 2)); blend(c, '#ffd6e0', 0.45 * fade(y, H * 0.8, H * 1.05)); }));
+      closeSeam(g, up + 4, around + 1);
+      d.grow(b, g);
       const sprinkle = ['#ff7f9f', '#ffd15c', '#7fd0f0', '#9ad98a'], list = [];
-      for (let i = 0; i < 26; i++) { const a = i * 2.4, k = 0.25 + ((i * 0.37) % 1) * 0.55, r = Math.sqrt(1 - k * k) * 0.99 * (1 - 0.32 * ((k + 1) / 2) ** 2), o = new THREE.Object3D(); o.position.set(Math.sin(a) * r, H * 0.86 + k * 0.62 + 0.02, Math.cos(a) * r); o.rotation.set(a, i, a * 2); o.updateMatrix(); list.push(tinted(capsuleGeo(0.017, 0.055, 4, 8).applyMatrix4(o.matrix), sprinkle[i % 4])); }
+      for (let i = 0; i < 30; i++) {
+        const a = i * 2.4, k = 0.10 + ((i * 0.37) % 1) * 0.66, { p, round } = cream(a, k, 0.004), o = new THREE.Object3D();
+        if (round < 0.72) continue; // they lie on the rolls, not in the folds
+        o.position.set(...p);
+        o.rotation.set(a, i, a * 2);
+        o.updateMatrix();
+        list.push(tinted(capsuleGeo(0.018, 0.055, 4, 8).applyMatrix4(o.matrix), sprinkle[i % 4]));
+      }
       d.grow(b, mergeGeometries(list));
       const top = H * 0.86 + 0.6;
       d.grow(b, soft({ path: line([0, top - 0.05, 0], [0, top + 0.21, 0]), w: 0.135, ends: [0.5, 0.45], base: '#e23c52' }));
@@ -699,7 +752,8 @@ export const KINDS = {
     build(d) {
       for (let i = 0; i < 8; i++) {
         const a = ((i + 0.5) / 8) * TAU, x = Math.sin(a), z = Math.cos(a), b = d.bone(`arm${i}`, x * 0.42, 0.26, z * 0.42);
-        d.grow(b, soft({ path: line([0, 0.04, 0], [x * 0.26, -0.12, z * 0.26], [x * 0.5, -0.17, z * 0.5], [x * 0.66, -0.02, z * 0.66], [x * 0.6, 0.08, z * 0.6]), side: new THREE.Vector3(z, 0, -x), w: (t) => 0.17 * (1 - 0.72 * t), ends: [0.05, 0.12], nu: 26, nv: 16, base: '#ae82db', paint: (t, f, xx, c) => blend(c, '#f3dcff', f > 0.1 ? smoothstep(f, 0.3, 0.7) : 0) }));
+// a full round arm that curls up at its end; its pale underside shows in the curl
+        d.grow(b, soft({ path: line([-x * 0.08, 0.10, -z * 0.08], [x * 0.24, -0.09, z * 0.24], [x * 0.47, -0.155, z * 0.47], [x * 0.66, -0.07, z * 0.66], [x * 0.68, 0.07, z * 0.68], [x * 0.575, 0.105, z * 0.575], [x * 0.545, 0.04, z * 0.545]), side: new THREE.Vector3(z, 0, -x), w: (t) => 0.185 * (1 - 0.80 * t ** 0.85), d: (t) => 0.16 * (1 - 0.78 * t ** 0.85), ends: [0.05, 0.07], nu: 54, nv: 24, base: '#b184de', paint: (t, f, xx, c) => { blend(c, '#ffe2f4', smoothstep(f, 0.30, 0.95)); blend(c, '#cfa6f2', 0.5 * smoothstep(t, 0.55, 1)); } }));
       }
     },
     move(d, { t, w, joy, step, bones }) { for (let i = 0; i < 8; i++) { const b = bones[`arm${i}`], a = ((i + 0.5) / 8) * TAU, k = 0.06 * Math.sin(t * 1.6 + i * 1.3) + 0.2 * Math.sin(step + i * 2.4) * w + joy * 0.35 * Math.abs(Math.sin(t * 7 + i)); b.rotation.x = -k * Math.cos(a); b.rotation.z = k * Math.sin(a); } },
@@ -757,7 +811,11 @@ export const KINDS = {
     // the back runs out into a tail that turns up
     sculpt: (y, phi) => 0.62 * smoothstep(Math.abs(phi), 1.2, 3.1) * fade(y, 0.42, 0.86) * smoothstep(y, 0.0, 0.22) + 0.07 * bell(y - 0.35, 0.3),
     form(p) { p.y += 0.3 * smoothstep(-p.z, 0.65, 1.2) * smoothstep(p.y, 0.2, 0.6); },
-    arm: (s) => soft({ path: line([0, 0.1, 0.04], [s * 0.08, -0.02, -0.22], [s * 0.03, 0.06, -0.52]), side: new THREE.Vector3(0, 1, 0), w: (t) => 0.17 * (0.55 + 0.6 * Math.sin(PI * t ** 0.8)), d: 0.06, ends: [0.25, 0.4], base: '#ffc633' }),
+    // a round wing of three feathers, each a little longer than the one below it
+    arm: (s) => mergeGeometries([[0, 1, 0.115], [-0.085, 0.84, 0.1], [-0.155, 0.66, 0.085]].map(([down, long, w], i) => soft({
+      path: line([-s * 0.02, 0.1 + down * 0.5, 0.06], [s * (0.09 - i * 0.012), 0.03 + down, -0.2 * long], [s * (0.13 - i * 0.012), 0.13 + down * 1.05, -0.56 * long]), side: new THREE.Vector3(0, 1, 0),
+      w: (t) => w * (0.75 + 0.4 * Math.sin(PI * t ** 0.8)), d: 0.05, ends: [0.25, 0.22], nu: 40, nv: 28, base: '#ffc633', paint: (t, f, x, c) => blend(c, '#ffe07a', 0.6 * smoothstep(t, 0.55, 1)),
+    }))),
     build(d) { beak(d, { w: 0.13, long: 0.2, down: 0.16, hex: '#ff9440' }); },
     move: beakMoves,
   },
@@ -769,7 +827,7 @@ export const KINDS = {
     paint(c, y, phi, d) { blend(c, '#f4fbff', fade(y + 0.1 * smoothstep(Math.abs(phi), 0.6, 2.6), 0.36, 0.5)); },
     arm: (s) => soft({ path: line([-s * 0.06, 0.06, 0], [s * 0.18, -0.1, -0.08], [s * 0.36, -0.2, -0.24]), side: new THREE.Vector3(0, 0, 1), w: (t) => 0.13 * (1 - 0.5 * t), d: 0.04, ends: [0.2, 0.35], base: '#5f9acb' }),
     build(d) {
-      d.grow(null, soft({ path: line([0, 1.0, -0.42], [0, 1.24, -0.56], [0, 1.36, -0.82]), side: new THREE.Vector3(0, 0, 1), w: (t) => 0.2 * (1 - 0.7 * t), d: 0.055, ends: [0.05, 0.25], base: '#5f9acb' }));
+      d.grow(null, soft({ path: line([0, 1.0, -0.42], [0, 1.24, -0.56], [0, 1.36, -0.82]), side: new THREE.Vector3(0, 0, 1), w: (t) => 0.2 * (1 - 0.7 * t), d: 0.055, ends: [0.05, 0.25], nu: 44, nv: 30, base: '#5f9acb' }));
       flukes(d, '#6ea8d8', '#5f9acb', 0.6, 1.0);
     },
     move: paddles,
@@ -788,18 +846,21 @@ export const KINDS = {
     name: 'צב גלים', say: 'לאט ובטוח, תמיד מגיעים לחוף.', land: 'sea', height: 0.95, head: 0, extra: true, swim: true, foot: null,
     shape: { H: 1.25, R: 0.74, f: (s, c) => c ** 0.8, face: 0.52, arm: 0.34 },
     look: { color: '#a5d383', material: 'sewn', markings: 'plain' },
-    sculpt: (y, phi, d) => 0.5 * smoothstep(Math.abs(phi), 1.2, 3.0) * bell(y - 0.55, 0.5) + 0.09 * smoothstep(wingCase(y, phi, d), 0.2, 0.7) * smoothstep(y, 0.3, 0.42),
-    paint(c, y, phi, d) {
-      const k = smoothstep(wingCase(y, phi, d), 0.3, 0.7) * smoothstep(y, 0.3, 0.38);
-      tummy(c, '#fff3cf', y, phi, d, { at: 0.22, h: 0.26 });
-      blend(c, '#4f9f7a', k);
-      // plates on the shell, with a pale seam between them
-      const back = (PI - Math.abs(phi)) * 2.4, row = y * 5.2, seam = Math.min(Math.abs(Math.sin(row * PI / 1.6)), Math.abs(Math.sin((back + (Math.floor(row / 1.6) % 2) * 0.9) * PI / 1.8)));
-      blend(c, '#cfe3a0', k * 0.75 * fade(seam, 0.08, 0.3));
-      blend(c, '#e8c98a', bell(y - 0.34, 0.045) * smoothstep(Math.abs(phi), 1.0, 1.3));
-    },
+    sculpt: (y, phi) => 0.5 * smoothstep(Math.abs(phi), 1.2, 3.0) * bell(y - 0.55, 0.5),
+    paint(c, y, phi, d) { tummy(c, '#fff3cf', y, phi, d, { at: 0.22, h: 0.26 }); },
     arm: (s) => soft({ path: line([-s * 0.06, 0.05, 0], [s * 0.28, -0.04, 0.06], [s * 0.58, -0.1, -0.12]), side: new THREE.Vector3(0, 0, 1), w: (t) => 0.1 + 0.08 * Math.sin(PI * t), d: 0.05, ends: [0.2, 0.35], base: '#94c572' }),
-    build(d) { for (const s of [-1, 1]) { const b = d.bone(s < 0 ? 'backL' : 'backR', s * 0.42, 0.24, -0.75); d.grow(b, soft({ path: line([-s * 0.04, 0, 0.1], [s * 0.16, -0.03, -0.12], [s * 0.28, -0.06, -0.34]), side: new THREE.Vector3(1, 0, 0), w: 0.12, d: 0.045, ends: [0.2, 0.4], base: '#94c572' })); } tail(d, [[0, 0, 0.05], [0, -0.03, -0.12], [0, -0.05, -0.22]], { w: (t) => 0.08 * (1 - 0.6 * t), ends: [0.1, 0.3], base: '#94c572' }, null, 0.3); },
+    build(d) {
+      // a padded shell with a thick round rim, and quilted plates on it like the petals of a flower
+      const back = [0, 0.30, -0.95], tilt = Math.atan2(0.30, 0.95), lift = 0.075;
+      d.grow(null, cap(d, { axis: back, open: 1.34, lift, rim: 0.055, rimWide: 0.17, rimHex: '#f0d08c', base: '#dbe8a4' }));
+      const plate = (a, u, size, hex, sides) => {
+        const v = new THREE.Vector3(Math.sin(a) * Math.cos(u), Math.sin(a) * Math.sin(u), -Math.cos(a)).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
+        d.grow(null, patch(d, { axis: v.toArray(), size: (q) => size * (1 + 0.055 * Math.cos(sides * q)), lift, thick: 0.045, around: 36, base: hex, paint: (t, q, p, c) => blend(c, '#3f8a68', 0.55 * smoothstep(t, 0.5, 1)) }));
+      };
+      plate(0, 0, 0.33, '#57ad84', 6);
+      for (let i = 0; i < 6; i++) plate(0.66, (i / 6) * TAU, 0.285, i % 2 ? '#4f9f7a' : '#5fb58c', 6);
+      if (d.detail !== 'tiny') for (let i = 0; i < 12; i++) plate(1.055, ((i + 0.5) / 12) * TAU, 0.105, '#4f9f7a', 4);
+      for (const s of [-1, 1]) { const b = d.bone(s < 0 ? 'backL' : 'backR', s * 0.42, 0.24, -0.75); d.grow(b, soft({ path: line([-s * 0.04, 0, 0.1], [s * 0.16, -0.03, -0.12], [s * 0.28, -0.06, -0.34]), side: new THREE.Vector3(1, 0, 0), w: 0.12, d: 0.045, ends: [0.2, 0.4], base: '#94c572' })); } tail(d, [[0, 0, 0.05], [0, -0.03, -0.12], [0, -0.05, -0.22]], { w: (t) => 0.08 * (1 - 0.6 * t), ends: [0.1, 0.3], base: '#94c572' }, null, 0.3); },
     move(d, k) { paddles(d, k); const a = 0.35 * Math.sin(k.t * 2.4 + 1); k.bones.backL.rotation.y = a; k.bones.backR.rotation.y = -a; },
   },
 };
@@ -826,7 +887,7 @@ function starWide(t) {
   const [a, from] = STAR[i - 1], [b, to] = STAR[i];
   return lerp(from, to, smoothstep(t, a, b));
 }
-const STAR = [[0, 0.4], [0.07, 0.62], [0.2, 0.56], [0.42, 0.46], [0.6, 0.95], [0.66, 0.93], [0.78, 0.3], [1, 0.02]];
+const STAR = [[0, 0.4], [0.07, 0.62], [0.2, 0.56], [0.42, 0.46], [0.575, 0.90], [0.63, 0.96], [0.68, 0.90], [0.79, 0.3], [1, 0.02]];
 /** The patch a face looks out of: 1 inside */
 function faceIn(y, phi, d, w, h, up = -0.07) {
   return Math.abs(phi) > 1.6 ? 0 : fade(Math.hypot((phi * d.radiusAt(y)) / w, (y - faceOf(d) - up) / h), 0.82, 1.08);
@@ -836,8 +897,14 @@ function mane(y, phi, d) {
   const up = y - faceOf(d), k = Math.hypot((Math.abs(phi) * d.radiusAt(y)) / 0.5, (up + 0.02) / 0.42);
   return smoothstep(k, 0.9, 1.25) * smoothstep(up, -0.55, -0.32);
 }
-/** A ladybird's wing cases: everything behind the face */
-const wingCase = (y, phi, d) => smoothstep(Math.abs(phi) - 0.75 * smoothstep(d.shape.H * 0.98 - y, 0.0, 0.25) + 0.75, 0.72, 0.95) * smoothstep(y, 0.1, 0.24);
+/** Round curls of wool, spread evenly over the body: 1 on top of a curl, 0 in the gaps */
+const CURLS = Array.from({ length: 74 }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / 74, a = i * 2.39996, r = Math.sqrt(1 - y * y); return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+function curls(y, phi, d) {
+  const s = clamp((2 * y) / d.shape.H - 1, -1, 1), c = Math.sqrt(1 - s * s), x = Math.sin(phi) * c, z = Math.cos(phi) * c;
+  let near = 9;
+  for (const [a, b, e] of CURLS) near = Math.min(near, (a - x) ** 2 + (b - s) ** 2 + (e - z) ** 2);
+  return Math.sqrt(Math.max(0, 1 - near / 0.064));
+}
 
 const SCREEN = { y: -0.06, h: 0.3, w: 0.52 };
 /** The robot's padded face: a rectangle with soft corners. 1 inside it, 0 outside */
