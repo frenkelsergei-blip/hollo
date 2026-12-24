@@ -379,7 +379,7 @@ export async function myDay(state: HolloAppState, refresh: boolean): Promise<Day
  * An extension packed into one file, so it can be installed from Apps → Gallery → "Add from a
  * file" like any shared plugin, with no folder to find:
  *   { "holloExtension": 1, "extension": {…extension.json…}, "files": { "main.js": "…", "renderer.js": "…" } }
- * Files are flat names only (.js, .css, .json, .md, .txt), at most 5 MB in all.
+ * Files are flat names only (.js, .css, .json, .md, .txt), at most 12 MB in all (a plugin with pictures and sounds carries them as text).
  */
 export interface ExtensionBundle {
   meta: Record<string, unknown> & { id: string; name: string; version: string };
@@ -387,7 +387,7 @@ export interface ExtensionBundle {
 }
 
 const BUNDLE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(js|cjs|css|json|md|txt)$/;
-const BUNDLE_MAX = 5 * 1024 * 1024;
+const BUNDLE_MAX = 12 * 1024 * 1024;
 
 /** Read and check a bundle; throws an Error with a sentence for the user. */
 export function parseExtensionBundle(text: string): ExtensionBundle {
@@ -412,7 +412,7 @@ export function parseExtensionBundle(text: string): ExtensionBundle {
     size += Buffer.byteLength(body);
     files[name] = body;
   }
-  if (size > BUNDLE_MAX) throw new Error('This plugin is bigger than 5 MB.');
+  if (size > BUNDLE_MAX) throw new Error('This plugin is bigger than 12 MB.');
   for (const key of ['main', 'renderer', 'style'] as const) {
     if (meta[key] !== undefined && (typeof meta[key] !== 'string' || !(meta[key] as string in files))) throw new Error(`The plugin names ${String(meta[key])}, but that file isn’t in it.`);
   }
