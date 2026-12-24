@@ -669,8 +669,10 @@ export class Companion {
       lean: 0, tilt: 0, yaw: 0, faceYaw: 0, facePitch: 0, squash: 1, hop: 0, sleep: 0,
       earPerk: 0, earDroop: 0, earFold: 0, earTwitch: 0, browRaise: 0, browTilt: 0, eyeOpen: 1, eyeScale: 1,
       gazeX: 0, gazeY: 0, happy: 0, armL: 0, armR: 0, armUp: 0, chin: 0,
-      mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0,
+      mouthOpen: 0, mouthWidth: 1, mouthRound: 0, smile: 0.6, mouthShift: 0, think: 0, raiseL: 0, raiseR: 0,
     };
+    /** Where the hands lie on the body or in front of it, left and right: see touch() */
+    this.hands = [null, null];
     this.tex = { fuzz: fuzzTexture(), knit: knitTexture() };
 
     this.bodyMat = withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true }));
@@ -727,10 +729,14 @@ export class Companion {
 
     this.limbs = new THREE.Group();
     this.earGroup = new THREE.Group();
+    this.loose = new THREE.Group(); // what hangs and swings: see hang()
+    this.trail = { t: NaN };
+    /** How the app moves the whole figure, in body heights a second: up, and ahead. Ears and capes follow it. */
+    this.drive = { up: 0, ahead: 0 };
     this.acc = new THREE.Group(); // body-fixed accessories
     this.stitching = new THREE.Group();
     this.faceAcc = new THREE.Group(); // glasses: follow the face
-    this.pivot.add(this.limbs, this.earGroup, this.acc, this.faceAcc, this.stitching);
+    this.pivot.add(this.limbs, this.earGroup, this.acc, this.loose, this.faceAcc, this.stitching);
     this.feetGroup = new THREE.Group();
     this.root.add(this.feetGroup);
     this.configure(kind ? { ...DEFAULTS, ears: 'none', ...kind.look } : this.opts);
@@ -818,7 +824,8 @@ export class Companion {
   configure(next) {
     setDetail(this.detail);
     this.dress(next);
-    this.feetRest = this.feetGroup.children.map((f) => ({ position: f.position.clone(), rotation: f.rotation.clone() }));
+    // where a foot stands is kept with the foot: a figure that is dressed again in the middle of a step keeps it
+    this.feetRest = this.feetGroup.children.map((f) => (f.userData.rest ??= { position: f.position.clone(), rotation: f.rotation.clone() }));
     if (HOOKS.shader) {
       this.root.traverse((n) => {
         for (const m of n.isMesh ? [n.material].flat() : []) if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) m.onBeforeCompile = plainHook;
@@ -1052,7 +1059,7 @@ export class Companion {
     if (mk === 'heart' || mk === 'star') this.buildHeart(cream, mat);
     this.shadeAll();
     this.buildFur();
-    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
+    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
   }
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
@@ -3106,6 +3113,7 @@ export class Companion {
 
   buildAccessories() {
     this.clearGroup(this.acc);
+    this.clearGroup(this.loose);
     this.clearGroup(this.faceAcc);
     this.glasses = null;
     const { H } = this.shape;
@@ -3277,25 +3285,26 @@ export class Companion {
         return this.surface(p.y + (w * q.x * re) / len, side * (p.x - (w * q.y) / len / re), .012 + layer + .008 * Math.sin(Math.PI * v) ** .4 + (side > 0 ? .004 : 0), out);
       }, 90, 12, false, (u, v) => (Math.abs(v - .5) > .24 && Math.abs(v - .5) < .40 ? pale : ribbonCol));
       this.acc.add(new THREE.Mesh(joined([half(1), half(-1)]), satin));
-      const disc = new THREE.Group(), R = .142, put = (geometry, material) => {
+      const low = yd - .165, hinge = new THREE.Object3D(), R = .142;
+      this.surface(low, 0, 0.040 + bulk * .6, hinge.position);
+      this.orientOn(hinge, low, 0);
+      hinge.rotateX(.10);
+      hinge.translateY(R + .046);
+      const disc = this.hang('bob', hinge.position, hinge.quaternion), put = (geometry, material) => {
         const m = new THREE.Mesh(geometry, material);
         disc.add(m);
         return m;
       };
       // the coin has a scalloped edge and a raised rim; the star lies on enamel in the ribbon's colour
       const edge = (a) => R * (1 + .028 * Math.cos(a * 20));
-      put(joined([
+      const ribs = joined([
         pillow(edge, .020, 160, .35), pillow(edge, .020, 160, .35).rotateY(Math.PI),
         torusGeo(R * .80, .0125, 12, 56).translate(0, 0, .021),
         pillow(starShape(R * .66), .030, 90, .85).translate(0, 0, .022),
         torusGeo(.026, .0085, 10, 24).translate(0, R + .018, .004), capsuleGeo(.013, .062, 5, 10).rotateZ(Math.PI / 2).translate(0, R + .046, .006),
-      ]), gold);
-      put(new THREE.CircleGeometry(R * .80, 48).translate(0, 0, .0225), withRim(new THREE.MeshPhysicalMaterial({ color: ribbonCol.clone().offsetHSL(0, .06, .03), roughness: .2, clearcoat: .9, clearcoatRoughness: .1 }), .2));
-      const low = yd - .165;
-      this.surface(low, 0, 0.040 + bulk * .6, disc.position);
-      this.orientOn(disc, low, 0);
-      disc.rotateX(.10);
-      this.acc.add(disc);
+      ]);
+      put(ribs.translate(0, -R - .046, 0), gold);
+      put(new THREE.CircleGeometry(R * .80, 48).translate(0, -R - .046, .0225), withRim(new THREE.MeshPhysicalMaterial({ color: ribbonCol.clone().offsetHSL(0, .06, .03), roughness: .2, clearcoat: .9, clearcoatRoughness: .1 }), .2));
     } else if (neck === 'pearls') {
       // a string of beads round the neck, dipping in front
       const y0 = this.faceY - 0.37;
@@ -3513,6 +3522,86 @@ export class Companion {
 
   /** Apply current params to the rig (called every frame after the animator updated this.p). */
   /** A hanging hand looks to the body; the higher the arm, the more its palm turns to whoever is in front, thumb towards the head. */
+  /**
+   * A place for something that hangs from the clothes and swings there: a 'cape' behind the back, a 'bob' on the
+   * chest, a 'leaf' on the head, or something that 'float's over it. Its parts are added to the group it gives back.
+   */
+  hang(kind, at, turn = new THREE.Quaternion()) {
+    const g = new THREE.Group();
+    g.position.copy(at);
+    g.quaternion.copy(turn);
+    g.userData.sway = { kind, y: at.y, turn: turn.clone() };
+    this.loose.add(g);
+    return g;
+  }
+  /**
+   * What is soft comes a moment after the body and swings on when it stops: ears, arms, a cape, a medal.
+   * It follows from the clock and the parameters alone, so every app and every move has it. A single picture
+   * (the clock stands still, or jumps) is drawn at rest.
+   */
+  follow(t) {
+    const p = this.p, f = this.trail, { clamp } = THREE.MathUtils, dt = t - f.t;
+    const now = { t, hop: p.hop / this.shape.H, tilt: p.tilt, lean: p.lean, yaw: p.yaw };
+    if (!(dt > 0 && dt < .25)) {
+      Object.assign(f, now, { back: 0, backV: 0, side: 0, sideV: 0, cape: 0, capeV: 0, bob: 0, bobV: 0, armL: p.armL, armLV: 0, armR: p.armR, armRV: 0 });
+      return;
+    }
+    const rate = (key, most) => clamp((now[key] - f[key]) / dt, -most, most);
+    const up = clamp(rate('hop', 4) + this.drive.up, -4, 4), ahead = clamp(this.drive.ahead, 0, 6), tilt = rate('tilt', 3), yaw = rate('yaw', 4), lean = rate('lean', 3);
+    Object.assign(f, now);
+    const wind = Math.min(1, ahead / 3);
+    const want = {
+      back: -.075 * Math.max(0, up) + .03 * Math.max(0, -up) - .045 * ahead - .10 * lean,
+      side: -.12 * tilt - .045 * yaw,
+      cape: clamp(.10 * ahead + .16 * Math.max(0, -up) + .06 * Math.abs(yaw) + .055 * wind * Math.sin(t * 12) + .03 * wind * Math.sin(t * 19 + 1), 0, 1.1),
+      bob: clamp(-.24 * tilt - .10 * yaw, -.45, .45),
+      armL: p.armL, armR: p.armR,
+    };
+    const spring = { back: [170, 11], side: [170, 9], cape: [70, 9], bob: [95, 5], armL: [480, 25], armR: [480, 25] };
+    const n = Math.ceil(dt * 90), h = dt / n;
+    for (const key in want) {
+      const [pull, drag] = spring[key];
+      for (let i = 0; i < n; i++) {
+        f[key + 'V'] += ((want[key] - f[key]) * pull - f[key + 'V'] * drag) * h;
+        f[key] += f[key + 'V'] * h;
+      }
+    }
+  }
+  /**
+   * Lays a hand on a place of the body, or in front of it. phi: where round the body, 0 in front; y: the height in
+   * body heights, or 'mouth' or 'cheek'; up: a little higher, or lower; off: how far from the body; k: how much of
+   * the way, 0 to 1. The palm lies on the body, or with `meet` it looks at the other hand. The short arm slides
+   * round the body as far as it needs to.
+   */
+  touch({ pv, side, hand }, { phi, y, up = 0, off = .04, k = 1, meet = false }, mouthY, faceYaw) {
+    if (!hand) return;
+    const face = y === 'mouth' || y === 'cheek', { H } = this.shape, turn = phi + (face ? faceYaw : 0);
+    const high = (face ? mouthY + (y === 'cheek' ? .09 : 0) : y * H) + up, T = this.touching ??= Array.from({ length: 8 }, () => new THREE.Vector3()), [to, from, way, palm, rest, facing, across, zero] = T;
+    this.surface(high, turn, off, to);
+    const low = high - .13, open = turn + side * (.30 / Math.max(.3, this.radiusAt(low)));
+    this.surface(low, open, -.085 + off * .5, from); // the shoulder stays inside the body, so the arm grows out of it
+    way.copy(to).sub(from);
+    const far = way.length();
+    way.divideScalar(far);
+    hand.rotation.y = 0;
+    hand.updateMatrix();
+    // the middle of the palm, and which way it looks, in the arm's own frame
+    palm.set(side * -.045, -.115, 0).applyMatrix4(hand.matrix);
+    const long = palm.length();
+    palm.divideScalar(long);
+    rest.set(-side, 0, 0).applyQuaternion(hand.quaternion);
+    const q = (this.touchTurn ??= new THREE.Quaternion()).setFromUnitVectors(palm, way);
+    rest.applyQuaternion(q);
+    if (meet) facing.set(-side, .1, 0); else facing.copy(this.normalAt(high, turn, zero)).negate();
+    rest.addScaledVector(way, -rest.dot(way)).normalize();
+    facing.addScaledVector(way, -facing.dot(way)).normalize();
+    const angle = Math.atan2(across.crossVectors(rest, facing).dot(way), rest.dot(facing));
+    q.premultiply((this.touchTwist ??= new THREE.Quaternion()).setFromAxisAngle(way, angle));
+    if (!pv.userData.home) pv.userData.home = pv.position.clone();
+    pv.position.lerp(from, k);
+    pv.quaternion.slerp(q, k);
+    pv.scale.y = THREE.MathUtils.lerp(pv.scale.y, THREE.MathUtils.clamp(far / long, .8, 1.4), k);
+  }
   turnHands() {
     for (const { pv, side, hand } of this.arms) {
       if (!hand) continue;
@@ -3522,8 +3611,9 @@ export class Companion {
   }
 
   pose(t) {
-    const p = this.p;
+    const p = this.p, trail = this.trail;
     const { H } = this.shape;
+    this.follow(t);
     const breathe = 1 + 0.014 * (1 - p.sleep) * Math.sin(t * 2.1);
     const sq = p.squash * breathe;
     this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
@@ -3635,26 +3725,48 @@ export class Companion {
       });
     }
 
+    const soft = { bunny: 1, lop: 1.25, antenna: 1.35, cat: .55, mouse: .6 }[this.opts.ears] ?? .4; // long ears swing more than small round ones
     for (const e of this.ears) {
       const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
       const lop = e.type === 'lop' ? -1 : 1;
-      e.pv.rotation.x = -p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
-      e.pv.rotation.z = e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
+      e.pv.rotation.x = trail.back * soft * lop - p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
+      e.pv.rotation.z = trail.side * soft + e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
+    }
+    for (const g of this.loose.children) {
+      const { kind, y, turn } = g.userData.sway;
+      if (kind === 'cape') { // it stays at the collar and leans out behind, the more the lower
+        const k = Math.max(0, trail.cape + .012 * Math.sin(t * 1.3)), { x, z } = g.position;
+        g.matrixAutoUpdate = false;
+        g.matrix.set(1, 0, 0, x, 0, 1 - .32 * k, 0, y, 0, k, 1, z, 0, 0, 0, 1);
+        g.matrixWorldNeedsUpdate = true;
+        continue;
+      }
+      g.quaternion.copy(turn);
+      if (kind === 'bob') g.rotateZ(trail.bob);
+      else if (kind === 'leaf') g.rotateZ(trail.side * 1.5 + .035 * Math.sin(t * 1.6)).rotateX(trail.back);
+      else {
+        g.position.y = y + .02 * Math.sin(t * 1.7);
+        g.rotateZ(t * .45);
+      }
     }
     // Arms: the right hand comes up to the chin when thinking
     // armUp: short arms slide up the sides and stretch, so that raised hands reach out over the head
     for (const { pv, side } of this.arms) {
-      if (!p.armUp && !pv.userData.home) continue;
-      const home = (pv.userData.home ??= pv.position.clone()), y = THREE.MathUtils.lerp(home.y, Math.max(home.y, 0.84 * H), p.armUp);
+      const lift = Math.max(p.armUp, (side < 0 ? p.raiseL : p.raiseR) || 0);
+      if (!lift && !pv.userData.home) continue;
+      const home = (pv.userData.home ??= pv.position.clone()), y = THREE.MathUtils.lerp(home.y, Math.max(home.y, 0.84 * H), lift);
       const moved = side * (this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2));
       pv.position.set(home.x + moved, y, home.z);
-      pv.scale.y = 1 + 0.45 * p.armUp;
+      pv.scale.y = 1 + 0.45 * lift;
     }
-    this.arms[0].pv.rotation.z = -p.armL;
-    this.arms[1].pv.rotation.z = p.armR + p.chin * 1.1;
-    this.arms[1].pv.rotation.y = p.chin * 1.25;
-    this.arms[1].pv.rotation.x = -p.chin * 0.5;
+    this.arms[0].pv.rotation.set(0, 0, -trail.armL);
+    this.arms[1].pv.rotation.set(0, 0, trail.armR);
     this.turnHands();
+    // thinking, the right hand holds the chin
+    this.arms.forEach((arm, i) => {
+      const to = this.hands[i] ?? (i && p.chin > .01 ? { phi: .16, y: 'mouth', up: -.115, off: .035, k: p.chin } : null);
+      if (to && to.k > .001) this.touch(arm, to, my, fy);
+    });
     this.dots.forEach((d, i) => {
       const s = p.think * (0.75 + 0.25 * Math.sin(t * 4 - i * 0.9));
       d.scale.setScalar(Math.max(0.001, s));
