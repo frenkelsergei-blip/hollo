@@ -928,6 +928,7 @@ export class Companion {
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
     const inPicture = !sewn && (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
+    const bandCol = base.clone().offsetHSL(-.015, .12, -.15); // the same colour, deeper and warmer: a mask and not a shadow
     const patchCol = maskCol.clone().lerp(new THREE.Color('#2e211c'), 0.35);
     const mark = (c, y, phi, rr) => {
       const front = Math.abs(phi) < Math.PI / 2;
@@ -976,8 +977,8 @@ export class Companion {
         const bd = Math.hypot((y - 0.28 * H) / (0.2 * H), phi / 0.72);
         c.lerp(belly, 1 - THREE.MathUtils.smoothstep(bd, 0.7, 1.0));
         // the band dips between the eyes and runs out in a point at each side
-        const x = Math.abs(phi), tall = .205 * Math.sqrt(Math.max(0, 1 - (x / 1.02) ** 2.4)) - .05 * Math.exp(-((x / .1) ** 2));
-        c.lerp(maskCol, clean(Math.abs(y - (this.faceY + .015 + .07 * x * x)), tall, .02) * (tall > .012 ? 1 : 0));
+        const x = Math.abs(phi), tall = .215 * Math.sqrt(Math.max(0, 1 - (x / .98) ** 2.4)) - .06 * Math.exp(-((x / .12) ** 2));
+        c.lerp(bandCol, (1 - THREE.MathUtils.smoothstep(Math.abs(y - (this.faceY + .02 - .05 * x * x)) - tall, -.045, .03)) * THREE.MathUtils.smoothstep(tall, 0, .06));
       }
     };
     for (let i = 0; i < pos.count; i++) {
