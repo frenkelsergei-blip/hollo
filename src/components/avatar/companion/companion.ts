@@ -12,7 +12,8 @@ import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 import { capsuleGeo, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { grain, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
-import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches } from './moreWear';
+import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches, woolOf } from './moreWear';
+import { dropShape, feather, fluffBall, fluffRoll, joined, mirrored, pillow, starShape, stones } from './trims';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
 export const SHAPES = {
@@ -609,7 +610,7 @@ const hash = (i) => {
   return s - Math.floor(s);
 };
 
-const KIT = { sweep, textileMap, withRim, taperedTube };
+const KIT = { sweep, textileMap, withRim, taperedTube, companionAccent };
 
 export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '' };
 
@@ -652,9 +653,9 @@ export class Companion {
    * detail: 'low' builds the same figure from about a sixth of the triangles, for figures far from the camera.
    * fur: how many layers of strands the plush finish has; 0 draws it smooth.
    * kind: what makes a creature of the family (creatures.ts) more than its look.
-   * join: puts parts that share a material together, for games with many figures (always on with 'low').
+   * join: puts parts that share a material together, so a dressed figure takes few draw calls.
    */
-  constructor({ detail = 'high', join = detail !== 'high', fur = detail === 'high' ? 20 : 5, kind = null } = {}) {
+  constructor({ detail = 'high', join = true, fur = detail === 'high' ? 20 : 5, kind = null } = {}) {
     this.kind = kind;
     this.furLayers = fur;
     this.detail = detail;
@@ -1362,13 +1363,12 @@ export class Companion {
       const foxStripe = new THREE.MeshStandardMaterial({ color: stripeCol, roughness: .7 });
       tube(foxStripe, Array.from({ length: 48 }, (_, i) => soleRimPoint(i, 1.012, .042)), .0032, true);
     } else if (style === 'rain') {
-      // Original cute chubby rounded rain boot sole & welt matching Hollo's soft proportions
-      form(bottom, [.176, .042, .238], [0, .043, .042]);
-      const welt = add(torusGeo(.157, .010, 8, 44),
-        new THREE.MeshStandardMaterial({ color: outsole, roughness: .75 }));
-      welt.rotation.x = Math.PI / 2;
-      welt.scale.y = 1.39;
-      welt.position.set(0, .070, .046);
+      // a thick rubber sole with a ribbed edge, and a lighter welt over it
+      sole(bottom, 1.02, .008, .030, .008);
+      add(sweep((u, v, out) => {
+        const a = u * Math.PI * 2, t = v * Math.PI * 2;
+        out.copy(solePoint(a, 1.045 + .035 * Math.cos(t) * (1 + .16 * Math.cos(a * 34)), .050 + .017 * Math.sin(t)));
+      }, 220, 12, true), new THREE.MeshPhysicalMaterial({ color: new THREE.Color(upper).lerp(new THREE.Color('#fff4e4'), .72), roughness: .45, clearcoat: .4 }));
     } else {
       sole(bottom, 1, .010, .027);
       sole(foxing, .994, .043, .024);
@@ -1388,34 +1388,16 @@ export class Companion {
     if (style === 'shearling') {
       const suede = withRim(this.clothMaterial(null, upper, { roughness: .96, sheen: .30, bumpScale: .44 }), .28);
       const lining = this.clothMaterial(null, '#ad7d52', { bumpMap: textileMap('fleece'), bumpScale: .36, roughness: .98 });
-      const wool = withRim(this.clothMaterial(null, '#f9eed9', {
-        bumpMap: textileMap('fleece'), bumpScale: .62, roughness: .95, sheen: .62, sheenRoughness: .55,
-      }), .42);
       const thread = new THREE.MeshStandardMaterial({ color: '#e6c8a4', roughness: .92 });
       form(suede, [.154, .096, .202], [0, .122, .042]);
       form(suede, [.132, .106, .130], [0, .156, -.042]);
       form(lining, [.106, .028, .094], [0, .232, -.036]);
-      // Lush, genuinely fluffy cloud-like sherpa wool collar wrapping visibly around the front & sides of the ankle
-      add(sweep((u, v, out) => {
-        const a = u * Math.PI * 2, t = v * Math.PI * 2;
-        const pile = 1 + .16 * Math.sin(14 * a + 2 * t) + .09 * Math.sin(23 * a - 3 * t);
-        const r = .124 + .046 * Math.cos(t) * pile;
-        out.set(r * Math.sin(a), .204 + .050 * Math.sin(t) * pile, -.018 + .92 * r * Math.cos(a));
-      }, 100, 24, true), wool);
-      // Individual overlapping plush fleece puffs so the fluffy silhouette reads immediately from every angle
-      const puffCount = 16;
-      for (let i = 0; i < puffCount; i++) {
-        const ang = (i / puffCount) * Math.PI * 2;
-        const jitter = (i % 2 === 0 ? 1 : -1) * .009;
-        const rx = .136 + (i % 3 === 0 ? .012 : 0);
-        const rz = .128 + (i % 3 === 1 ? .010 : 0);
-        const rPuff = .044 + (i % 3) * .006;
-        form(wool, [rPuff * 1.06, rPuff * .98, rPuff * 1.04], [
-          Math.sin(ang) * rx,
-          .206 + jitter,
-          -.014 + Math.cos(ang) * rz,
-        ]);
-      }
+      // a deep collar of soft curly wool round the ankle
+      const collar = (a, t, out) => {
+        const r = .128 + .044 * Math.cos(t);
+        return out.set(r * Math.sin(a), .212 + .046 * Math.sin(t) + .010 * Math.cos(a), -.018 + .94 * r * Math.cos(a));
+      };
+      add(fluffRoll(collar, sweep((u, v, out) => collar(u * Math.PI * 2, v * Math.PI * 2, out), 48, 14, true), 420, .026, .0165), woolOf(this, withRim, '#fbf0dc'));
       for (const sign of [-1, 1]) {
         const seams = [[.128, .098, .156], [.150, .112, .086], [.150, .136, .026], [.134, .168, -.018]].map(([x,y,z]) => new THREE.Vector3(sign * x, y, z));
         stitch(thread, seams, .0042);
@@ -1519,13 +1501,48 @@ export class Companion {
       // Subtle contrast heel patch on back of sneaker
       form(heelTab, [.086, .042, .035], [0, .112, -.162]);
     } else if (style === 'rain') {
-      // Restored original chubby rounded rain boots with full footwearColor support
-      const rubber = new THREE.MeshPhysicalMaterial({ color: upper, roughness: .30, clearcoat: .72, clearcoatRoughness: .20 });
-      form(rubber, [.157, .094, .217], [0, .128, .048]);
-      form(rubber, [.135, .145, .122], [0, .177, -.067]);
-      const trim = add(torusGeo(.105, .015, 12, 32), rubber);
-      trim.rotation.x = Math.PI / 2;
-      trim.position.set(0, .27, -.065);
+      // one piece of shiny rubber: a round toe, an instep, and a wide shaft with a rolled edge
+      const rubber = withRim(new THREE.MeshPhysicalMaterial({ color: upper, roughness: .26, clearcoat: .8, clearcoatRoughness: .16 }), .35);
+      const light = withRim(new THREE.MeshPhysicalMaterial({ color: upper.clone().lerp(new THREE.Color('#fff4e4'), .72), roughness: .34, clearcoat: .55, clearcoatRoughness: .2 }), .3);
+      const shaft = (a, y, out) => {
+        const r = .118 + .10 * Math.max(0, y - .20);
+        return out.set(r * Math.sin(a), y, -.058 + r * 1.04 * Math.cos(a));
+      };
+      const top = new THREE.Vector3(), end = .272;
+      const boot = (u, v, out) => {
+        const a = u * Math.PI * 2, front = Math.max(0, Math.cos(a)), base = solePoint(a, 1.01, .052);
+        if (v > .74) return shaft(a, THREE.MathUtils.lerp(.196 + .010 * front, end, (v - .74) / .26), out);
+        const t = v / .74, p = (1 - t) ** 2, q = 2 * t * (1 - t), r = t * t;
+        shaft(a, .196 + .010 * front, top);
+        // a full, round toe; behind, the heel goes straight up
+        const cx = base.x * (1.10 + .06 * front), cz = .034 + (base.z - .034) * (1.05 + .10 * front), cy = .122 + .068 * front;
+        return out.set(base.x * p + cx * q + top.x * r, base.y * p + cy * q + top.y * r, base.z * p + cz * q + top.z * r);
+      };
+      add(sweep((u, v, out) => boot(1 - u, v, out), 72, 40, true), rubber);
+      add(sweep((u, v, out) => {
+        const a = u * Math.PI * 2, t = -v * Math.PI * 2;
+        shaft(a, end + .019 * Math.sin(t), out);
+        out.x += .011 * Math.cos(t) * Math.sin(a);
+        return out.setZ(out.z + .011 * Math.cos(t) * Math.cos(a));
+      }, 64, 14, true), light);
+      // two loops to pull them on, a line round the instep, and drops of rain on the outside
+      for (const s of [-1, 1]) {
+        const loop = add(torusGeo(.026, .0085, 9, 24).scale(1, 1.25, 1), light);
+        loop.rotation.y = Math.PI / 2;
+        loop.position.set(s * .134, .283, -.056);
+      }
+      add(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => boot(i / 40, .16, new THREE.Vector3())), true), 90, .0052, 7, true), light);
+      const drops = [[.215, .50, .020], [.285, .60, .014], [.150, .66, .0155]].map(([u, v, r]) => {
+        const e = .004, at = boot(u, v, new THREE.Vector3()), along = boot(u + e, v, new THREE.Vector3()).sub(at), up = boot(u, v + e, new THREE.Vector3()).sub(at).normalize();
+        const out = along.normalize().clone().cross(up).normalize();
+        if (out.dot(at.clone().setY(0)) < 0) out.negate();
+        return pillow(dropShape(r), .0095, 28).applyMatrix4(new THREE.Matrix4().makeBasis(up.clone().cross(out), up, out).setPosition(at));
+      });
+      const rain = joined(drops);
+      add(side > 0 ? rain : mirrored(rain), light);
+      const lining = add(new THREE.CircleGeometry(.118, 28).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: upper.clone().multiplyScalar(.42), roughness: .9 }));
+      lining.position.set(0, .255, -.058);
+      this.ankle(form, -.055);
     } else {
       const straps = withRim(this.clothMaterial(null, upper, { roughness: .81, bumpScale: .21, sheen: .27 }), .27);
       const edge = this.clothMaterial(null, upper.clone().multiplyScalar(.68), { roughness: .94, bumpScale: .13 });
@@ -1537,10 +1554,13 @@ export class Companion {
       form(bed, [.158, .024, .211], [0, .092, .039]);
       const foot = this.bareSkin();
       foot.color.copy(this.base);
-      form(foot, [.140, .077, .190], [0, .142, .037]);
+      foot.vertexColors = true;
+      const bare = add(footGeo(side), foot);
+      bare.scale.set(.86, .57, .90);
+      bare.position.set(0, .104 + FOOT_UP * .57, .026);
       this.ankle(form, -.03);
-      for (const z of [.020, .136]) {
-        const arch = z > .1 ? .092 : .120;
+      for (const z of [.004, .106]) {
+        const arch = z > .1 ? .100 : .122;
         const surface = (u, v, out) => {
           const a = Math.PI * u;
           out.set(.151 * Math.cos(a), .098 + (arch + .006 * Math.sin(Math.PI * v)) * Math.sin(a),
@@ -1905,18 +1925,8 @@ export class Companion {
   }
   /** A fluffy wool ball: every tuft stands out of the round, so its edge is soft. */
   pompom(r, color) {
-    const g = sphereGeo(r, 56, 40);
-    const p = g.attributes.position;
-    const k = .111 / r;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) * k, y = p.getY(i) * k, z = p.getZ(i) * k;
-      const pile = 1 + .054 * Math.sin(131 * x + 82 * y) * Math.cos(125 * z - 61 * y) + .041 * Math.cos(97 * y + 83 * z) * Math.sin(84 * x - 43 * z);
-      p.setXYZ(i, p.getX(i) * pile, p.getY(i) * pile, p.getZ(i) * pile);
-    }
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, withRim(this.clothMaterial(null, color, { bumpMap: textileMap('fleece'), roughness: .98, bumpScale: .5, sheen: .4 }), .25));
+    return new THREE.Mesh(fluffBall(r, 320), woolOf(this, withRim, color));
   }
-  /** The height near the top of the head where the body is r wide (for things that sit on the head) */
   yAtRadius(r) {
     const { H } = this.shape;
     for (let y = H; y > H * 0.5; y -= 0.004) if (this.radiusAt(y) >= r) return y;
@@ -3052,9 +3062,7 @@ export class Companion {
         bumpMap: textileMap('sweater-knit'), bumpScale: .29, roughness: .98, sheen: .18, sheenColor: tint.clone().offsetHSL(0, -.05, .08),
       }), .10)
       : new THREE.MeshPhysicalMaterial({ color: tint, roughness: .38, clearcoat: .51 });
-    const pad = earmuffs
-      ? withRim(this.clothMaterial(null, tint.clone().multiplyScalar(.62), { bumpMap: textileMap('fleece'), bumpScale: .33, sheen: .15 }), .08)
-      : this.clothMaterial(null, '#eee3d0', { bumpMap: textileMap('fleece'), bumpScale: .39 });
+    const pad = this.clothMaterial(null, '#eee3d0', { bumpMap: textileMap('fleece'), bumpScale: .39 });
     const points = [];
     for (let i = 0; i <= 48; i++) {
       const t = Math.PI * i / 48;
@@ -3065,30 +3073,23 @@ export class Companion {
       points.push(this.surface(h, i < 24 ? -angle : angle, earmuffs ? .020 : .032));
     }
     this.acc.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(points), 96, earmuffs ? .037 : .033, 14), outer));
-    const cushion = sphereGeo(1, 48, 30);
-    if (earmuffs) {
-      const vertex = cushion.attributes.position;
-      for (let i = 0; i < vertex.count; i++) {
-        const across = vertex.getX(i), height = vertex.getY(i);
-        const rib = Math.cos((across + .090 * height ** 2) * 23);
-        vertex.setZ(i, vertex.getZ(i) * (1 + .085 * rib));
-      }
-      cushion.computeVertexNormals();
-    }
+    const cushion = earmuffs ? null : sphereGeo(1, 48, 30);
+    const fluff = earmuffs ? woolOf(this, withRim, tint.clone().lerp(new THREE.Color('#fff0e2'), .62)) : null;
     for (const side of [-1, 1]) {
       const phi = side * Math.acos(THREE.MathUtils.clamp(cupZ / this.radiusAt(y), 0, 1));
       const cup = new THREE.Group();
       this.surface(y, phi, earmuffs ? .023 : .035, cup.position);
       this.orientOn(cup, y, phi - side * (earmuffs ? .20 : .10), -side * .06);
-      const cushionMesh = new THREE.Mesh(cushion, pad);
-      cushionMesh.scale.set(earmuffs ? .153 : .160, earmuffs ? .206 : .176, .075);
-      cup.add(cushionMesh);
       if (earmuffs) {
-        const wool = new THREE.Mesh(cushion, outer);
-        wool.scale.set(.160, .208, .107);
-        wool.position.z = .032;
-        cup.add(wool);
+        // a big fluffy cushion of wool, with a small round button where the band holds it
+        const wool = new THREE.Mesh(fluffBall(.205, 520, .62), fluff);
+        wool.position.z = .046;
+        const button = new THREE.Mesh(sphereGeo(1, 24, 16).scale(.056, .056, .030).translate(0, 0, .166), outer);
+        cup.add(wool, button);
       } else {
+        const cushionMesh = new THREE.Mesh(cushion, pad);
+        cushionMesh.scale.set(.160, .176, .075);
+        cup.add(cushionMesh);
         const shell = new THREE.Mesh(new THREE.CylinderGeometry(.143, .156, .079, 44), outer);
         shell.rotation.x = Math.PI / 2;
         shell.scale.z = 1.10;
@@ -3162,9 +3163,6 @@ export class Companion {
       const velvet = withRim(this.clothMaterial(null, red, {
         bumpMap: textileMap('sweater-knit'), roughness: .95, bumpScale: .30, sheen: .32, sheenColor: red.clone().offsetHSL(0, -.05, .13),
       }), .16);
-      const fleece = withRim(this.clothMaterial(null, '#dfc6a6', {
-        bumpMap: textileMap('fleece'), roughness: .98, bumpScale: .58, sheen: .25, sheenColor: '#e6cfb3',
-      }), .14);
       const root = new THREE.Vector3(0, y, .015);
       // with ears that stand up, the tip falls forward between them instead of onto one
       const between = ['bunny', 'cat', 'antenna'].includes(this.opts.ears);
@@ -3180,12 +3178,13 @@ export class Companion {
         out.addScaledVector(frame.normals[index], Math.sin(a) * r);
         out.addScaledVector(frame.binormals[index], Math.cos(a) * r);
       }, 72, 48), velvet);
-      const trim = new THREE.Mesh(sweep((u, v, out) => {
-        const a = u * Math.PI * 2, t = v * Math.PI * 2;
-        const r = radius + .058 * Math.cos(t);
-        out.set(r * Math.sin(a), y + .073 * Math.sin(t) + .012 * Math.sin(a), .015 + r * Math.cos(a));
-      }, 72, 18), fleece);
-      const pom = this.pompom(.111, '#dfc6a6');
+      // a thick roll of soft wool
+      const roll = (a, t, out) => {
+        const r = radius + .054 * Math.cos(t);
+        return out.set(r * Math.sin(a), y + .068 * Math.sin(t) + .012 * Math.sin(a), .015 + r * Math.cos(a));
+      };
+      const trim = new THREE.Mesh(fluffRoll(roll, sweep((u, v, out) => roll(u * Math.PI * 2, v * Math.PI * 2, out), 72, 18), 860, .034, .0205), woolOf(this, withRim, '#fbf1e2'));
+      const pom = this.pompom(.118, '#fbf1e2');
       pom.position.copy(tip).addScaledVector(curve.getTangentAt(1), .063);
       this.acc.add(crown, trim, pom);
       this.earHoles([crown], red.clone().multiplyScalar(.72), { y: y + .21, lean: .62 });
@@ -3233,117 +3232,8 @@ export class Companion {
         }), true), 64, .0125, 10, true), gold);
       this.acc.add(brim, cone, band, buckle);
       this.earHoles([cone, brim], color.clone().offsetHSL(0, 0, .07), { y: y + .20, lean: .58 });
-    } else if (head === 'bow') {
-      const b = buildBow(KIT, this.pickedColor('headColor', '#ff7d9c'), true);
-      const y = 0.86 * H;
-      const phi = 0.62;
-      this.surface(y, phi, 0.028, b.position);
-      this.orientOn(b, y, phi, -0.35);
-      b.scale.setScalar(1.2);
-      this.acc.add(b);
-    } else if (head === 'crown') {
-      const gold = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('headColor', '#f0b844'), roughness: 0.28, metalness: 0.35, clearcoat: 0.55 });
-      const gemMat = new THREE.MeshPhysicalMaterial({ color: '#d94c68', roughness: 0.15, clearcoat: 0.9 });
-      const crown = new THREE.Group();
-      const rc = Math.min(0.24, Math.max(0.15, this.radiusAt(H * 0.92) * 0.65));
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(rc * 1.04, rc * 0.94, 0.09, 32, 1, false), gold);
-      base.castShadow = true;
-      crown.add(base);
-      const rim = new THREE.Mesh(torusGeo(rc * 0.96, 0.022, 12, 36), gold);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.y = -0.04;
-      crown.add(rim);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        const px = Math.sin(a) * rc * 0.88;
-        const pz = Math.cos(a) * rc * 0.88;
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.14, 16), gold);
-        spire.position.set(px, 0.1, pz);
-        spire.rotation.z = -Math.sin(a) * 0.12;
-        spire.rotation.x = Math.cos(a) * 0.12;
-        spire.castShadow = true;
-        const pearl = new THREE.Mesh(sphereGeo(0.03, 14, 10), gold);
-        pearl.position.set(px * 1.06, 0.175, pz * 1.06);
-        crown.add(spire, pearl);
-      }
-      const gem = new THREE.Mesh(sphereGeo(0.034, 16, 12), gemMat);
-      gem.scale.set(1, 1.15, 0.65);
-      gem.position.set(0, 0.005, rc * 1.02);
-      crown.add(gem);
-      this.spreadEars(rc);
-      crown.position.set(0.04, H + 0.02, 0.02);
-      crown.rotation.set(0.08, 0, -0.14);
-      this.acc.add(crown);
     } else if (head === 'earmuffs' || head === 'headphones') {
       this.buildHeadset(head === 'earmuffs');
-    } else if (head === 'party') {
-      // a striped paper cone, tipped to one side, with a fluffy trim and a pom-pom
-      const main = this.pickedColor('headColor', companionAccent(this.base));
-      const rb = 0.2, hgt = 0.52;
-      this.spreadEars(.22);
-      const yb = this.yAtRadius(rb * 0.9);
-      const [cv, cx] = canvas(256);
-      cx.fillStyle = '#fff8ee';
-      cx.fillRect(0, 0, 256, 256);
-      cx.fillStyle = main.getStyle();
-      for (let i = -256; i < 512; i += 64) {
-        cx.beginPath();
-        cx.moveTo(i, 256);
-        cx.lineTo(i + 32, 256);
-        cx.lineTo(i + 32 + 256, 0);
-        cx.lineTo(i + 256, 0);
-        cx.fill();
-      }
-      const tex = ownedCanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.repeat.set(2, 1);
-      const paper = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, side: THREE.DoubleSide });
-      paper.userData.rim = true;
-      const hat = new THREE.Group();
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(rb, hgt, 48, 1, true), paper);
-      cone.position.y = hgt / 2;
-      const fluff = new THREE.MeshPhysicalMaterial({ color: '#fbf6ee', roughness: 1, sheen: 1, sheenRoughness: 0.3, bumpMap: this.tex.fuzz, bumpScale: 3 });
-      const trim = new THREE.Mesh(torusGeo(rb, 0.035, 14, 48), fluff);
-      trim.rotation.x = Math.PI / 2;
-      const pom = new THREE.Mesh(sphereGeo(0.07, 24, 16), fluff);
-      pom.position.y = hgt + 0.03;
-      cone.castShadow = pom.castShadow = true;
-      hat.add(cone, trim, pom);
-      hat.position.set(0.05, yb, 0.02);
-      hat.rotation.set(0.06, 0, -0.22);
-      this.acc.add(hat);
-    } else if (head === 'flower') {
-      // a big daisy tucked over one ear
-      const fl = new THREE.Group();
-      const petal = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('headColor', '#fffaf2'), roughness: 0.55, sheen: 0.6, sheenColor: '#ffffff', clearcoat: 0.15 });
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2;
-        const pm = new THREE.Mesh(sphereGeo(0.05, 18, 12), petal);
-        pm.scale.set(0.62, 1.55, 0.28);
-        pm.position.set(Math.sin(a) * 0.075, Math.cos(a) * 0.075, 0);
-        pm.rotation.set(0, 0, -a);
-        pm.rotateX(-0.34); // the petals lie back over the curve of the head
-        fl.add(pm);
-      }
-      const heart = new THREE.Mesh(sphereGeo(0.05, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#f6b23a', roughness: 0.8, bumpMap: this.tex.fuzz, bumpScale: 2 }));
-      heart.scale.z = 0.55;
-      heart.position.z = 0.012;
-      fl.add(heart);
-      fl.scale.setScalar(1.45);
-      const y = 0.84 * H, phi = 0.66;
-      this.surface(y, phi, 0.006, fl.position);
-      this.orientOn(fl, y, phi, -0.3);
-      this.acc.add(fl);
-    } else if (head === 'halo') {
-      // a soft glowing ring floating above the head
-      const glow = new THREE.MeshStandardMaterial({ color: this.pickedColor('headColor', '#ffd987'), emissive: this.pickedColor('headColor', '#ffc85a'), emissiveIntensity: 0.9, roughness: 0.4 });
-      glow.userData.rim = true;
-      const halo = new THREE.Mesh(torusGeo(0.25, 0.034, 16, 64), glow);
-      halo.userData.noShadow = true;
-      halo.rotation.set(Math.PI / 2 - 0.22, 0, 0.08);
-      halo.position.set(0, H + ({ bunny: .72, antenna: .56, cat: .36 }[this.opts.ears] ?? .2), -0.02); // above the ears, not through them
-      this.acc.add(halo);
     }
 
     // what is worn round the neck lies over the shirt, not in it
@@ -3369,42 +3259,43 @@ export class Companion {
       b.scale.setScalar(1.05);
       this.acc.add(b);
     } else if (neck === 'medal') {
-      // a gold medal on a ribbon that rounds the neck
-      const ribbonCol = this.pickedColor('neckColor', companionAccent(this.base));
-      const gold = new THREE.MeshPhysicalMaterial({ color: '#f0b844', roughness: 0.28, metalness: 0.4, clearcoat: 0.6 });
-      gold.userData.rim = true;
-      const ribbon = new THREE.MeshPhysicalMaterial({ color: ribbonCol, roughness: 0.6, sheen: 0.5, side: THREE.DoubleSide });
-      const y0 = this.faceY - 0.36;
-      const yd = y0 - 0.15;
-      const band = sweep((u, v, out) => {
-        // from the chest up one side, round the back of the neck and down the other side
-        const phi = -0.07 - u * (Math.PI * 2 - 0.14);
-        const f = Math.pow(Math.max(0, Math.cos(phi)), 3); // 1 at the front
-        const y = y0 + 0.02 * Math.max(0, -Math.cos(phi)) - (y0 - yd) * f;
-        const w = (v - 0.5) * 0.09;
-        this.surface(y + w * (1 - f), phi + (w * f) / this.radiusAt(y), 0.012 + layer + 0.008 * f, out);
-      }, 140, 2);
-      const rm = new THREE.Mesh(band, ribbon);
-      rm.castShadow = true;
-      const disc = new THREE.Group();
-      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 40), gold);
-      coin.rotation.x = Math.PI / 2;
-      const ring = new THREE.Mesh(torusGeo(0.124, 0.013, 10, 40), gold);
-      ring.position.z = 0.015;
-      const star = new THREE.Shape();
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        const r = i % 2 ? 0.038 : 0.084;
-        if (i) star.lineTo(Math.sin(a) * r, Math.cos(a) * r);
-        else star.moveTo(Math.sin(a) * r, Math.cos(a) * r);
-      }
-      const sm = new THREE.Mesh(new THREE.ExtrudeGeometry(star, { depth: 0.008, bevelEnabled: false }), gold);
-      sm.position.z = 0.012;
-      disc.add(coin, ring, sm);
-      this.surface(yd - 0.1, 0, 0.034 + layer, disc.position);
-      this.orientOn(disc, yd - 0.1, 0);
-      coin.castShadow = true;
-      this.acc.add(rm, disc);
+      // a gold medal with a star on enamel, hanging from a ribbon that falls to a V on the chest
+      const ribbonCol = this.pickedColor('neckColor', companionAccent(this.base)), pale = ribbonCol.clone().lerp(new THREE.Color('#fff6e6'), .82);
+      const gold = withRim(new THREE.MeshPhysicalMaterial({ color: '#f2b941', roughness: 0.27, metalness: 0.4, clearcoat: 0.6 }), .35);
+      const satin = withRim(this.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .55, sheen: .6, bumpMap: textileMap('twill'), bumpScale: .12 }), .3);
+      const y0 = this.faceY - 0.36, yd = y0 - 0.17, open = .80;
+      // half the ribbon: from the middle of the chest over the shoulder to the back
+      const lineAt = (t, out) => {
+        const phi = -.045 + t * (Math.PI + .045), f = Math.min(1, Math.max(0, 1 - phi / open));
+        return out.set(phi, y0 + .05 * THREE.MathUtils.smoothstep(phi, open * .6, Math.PI) - (y0 - yd) * f ** 1.15, 0);
+      };
+      const p = new THREE.Vector3(), q = new THREE.Vector3();
+      const half = (side) => sweep((u, v, out) => {
+        lineAt(u, p);
+        lineAt(Math.min(1, u + .004), q).sub(p);
+        const re = this.radiusAt(p.y), len = Math.hypot(q.x * re, q.y) || 1, w = (v - .5) * .092 * -side;
+        return this.surface(p.y + (w * q.x * re) / len, side * (p.x - (w * q.y) / len / re), .012 + layer + .008 * Math.sin(Math.PI * v) ** .4 + (side > 0 ? .004 : 0), out);
+      }, 90, 12, false, (u, v) => (Math.abs(v - .5) > .24 && Math.abs(v - .5) < .40 ? pale : ribbonCol));
+      this.acc.add(new THREE.Mesh(joined([half(1), half(-1)]), satin));
+      const disc = new THREE.Group(), R = .142, put = (geometry, material) => {
+        const m = new THREE.Mesh(geometry, material);
+        disc.add(m);
+        return m;
+      };
+      // the coin has a scalloped edge and a raised rim; the star lies on enamel in the ribbon's colour
+      const edge = (a) => R * (1 + .028 * Math.cos(a * 20));
+      put(joined([
+        pillow(edge, .020, 160, .35), pillow(edge, .020, 160, .35).rotateY(Math.PI),
+        torusGeo(R * .80, .0125, 12, 56).translate(0, 0, .021),
+        pillow(starShape(R * .66), .030, 90, .85).translate(0, 0, .022),
+        torusGeo(.026, .0085, 10, 24).translate(0, R + .018, .004), capsuleGeo(.013, .062, 5, 10).rotateZ(Math.PI / 2).translate(0, R + .046, .006),
+      ]), gold);
+      put(new THREE.CircleGeometry(R * .80, 48).translate(0, 0, .0225), withRim(new THREE.MeshPhysicalMaterial({ color: ribbonCol.clone().offsetHSL(0, .06, .03), roughness: .2, clearcoat: .9, clearcoatRoughness: .1 }), .2));
+      const low = yd - .165;
+      this.surface(low, 0, 0.040 + bulk * .6, disc.position);
+      this.orientOn(disc, low, 0);
+      disc.rotateX(.10);
+      this.acc.add(disc);
     } else if (neck === 'pearls') {
       // a string of beads round the neck, dipping in front
       const y0 = this.faceY - 0.37;
@@ -3456,12 +3347,51 @@ export class Companion {
         vertex.setXYZ(i, point.x, point.y, point.z);
       }
       geometry.computeVertexNormals();
-      const fabric = this.clothMaterial(null, '#643c99', { roughness: .56, sheen: .86, clearcoat: .24, bumpScale: .37 });
-      const piping = this.clothMaterial(null, '#ab7ac0', { roughness: .48, sheen: .65 });
+      const main = new THREE.Color(frameColor || '#6a3fa6'), hue = {};
+      main.getHSL(hue);
+      // velvet that is a little lighter over the brows, gold cord along every edge
+      const shade = new Float32Array(vertex.count * 3), tone = new THREE.Color();
+      const flat = new TessellateModifier(0.055, 6).modify(new THREE.ShapeGeometry(mask, 30)).attributes.position;
+      for (let i = 0; i < vertex.count; i++) {
+        const k = THREE.MathUtils.smoothstep(flat.getY(i), -.2, .26);
+        tone.copy(main).offsetHSL(-.02 * k, 0, 0).multiplyScalar(.86 + .36 * k).toArray(shade, i * 3);
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+      const fabric = withRim(this.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .72, sheen: 1, sheenRoughness: .35, sheenColor: main.clone().lerp(new THREE.Color('#ffffff'), .45), bumpScale: .2 }), .4);
+      const piping = withRim(new THREE.MeshPhysicalMaterial({ color: '#efbd55', roughness: .3, metalness: .35, clearcoat: .5 }), .3);
       const edges = [mask, ...mask.holes].map((path, i) => new THREE.CatmullRomCurve3(path.getPoints(i ? 24 : 11).slice(0, -1).map((p) =>
-        this.surface(this.faceY + p.y, p.x / radius, .033)), true));
+        this.surface(this.faceY + p.y, p.x / radius, .035)), true));
       this.faceAcc.add(new THREE.Mesh(geometry, fabric));
-      for (const edge of edges) this.faceAcc.add(new THREE.Mesh(tubeGeo(edge, 96, .0085, 8, true), piping));
+      const trims = edges.map((edge, i) => tubeGeo(edge, i ? 72 : 130, i ? .0095 : .0115, 9, true));
+      // little curls and dots of gold on the velvet
+      const on = (x, y, off = .036) => this.surface(this.faceY + y, x / radius, off);
+      for (const side of [-1, 1]) {
+        const curl = Array.from({ length: 16 }, (_, i) => {
+          const t = i / 15, a = 1.1 + t * 5.2, r = .046 * (1 - t * .72);
+          return on(side * (.452 + r * Math.cos(a)), .150 + r * Math.sin(a));
+        });
+        trims.push(tubeGeo(new THREE.CatmullRomCurve3(curl), 40, .0055, 7));
+        for (const [x, y, r] of [[.33, .192, .0085], [.255, .195, .0070], [.185, .186, .0055], [.43, -.055, .0070], [.405, -.115, .0055]]) {
+          const p = on(side * x, y);
+          trims.push(sphereGeo(r, 10, 7).translate(p.x, p.y, p.z));
+        }
+      }
+      this.faceAcc.add(new THREE.Mesh(joined(trims), piping));
+      const holder = new THREE.Object3D(), seat = (x, y, off) => {
+        this.surface(this.faceY + y, x / radius, off, holder.position);
+        this.orientOn(holder, this.faceY + y, x / radius);
+        holder.updateMatrix();
+        return holder.matrix.clone();
+      };
+      const [gems, settings] = stones([{ at: seat(0, .055, .040), w: .026, h: .038, color: '#ff5f93' }, { at: seat(-.505, .225, .042), w: .017, h: .017, color: '#5fd0e8' }, { at: seat(.505, .225, .046), w: .025, h: .025, color: '#5fd0e8' }]);
+      this.faceAcc.add(new THREE.Mesh(gems, new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: .1, clearcoat: 1, clearcoatRoughness: .05 })), new THREE.Mesh(settings, piping));
+      // three soft feathers rise from one corner
+      const plume = [[.10, .40, .062, main.clone().offsetHSL(.02, .02, .12)], [.34, .34, .056, new THREE.Color('#ffd27a')], [.60, .27, .048, main.clone().offsetHSL(.12, .05, .16)]].map(([turn, long, wide, color], k) => {
+        const line = new THREE.CatmullRomCurve3([[0, 0, .012], [.10, .34, .040], [.26, .72, .030], [.52, 1, -.030]].map(([x, y, z]) => new THREE.Vector3(x * long * .8, y * long, z + k * .010)));
+        return feather(line, wide, color).rotateZ(-turn);
+      });
+      seat(.500, .225, .030);
+      this.faceAcc.add(new THREE.Mesh(joined(plume).applyMatrix4(holder.matrix), withRim(this.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .8, sheen: .8, sheenRoughness: .4, sheenColor: '#ffffff', bumpScale: .05 }), .45)));
       // a satin ribbon ties it behind the head
       const ribbon = sweep((u, v, out) => {
         const phi = .50 / radius + u * (Math.PI * 2 - 1.0 / radius);
