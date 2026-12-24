@@ -76,7 +76,10 @@ What makes a pull request easy to accept:
   The guide pages on the site are built from the Markdown: `node site/build-docs.mjs docs`.
 - **Tests** for logic that can be tested without a window (most of `electron/engine/` is pure).
 
-By contributing you agree that your work is released under the project's [MIT license](LICENSE).
+By contributing you agree that your work is released under the project's [MIT license](LICENSE). The
+characters are the exception: a change to them is made under
+[LICENSE-CHARACTERS.md](LICENSE-CHARACTERS.md), and by sending one you let the Hollo authors use it, change
+it and license it in Hollo and in their other products.
 
 ## Plugins: built-in and from the community
 
