@@ -50,6 +50,8 @@ class Skin {
   color: number[] = [];
   index: number[] = [];
   bare: number[] = [];
+  /** What each point belongs to: the skin, a pad or the yarn */
+  part: number[] = [];
 
   constructor(private form: Form) {}
 
@@ -70,12 +72,13 @@ class Skin {
     }
     return out.copy(from).addScaledVector(dir, s);
   }
-  add(p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: P, bare: number): number {
+  add(p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: P, bare: number, part = 0): number {
     this.position.push(p.x, p.y, p.z);
     this.normal.push(n.x, n.y, n.z);
     this.uv.push(u, v);
     this.color.push(...c);
     this.bare.push(bare);
+    this.part.push(part);
     return this.bare.length - 1;
   }
   /** Joins a grid of rows that starts at a point; the faces look outwards */
@@ -113,7 +116,7 @@ class Skin {
       const tilt = r ** 2 * 0.95;
       out.addScaledVector(side, Math.cos(a) * tilt).addScaledVector(up, Math.sin(a) * tilt).normalize();
       const f = 1 - 0.16 * r ** 3;
-      this.add(q, out, 0.5 + Math.cos(a) * r * wide * 4, 0.5 + Math.sin(a) * r * long * 4, [tint.r * f, tint.g * f, tint.b * f], 1);
+      this.add(q, out, 0.5 + Math.cos(a) * r * wide * 4, 0.5 + Math.sin(a) * r * long * 4, [tint.r * f, tint.g * f, tint.b * f], 1, PAD);
     }
     this.weave(first, rows, cols);
   }
@@ -124,7 +127,7 @@ class Skin {
       const a = (j / cols) * Math.PI * 2, thick = r * Math.sqrt(Math.max(0.02, 1 - (Math.abs(i / rows - 0.5) * 2) ** 6));
       n.copy(frames.normals[i]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[i], Math.sin(a));
       curve.getPointAt(i / rows, p).addScaledVector(n, thick);
-      this.add(p, n, i / rows, j / cols, [tint.r, tint.g, tint.b], 1);
+      this.add(p, n, i / rows, j / cols, [tint.r, tint.g, tint.b], 1, YARN);
     }
     this.weave(first, rows, cols);
   }
@@ -137,9 +140,26 @@ class Skin {
     g.setIndex(this.index);
     // 1 where no fur grows and no paint of the fur goes: the pads and the yarn
     g.userData.bare = Float32Array.from(this.bare);
+    g.userData.part = Uint8Array.from(this.part);
     return g;
   }
 }
+
+/** Working out the skin takes time, and every figure of one finish has the same hands and feet: each is made once, and then only coloured. */
+const made = new Map<string, THREE.BufferGeometry>();
+function cut(what: string, side: number, { pads = null, thread = null, mesh = 1 }: PawLook, make: (side: number, look: PawLook) => THREE.BufferGeometry): THREE.BufferGeometry {
+  const key = [what, side, mesh, !!pads, !!thread, fineness()].join();
+  let pattern = made.get(key);
+  if (!pattern) made.set(key, (pattern = make(side, { pads: pads && WHITE, thread: thread && WHITE, mesh })));
+  const g = pattern.clone(), { color } = g.attributes, part = pattern.userData.part as Uint8Array;
+  g.userData = { bare: pattern.userData.bare };
+  for (let i = 0; i < part.length; i++) {
+    const tint = part[i] === PAD ? pads : part[i] === YARN ? thread : null;
+    if (tint) color.setXYZ(i, color.getX(i) * tint.r, color.getY(i) * tint.g, color.getZ(i) * tint.b);
+  }
+  return g;
+}
+const WHITE = new THREE.Color(1, 1, 1), PAD = 1, YARN = 2;
 
 /** The fur steps back round the pads */
 function clearing(skin: Skin, pads: Pad[]): (p: THREE.Vector3) => number {
@@ -151,7 +171,8 @@ function clearing(skin: Skin, pads: Pad[]): (p: THREE.Vector3) => number {
  * An arm with its hand. It hangs from the shoulder (y = 0.18) to the finger tips (y = -0.2). side: -1 left, 1 right.
  * The thumb looks forward and the palm to the body, as arms hang; a raised arm turns so the palm looks ahead.
  */
-export function handGeo(side: number, { pads = null, thread = null, mesh = 1 }: PawLook = {}): THREE.BufferGeometry {
+export const handGeo = (side: number, look: PawLook = {}): THREE.BufferGeometry => cut('hand', side, look, makeHand);
+function makeHand(side: number, { pads = null, thread = null, mesh = 1 }: PawLook): THREE.BufferGeometry {
   const fine = fineness(), lobes = smoothstep(fine, 0.2, 0.45);
   const form: Form = (x, y, z) => {
     // the arm, a little flat, widening to a soft wrist
@@ -192,7 +213,8 @@ export function handGeo(side: number, { pads = null, thread = null, mesh = 1 }: 
 export const FOOT_UP = 0.073;
 
 /** A bare foot, its toes towards +z. It stands on the floor at y = -FOOT_UP */
-export function footGeo(side: number, { pads = null, thread = null, mesh = 1 }: PawLook = {}): THREE.BufferGeometry {
+export const footGeo = (side: number, look: PawLook = {}): THREE.BufferGeometry => cut('foot', side, look, makeFoot);
+function makeFoot(side: number, { pads = null, thread = null, mesh = 1 }: PawLook): THREE.BufferGeometry {
   const fine = fineness(), lobes = smoothstep(fine, 0.2, 0.45), toes: P[] = [[-0.094, 0.066, 0.132], [0.002, 0.07, 0.158], [0.096, 0.066, 0.13]];
   const form: Form = (x, y, z) => {
     let d = egg(x, y, z, [0, 0.078, -0.052], [0.128, 0.088, 0.142]); // the heel

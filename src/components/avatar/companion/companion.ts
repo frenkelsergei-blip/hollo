@@ -9,7 +9,7 @@ import { Covered, furFace, furOf, growFur } from './fur';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
-import { capsuleGeo, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
+import { capsuleGeo, fineness, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { grain, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
 import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches, woolOf } from './moreWear';
@@ -658,6 +658,8 @@ export function joinParts(group) {
   group.add(...joined);
 }
 
+/** Light to the colour of a screen, looked up: a picture has very many points */
+const SCREEN = Uint8ClampedArray.from({ length: 4096 }, (_, i) => 255 * new THREE.Color(i / 4095, 0, 0).convertLinearToSRGB().r + .5);
 /** The picture of the markings of each kind of creature */
 const KIND_MARKS = new WeakMap();
 
@@ -729,10 +731,11 @@ export class Companion {
       return { m, side };
     });
 
-    this.mouth = makePatch(62, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), [1.12, .95, .62]);
-    this.tongue = makePatch(28, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -4 }), [.84, 1, 1.08]);
+    const near = fineness() > .5;
+    this.mouth = makePatch(near ? 62 : 40, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), [1.12, .95, .62]);
+    this.tongue = makePatch(near ? 28 : 16, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -4 }), [.84, 1, 1.08]);
     const cheekMat = new THREE.MeshBasicMaterial({ map: blushTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
-    this.cheeks = [-1, 1].map(() => makePatch(24, cheekMat));
+    this.cheeks = [-1, 1].map(() => makePatch(near ? 24 : 14, cheekMat));
     for (const p of [this.mouth, this.tongue, ...this.cheeks]) this.pivot.add(p.mesh);
 
     this.dots = [0, 1, 2].map((i) => {
@@ -1080,12 +1083,16 @@ export class Companion {
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
   paintMarks(mark, own) {
+    // a hat or a shirt changes nothing here: the picture stays as long as all it is made of is the same
+    const { shape, color, material, markings } = this.opts, key = mark ? [shape, color, material, markings, this.markCol?.getHexString(), own.getHexString()].join() : '';
+    if (!this.kind && this.markMap && key === this.markKey) return;
+    this.markKey = key;
     if (!this.kind) this.markMap?.dispose();
     this.markMap = null;
     if (!mark) return;
     // creatures of one kind all wear the same picture
     if (this.kind && KIND_MARKS.has(this.kind)) { this.markMap = KIND_MARKS.get(this.kind); return; }
-    const { H } = this.shape, W = this.detail === 'high' ? 1024 : this.kind ? 256 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
+    const { H } = this.shape, W = this.detail === 'high' ? 768 : this.kind ? 256 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
     c.width = W;
     c.height = h;
     const x = c.getContext('2d'), image = x.createImageData(W, h);
@@ -1094,10 +1101,9 @@ export class Companion {
       for (let i = 0; i < W; i++) {
         const u = (i + .5) / W, k = (j * W + i) * 4;
         mark(at.copy(own), y, (u > .5 ? u - 1 : u) * Math.PI * 2, rr);
-        at.convertLinearToSRGB();
-        image.data[k] = at.r * 255 + .5;
-        image.data[k + 1] = at.g * 255 + .5;
-        image.data[k + 2] = at.b * 255 + .5;
+        image.data[k] = SCREEN[Math.min(4095, at.r * 4095 | 0)];
+        image.data[k + 1] = SCREEN[Math.min(4095, at.g * 4095 | 0)];
+        image.data[k + 2] = SCREEN[Math.min(4095, at.b * 4095 | 0)];
         image.data[k + 3] = 255;
       }
     }

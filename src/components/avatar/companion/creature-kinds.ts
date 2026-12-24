@@ -231,7 +231,7 @@ export const KINDS = {
       const on = (a, e, off) => { const ring = wide * Math.cos(e) ** 0.72, n = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e) * 1.15, Math.cos(a) * Math.cos(e)).normalize(); return [Math.sin(a) * ring + n.x * off, y0 + up * Math.sin(e) + n.y * off, Math.cos(a) * ring + n.z * off]; };
       for (const [a, h, size] of dots) {
         const e = Math.asin(h), hub = new THREE.Vector3(...on(a, e, 0)), n = new THREE.Vector3(...on(a, e, 1)).sub(hub).normalize(), side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), over = new THREE.Vector3().crossVectors(side, n);
-        const spot = latheGeo([[1, -0.5], [0.99, 0.15], [0.93, 0.55], [0.8, 0.84], [0.5, 0.98], [0, 1]].map(([k, t]) => new THREE.Vector2(k, t)), 40), p = spot.attributes.position, q = new THREE.Vector3();
+        const spot = latheGeo((d.detail === 'tiny' ? [[1, -0.5], [0.85, 0.8], [0, 1]] : [[1, -0.5], [0.99, 0.15], [0.93, 0.55], [0.8, 0.84], [0.5, 0.98], [0, 1]]).map(([k, t]) => new THREE.Vector2(k, t)), 40), p = spot.attributes.position, q = new THREE.Vector3();
         for (let i = 0; i < p.count; i++) {
           // each point goes straight down onto the cap
           const u = p.getX(i) * size, v = p.getZ(i) * size;
@@ -589,7 +589,7 @@ export const KINDS = {
       // the shell is one form rolled up into itself
       const pts = [], n = 90;
       for (let i = 0; i <= n; i++) { const k = i / n, a = k * TAU * 2.3 - 1.2, r = 0.57 * (1 - k) ** 0.92; pts.push(new THREE.Vector3(0.20 * k, 0.92 + Math.sin(a) * r, -0.86 + Math.cos(a) * r)); }
-      const shell = (s) => soft({ path: new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x * s, p.y, p.z))), w: (t) => 0.33 * (1 - 0.56 * t), d: (t) => 0.27 * (1 - 0.66 * t), ends: [0.12, 0.05], nu: 190, nv: 32, base: '#ec8a70', paint: (t, f, x, c) => { blend(c, '#ffd9a0', smoothstep(Math.sin(t * 52), 0.05, 0.6)); blend(c, '#d96f63', 0.55 * smoothstep(-f, 0.25, 0.9)); } });
+      const shell = (s) => soft({ path: new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x * s, p.y, p.z))), w: (t) => 0.33 * (1 - 0.56 * t), d: (t) => 0.27 * (1 - 0.66 * t), ends: [0.12, 0.05], nu: d.detail === 'tiny' ? 130 : 190, nv: 32, base: '#ec8a70', paint: (t, f, x, c) => { blend(c, '#ffd9a0', smoothstep(Math.sin(t * 52), 0.05, 0.6)); blend(c, '#d96f63', 0.55 * smoothstep(-f, 0.25, 0.9)); } });
       const b = d.bone('shell', 0, 0, 0);
       d.grow(b, shell(1)); d.grow(b, shell(-1));
       for (const s of [-1, 1]) { const h = d.bone(s < 0 ? 'feelL' : 'feelR', s * 0.2, 0.95 * d.shape.H, 0.08); d.grow(h, soft({ path: line([0, -0.04, 0], [s * 0.03, 0.17, 0.02], [s * 0.09, 0.3, 0.05]), w: (t) => lerp(0.036, 0.062, smoothstep(t, 0.68, 0.86)), ends: [0.1, 0.18], nv: 14, base: '#f0c48a' })); }
@@ -642,7 +642,7 @@ export const KINDS = {
         const drop = 0.10 * (0.5 + 0.5 * Math.sin(a * 7 + 0.6 * Math.sin(a * 2))) ** 1.4 * fade(k, 0.02, 0.24), wide = 0.92 * (1 - k ** 1.7) + 0.02 * fade(k, 0, 0.2);
         return { p: [Math.sin(a) * (wide + fat * 0.78), y0 + 0.60 * k ** 0.92 + fat * 0.62 - drop, Math.cos(a) * (wide + fat * 0.78)], round };
       };
-      const around = steps(132, 36), up = steps(76, 16), g = new THREE.PlaneGeometry(1, 1, around, up + 3), at = g.attributes.position, tint = new Float32Array(at.count * 3), c = new THREE.Color();
+      const far = d.detail === 'tiny', around = steps(far ? 100 : 132, 36), up = steps(far ? 50 : 76, 16), g = new THREE.PlaneGeometry(1, 1, around, up + 3), at = g.attributes.position, tint = new Float32Array(at.count * 3), c = new THREE.Color();
       for (let i = 0; i < at.count; i++) {
         const column = i % (around + 1), row = up - Math.floor(i / (around + 1)), a = (column / around) * TAU;
         const { p, round } = cream(a, Math.max(0, row / up)), under = Math.max(0, -row) / 3;

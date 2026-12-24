@@ -754,7 +754,7 @@ export const NECKS = {
   scarf(c, { sweep, withRim, layer: neck, bulk }) {
     const layer = lerp(neck, bulk, 0.8);
     const main = c.pickedColor('neckColor', c.suitingColor()), cream = mix(main, '#fff6e8', 0.88), soft = mix(main, '#fff1dc', 0.42);
-    const line = neckline(c.faceY - 0.41, 0.15);
+    const line = neckline(c.faceY - 0.41, 0.15), far = c.detail === 'tiny';
     // cloth, not a ring: the folds run at a slant and cross from edge to edge as they go round
     const wrap = (down, tilt, tall, deep, turns, phase) => sweep((u, v, out) => {
       const phi = u * TAU, a = -v * TAU, front = 0.5 + 0.5 * Math.cos(phi);
@@ -764,7 +764,7 @@ export const NECKS = {
       const s = Math.sin(a);
       const folds = side > 0 ? side ** 0.5 * (0.036 * Math.cos(s * 4.4 + phi * turns + phase) + 0.013 * Math.cos(s * 7.5 - phi * (turns + 1) + phase * 2)) : 0;
       return c.surface(y + h * s, phi, layer * 0.85 + Math.max(-0.01, (deep * (0.38 + 0.62 * k) + folds) * (1 - 0.42 * arms)), out);
-    }, 208, 40, true, (u, v) => {
+    }, far ? 100 : 208, far ? 22 : 40, true, (u, v) => {
       const s = Math.sin(-v * TAU), side = Math.cos(v * TAU), phi = u * TAU;
       const fold = 0.5 + 0.5 * Math.cos(s * 4.4 + phi * turns + phase);
       return main.clone().multiplyScalar((0.80 + 0.20 * smoothstep(side, -0.3, 0.6)) * (0.80 + 0.22 * fold));
@@ -786,7 +786,7 @@ export const NECKS = {
         const x = Math.sign(cs) * Math.abs(cs) ** 0.6;
         const round = u > 0.97 ? 0.8 : 1;
         return at(u, w * x * round, -0.024 * round * Math.sign(sn) * Math.abs(sn) ** 0.7 + 0.012 * Math.cos(x * 4.4 + 0.6) * (1 - 0.6 * u) + 0.007 * Math.sin(u * 6), out);
-      }, 90, 32, false, (u, v) => {
+      }, far ? 48 : 90, far ? 20 : 32, false, (u, v) => {
         const k = 1.02 + 0.13 * Math.cos(Math.cos(v * TAU) * 4.4 + 0.6);
         const stripe = u > 0.92 ? main : u > 0.80 ? cream : u > 0.73 ? main : u > 0.61 ? cream : main;
         return stripe.clone().multiplyScalar(stripe === cream ? 1.08 : k);
