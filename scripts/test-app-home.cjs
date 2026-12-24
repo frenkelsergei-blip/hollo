@@ -86,6 +86,13 @@ test('bad bundles are refused with a plain sentence', () => {
   assert.throws(() => parseExtensionBundle(bundle({ extension: { apiVersion: 99, id: 'ok-id' } })), /newer Hollo/);
 });
 
+test('a plugin with many pictures fits, and one past the limit is refused', () => {
+  const sized = (mb) => bundle({ files: { 'main.js': 'exports.extensions = [];', 'renderer.js': '', 'files.json': 'x'.repeat(mb * 1024 * 1024) } });
+  assert.equal(parseExtensionBundle(sized(11)).meta.id, 'my-home');
+  assert.throws(() => parseExtensionBundle(sized(13)), /bigger than 12 MB/);
+  assert.throws(() => parseExtensionBundle(sized(19)), /too big for a plugin/);
+});
+
 test('a folder packs into a bundle that installs the same files', () => {
   const src = path.join(home(), 'my-home');
   fs.mkdirSync(src);
