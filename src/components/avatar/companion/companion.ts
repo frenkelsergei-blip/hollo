@@ -510,25 +510,35 @@ const MATERIALS = {
   vinyl: { roughness: 0.24, sheen: 0.24, sheenRoughness: 0.48, clearcoat: 0.92, clearcoatRoughness: 0.14, bump: null, bumpScale: 0, env: 1.05 },
 };
 
-/** A fan-triangulated patch projected onto the body (mouth, tongue, cheeks). Fixed vertex count, updated in place. */
-function makePatch(n, material) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * 3), 3));
-  const uv = new Float32Array((n + 1) * 2);
+/**
+ * A patch projected onto the body (mouth, tongue, cheeks): a middle, a ring round it and an outline of n points.
+ * `shades` makes the outline, the ring and the middle lighter or darker. Fixed vertex count, updated in place.
+ */
+function makePatch(n, material, shades = null) {
+  const g = new THREE.BufferGeometry(), count = 2 * n + 1;
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  const uv = new Float32Array(count * 2), idx = [];
   uv[0] = uv[1] = 0.5;
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    uv[(i + 1) * 2] = 0.5 + Math.cos(a) * 0.5;
-    uv[(i + 1) * 2 + 1] = 0.5 + Math.sin(a) * 0.5;
+    const a = (i / n) * Math.PI * 2, next = (i + 1) % n;
+    for (const [at, r] of [[i + 1, .5], [n + i + 1, .5 * PATCH_RING]]) {
+      uv[at * 2] = 0.5 + Math.cos(a) * r;
+      uv[at * 2 + 1] = 0.5 + Math.sin(a) * r;
+    }
+    idx.push(0, n + i + 1, n + next + 1, n + i + 1, i + 1, next + 1, n + i + 1, next + 1, n + next + 1);
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  const idx = [];
-  for (let i = 0; i < n; i++) idx.push(0, i + 1, ((i + 1) % n) + 1);
+  if (shades) {
+    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: count * 3 }, (_, i) => shades[i < 3 ? 2 : i < 3 * (n + 1) ? 0 : 1]), 3));
+    material.vertexColors = true;
+  }
   g.setIndex(idx);
   const m = new THREE.Mesh(g, material);
   m.frustumCulled = false;
   return { mesh: m, n, local: new Float32Array((n + 1) * 2) };
 }
+const PATCH_RING = .62;
 
 /** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
 /** Length of a lathe profile (rim to top), so a print on it keeps its proportions */
@@ -648,6 +658,9 @@ export function joinParts(group) {
   group.add(...joined);
 }
 
+/** The picture of the markings of each kind of creature */
+const KIND_MARKS = new WeakMap();
+
 export class Companion {
   /**
    * detail: 'low' builds the same figure from about a sixth of the triangles, for figures far from the camera.
@@ -715,8 +728,8 @@ export class Companion {
       return { m, side };
     });
 
-    this.mouth = makePatch(62, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }));
-    this.tongue = makePatch(28, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -4 }));
+    this.mouth = makePatch(62, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), [1.12, .95, .62]);
+    this.tongue = makePatch(28, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -4 }), [.84, 1, 1.08]);
     const cheekMat = new THREE.MeshBasicMaterial({ map: blushTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
     this.cheeks = [-1, 1].map(() => makePatch(24, cheekMat));
     for (const p of [this.mouth, this.tongue, ...this.cheeks]) this.pivot.add(p.mesh);
@@ -906,10 +919,10 @@ export class Companion {
     const isVinyl = this.opts.material === 'vinyl';
     const isClay = this.opts.material === 'clay';
     const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : sewn ? -0.02 : -0.045;
-    // The markings, at one point of the body. On fur and cloth they are painted in the points of the mesh, softly;
-    // on a smooth body in a picture of their own (markMap), so their edges are clean from close by too.
+    // The markings, at one point of the body. On cloth they are painted in the points of the mesh, softly;
+    // on any other body in a picture of their own (markMap), so their edges are clean from close by too.
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
-    const inPicture = !sewn && this.opts.material !== 'fur' && (this.detail === 'high' || this.detail === 'mid') && ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind);
+    const inPicture = !sewn && (this.detail === 'high' || this.detail === 'mid') && (!!this.kind?.paint || ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
     const patchCol = maskCol.clone().lerp(new THREE.Color('#2e211c'), 0.35);
     const mark = (c, y, phi, rr) => {
@@ -968,8 +981,10 @@ export class Companion {
       const phi = Math.atan2(x, z);
       const rr = this.radiusAt(y);
       c.copy(own); // richer than swatch; vinyl & clay stay bright and never turn muddy
-      if (!inPicture) mark(c, y, phi, rr);
-      this.kind?.paint?.(c, y, phi, this);
+      if (!inPicture) {
+        mark(c, y, phi, rr);
+        this.kind?.paint?.(c, y, phi, this);
+      }
       // painted volume, like the concept's figures: the sides and back turn a deeper, richer tone
       // (never grey), the top catches the warm light
       const edge = THREE.MathUtils.smoothstep(Math.abs(phi), 0.6, 2.1);
@@ -1010,7 +1025,7 @@ export class Companion {
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
-    this.paintMarks(inPicture ? mark : null, own);
+    this.paintMarks(inPicture ? (at, y, phi, rr) => { mark(at, y, phi, rr); this.kind?.paint?.(at, y, phi, this); } : null, own);
 
     if (onlyMarkShadeChanged) {
       this.bodyMat.map = this.markMap;
@@ -1064,10 +1079,12 @@ export class Companion {
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
   paintMarks(mark, own) {
-    this.markMap?.dispose();
+    if (!this.kind) this.markMap?.dispose();
     this.markMap = null;
     if (!mark) return;
-    const { H } = this.shape, W = this.detail === 'high' ? 1024 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
+    // creatures of one kind all wear the same picture
+    if (this.kind && KIND_MARKS.has(this.kind)) { this.markMap = KIND_MARKS.get(this.kind); return; }
+    const { H } = this.shape, W = this.detail === 'high' ? 1024 : this.kind ? 256 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
     c.width = W;
     c.height = h;
     const x = c.getContext('2d'), image = x.createImageData(W, h);
@@ -1088,6 +1105,8 @@ export class Companion {
     this.markMap.colorSpace = THREE.SRGBColorSpace;
     this.markMap.wrapS = THREE.RepeatWrapping;
     this.markMap.anisotropy = 4;
+    this.markMap.userData.pixels = image; // the locks of the fur take their colour from it
+    if (this.kind) KIND_MARKS.set(this.kind, this.markMap);
   }
 
   /** Fur on the body, arms, ears and bare feet of a furry character. */
@@ -1116,7 +1135,7 @@ export class Companion {
       mesh.material = Object.assign(mesh.material.clone(), { onBeforeCompile: mesh.material.onBeforeCompile, customProgramCacheKey: mesh.material.customProgramCacheKey });
       growFur(mesh, { length: this.kind ? 0.04 : 0.05, tuft: this.kind ? 0.05 : 0.07, layers: Math.ceil(this.furLayers * (this.kind ? 0.5 : 0.75)), behind: !this.kind, covered, toBody: inBody(mesh), ...look, tufts: look.tufts * many });
     };
-    for (const { pv } of this.arms) if (pv.children[0]) part(pv.children[0], { tufts: 500, ...this.kind?.armFur });
+    for (const { pv } of this.arms) if (pv.children[0]) part(pv.children[0], { tufts: 500, ...(this.kind && { length: 0.03, tuft: 0.036 }), ...this.kind?.armFur });
     if (this.opts.ears !== 'antenna') for (const pv of this.earGroup.children) {
       const outer = pv.children.find((m) => m.material === this.earMat), inn = pv.children.find((m) => m !== outer);
       // the pink inside is brushed onto the same fur, so the whole ear is evenly furry
@@ -3507,17 +3526,15 @@ export class Companion {
 
   /** Place a patch: local (x, y) around (yc, faceYaw) projected onto the body. */
   writePatch(patch, yc, phi0, off) {
-    const pos = patch.mesh.geometry.attributes.position;
-    const v = new THREE.Vector3();
-    for (let i = 0; i <= patch.n; i++) {
-      const y = yc + patch.local[i * 2 + 1];
-      const phi = phi0 + patch.local[i * 2] / this.radiusAt(y);
-      const r = this.reach(y, phi) + off;
-      v.set(r * Math.sin(phi), y, r * Math.cos(phi));
-      pos.setXYZ(i, v.x, v.y, v.z);
+    const { n, local } = patch, { position, normal } = patch.mesh.geometry.attributes, [cx, cy] = local;
+    for (let i = 0; i <= 2 * n; i++) {
+      const j = i <= n ? i : i - n, k = i <= n ? 1 : PATCH_RING;
+      const y = yc + cy + (local[j * 2 + 1] - cy) * k, phi = phi0 + (cx + (local[j * 2] - cx) * k) / this.radiusAt(y), r = this.reach(y, phi) + off;
+      position.setXYZ(i, r * Math.sin(phi), y, r * Math.cos(phi));
+      this.normalAt(y, phi, FACE);
+      normal.setXYZ(i, FACE.x, FACE.y, FACE.z);
     }
-    pos.needsUpdate = true;
-    patch.mesh.geometry.computeVertexNormals();
+    position.needsUpdate = normal.needsUpdate = true;
   }
 
   /** Apply current params to the rig (called every frame after the animator updated this.p). */

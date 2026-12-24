@@ -117,7 +117,7 @@ class Doll extends Companion {
   }
   buildLimbs() {
     super.buildLimbs();
-    const { arm, foot, socks, gloves } = this.kind, own = this.base.clone().offsetHSL(0, 0.06, -0.045);
+    const { arm, foot, socks, gloves, sleeves } = this.kind, own = this.base.clone().offsetHSL(0, 0.06, -0.045);
     const both = (meshes, paint) => {
       for (const g of new Set(meshes.map((m) => m.geometry))) paintPaw(g, own, paint);
       for (const m of meshes) m.material.color.set('#ffffff');
@@ -128,7 +128,7 @@ class Doll extends Companion {
     const arms = this.arms.map((a) => a.pv.children[0]), feet = this.feetGroup.children.filter((m) => m.isMesh);
     if (arm === null) for (const m of arms) m.removeFromParent();
     else if (arm) this.arms.forEach((a) => { const { pv, side } = a; a.hand = null; pv.clear(); this.grow(pv, arm(side, this)); });
-    else both(arms, (x, y, z, c) => gloves && c.lerp(color(gloves), 1 - smoothstep(y, -0.06, 0)));
+    else both(arms, (x, y, z, c) => { if (sleeves) c.copy(color(sleeves)); if (gloves) c.lerp(color(gloves), 1 - smoothstep(y, -0.06, 0)); });
     if (foot === null) this.clearGroup(this.feetGroup);
     else if (foot) for (const m of feet) {
       const side = Math.sign(m.position.x);
