@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Companion, HOOKS, joinParts, withRim } from './companion';
 import { setDetail, sphereGeo, steps } from './geo';
 import { KINDS } from './creature-kinds';
+import { paintPaw } from './paws';
 import { clamp, closeSeam, color, lerp, smoothstep, tinted } from './creature-parts';
 
 const listed = ([id, k]) => ({ id, name: k.name, say: k.say, land: k.land, fly: k.fly || 0, sideways: !!k.side, height: k.height });
@@ -78,7 +79,7 @@ class Doll extends Companion {
   /** The finish of the figure with the colours painted on each part */
   get skin() {
     if (this.partMat) return this.partMat;
-    const m = withRim(this.limbMat.clone(), this.opts.material === 'sewn' ? 0.55 : 1, 0.25);
+    const m = this.bareSkin(this.opts.material === 'sewn' ? 0.55 : 1, 0.25);
     m.color.set('#ffffff');
     m.vertexColors = true;
     return (this.partMat = m);
@@ -118,11 +119,7 @@ class Doll extends Companion {
     super.buildLimbs();
     const { arm, foot, socks, gloves } = this.kind, own = this.base.clone().offsetHSL(0, 0.06, -0.045);
     const both = (meshes, paint) => {
-      const g = meshes[0].geometry, at = g.attributes.position, shade = g.attributes.color, c = new THREE.Color();
-      for (let i = 0; i < at.count; i++) {
-        paint(at.getX(i), at.getY(i), at.getZ(i), c.copy(own));
-        shade.setXYZ(i, shade.getX(i) * c.r, shade.getY(i) * c.g, shade.getZ(i) * c.b);
-      }
+      for (const g of new Set(meshes.map((m) => m.geometry))) paintPaw(g, own, paint);
       for (const m of meshes) m.material.color.set('#ffffff');
     };
     // the arms sit on the sides as they really are, where the kind swells them
@@ -130,8 +127,8 @@ class Doll extends Companion {
     else if (this.kind.sculpt) for (const { pv, side } of this.arms) pv.position.x += side * Math.max(0, this.reach(pv.position.y, Math.PI / 2) - this.radiusAt(pv.position.y));
     const arms = this.arms.map((a) => a.pv.children[0]), feet = this.feetGroup.children.filter((m) => m.isMesh);
     if (arm === null) for (const m of arms) m.removeFromParent();
-    else if (arm) this.arms.forEach(({ pv, side }) => { pv.clear(); this.grow(pv, arm(side, this)); });
-    else both(arms, (x, y, z, c) => gloves && c.lerp(color(gloves), 1 - smoothstep(y, -0.07, -0.01)));
+    else if (arm) this.arms.forEach((a) => { const { pv, side } = a; a.hand = null; pv.clear(); this.grow(pv, arm(side, this)); });
+    else both(arms, (x, y, z, c) => gloves && c.lerp(color(gloves), 1 - smoothstep(y, -0.06, 0)));
     if (foot === null) this.clearGroup(this.feetGroup);
     else if (foot) for (const m of feet) {
       const side = Math.sign(m.position.x);

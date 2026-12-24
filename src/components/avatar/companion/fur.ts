@@ -12,7 +12,7 @@ type Shader = THREE.WebGLProgramParametersWithUniforms;
 
 /** Tileable field of strands: R = how near the middle of a strand, G = a number of its own for every strand. */
 let strands: THREE.Data3DTexture | undefined;
-function strandField(): THREE.Data3DTexture {
+export function strandField(): THREE.Data3DTexture {
   if (strands) return strands;
   const N = 60, C = 12, step = C / N;
   let seed = 7;
@@ -369,7 +369,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
   const coat: Coat = { length, tuft, scale: mesh.scale.clone(), face, inner, comb: new THREE.Vector3(...comb), sole };
   const material = mesh.material as THREE.MeshPhysicalMaterial;
   const same = () => Object.assign(material.clone(), { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
-  const { position, normal } = mesh.geometry.attributes, free = new Float32Array(position.count).fill(1);
+  const { position, normal } = mesh.geometry.attributes, bare = mesh.geometry.userData.bare as Float32Array | undefined, free = new Float32Array(position.count).fill(1);
   if (covered) {
     const p = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i < free.length; i++) {
@@ -379,6 +379,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
       free[i] = covered.free(p, n);
     }
   }
+  if (bare) for (let i = 0; i < free.length; i++) free[i] *= 1 - bare[i]; // paw pads
   const pressed = new THREE.BufferAttribute(free, 1), light = lighter(mesh.geometry);
   mesh.geometry.setAttribute('aFur', pressed);
   light.setAttribute('aFur', pressed);
