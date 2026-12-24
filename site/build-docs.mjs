@@ -227,7 +227,7 @@ ${doc.html}
 
 <footer>
   <div class="wrap">
-    <span><span class="wm">Hollo<i>.</i></span> Open-source personal AI companion · MIT license</span>
+    <span><span class="wm">Hollo<i>.</i></span> Open-source personal AI companion · code under the MIT license, characters © The Hollo authors</span>
     <span class="links"><a href="guide.html">Guide</a><a href="plugins.html">Plugins</a><a href="${REPO}">GitHub</a></span>
   </div>
 </footer>
