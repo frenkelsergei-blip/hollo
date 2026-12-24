@@ -51,9 +51,9 @@ export function mirrored(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
  * and light and never prickly. The colours in the points are a shade of the material's own colour.
  */
 export function woolEnds(count: number, spread: Spread, long: number, wide: number, lean = 0.45): THREE.BufferGeometry {
-  const n = steps(count, 30), broad = wide * Math.sqrt(count / n), around = fineness() > 0.5 ? 5 : 4;
+  const n = steps(count, 30), broad = wide * Math.sqrt(count / n), far = fineness() < 0.3, around = far ? 3 : fineness() > 0.5 ? 5 : 4;
   // how far out, how wide and how light the end is, from its root to its tip
-  const rings = [[-0.4, 0.8, 0.88], [0.4, 1, 0.97], [0.82, 0.72, 1.02]], per = rings.length * around + 1;
+  const rings = [[-0.4, 0.8, 0.88], [0.4, 1, 0.97], [0.82, 0.72, 1.02]].filter((_, i) => !far || i !== 1), per = rings.length * around + 1;
   const position = new Float32Array(n * per * 3), normal = position.slice(), color = position.slice(), uv = new Float32Array(n * per * 2), index: number[] = [];
   const p = new THREE.Vector3(), up = new THREE.Vector3(), way = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3(), m = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
