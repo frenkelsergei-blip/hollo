@@ -6,7 +6,8 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { capsuleGeo, sphereGeo, torusGeo, tubeGeo } from './geo';
+import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
+import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
 
 const TAU = Math.PI * 2;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
@@ -144,20 +145,8 @@ function chunky(c, withRim, tint, across, along) {
   };
   return withRim(c.clothMaterial(map(shade, true), '#ffffff', { vertexColors: true, bumpMap: map(bump), bumpScale: 0.8, roughness: 0.95, sheen: 0.55, sheenRoughness: 0.55, sheenColor: mix(tint, '#ffffff', 0.5) }), 0.45);
 }
-/** A fluffy ball of yarn ends */
-function pompom(r) {
-  const g = sphereGeo(1, 40, 28), p = g.attributes.position, q = new V3();
-  for (let i = 0; i < p.count; i++) {
-    q.fromBufferAttribute(p, i).normalize();
-    const k = 0.9 + 0.13 * Math.abs(Math.sin(q.x * 17 + q.y * 9) * Math.sin(q.y * 15 - q.z * 8) * Math.sin(q.z * 16 + q.x * 7)) ** 0.5;
-    p.setXYZ(i, q.x * r * k, q.y * r * k, q.z * r * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
 /** A leaf or ribbon end: `spine` runs along it, `wide(u)` is half its width, and it cups a little */
-function petal(sweep, spine, wide, across, thick, cup = 0.25) {
+function petal(sweep, spine, wide, across, thick, cup = 0.25, color = null) {
   const p = new V3(), t = new V3(), up = new V3();
   return sweep((u, v, out) => {
     const a = -v * TAU, w = wide(u), k = Math.cos(a);
@@ -165,33 +154,58 @@ function petal(sweep, spine, wide, across, thick, cup = 0.25) {
     spine.getTangent(u, t);
     up.crossVectors(across, t).normalize();
     out.copy(p).addScaledVector(across, w * k).addScaledVector(up, thick * Math.sin(a) * Math.min(1, w / thick) + cup * w * (k * k - 0.4));
-  }, 28, 20);
+  }, 28, 20, false, color);
 }
 
-/** A soft bow: two full loops gathered into a round knot, with two ribbon ends if asked */
+/** Soft wool for fluffy trims; the shade between its ends is in the points */
+export const woolOf = (c, withRim, color) => withRim(c.clothMaterial(null, color, { vertexColors: true, roughness: 1, bumpScale: 0.12, sheen: 0.55, sheenRoughness: 0.6 }), 0.4);
+
+/** A soft ribbon bow: two full loops with pleats that open from the knot, and two ribbon ends if asked */
 export function buildBow({ sweep, withRim }, color, tails = false) {
   const g = new THREE.Group();
-  const cloth = (c) => withRim(new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.62, sheen: 0.7, sheenRoughness: 0.42, sheenColor: mix(c, '#ffffff', 0.45) }), 0.4);
-  const main = cloth(color), knotCloth = cloth(color.clone().offsetHSL(0, 0.02, -0.035));
-  const put = (geometry, material) => {
-    const m = new THREE.Mesh(geometry, material);
-    m.castShadow = true;
-    g.add(m);
-    return m;
-  };
+  const satin = withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, sheen: 0.8, sheenRoughness: 0.4, sheenColor: mix(color, '#ffffff', 0.5), clearcoat: 0.12, clearcoatRoughness: 0.6 }), 0.45);
+  const shade = (k) => color.clone().multiplyScalar(k), parts = [];
   for (const s of [-1, 1]) {
-    put(sweep((u, v, out) => {
-      // u runs from the knot to the round end of the loop
-      const a = -v * TAU * s, x = 0.225 * Math.sin((u * Math.PI) / 2) ** 0.9;
-      const tall = (0.026 + 0.088 * smoothstep(u, 0, 0.62)) * Math.sqrt(Math.max(0, 1 - Math.max(0, (u - 0.62) / 0.38) ** 2.4));
-      const deep = (0.022 + 0.036 * Math.sin(Math.PI * Math.min(1, u * 0.86 + 0.1))) * Math.sqrt(Math.max(0, 1 - Math.max(0, (u - 0.7) / 0.3) ** 2.2));
-      const folds = 1 + 0.16 * Math.cos(a * 5) * (1 - smoothstep(u, 0.05, 0.6)); // pleats that open away from the knot
-      out.set(s * (0.012 + x), tall * Math.sin(a) * (1 + 0.04 * folds) + 0.018 * u * u, deep * Math.cos(a) * folds + 0.016 - x * x * 0.75);
-    }, 34, 40), main);
-    if (tails) put(petal(sweep, new THREE.CatmullRomCurve3([new V3(s * 0.01, -0.02, 0.012), new V3(s * 0.06, -0.09, 0.024), new V3(s * 0.115, -0.185, 0.002)]),
-      (u) => 0.02 + 0.03 * u - 0.05 * smoothstep(u, 0.9, 1) ** 2, new V3(1, s * 0.5, 0).normalize(), 0.0085), main);
+    // u runs from the knot to the far end of the loop, v round it; the pleats fan out from the knot
+    const pleat = (u, high) => Math.cos(high * 7.6) * (1 - smoothstep(u, 0.25, 0.95));
+    const around = (u, v) => {
+      const a = -v * TAU * s;
+      return [Math.sin(a), Math.cos(a)];
+    };
+    parts.push(sweep((u, v, out) => {
+      const [high, front] = around(u, v), end = clamp((u - 0.72) / 0.28, 0, 1);
+      const close = Math.sqrt(Math.max(0, 1 - end ** 2.3)), k = Math.sign(high) * Math.abs(high) ** 0.86;
+      const tall = lerp(0.034, 0.124, Math.sin((Math.min(1, u * 1.12) * Math.PI) / 2) ** 1.35) * (0.30 + 0.70 * close);
+      const deep = (0.026 + 0.050 * Math.sin(Math.PI * Math.min(1, u * 0.80 + 0.06)) ** 0.9) * close;
+      // the far end curves in a little between its two round corners
+      const x = 0.245 * u ** 0.92 * (1 - 0.035 * end * (1 - k * k));
+      return out.set(s * (0.012 + x), tall * k + 0.022 * u * u, deep * front + (front > 0 ? 0.0105 * pleat(u, k) * (0.4 + u) : 0) * close + 0.016 - x * x * 0.8);
+    }, 40, 52, false, (u, v) => {
+      const [high, front] = around(u, v);
+      return shade((front > 0 ? 0.93 + 0.11 * pleat(u, high) + 0.05 * u : 0.78) * (0.80 + 0.20 * smoothstep(u, 0.03, 0.30)));
+    }));
+    if (tails) {
+      const line = new THREE.CatmullRomCurve3([new V3(s * 0.01, -0.02, 0.010), new V3(s * 0.060, -0.080, 0.028), new V3(s * 0.098, -0.128, 0.016), new V3(s * 0.142, -0.178, 0)]);
+      const across = new V3(1, s * 0.48, 0).normalize(), p = new V3(), t = new V3(), up = new V3();
+      // the end of the ribbon is cut to a V
+      parts.push(sweep((u, v, out) => {
+        const a = -v * TAU, k = Math.cos(a), w = lerp(0.022, 0.052, u ** 0.8);
+        line.getPoint(Math.min(1, u) * (1 - 0.17 * (1 - Math.abs(k)) * smoothstep(u, 0.55, 1)), p);
+        line.getTangent(u, t);
+        up.crossVectors(across, t).normalize();
+        const ripple = 0.010 * Math.cos(k * 3.4 + 0.6) * smoothstep(u, 0.1, 0.6);
+        return out.copy(p).addScaledVector(across, w * k).addScaledVector(up, -0.0075 * Math.sin(a) * Math.sqrt(Math.max(0, 1 - u ** 14)) - ripple);
+      }, 30, 28, false, (u, v) => shade((0.78 + 0.20 * smoothstep(u, 0, 0.35)) * (0.97 + 0.07 * Math.cos(Math.cos(v * TAU) * 3.4 + 0.6)))));
+    }
   }
-  put(sphereGeo(1, 28, 20).scale(0.046, 0.054, 0.042).translate(0, 0, 0.026), knotCloth);
+  // the knot: a band wrapped round the middle, with soft folds along it
+  parts.push(sweep((u, v, out) => {
+    const a = u * TAU, x = (v - 0.5) * 2, full = Math.sqrt(Math.max(0, 1 - Math.abs(x) ** 3.2)), fold = 1 + 0.045 * Math.cos(x * 7);
+    return out.set(x * 0.047 * (1 + 0.10 * Math.cos(a) ** 2), (0.036 + 0.026 * full * fold) * Math.cos(a), 0.022 - (0.020 + 0.034 * full * fold) * Math.sin(a));
+  }, 40, 22, true, (u, v) => shade(0.92 + 0.07 * Math.cos((v - 0.5) * 14))));
+  const m = new THREE.Mesh(joined(parts), satin);
+  m.castShadow = true;
+  g.add(m);
   return g;
 }
 
@@ -255,6 +269,181 @@ function bucketHat(c, { sweep }, cloth, { reach, drop, thick, round }) {
 }
 
 export const HATS = {
+  /** A ribbon bow over one ear, in a colour that stands out from the fur */
+  bow(c, kit) {
+    const { H } = c.shape, mine = {}, y = 0.86 * H, phi = 0.62;
+    c.base.getHSL(mine);
+    const rosy = mine.s > 0.3 && (mine.h > 0.86 || mine.h < 0.06);
+    const b = buildBow(kit, c.pickedColor('headColor', rosy ? '#fff0dc' : '#ff7d9c'), true);
+    c.surface(y, phi, 0.028, b.position);
+    c.orientOn(b, y, phi, -0.35);
+    b.scale.setScalar(1.16);
+    c.acc.add(b);
+  },
+  /** A golden crown in one soft piece: five round points with pearls, stones in their settings, and velvet inside */
+  crown(c, { sweep, withRim }) {
+    const { H } = c.shape, color = c.pickedColor('headColor', '#f2b941'), hue = {};
+    const gold = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: 0.26, metalness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide }), 0.35);
+    const r = clamp(c.radiusAt(H * 0.92) * 0.78, 0.17, 0.27), crown = new THREE.Group();
+    const add = (geometry, material) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.castShadow = true;
+      crown.add(m);
+      return m;
+    };
+    const wide = (h) => r * 0.95 + 0.24 * h, topOf = (a) => 0.088 + 0.128 * (0.5 + 0.5 * Math.cos(a * 5)) ** 1.7, thick = 0.0125;
+    // up the outside, over the rounded edge and down the inside
+    add(sweep((u, v, out) => {
+      const a = u * TAU, top = topOf(a), bend = clamp((v - 0.42) / 0.16, 0, 1) * Math.PI;
+      const h = v < 0.42 ? (v / 0.42) * top : v > 0.58 ? ((1 - v) / 0.42) * top : top + thick * Math.sin(bend);
+      const w = wide(h) + thick * Math.cos(bend);
+      return out.set(w * Math.sin(a), h, w * Math.cos(a));
+    }, 200, 40, true), gold);
+    const beads = [torusGeo(wide(0) + 0.004, 0.019, 12, 72).rotateX(Math.PI / 2)];
+    const many = steps(38, 14);
+    for (let i = 0; i < many; i++) {
+      const a = (i / many) * TAU, w = wide(0.078) + thick + 0.002;
+      beads.push(sphereGeo((0.0085 * 38) / many, 8, 6).translate(w * Math.sin(a), 0.078, w * Math.cos(a)));
+    }
+    add(joined(beads), gold);
+    const pearls = Array.from({ length: 5 }, (_, i) => {
+      const a = (i / 5) * TAU, h = topOf(0) + 0.028, w = wide(h);
+      return sphereGeo(0.030, 18, 12).translate(w * Math.sin(a), h, w * Math.cos(a));
+    });
+    add(joined(pearls), withRim(new THREE.MeshPhysicalMaterial({ color: '#fff6ea', roughness: 0.24, clearcoat: 0.9, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: '#ffe3ee' }), 0.3));
+    const holder = new THREE.Object3D(), jewels = ['#e23f5f', '#3f8fe8', '#3fbf86', '#3fbf86', '#3f8fe8'];
+    const [gems, settings] = stones(jewels.map((shade, i) => {
+      const a = (i / 5) * TAU, h = i ? 0.122 : 0.128, w = wide(h) + thick;
+      holder.position.set(w * Math.sin(a), h, w * Math.cos(a));
+      holder.rotation.set(-0.23, a, 0, 'YXZ');
+      holder.updateMatrix();
+      return { at: holder.matrix.clone(), w: i ? 0.024 : 0.033, h: i ? 0.030 : 0.042, color: shade };
+    }));
+    add(gems, new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 }));
+    add(settings, gold);
+    // the velvet cap that shows between the points
+    color.getHSL(hue);
+    const velvet = new THREE.Color(hue.h < 0.05 || hue.h > 0.9 ? '#5b4bb0' : '#c43a5c');
+    add(sweep((u, v, out) => {
+      const a = u * TAU, dome = Math.cos((v * Math.PI) / 2), puff = 1 + 0.05 * Math.cos(a * 5) * Math.sin(Math.PI * v), w = (wide(0.04) - 0.008) * dome ** 0.55 * puff;
+      return out.set(w * Math.sin(a), 0.02 + 0.125 * Math.sin((v * Math.PI) / 2) ** 0.8, w * Math.cos(a));
+    }, 60, 16, true), withRim(new THREE.MeshPhysicalMaterial({ color: velvet, roughness: 0.9, sheen: 1, sheenRoughness: 0.35, sheenColor: mix(velvet, '#ffd9e6', 0.55), side: THREE.DoubleSide }), 0.5));
+    c.spreadEars(r + 0.02);
+    crown.position.set(0.035, c.yAtRadius(r * 0.94) + 0.012, 0.015);
+    crown.rotation.set(0.07, 0, -0.12);
+    c.acc.add(crown);
+  },
+  /** A paper party hat with ribbon stripes and confetti, a fluffy edge and a big pompom */
+  party(c, { sweep, withRim, companionAccent }) {
+    const main = c.pickedColor('headColor', companionAccent(c.base)), rb = 0.205, tall = 0.50, hat = new THREE.Group();
+    c.spreadEars(0.24);
+    const size = 512, canvas = Object.assign(document.createElement('canvas'), { width: size, height: size }), x = canvas.getContext('2d');
+    x.fillStyle = '#fff8ee';
+    x.fillRect(0, 0, size, size);
+    x.fillStyle = `#${main.getHexString()}`;
+    const band = size / 4;
+    for (let i = -4; i < 8; i++) {
+      x.beginPath();
+      [[0, size], [band * 0.5, size], [band * 0.5 + size, 0], [size, 0]].forEach(([px, py], k) => x[k ? 'lineTo' : 'moveTo'](px + i * band, py));
+      x.fill();
+    }
+    // confetti on the light stripes
+    const sprinkle = [mix(main, '#ffffff', 0.35), new THREE.Color('#f4b73f'), new THREE.Color('#6fc1e0')];
+    for (let i = 0; i < 20; i++) {
+      const row = i % 5, py = ((row + 0.5) / 5) * size, px = (Math.floor(i / 5) + 0.75) * band + (size - py);
+      x.fillStyle = `#${sprinkle[(i * 7 + row) % 3].getHexString()}`;
+      for (const turn of [0, -size]) {
+        x.beginPath();
+        x.ellipse(px + turn, py, 9, 14, 0, 0, TAU);
+        x.fill();
+      }
+    }
+    const print = new THREE.CanvasTexture(canvas);
+    print.wrapS = print.wrapT = THREE.RepeatWrapping;
+    print.repeat.set(2, 1);
+    print.colorSpace = THREE.SRGBColorSpace;
+    print.anisotropy = 8;
+    const cone = new THREE.Mesh(sweep((u, v, out) => {
+      const a = u * TAU, w = (rb * (1 - v) ** 0.96 + 0.006) * (1 + 0.05 * Math.sin(Math.PI * v));
+      return out.set(w * Math.sin(a), tall * v, w * Math.cos(a));
+    }, 72, 30, true), withRim(new THREE.MeshPhysicalMaterial({ map: print, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.4, side: THREE.DoubleSide }), 0.3));
+    const edge = new THREE.Mesh(fluffRoll((a, t, out) => out.set((rb + 0.030 * Math.cos(t)) * Math.sin(a), 0.030 * Math.sin(t), (rb + 0.030 * Math.cos(t)) * Math.cos(a)), torusGeo(rb, 0.030, 12, 48).rotateX(Math.PI / 2), 420, 0.026, 0.0145), woolOf(c, withRim, '#fff6ea'));
+    const ball = new THREE.Mesh(fluffBall(0.088, 300), woolOf(c, withRim, mix(main, '#fff6e8', 0.72)));
+    ball.position.y = tall + 0.045;
+    for (const m of [cone, edge, ball]) m.castShadow = true;
+    hat.add(cone, edge, ball);
+    hat.position.set(0.045, c.yAtRadius(rb * 0.92) + 0.012, 0.02);
+    hat.rotation.set(0.06, 0, -0.2);
+    c.acc.add(hat);
+  },
+  /** A big daisy over one ear: two rows of cupped petals, a heart full of seeds, and two leaves behind */
+  flower(c, { sweep, withRim }) {
+    const { H } = c.shape, color = c.pickedColor('headColor', '#fffaf2'), warm = mix(color, '#f7c35a', 0.38), bloom = new THREE.Group(), petals = [];
+    const around = (count, reach, wide, lift, bend, turn) => {
+      const spine = new THREE.CatmullRomCurve3([[0.025, lift], [reach * 0.42, lift + 0.026], [reach * 0.8, lift + 0.010 - bend * 0.3], [reach, lift - bend]].map(([y, z]) => new V3(0, y, z)));
+      for (let i = 0; i < count; i++) {
+        const deep = 0.965 + 0.035 * Math.cos(i * 2.4);
+        petals.push(petal(sweep, spine, (u) => wide * Math.sin(Math.PI * Math.min(1, 0.10 + u * 0.56)) ** 1.1 * Math.sqrt(Math.max(0, 1 - clamp((u - 0.68) / 0.32, 0, 1) ** 2.4)) + 0.0006, new V3(1, 0, 0), 0.0085, 0.24,
+          (u, v) => warm.clone().lerp(color, smoothstep(u, 0.05, 0.5)).multiplyScalar(deep * (1 - 0.07 * Math.exp(-((Math.cos(v * TAU) / 0.16) ** 2)))))
+          .scale(1, 1 - 0.04 * (i % 3), 1).translate(0, 0, i % 2 ? 0.007 : 0).rotateZ(((i + turn) / count) * TAU));
+      }
+    };
+    around(10, 0.205, 0.040, 0.004, 0.060, 0);
+    around(8, 0.150, 0.040, 0.022, 0.020, 0.5);
+    const put = (geometry, material) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.castShadow = true;
+      bloom.add(m);
+    };
+    put(joined(petals), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.62, sheen: 0.6, sheenColor: '#ffffff', clearcoat: 0.08, side: THREE.DoubleSide }), 0.35));
+    // seeds in a spiral, as in a real daisy
+    const seeds = [tinted(sphereGeo(1, 24, 14).scale(0.056, 0.056, 0.034).translate(0, 0, 0.026), '#d98a1f')], many = steps(56, 18);
+    for (let i = 0; i < many; i++) {
+      const far = Math.sqrt((i + 0.5) / many), a = i * 2.39996, r = 0.054 * far;
+      seeds.push(tinted(sphereGeo(0.0072 * Math.sqrt(56 / many), 7, 5), mix('#ffcf4d', '#e8932a', far ** 2)).translate(r * Math.cos(a), r * Math.sin(a), 0.026 + 0.035 * Math.sqrt(Math.max(0, 1 - far * far * 0.94))));
+    }
+    put(joined(seeds), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.75, sheen: 0.4 }), 0.25));
+    const green = new THREE.Color('#6fb35c'), leaf = [1.75, -1.15].map((turn) => petal(sweep, new THREE.CatmullRomCurve3([[0.06, -0.008], [0.15, 0.004], [0.225, -0.03], [0.275, -0.085]].map(([y, z]) => new V3(0, y, z))),
+      (u) => 0.052 * Math.sin(Math.PI * Math.min(1, 0.05 + u * 0.95)) ** 0.8 + 0.0006, new V3(1, 0, 0), 0.009, 0.3, (u, v) => green.clone().multiplyScalar(1.08 - 0.20 * Math.exp(-((Math.cos(v * TAU) / 0.1) ** 2)))).rotateZ(turn));
+    put(joined(leaf), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.6, sheen: 0.5, sheenColor: '#dcf6c8', side: THREE.DoubleSide }), 0.35));
+    const y = 0.865 * H, phi = 0.64;
+    c.surface(y, phi, 0.022, bloom.position);
+    c.orientOn(bloom, y, phi, -0.3);
+    bloom.scale.setScalar(1.04);
+    c.acc.add(bloom);
+  },
+  /** A ring of light over the head, with a soft glow about it and three small stars */
+  halo(c, { withRim }) {
+    const { H } = c.shape, color = c.pickedColor('headColor', '#ffd36e'), light = mix(color, '#fffbe8', 0.55), halo = new THREE.Group();
+    const lit = new THREE.MeshStandardMaterial({ color: light, emissive: color, emissiveIntensity: 0.62, roughness: 0.35 });
+    lit.userData.rim = true;
+    const add = (geometry, material) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.userData.noShadow = true;
+      halo.add(m);
+      return m;
+    };
+    add(torusGeo(0.25, 0.028, 18, 72), lit);
+    // the glow is brightest along the ring and fades to nothing at its edge
+    const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.17, depthWrite: false, blending: THREE.AdditiveBlending });
+    glow.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vGlowN; varying vec3 vGlowV;\nvoid main() {')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvGlowN = normalMatrix * normal; vGlowV = -mvPosition.xyz;');
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying vec3 vGlowN; varying vec3 vGlowV;\nvoid main() {')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= 2.6 * pow(clamp(dot(normalize(vGlowN), normalize(vGlowV)), 0.0, 1.0), 2.6);\n#include <opaque_fragment>');
+    };
+    glow.customProgramCacheKey = () => 'halo-glow';
+    glow.userData.soft = true;
+    add(torusGeo(0.25, 0.100, 18, 72), glow).renderOrder = 4;
+    const stars = [[0.9, 0.055, 0.036], [2.55, 0.075, 0.026], [4.35, 0.060, 0.030]].map(([a, up, size]) => {
+      const both = [pillow(starShape(size), size * 0.42, 40), pillow(starShape(size), size * 0.42, 40).rotateY(Math.PI)];
+      return joined(both).rotateX(Math.PI / 2 - 0.1).translate(0.27 * Math.cos(a), 0.27 * Math.sin(a), up);
+    });
+    add(joined(stars), lit);
+    halo.rotation.set(Math.PI * 1.5 + 0.22, 0, 0.08, 'XYZ');
+    halo.position.set(0, H + ({ bunny: 0.72, antenna: 0.56, cat: 0.36 }[c.opts.ears] ?? 0.2), -0.02); // above the ears, not through them
+    c.acc.add(halo);
+  },
   /** A felt beret: a full, soft top that slouches to one side over a snug band */
   beret(c, { sweep, withRim }) {
     const { H } = c.shape;
@@ -357,7 +546,7 @@ export const HATS = {
     [[1, 0.30, 0.13, 0.3], [-1, 0.25, 0.17, -0.25]].forEach(([s, reach, rise, turn]) => {
       const spine = new THREE.CatmullRomCurve3([[0, 0], [0.42, 0.62], [0.78, 0.98], [1, 0.9]].map(([x, y]) => new V3(s * x * reach * Math.cos(turn), y * rise, x * reach * Math.sin(turn) * 0.8).add(fork)));
       const across = new V3(-Math.sin(turn) * s, -0.75, Math.cos(turn)).normalize(); // the blades tip forward, so they show from the front
-      add(c, petal(sweep, spine, (u) => 0.012 + reach * 0.32 * Math.sin(Math.PI * Math.min(1, u * 0.96 + 0.02)) ** 0.72 * (1 - 0.25 * u), across, 0.017, 0.3), green).castShadow = true;
+      add(c, petal(sweep, spine, (u) => (0.012 + reach * 0.34 * Math.sin(Math.PI * Math.min(1, u * 0.90 + 0.02)) ** 0.72 * (1 - 0.22 * u)) * Math.sqrt(Math.max(0, 1 - clamp((u - 0.70) / 0.30, 0, 1) ** 2.2)) + 0.0006, across, 0.017, 0.3), green).castShadow = true;
       add(c, tubeOf(Array.from({ length: 9 }, (_, i) => spine.getPoint(0.06 + i * 0.095).add(new V3(0, 0.008, 0.012))), 0.006), vein);
     });
   },
@@ -604,10 +793,10 @@ export const NECKS = {
       // each end is gathered along its hem into three little pompoms
       for (const k of [-1, 0, 1]) {
         const p = at(1.03 + (k ? 0 : 0.03), k * t.wide * 0.74, 0.004, new V3());
-        balls.push([pompom(0.048).rotateY(k + t.side * 9).translate(p.x, p.y, p.z), k ? cream : soft]);
+        balls.push([fluffBall(0.05, 90).rotateY(k + t.side * 9).translate(p.x, p.y, p.z), k ? cream : soft]);
       }
     });
-    for (const color of [cream, soft]) add(c, mergeGeometries(balls.filter((b) => b[1] === color).map((b) => b[0])), withRim(c.clothMaterial(null, color, { roughness: 1, bumpScale: 0.5, sheen: 0.6 }), 0.4)).castShadow = true;
+    for (const color of [cream, soft]) add(c, mergeGeometries(balls.filter((b) => b[1] === color).map((b) => b[0])), woolOf(c, withRim, color)).castShadow = true;
   },
   /** A cape that hangs from the shoulders to the floor behind, with a soft rolled collar and a gold button */
   cape(c, { sweep, withRim, textileMap, layer }) {
@@ -630,7 +819,20 @@ export const NECKS = {
     for (let i = 1; i <= 16; i++) edge.push(drape(i / 16, 0, new V3()));
     for (let i = 1; i <= 60; i++) edge.push(drape(1, i / 60, new V3()));
     for (let i = 15; i >= 1; i--) edge.push(drape(i / 16, 1, new V3()));
-    add(c, tubeOf(edge, 0.0125), withRim(c.clothMaterial(null, dark, twill), 0.4));
+    add(c, tubeOf(edge, 0.0135), withRim(new THREE.MeshPhysicalMaterial({ color: '#efbd55', roughness: 0.42, metalness: 0.25, sheen: 0.4 }), 0.35));
+    // small stars of gold thread, thicker towards the floor
+    const near = new V3(), aside = new V3(), facing = new V3(), at = new THREE.Matrix4(), stars = [];
+    [[0.26, 0.40, 0.030], [0.34, 0.63, 0.036], [0.50, 0.24, 0.036], [0.47, 0.50, 0.056], [0.55, 0.76, 0.034], [0.69, 0.37, 0.042], [0.72, 0.63, 0.046], [0.80, 0.14, 0.034], [0.84, 0.50, 0.036], [0.83, 0.86, 0.040], [0.90, 0.28, 0.030], [0.91, 0.73, 0.030]].forEach(([u, v, r], i) => {
+      const p = drape(u, v, new V3());
+      aside.copy(drape(u, v - 0.006, near)).sub(p).normalize();
+      const down = drape(u + 0.01, v, near).sub(p).normalize();
+      facing.crossVectors(down, aside).normalize();
+      if (facing.x * p.x + facing.z * p.z < 0) facing.negate();
+      const up = down.negate(), right = new V3().crossVectors(up, facing);
+      at.makeBasis(right, up, facing).setPosition(p.addScaledVector(facing, 0.004));
+      stars.push(pillow(starShape(r), 0.010, 40).rotateZ(((i * 0.7) % 1) - 0.4).applyMatrix4(at));
+    });
+    add(c, joined(stars), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd062', roughness: 0.5, metalness: 0.2, sheen: 0.5 }), 0.4));
     add(c, sweep((u, v, out) => {
       const phi = u * TAU, a = -v * TAU, behind = smoothstep(Math.abs(phi - Math.PI), Math.PI, 1.2);
       const tall = lerp(0.026, 0.062, behind), deep = lerp(0.032, 0.062, behind);
@@ -648,7 +850,8 @@ export const NECKS = {
     const main = c.pickedColor('neckColor', '#e2574c');
     const weave = { bumpMap: textileMap('twill'), bumpScale: 0.24, roughness: 0.82, sheen: 0.35 };
     const cloth = withRim(c.clothMaterial(null, main, weave), 0.4);
-    const dark = c.clothMaterial(null, main.clone().multiplyScalar(0.62), weave);
+    const lidCloth = withRim(c.clothMaterial(null, main.clone().offsetHSL(0.012, 0.02, 0.055), weave), 0.4);
+    const dark = c.clothMaterial(null, main.clone().multiplyScalar(0.62), weave), cream = c.clothMaterial(null, '#fff1dc', { roughness: 0.85, bumpScale: 0.1 });
     const leather = c.clothMaterial(null, '#8a5a3a', { roughness: 0.62, bumpScale: 0.12 });
     const bag = new THREE.Group();
     const yc = 0.46 * H, wide = 0.33, tall = 0.31, deep = 0.165;
@@ -669,8 +872,17 @@ export const NECKS = {
       out.set(cx * w * full, cy * h, cz * d * full);
     }, 56, 30, true);
     put(box(wide, tall, deep), cloth);
-    const pocket = put(box(wide * 0.68, tall * 0.42, deep * 0.42), cloth);
+    const pocket = put(box(wide * 0.68, tall * 0.42, deep * 0.42), lidCloth);
     pocket.position.set(0, -tall * 0.42, deep * 0.98);
+    // a small pocket at each side, gathered at its top, with something in it
+    for (const s of [-1, 1]) {
+      const side = put(box(deep * 0.66, tall * 0.46, deep * 0.42, 0.14), lidCloth);
+      side.position.set(s * wide * 0.99, -tall * 0.42, 0);
+      side.rotation.y = s * Math.PI / 2;
+      const band = put(torusGeo(1, 0.13, 8, 28).scale(deep * 0.43, deep * 0.64, 0.075), dark);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(s * wide * 0.99, -tall * 0.08, 0);
+    }
     const lip = put(sweep((u, v, out) => {
       const x = (u - 0.5) * 2;
       out.set(x * wide * 0.66, -tall * 0.10 - v * 0.055 * (1 - 0.35 * x * x), deep * (1.36 - 0.10 * v * 0) + 0.012 * Math.sin(Math.PI * v) - 0.07 * x ** 6);
@@ -684,7 +896,22 @@ export const NECKS = {
       const drop = v > 0.82 ? 0.030 * (1 - x * x) * ((v - 0.82) / 0.18) : 0;
       const pow = (s, e) => Math.sign(s) * Math.abs(s) ** e;
       out.set(sx * wide * 1.06, pow(Math.cos(a), 0.6) * tall * 1.055 * round - drop, pow(Math.sin(a), 0.55) * deep * 1.13 * round);
-    }, 36, 36), cloth);
+    }, 36, 36), lidCloth);
+    // cord along the lid's edge, stitches inside it, and a stitched line round the pocket
+    const lidEdge = (inset) => (t, out) => {
+      const x = (t - 0.5) * 2, sx = Math.sign(x) * Math.abs(x) ** 0.9, a = 2.02 - inset * 1.5, round = 1 - 0.17 * Math.abs(x) ** 5;
+      const pow = (s, e) => Math.sign(s) * Math.abs(s) ** e;
+      return out.set(sx * wide * (1.06 - inset * 0.5), pow(Math.cos(a), 0.6) * tall * 1.055 * round - 0.030 * (1 - x * x) * (1 - inset * 5), pow(Math.sin(a), 0.55) * deep * 1.13 * round + 0.004);
+    };
+    put(tubeOf(Array.from({ length: 30 }, (_, i) => lidEdge(0)((i + 0.5) / 30, new V3())), 0.0115), cream);
+    put(stitches(lidEdge(0.10), 20, 0.0042), cream);
+    const front = (t, out) => {
+      const a = t * TAU, pow = (s, e) => Math.sign(s) * Math.abs(s) ** e, x = pow(Math.sin(a), 0.5), y = pow(Math.cos(a), 0.55);
+      return out.set(x * wide * 0.56, -tall * 0.46 + y * tall * 0.26, deep * (1.405 - 0.05 * x ** 4 - 0.03 * y ** 4));
+    };
+    put(stitches(front, 34, 0.0040), cream);
+    const star = put(pillow(starShape(0.058), 0.020, 50), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd062', roughness: 0.6, sheen: 0.6 }), 0.4));
+    star.position.set(0, -tall * 0.50, deep * 1.395);
     const strapDown = put(capsuleGeo(0.021, 0.11, 6, 12), leather);
     strapDown.scale.z = 0.5;
     strapDown.position.set(0, -tall * 0.06, deep * 1.22);
