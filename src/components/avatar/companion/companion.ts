@@ -5,7 +5,7 @@
  * the mouth is a live mesh re-shaped every frame for lip-sync; accessories are fitted to the body's surface.
  */
 import * as THREE from 'three';
-import { Covered, furFace, growFur } from './fur';
+import { Covered, furFace, furOf, growFur } from './fur';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
@@ -668,9 +668,10 @@ export class Companion {
    * kind: what makes a creature of the family (creatures.ts) more than its look.
    * join: puts parts that share a material together, so a dressed figure takes few draw calls.
    */
-  constructor({ detail = 'high', join = true, fur = detail === 'high' ? 20 : 5, kind = null } = {}) {
+  constructor({ detail = 'high', join = true, fur = detail === 'high' ? 20 : 5, locks = 1, kind = null } = {}) {
     this.kind = kind;
     this.furLayers = fur;
+    this.locks = locks; // how many of the locks at the edge of the fur: less than 1 for weaker devices
     this.detail = detail;
     this.join = join;
     setDetail(detail);
@@ -922,7 +923,7 @@ export class Companion {
     // The markings, at one point of the body. On cloth they are painted in the points of the mesh, softly;
     // on any other body in a picture of their own (markMap), so their edges are clean from close by too.
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
-    const inPicture = !sewn && (this.detail === 'high' || this.detail === 'mid') && (!!this.kind?.paint || ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind));
+    const inPicture = !sewn && (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
     const patchCol = maskCol.clone().lerp(new THREE.Color('#2e211c'), 0.35);
     const mark = (c, y, phi, rr) => {
@@ -1118,6 +1119,7 @@ export class Companion {
       else m.geometry.dispose();
     }
     this.bodyFur = null;
+    furOf.delete(this.bodyMat);
     this.furry = this.opts.material === 'fur' && this.furLayers > 0;
     for (const ch of this.cheeks) ch.mesh.visible = !this.furry; // the blush is brushed into the fur instead
     if (!this.furry) return;
@@ -1127,7 +1129,7 @@ export class Companion {
     const covered = new Covered();
     for (const group of [this.acc, this.faceAcc]) group.traverse((m) => { if (m.isMesh) covered.add(m, inBody(m)); });
     covered.spread();
-    const many = { high: 1, mid: 0.36 }[this.detail] ?? 0.25, { length = 0.085, tuft = this.kind ? 0.1 : 0.13 } = this.kind?.fur || {};
+    const many = ({ high: 1, mid: 0.36 }[this.detail] ?? 0.25) * this.locks, { length = 0.085, tuft = this.kind ? 0.1 : 0.13 } = this.kind?.fur || {};
     this.furFace ||= furFace();
     this.surface(this.faceY - 0.06, 0, 0, this.furFace.nose.value);
     this.bodyFur = growFur(this.body, { length, tuft, layers: this.furLayers, tufts: 5200 * many, face: this.furFace, covered });
