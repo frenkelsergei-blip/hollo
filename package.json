@@ -3,7 +3,7 @@
   "productName": "Hollo",
   "version": "1.2.34",
   "description": "Hollo: a local-first personal AI companion for macOS and Windows, with voice, memory, multi-model routing and plugins.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:vite\" \"npm:dev:electron\"",
@@ -107,6 +107,7 @@
       "docs/PLUGINS.md",
       "docs/MICROSOFT365.md",
       "LICENSE",
+      "LICENSE-CHARACTERS.md",
       "THIRD_PARTY_NOTICES.md",
       "package.json"
     ],
