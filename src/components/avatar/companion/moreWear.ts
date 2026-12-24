@@ -414,7 +414,8 @@ export const HATS = {
   },
   /** A ring of light over the head, with a soft glow about it and three small stars */
   halo(c, { withRim }) {
-    const { H } = c.shape, color = c.pickedColor('headColor', '#ffd36e'), light = mix(color, '#fffbe8', 0.55), halo = new THREE.Group();
+    const { H } = c.shape, color = c.pickedColor('headColor', '#ffd36e'), light = mix(color, '#fffbe8', 0.55), tip = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 1.5 + 0.22, 0, 0.08));
+    const halo = c.hang('float', new V3(0, H + ({ bunny: 0.72, antenna: 0.56, cat: 0.36 }[c.opts.ears] ?? 0.2), -0.02), tip); // above the ears, not through them
     const lit = new THREE.MeshStandardMaterial({ color: light, emissive: color, emissiveIntensity: 0.62, roughness: 0.35 });
     lit.userData.rim = true;
     const add = (geometry, material) => {
@@ -440,9 +441,6 @@ export const HATS = {
       return joined(both).rotateX(Math.PI / 2 - 0.1).translate(0.27 * Math.cos(a), 0.27 * Math.sin(a), up);
     });
     add(joined(stars), lit);
-    halo.rotation.set(Math.PI * 1.5 + 0.22, 0, 0.08, 'XYZ');
-    halo.position.set(0, H + ({ bunny: 0.72, antenna: 0.56, cat: 0.36 }[c.opts.ears] ?? 0.2), -0.02); // above the ears, not through them
-    c.acc.add(halo);
   },
   /** A felt beret: a full, soft top that slouches to one side over a snug band */
   beret(c, { sweep, withRim }) {
@@ -541,13 +539,18 @@ export const HATS = {
     const { H } = c.shape, color = c.pickedColor('headColor', '#74bf5c');
     const green = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: 0.55, sheen: 0.5, sheenColor: '#e2f8cf', clearcoat: 0.2 }), 0.5);
     const vein = new THREE.MeshPhysicalMaterial({ color: mix(color, '#f4ffe2', 0.45), roughness: 0.6 });
+    const root = c.hang('leaf', new V3(0, H - 0.03, 0)), grow = (geometry, material) => {
+      const m = new THREE.Mesh(geometry.translate(0, 0.03 - H, 0), material);
+      root.add(m);
+      return m;
+    };
     const fork = new V3(0.008, H + 0.13, 0.004);
-    add(c, tubeOf([new V3(0, H - 0.03, 0), new V3(0.016, H + 0.055, 0), fork], 0.02), green);
+    grow(tubeOf([new V3(0, H - 0.03, 0), new V3(0.016, H + 0.055, 0), fork], 0.02), green);
     [[1, 0.30, 0.13, 0.3], [-1, 0.25, 0.17, -0.25]].forEach(([s, reach, rise, turn]) => {
       const spine = new THREE.CatmullRomCurve3([[0, 0], [0.42, 0.62], [0.78, 0.98], [1, 0.9]].map(([x, y]) => new V3(s * x * reach * Math.cos(turn), y * rise, x * reach * Math.sin(turn) * 0.8).add(fork)));
       const across = new V3(-Math.sin(turn) * s, -0.75, Math.cos(turn)).normalize(); // the blades tip forward, so they show from the front
-      add(c, petal(sweep, spine, (u) => (0.012 + reach * 0.34 * Math.sin(Math.PI * Math.min(1, u * 0.90 + 0.02)) ** 0.72 * (1 - 0.22 * u)) * Math.sqrt(Math.max(0, 1 - clamp((u - 0.70) / 0.30, 0, 1) ** 2.2)) + 0.0006, across, 0.017, 0.3), green).castShadow = true;
-      add(c, tubeOf(Array.from({ length: 9 }, (_, i) => spine.getPoint(0.06 + i * 0.095).add(new V3(0, 0.008, 0.012))), 0.006), vein);
+      grow(petal(sweep, spine, (u) => (0.012 + reach * 0.34 * Math.sin(Math.PI * Math.min(1, u * 0.90 + 0.02)) ** 0.72 * (1 - 0.22 * u)) * Math.sqrt(Math.max(0, 1 - clamp((u - 0.70) / 0.30, 0, 1) ** 2.2)) + 0.0006, across, 0.017, 0.3), green).castShadow = true;
+      grow(tubeOf(Array.from({ length: 9 }, (_, i) => spine.getPoint(0.06 + i * 0.095).add(new V3(0, 0.008, 0.012))), 0.006), vein);
     });
   },
   /** A builder's hard hat: a glossy shell with three ridges, a rim all round and a short peak */
@@ -812,14 +815,20 @@ export const NECKS = {
       const r = under + 0.030 + layer + 0.055 * u + (0.016 + 0.088 * u) * (0.5 + 0.5 * wave);
       return out.set(r * Math.sin(phi), y, r * Math.cos(phi));
     };
+    const hinge = line(Math.PI), cloak = c.hang('cape', new V3(0, hinge, 0));
+    const sew = (geometry, material) => {
+      const m = new THREE.Mesh(geometry.translate(0, -hinge, 0), material);
+      cloak.add(m);
+      return m;
+    };
     const twill = { bumpMap: textileMap('twill'), bumpScale: 0.2, roughness: 0.74, sheen: 0.75, sheenRoughness: 0.42, sheenColor: mix(main, '#ffffff', 0.4) };
-    add(c, sweep(drape, 44, 110, false, (u, v) => main.clone().multiplyScalar(0.88 + 0.17 * foldAt((v - 0.5) * 2) * (0.5 + 0.5 * u))), withRim(c.clothMaterial(null, '#ffffff', { ...twill, vertexColors: true }), 0.4)).castShadow = true;
+    sew(sweep(drape, 44, 110, false, (u, v) => main.clone().multiplyScalar(0.88 + 0.17 * foldAt((v - 0.5) * 2) * (0.5 + 0.5 * u))), withRim(c.clothMaterial(null, '#ffffff', { ...twill, vertexColors: true }), 0.4)).castShadow = true;
     // a rounded hem down both sides and along the floor
     const edge = [];
     for (let i = 1; i <= 16; i++) edge.push(drape(i / 16, 0, new V3()));
     for (let i = 1; i <= 60; i++) edge.push(drape(1, i / 60, new V3()));
     for (let i = 15; i >= 1; i--) edge.push(drape(i / 16, 1, new V3()));
-    add(c, tubeOf(edge, 0.0135), withRim(new THREE.MeshPhysicalMaterial({ color: '#efbd55', roughness: 0.42, metalness: 0.25, sheen: 0.4 }), 0.35));
+    sew(tubeOf(edge, 0.0135), withRim(new THREE.MeshPhysicalMaterial({ color: '#efbd55', roughness: 0.42, metalness: 0.25, sheen: 0.4 }), 0.35));
     // small stars of gold thread, thicker towards the floor
     const near = new V3(), aside = new V3(), facing = new V3(), at = new THREE.Matrix4(), stars = [];
     [[0.26, 0.40, 0.030], [0.34, 0.63, 0.036], [0.50, 0.24, 0.036], [0.47, 0.50, 0.056], [0.55, 0.76, 0.034], [0.69, 0.37, 0.042], [0.72, 0.63, 0.046], [0.80, 0.14, 0.034], [0.84, 0.50, 0.036], [0.83, 0.86, 0.040], [0.90, 0.28, 0.030], [0.91, 0.73, 0.030]].forEach(([u, v, r], i) => {
@@ -832,7 +841,7 @@ export const NECKS = {
       at.makeBasis(right, up, facing).setPosition(p.addScaledVector(facing, 0.004));
       stars.push(pillow(starShape(r), 0.010, 40).rotateZ(((i * 0.7) % 1) - 0.4).applyMatrix4(at));
     });
-    add(c, joined(stars), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd062', roughness: 0.5, metalness: 0.2, sheen: 0.5 }), 0.4));
+    sew(joined(stars), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd062', roughness: 0.5, metalness: 0.2, sheen: 0.5 }), 0.4));
     add(c, sweep((u, v, out) => {
       const phi = u * TAU, a = -v * TAU, behind = smoothstep(Math.abs(phi - Math.PI), Math.PI, 1.2);
       const tall = lerp(0.026, 0.062, behind), deep = lerp(0.032, 0.062, behind);
@@ -943,11 +952,13 @@ export const NECKS = {
     const y = c.faceY - 0.39;
     strap(y, 0.05, 0.062, 0.006, c.clothMaterial(null, main, { roughness: 0.6, bumpScale: 0.12 }));
     const gold = goldOf();
-    const bell = new THREE.Group();
-    const r = 0.082;
+    const r = 0.082, bell = c.hang('bob', c.surface(y - 0.098, 0, r * 0.80 + layer).add(new V3(0, r + 0.02, 0)));
+    const body = new THREE.Group();
+    body.position.y = -r - 0.02;
+    bell.add(body);
     const put = (g, m) => {
       const o = new THREE.Mesh(g, m);
-      bell.add(o);
+      body.add(o);
       return o;
     };
     put(sphereGeo(r, 32, 24), gold);
@@ -959,8 +970,6 @@ export const NECKS = {
     put(sphereGeo(0.0165, 14, 10), ink).position.set(0, -r * 0.30, r * 0.925);
     const loop = put(torusGeo(0.020, 0.0065, 8, 20), gold);
     loop.position.y = r + 0.010;
-    c.surface(y - 0.098, 0, r * 0.80 + layer, bell.position);
-    c.acc.add(bell);
   },
 
   /** A garland of flowers */
