@@ -1348,8 +1348,10 @@ export class Companion {
     const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
     // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
     const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
-    const tummy = this.clothTummy();
+    // under a shirt every piece lies thin and close to the body, or it would show through the cloth
+    const tummy = this.clothTummy(), under = !!resolveWear(this.opts.shirt);
     const lay = (color, where, long, { around = 40, thick = sewn ? .011 : clay ? .021 : knit ? .022 : .010, round = true, press = 0, print = null, over = on, ...yarn } = {}) => {
+      if (under) thick = Math.min(thick, .009);
       const key = color.getHexString();
       if (!pieces.has(key)) pieces.set(key, { color, list: [] });
       pieces.get(key).list.push(piece(over, where, { around, thick, edge, round, press: clay ? press : 0, print: knit ? print ?? rows : null }));
@@ -1360,7 +1362,7 @@ export class Companion {
     // a big sheet of clay lies in the hollows at its edge, but in its middle it stretches smoothly over them
     const sheet = (y, phi, off, out) => {
       const s = Math.hypot(phi / tummy.w, (y - tummy.y) / tummy.h), k = Math.min(1, Math.max(0, (.98 - s) / .4));
-      return on(y, phi, off + (clay ? .72 * this.pressed(y, phi) * k * k * (3 - 2 * k) : 0), out);
+      return on(y, phi, off + (clay && !under ? .72 * this.pressed(y, phi) * k * k * (3 - 2 * k) : 0), out);
     };
     if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : thickly ? .022 : .012, press: 9, print: rounds(34, .43), over: sheet });
     if (kind === 'spots') {
