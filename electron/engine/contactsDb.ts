@@ -10,6 +10,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
+import { cloneSqliteSync } from './cloneFile';
 
 const APPLE_EPOCH = 978307200;
 // ORION_CONTACTS_DIR: tests point this at a folder with sample databases
@@ -47,8 +48,7 @@ export function searchContactsDb(file: string, name: string, limit: number, exac
   fs.chmodSync(dir, 0o700);
   const copy = path.join(dir, 'ab.sqlite');
   try {
-    fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE);
-    for (const ext of ['-wal', '-shm']) if (fs.existsSync(file + ext)) fs.copyFileSync(file + ext, copy + ext, fs.constants.COPYFILE_FICLONE);
+    cloneSqliteSync(file, copy);
     const db = new DatabaseSync(copy);
     try {
       // exact: the whole first name, nickname or full name ("Dad" must not match "Daddario")

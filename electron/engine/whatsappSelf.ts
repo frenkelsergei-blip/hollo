@@ -19,6 +19,8 @@ const execFileAsync = promisify(execFile);
 export const WHATSAPP_CONVERSATION_ID = 'conv-whatsapp';
 export const REPLY_MARK = '🤖';
 const POLL_MS = 5000;
+/** New messages read at once; more than that are read in the next rounds */
+const READ_LIMIT = 20;
 
 type Handler = (event: any, ...args: any[]) => unknown;
 interface Deps {
@@ -75,6 +77,8 @@ let timer: NodeJS.Timeout | null = null;
 let lastSeen = 0;
 let lastError = '';
 let polling = false;
+/** WhatsApp's files and your number at the last read that worked: the same again = nothing to read */
+let readAt = '';
 let waiting: { conversationId: string; messageId: string; actions: PendingAction[]; at: number } | null = null;
 
 function config(): Record<string, any> {
@@ -170,27 +174,41 @@ async function resolveWaiting(approve: boolean): Promise<void> {
   await sendToSelf(lines.join('\n'));
 }
 
-async function poll(): Promise<void> {
+/** One look at the chat with yourself (runs every 5 s; exported for tests). */
+export async function poll(): Promise<void> {
   if (polling) return;
   polling = true;
   try {
     if (!getStore().getState().privacy?.whatsappEnabled) {
       lastError = 'WhatsApp reading is off (Settings → Messages & privacy).';
+      readAt = '';
       return;
     }
-    const { readChats, readMessages, whatsappAccess } = await import('../private/whatsapp');
+    const { readChats, readMessages, whatsappAccess, whatsappStamp, withOneWhatsappCopy } = await import('../private/whatsapp');
     const access = whatsappAccess();
     if (access.status !== 'ok') {
       lastError = access.detail;
+      readAt = '';
       return;
     }
-    const self = findSelfChat(readChats(), String(config().selfNumber || ''));
+    const number = String(config().selfNumber || '');
+    // Nothing was written since the last read: no copy of the database (it can be 100 MB), no work.
+    // The stamp is from before the read, so a message that comes in meanwhile is found next time.
+    const stamp = whatsappStamp();
+    const now = stamp ? `${stamp}|${number}` : '';
+    if (now && now === readAt) return;
+    const { self, found } = withOneWhatsappCopy(() => {
+      const chat = findSelfChat(readChats(), number);
+      return { self: chat, found: chat ? readMessages(chat.id, { sinceMs: lastSeen, fromSince: true, limit: READ_LIMIT }) : [] };
+    });
+    const fresh = found.filter((m) => m.fromMe && m.at > lastSeen);
+    // A full page: there may be more waiting in the same files
+    readAt = found.length >= READ_LIMIT && fresh.length ? '' : now;
     if (!self) {
       lastError = 'Could not find your “Message yourself” chat. Set your number, and send yourself one message in WhatsApp first.';
       return;
     }
     lastError = '';
-    const fresh = readMessages(self.id, { sinceMs: lastSeen, fromSince: true, limit: 20 }).filter((m) => m.fromMe && m.at > lastSeen);
     if (!fresh.length) return;
     lastSeen = Math.max(lastSeen, ...fresh.map((m) => m.at));
     const state = getStore().getState();
@@ -209,6 +227,7 @@ async function poll(): Promise<void> {
     }
   } catch (err) {
     lastError = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    readAt = '';
   } finally {
     polling = false;
   }
@@ -218,6 +237,7 @@ async function poll(): Promise<void> {
 export function syncWhatsappSelf(d?: Deps): void {
   if (d) deps = d;
   lastError = '';
+  readAt = '';
   const state = getStore().getState();
   const on = process.platform === 'darwin' && state.connectorEnabled?.whatsapp_self === true && Boolean(normalizeNumber(String(config().selfNumber || '')));
   if (!on) {

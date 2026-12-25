@@ -10,6 +10,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
+import { cloneSqliteSync } from './cloneFile';
 
 export interface DbMail { from: string; subject: string; date: string; unread: boolean; preview: string }
 
@@ -51,8 +52,7 @@ export function readMailDb(count: number, unreadOnly: boolean, root = ROOT()): D
   fs.chmodSync(dir, 0o700);
   const copy = path.join(dir, 'mail.sqlite');
   try {
-    fs.copyFileSync(file, copy, fs.constants.COPYFILE_FICLONE);
-    if (fs.existsSync(`${file}-wal`)) fs.copyFileSync(`${file}-wal`, `${copy}-wal`, fs.constants.COPYFILE_FICLONE);
+    cloneSqliteSync(file, copy);
     const db = new DatabaseSync(copy);
     try {
       const columns = (table: string) => new Set((db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name));
