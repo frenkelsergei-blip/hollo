@@ -3080,7 +3080,7 @@ export class Companion {
         .192 * Math.sign(h) * Math.abs(h) ** .62 - .026 * Math.cos(a * 2)));
     }
     const moveToFace = (p, offset) => this.surface(y + p.y, p.x / r, offset);
-    const gasket = new THREE.MeshPhysicalMaterial({ color: '#1f4446', roughness: .67 });
+    const gasket = new THREE.MeshPhysicalMaterial({ color: tint ? new THREE.Color(tint).lerp(new THREE.Color('#22262e'), .74) : '#1f4446', roughness: .67 });
     const frame = new THREE.MeshPhysicalMaterial({ color: tint || '#59b7ad', roughness: .39, clearcoat: .65 });
     for (const [material, thickness, off] of [[gasket, .054, .073], [frame, .034, .114]]) {
       const margin = new THREE.CatmullRomCurve3(outline.map((p) => moveToFace(p, off)), true);
@@ -3523,10 +3523,12 @@ export class Companion {
       }
       this.glasses = { shades: false };
     } else if (face === 'visor') {
-      const frame = new THREE.MeshPhysicalMaterial({ color: '#272c3f', roughness: 0.26, metalness: 0.35, clearcoat: 0.8 });
+      // the chosen colour is the shield's; its rim is a deep shade of the same
+      const tint = new THREE.Color(frameColor || '#46c6e8');
+      const frame = new THREE.MeshPhysicalMaterial({ color: frameColor ? tint.clone().lerp(new THREE.Color('#1d2030'), .72) : '#272c3f', roughness: 0.26, metalness: 0.35, clearcoat: 0.8 });
       const shieldMat = new THREE.MeshPhysicalMaterial({
-        color: '#46c6e8',
-        emissive: '#103b52',
+        color: tint,
+        emissive: frameColor ? tint.clone().multiplyScalar(.30) : '#103b52',
         emissiveIntensity: 0.35,
         roughness: 0.12,
         clearcoat: 1.0,
