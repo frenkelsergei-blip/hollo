@@ -3,9 +3,10 @@
  * (appearance.companion) and shared by the renderer and the settings picker.
  */
 import type { CompanionLook } from '../../../types/hollo';
+import { HELD } from './held';
 import { BUILTIN_WEAR, resolveWear } from './wardrobe';
 
-type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'footwearColor' | 'lantern' | 'capeColor' | 'neckColor';
+type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'footwearColor' | 'lantern' | 'held' | 'capeColor' | 'neckColor';
 type BaseLook = Required<Omit<CompanionLook, Extra>>;
 export const COMPANION_PRESETS: Record<string, BaseLook> = {
   Hollo: { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' },
@@ -85,8 +86,11 @@ export const COMPANION_OPTIONS = {
     ['plush', 'Plush'],
     ['fur', 'Fur'],
     ['sewn', 'Sewn cloth'],
+    ['crochet', 'Crochet'],
     ['clay', 'Clay'],
     ['vinyl', 'Vinyl toy'],
+    ['gummy', 'Gummy candy'],
+    ['wood', 'Wooden toy'],
   ],
   head: [
     ['none', 'Nothing'],
@@ -134,8 +138,9 @@ export const COMPANION_OPTIONS = {
   ],
   footwear: [['none', 'Bare feet'], ['slippers', 'House slippers'], ['bunny-slippers', 'Bunny slippers'], ['socks', 'Striped socks'], ['shearling', 'Shearling boots'], ['varsity', 'Varsity sneakers'], ['rain', 'Rain boots'], ['sandals', 'Summer sandals']],
   lantern: [['classic', 'Brass lantern'], ['moon', 'Moon orb'], ['fireflies', 'Firefly jar'], ['paper', 'Paper lantern'], ['fanous', 'Ramadan fanous']],
+  held: [['none', 'Nothing'], ...HELD.map((h) => [h.id, h.name] as const)],
   shirt: [['none', 'Nothing'], ...BUILTIN_WEAR.filter((w) => w.slot === 'shirt').map((w) => [w.id, w.name] as const)],
-} as const satisfies Record<keyof Omit<CompanionLook, Exclude<Extra, 'shirt' | 'footwear' | 'lantern'>>, ReadonlyArray<readonly [string, string]>>;
+} as const satisfies Record<keyof Omit<CompanionLook, Exclude<Extra, 'shirt' | 'footwear' | 'lantern' | 'held'>>, ReadonlyArray<readonly [string, string]>>;
 
 /** Glasses frame shapes (look.faceStyle) and colours (look.faceColor) */
 export const FRAME_STYLES: ReadonlyArray<readonly [string, string]> = [

@@ -582,6 +582,8 @@ export interface CompanionLook {
   /** The neck piece's colour, when you changed it */
   neckColor?: string;
   lantern?: string;
+  /** What it carries in its hand by day and by night (held.ts); "none" or absent for nothing */
+  held?: string;
   /** The shirt's colour, when you changed it */
   shirtColor?: string;
   /** The hat's or cap's colour, when you changed it */
