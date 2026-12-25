@@ -44,6 +44,8 @@ const MATERIAL_META: Record<string, { title: string; subtitle: string }> = {
   crochet: { title: 'Crochet', subtitle: 'Thick yarn, stitch by stitch' },
   clay: { title: 'Clay', subtitle: 'Shaped and pressed by hand' },
   vinyl: { title: 'Vinyl toy', subtitle: 'Smooth, soft to the touch' },
+  gummy: { title: 'Gummy candy', subtitle: 'Two flavours, dusted with sugar' },
+  wood: { title: 'Wooden toy', subtitle: 'Painted by hand, with bare inlays' },
 };
 
 const PRESET_VIBE: Record<string, string> = {

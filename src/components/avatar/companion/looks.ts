@@ -88,6 +88,8 @@ export const COMPANION_OPTIONS = {
     ['crochet', 'Crochet'],
     ['clay', 'Clay'],
     ['vinyl', 'Vinyl toy'],
+    ['gummy', 'Gummy candy'],
+    ['wood', 'Wooden toy'],
   ],
   head: [
     ['none', 'Nothing'],

@@ -50,6 +50,7 @@ export function withRim<M extends THREE.Material>(m: M, scale = 1, floor = 0): M
     shader.uniforms.uRimFloor = { value: floor };
     // for withFeel(). Always here: a material that changes its finish and changes back keeps the uniforms of the last one it was drawn with
     shader.uniforms.uGrain = { value: grain() };
+    shader.uniforms.uPart = { value: m.userData.part ?? 1 };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${HOLLOWS}`)
       .replace('void main() {', 'uniform vec3 uRimColor; uniform float uRim; uniform float uRimPow; uniform float uRimScale; uniform float uRimFloor;\nvoid main() {')
@@ -513,9 +514,26 @@ const MATERIALS = {
   crochet: { roughness: .94, sheen: .42, sheenRoughness: .58, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .010, env: .92, feel: 'knit' },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
   clay: { roughness: 0.66, sheen: 0.22, sheenRoughness: 0.62, clearcoat: 0.10, clearcoatRoughness: 0.55, bump: null, bumpScale: 0, env: 0.9, feel: 'clay' },
+  // a gummy sweet one can half see through: soft light on it, much more light in it
+  gummy: { roughness: 0.46, sheen: 0, sheenRoughness: 0.5, clearcoat: 0.16, clearcoatRoughness: 0.36, bump: null, bumpScale: 0, env: 0.8, feel: 'gum' },
+  // a wooden toy, turned and painted by hand, with inlays of bare wood
+  wood: { roughness: 0.62, sheen: 0.12, sheenRoughness: 0.5, clearcoat: 0.16, clearcoatRoughness: 0.42, bump: null, bumpScale: 0, env: 0.9, feel: 'wood' },
   // a designer's vinyl toy: smooth and soft to the touch, with one broad quiet light and no mirror in it
   vinyl: { roughness: 0.56, sheen: 0.34, sheenRoughness: 0.42, clearcoat: 0.30, clearcoatRoughness: 0.50, bump: null, bumpScale: 0, env: 1 },
 };
+
+/** Finishes with a smooth body, on which markings lie as clean pieces with a rounded edge */
+const MOULDED = new Set(['vinyl', 'gummy', 'wood']);
+/** Finishes whose hands and feet are one plain rounded shape, without fingers and toes */
+const MITTENS = new Set(['crochet', 'gummy', 'wood']);
+/** The second flavour of a gummy sweet: the next colour on the wheel, lighter, on the side of the fruit: orange to lemon, raspberry to orange, blue to mint */
+const flavourBeside = (color) => {
+  const { h, s, l } = color.getHSL({ h: 0, s: 0, l: 0 });
+  if (s < .30) return new THREE.Color().setHSL(.09, .55, Math.max(.16, Math.min(.72, l * 1.15))); // grey has no neighbour: honey, or cola
+  return new THREE.Color().setHSL((h + (h > .62 || h < .13 ? .085 : -.085) + 1) % 1, Math.min(1, s * 1.1 + .05), Math.min(.72, l + .07));
+};
+/** Bare wood beside a paint of this colour: a light birch where honey would drown in it */
+const bareWood = (paint) => new THREE.Color(Math.abs(paint.r - .77) + Math.abs(paint.g - .45) + Math.abs(paint.b - .19) < .36 ? '#f4dfba' : '#e3b27a');
 
 /**
  * A patch projected onto the body (mouth, tongue, cheeks): a middle, a ring round it and an outline of n points.
@@ -759,7 +777,9 @@ export class Companion {
     this.pivot.add(this.body);
 
     this.limbMat = withRim(new THREE.MeshPhysicalMaterial(), 1);
+    this.limbMat.userData.part = 3; // hands and feet are small, so the grain of wood is finer there
     this.earMat = withRim(new THREE.MeshPhysicalMaterial(), 0.85);
+    this.earMat.userData.part = 1.6;
     this.accentMat = withRim(new THREE.MeshPhysicalMaterial(), 0.8);
     this.darkMat = new THREE.MeshPhysicalMaterial({ color: '#2c1f2e', roughness: 0.55 });
 
@@ -1025,7 +1045,8 @@ export class Companion {
     const capPlace = smallCap ? this.smallCapPlace() : null;
     const billY = capPlace ? capPlace.yF : 0;
     const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
-    const isVinyl = this.opts.material === 'vinyl';
+    const isVinyl = MOULDED.has(this.opts.material), gummy = this.opts.material === 'gummy';
+    this.flavour = gummy ? flavourBeside(base) : null;
     const isClay = this.opts.material === 'clay';
     const isKnit = this.opts.material === 'crochet';
     const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : sewn || isKnit ? -0.02 : -0.045;
@@ -1104,6 +1125,7 @@ export class Companion {
       const phi = Math.atan2(x, z);
       const rr = this.radiusAt(y);
       c.copy(own); // richer than swatch; vinyl & clay stay bright and never turn muddy
+      if (gummy) c.lerp(this.flavour, .85 * (1 - THREE.MathUtils.smoothstep(y, .10 * H, .72 * H))); // one sweet of two flavours that run into each other
       if (!inPicture) {
         mark(c, y, phi, rr);
         this.kind?.paint?.(c, y, phi, this);
@@ -1113,7 +1135,7 @@ export class Companion {
       const edge = THREE.MathUtils.smoothstep(Math.abs(phi), 0.6, 2.1);
       c.lerp(deep, (isVinyl ? 0.22 : isClay ? 0.30 : 0.4) * edge);
       c.lerp(new THREE.Color('#fff1e4'), (isVinyl ? 0.08 : 0.05) * Math.pow(y / H, 2)); // top catches the warm light
-      c.lerp(shade, (isVinyl ? 0.65 : 1) * (1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H))); // contact shade
+      c.lerp(shade, (gummy ? .15 : isVinyl ? 0.65 : 1) * (1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H))); // contact shade
       if (hatY) {
         // the hat's soft shadow on the brow, darkest just under the brim
         const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
@@ -1178,10 +1200,11 @@ export class Companion {
       m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), cloth ? .32 : isVinyl ? .65 : .50);
       withRim(m, m === this.bodyMat ? cloth ? .62 : 1 : m === this.earMat ? .85 : m === this.accentMat ? .8 : 1);
       withFeel(m, mat.feel || 'none');
+      m.transparent = this.opts.material === 'gummy';
       m.needsUpdate = true;
     }
     if (mat.clearcoat > .5) this.limbMat.roughness = this.limbMat.clearcoatRoughness = .36; // fingers and toes are small: sharp lights on them look like specks
-    this.limbMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
+    this.limbMat.color = this.opts.material === 'wood' ? bareWood(base) : base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
     this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
     this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
@@ -1320,7 +1343,8 @@ export class Companion {
       this.marks.add(this.yarn(strokes.done(), this.markCol));
     }
     if (!look) return;
-    const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), knit = this.opts.material === 'crochet', sewn = this.opts.material === 'sewn', clay = this.opts.material === 'clay';
+    if (this.opts.material === 'wood') look = { ...look, belly: bareWood(this.base), cream: bareWood(this.base) };
+    const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), thickly = ['gummy', 'wood'].includes(this.opts.material), knit = this.opts.material === 'crochet', sewn = this.opts.material === 'sewn', clay = this.opts.material === 'clay';
     const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
     // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
     const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
@@ -1338,7 +1362,7 @@ export class Companion {
       const s = Math.hypot(phi / tummy.w, (y - tummy.y) / tummy.h), k = Math.min(1, Math.max(0, (.98 - s) / .4));
       return on(y, phi, off + (clay ? .72 * this.pressed(y, phi) * k * k * (3 - 2 * k) : 0), out);
     };
-    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : .012, press: 9, print: rounds(34, .43), over: sheet });
+    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : thickly ? .022 : .012, press: 9, print: rounds(34, .43), over: sheet });
     if (kind === 'spots') {
       const seam = (phi, y) => Math.min(Math.PI - Math.abs(phi), Math.abs(Math.abs(phi) - clothSeamAngle(y / H)));
       // none lies on the face, and on cloth none on a seam or on the patch
@@ -1400,7 +1424,7 @@ export class Companion {
       lay(look.cream, rounded(0, y0, (a) => {
         const [x, y] = sign(mk, a);
         return [x * size / this.radiusAt(y0 + y * size), y0 + y * size];
-      }), mk === 'heart' ? 1.36 : 1.45, { around: mk === 'heart' ? 72 : 90, thick: sewn ? .014 : clay || knit ? .030 : .013, print: rounds(mk === 'heart' ? 16 : 20, size * .8) });
+      }), mk === 'heart' ? 1.36 : 1.45, { around: mk === 'heart' ? 72 : 90, thick: sewn ? .014 : clay || knit ? .030 : thickly ? .024 : .013, print: rounds(mk === 'heart' ? 16 : 20, size * .8) });
     } else if (mk === 'twotone' && sewn) {
       // the two halves are different cloth, joined with one row of big stitches
       const at = (phi, dy) => on(.4 * H + .035 * Math.sin(phi * 3 + .6) + dy, phi, .004), n = Math.round(tau * this.radiusAt(.4 * H) / .092);
@@ -1411,6 +1435,7 @@ export class Companion {
         ? withRim(new THREE.MeshPhysicalMaterial({ roughness: .96, sheen: .55, sheenRoughness: .5, sheenColor: color.clone().lerp(new THREE.Color('#fff0e2'), .35), bumpMap: this.tex.fuzz, bumpScale: .16 }), .6)
         : this.bareSkin(.9, .1);
       m.color.copy(color);
+      m.transparent = false; // on a gummy sweet they are of white foam
       m.vertexColors = true;
       const mesh = new THREE.Mesh(joined(list), m);
       mesh.castShadow = false;
@@ -1516,7 +1541,7 @@ export class Companion {
     const sy = (this.shape.arm || 0.45) * H;
     // pink pads on the palms and under the feet; a cloth doll has yarn stitched between its fingers and toes
     const sewn = this.opts.material === 'sewn', padCol = this.base.clone().lerp(new THREE.Color('#ffb6b0'), sewn ? .58 : .68), yarnCol = this.base.clone().offsetHSL(0, .05, 0).multiplyScalar(.36);
-    const knit = this.opts.material === 'crochet';
+    const knit = MITTENS.has(this.opts.material);
     const over = (own) => { // the points carry their colour as a multiple of the material's
       const part = (c) => new THREE.Color(c.r / Math.max(.02, own.r), c.g / Math.max(.02, own.g), c.b / Math.max(.02, own.b));
       return { pads: part(padCol), thread: sewn ? part(yarnCol) : null, mesh: this.opts.material === 'fur' ? .7 : 1, knit };
@@ -1544,7 +1569,7 @@ export class Companion {
     const socks = !!this.markDark;
     const footMat = withFeel(withRim(socks ? this.accentMat.clone() : this.limbMat.clone(), 1.2, 0.5), this.limbMat.userData.feel);
     footMat.vertexColors = true;
-    footMat.color = socks ? this.markCol.clone() : this.base.clone().offsetHSL(0, 0.06, -0.045);
+    footMat.color = socks ? this.markCol.clone() : this.opts.material === 'wood' ? bareWood(this.base) : (this.flavour ?? this.base).clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
     // Keep the companion nestled snugly into every shoe (no floating gap between body and cuffs).
     this.standingHeight = { slippers: .072, 'bunny-slippers': .072, shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? .048;
@@ -1840,7 +1865,7 @@ export class Companion {
       const foot = this.bareSkin();
       foot.color.copy(this.base);
       foot.vertexColors = true;
-      const bare = add(footGeo(side, { knit: this.opts.material === 'crochet' }), foot);
+      const bare = add(footGeo(side, { knit: MITTENS.has(this.opts.material) }), foot);
       bare.scale.set(.86, .57, .90);
       bare.position.set(0, .104 + FOOT_UP * .57, .026);
       this.ankle(form, -.03);
@@ -1942,7 +1967,7 @@ export class Companion {
     this.clearGroup(this.earGroup);
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
-    const clay = this.opts.material === 'clay', pink = this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55);
+    const clay = ['clay', 'gummy', 'wood'].includes(this.opts.material), pink = this.opts.material === 'wood' ? bareWood(this.base) : this.flavour ? this.flavour.clone().lerp(new THREE.Color('#fff4e4'), .30) : this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55);
     const innerMat = clay ? Object.assign(this.bareSkin(.8, .2), { color: pink }) : new THREE.MeshPhysicalMaterial({ color: pink, roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
     const sewn = this.opts.material === 'sewn', knit = this.opts.material === 'crochet', cloth = sewn || knit;
     if (cloth) withFeel(withRim(Object.assign(innerMat, { bumpMap: this.earMat.bumpMap, bumpScale: sewn ? .12 : .009, roughness: .97, sheen: .20 }), .5), sewn ? 'weave' : 'knit');
@@ -3867,9 +3892,9 @@ export class Companion {
    */
   follow(t) {
     const p = this.p, f = this.trail, { clamp } = THREE.MathUtils, dt = t - f.t;
-    const now = { t, hop: p.hop / this.shape.H, tilt: p.tilt, lean: p.lean, yaw: p.yaw };
+    const now = { t, hop: p.hop / this.shape.H, tilt: p.tilt, lean: p.lean, yaw: p.yaw, squash: p.squash };
     if (!(dt > 0 && dt < .25)) {
-      Object.assign(f, now, { back: 0, backV: 0, side: 0, sideV: 0, cape: 0, capeV: 0, bob: 0, bobV: 0, armL: p.armL, armLV: 0, armR: p.armR, armRV: 0 });
+      Object.assign(f, now, { back: 0, backV: 0, side: 0, sideV: 0, cape: 0, capeV: 0, bob: 0, bobV: 0, jelly: 0, jellyV: 0, armL: p.armL, armLV: 0, armR: p.armR, armRV: 0 });
       return;
     }
     const rate = (key, most) => clamp((now[key] - f[key]) / dt, -most, most);
@@ -3881,9 +3906,10 @@ export class Companion {
       side: -.12 * tilt - .045 * yaw,
       cape: clamp(.10 * ahead + .16 * Math.max(0, -up) + .06 * Math.abs(yaw) + .055 * wind * Math.sin(t * 12) + .03 * wind * Math.sin(t * 19 + 1), 0, 1.1),
       bob: clamp(-.24 * tilt - .10 * yaw, -.45, .45),
+      jelly: this.opts.material === 'gummy' ? clamp(.060 * up + .5 * rate('squash', .4), -.085, .085) : 0,
       armL: p.armL, armR: p.armR,
     };
-    const spring = { back: [170, 11], side: [170, 9], cape: [70, 9], bob: [95, 5], armL: [480, 25], armR: [480, 25] };
+    const spring = { back: [170, 11], side: [170, 9], cape: [70, 9], bob: [95, 5], jelly: [210, 6], armL: [480, 25], armR: [480, 25] };
     const n = Math.ceil(dt * 90), h = dt / n;
     for (const key in want) {
       const [pull, drag] = spring[key];
@@ -3941,9 +3967,10 @@ export class Companion {
     const { H } = this.shape;
     this.follow(t);
     const breathe = 1 + 0.014 * (1 - p.sleep) * Math.sin(t * 2.1);
-    const sq = p.squash * breathe;
+    const gummy = this.opts.material === 'gummy'; // it quivers after each step and each landing, and its top comes a moment after its feet
+    const sq = p.squash * breathe * (gummy ? 1 + trail.jelly : 1);
     this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
-    this.pivot.rotation.set(p.lean, 0, p.tilt);
+    this.pivot.rotation.set(p.lean + (gummy ? trail.back * .30 : 0), 0, p.tilt + (gummy ? trail.side * .45 : 0));
     // Let the body settle into the existing slipper footbeds as it reclines.
     this.pivot.position.y = this.standingHeight - (this.opts.footwear.endsWith('slippers') ? p.sleep * .018 : 0);
     this.root.rotation.y = p.yaw;
