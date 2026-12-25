@@ -16,6 +16,9 @@ import { grain, HOLLOWS, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
 import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches, woolOf } from './moreWear';
 import { dressMore } from './outfits';
+import { GLOVES, SHOES } from './extras';
+import { buildShoes } from './shoes';
+import { buildGloves } from './gloves';
 import { buildHeld, HOLDS } from './held';
 import { label, labelPrint, piece, rounded, sign, Thread, yarnRelief } from './patches';
 import { dropShape, feather, fluffBall, fluffRoll, joined, pillow, starShape, stones } from './trims';
@@ -714,7 +717,7 @@ const formScale = (form, u, v, e = .01) => {
 
 const KIT = { sweep, textileMap, withRim, taperedTube, companionAccent };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '', held: 'none', wings: '' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '', held: 'none', wings: '', gloves: 'none', glovesColor: '' };
 
 /**
  * Join a group's still parts that share a material into one mesh each, so the figure costs a few draw
@@ -1243,7 +1246,7 @@ export class Companion {
     if ((mk === 'heart' || mk === 'star') && !this.laid) this.buildHeart(cream, mat);
     this.shadeAll();
     this.buildFur();
-    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
+    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup).flatMap((f) => (f.userData.parts ? f.children : [f])), ...this.arms.flatMap(({ hand }) => hand.children[0]?.children ?? [])]) if (g.children.length) joinParts(g);
   }
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
@@ -1546,6 +1549,7 @@ export class Companion {
   buildLimbs() {
     this.clearGroup(this.limbs);
     this.clearGroup(this.feetGroup);
+    this.quick = []; // what moves on the feet and the hands: (t, trail) => …
     const { H, R } = this.shape;
     const item = resolveWear(this.opts.shirt);
     const cut = item?.cut;
@@ -1574,6 +1578,7 @@ export class Companion {
       m.castShadow = true;
       pv.add(m);
       this.limbs.add(pv);
+      if (GLOVES.some((q) => q.id === this.opts.gloves)) buildGloves(this, KIT, this.opts.gloves, side, m);
       return { pv, side, hand: m };
     });
     // feet: plump paws with three round toes that peek out in front of the body, a touch lighter than the fur
@@ -1584,11 +1589,15 @@ export class Companion {
     footMat.color = socks ? this.markCol.clone() : this.opts.material === 'wood' ? bareWood(this.base) : (this.flavour ?? this.base).clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
     // Keep the companion nestled snugly into every shoe (no floating gap between body and cuffs).
-    this.standingHeight = { slippers: .072, 'bunny-slippers': .072, shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? .048;
+    this.standingHeight = { slippers: .072, 'bunny-slippers': .072, shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? SHOES.find((q) => q.id === footwear)?.high ?? .048;
     this.pivot.position.y = this.standingHeight;
     for (const side of [-1, 1]) {
       if (['slippers', 'bunny-slippers', 'shearling', 'varsity', 'rain', 'sandals'].includes(footwear)) {
         this.feetGroup.add(this.buildShoe(footwear, R, side));
+        continue;
+      }
+      if (SHOES.some((q) => q.id === footwear)) {
+        this.feetGroup.add(buildShoes(this, KIT, footwear, side));
         continue;
       }
       if (footwear === 'socks') {
@@ -3829,6 +3838,7 @@ export class Companion {
       e.pv.rotation.x = trail.back * soft * lop - p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
       e.pv.rotation.z = trail.side * soft + e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
+    for (const move of this.quick) move(t, trail);
     for (const g of this.loose.children) {
       const { kind, y, turn, move } = g.userData.sway;
       if (move) { // a part that knows by itself how it moves (outfits.ts)

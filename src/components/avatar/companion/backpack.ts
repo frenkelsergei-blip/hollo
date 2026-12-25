@@ -24,8 +24,11 @@ const soft = (w, h, d, sag = 0.10) => (a, b, k, out) => {
 /** Even steps round a soft box, so that its corners get as many points as its sides */
 const round = (u) => u * TAU - 0.08 * Math.sin(u * TAU * 4);
 
+/** A reddish body: a red thing would drown on it */
+export const onRed = (base) => { const q = base.getHSL({}); return q.s > 0.3 && (q.h > 0.92 || q.h < 0.075); };
+
 export function buildBackpack(c, { sweep, withRim, textileMap, bulk: layer }) {
-  const { H } = c.shape, main = c.pickedColor('neckColor', '#e2574c'), tone = (h, s, l) => main.clone().offsetHSL(h, s, l), P = new V3(), Q = new V3();
+  const { H } = c.shape, main = c.pickedColor('neckColor', onRed(c.base) ? '#2b8c97' : '#e2574c'), tone = (h, s, l) => main.clone().offsetHSL(h, s, l), P = new V3(), Q = new V3();
   const twill = { bumpMap: textileMap('twill'), bumpScale: 0.26, roughness: 0.86, sheen: 0.4 };
   const cloth = withRim(c.clothMaterial(null, main, twill), 0.45), lidCloth = withRim(c.clothMaterial(null, tone(0.010, 0.03, 0.055), twill), 0.45);
   const lists = new Map(), put = (kind, geo, color) => { (lists.get(kind) || lists.set(kind, []).get(kind)).push(color ? tinted(geo, color) : geo); };

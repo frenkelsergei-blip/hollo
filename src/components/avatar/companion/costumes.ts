@@ -23,16 +23,16 @@ export const COSTUMES = [
 ];
 
 /** How much it runs, 0 to 1 */
-const going = (f) => clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1);
+export const going = (f) => clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1);
 /** A tube along points that gets thinner, with a round end */
-const taper = (pts, r0, r1, n = 26, k = 10) => {
+export const taper = (pts, r0, r1, n = 26, k = 10) => {
   const path = new THREE.CatmullRomCurve3(pts.map((p) => new V3(...p))), g = tubeGeo(path, n, 1, k), p = g.attributes.position, ring = g.parameters.radialSegments + 1, rows = g.parameters.tubularSegments, c = new V3(), v = new V3();
   for (let i = 0; i <= rows; i++) { const u = i / rows, r = lerp(r0, r1, u) * Math.sqrt(Math.max(0, 1 - clamp((u - .92) / .08, 0, 1) ** 2)); path.getPointAt(u, c); for (let j = 0; j < ring; j++) { const q = i * ring + j; v.fromBufferAttribute(p, q).sub(c).multiplyScalar(r).add(c); p.setXYZ(q, v.x, v.y, v.z); } }
   g.computeVertexNormals(); return g;
 };
-const gloss = (color, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .3, clearcoat: .7, clearcoatRoughness: .2, ...more });
+export const gloss = (color, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .3, clearcoat: .7, clearcoatRoughness: .2, ...more });
 /** A box with soft edges, its back at z = 0 */
-const soft = (w, h, d, r = .03) => { const s = new THREE.Shape(), a = w / 2 - .012, b = h / 2 - .012; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ExtrudeGeometry(s, { depth: d - .024, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 3, curveSegments: 6 }).translate(0, 0, .012); };
+export const soft = (w, h, d, r = .03) => { const s = new THREE.Shape(), a = w / 2 - .012, b = h / 2 - .012; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ExtrudeGeometry(s, { depth: d - .024, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 3, curveSegments: 6 }).translate(0, 0, .012); };
 
 /** A round piece sewn on the front, with a picture on it: rx (along the body) by ry around the height y */
 const badge = ({ on, add, sweep, withRim }, c, y, rx, ry, mat, map, edge) => {

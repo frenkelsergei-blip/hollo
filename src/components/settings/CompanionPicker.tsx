@@ -14,6 +14,7 @@ import {
   COMPANION_PRESETS,
   FOOTWEAR_COLORS,
   FOOTWEAR_DEFAULT_COLORS,
+  GLOVES_DEFAULT_COLORS,
   FRAME_COLORS,
   FRAME_STYLES,
   HEAD_DEFAULT_COLORS,
@@ -313,6 +314,8 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                         ...p,
                         footwear: look.footwear,
                         footwearColor: look.footwearColor,
+                        gloves: look.gloves,
+                        glovesColor: look.glovesColor,
                         lantern: look.lantern,
                         shirt: look.shirt,
                         shirtColor: look.shirtColor,
@@ -636,6 +639,31 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                 canReset={Boolean(look.footwearColor)}
                 onReset={() => set({ footwearColor: undefined })}
                 onPick={(hex) => set({ footwearColor: hex })}
+              />
+            )}
+          </div>
+
+          <div className="st-char-card">
+            <div className="st-char-card__head">
+              <div>
+                <h3>Gloves</h3>
+                <p>Mittens, paws and gloves with something on the back of the hand.</p>
+              </div>
+            </div>
+            <Pills
+              options={COMPANION_OPTIONS.gloves}
+              value={look.gloves || 'none'}
+              onPick={(v) => set({ gloves: v, glovesColor: v === look.gloves ? look.glovesColor : undefined })}
+            />
+            {look.gloves && look.gloves !== 'none' && (
+              <ColorSubRow
+                label="Glove colour"
+                hint="Pick a colour for the cloth."
+                colors={FOOTWEAR_COLORS}
+                value={look.glovesColor || GLOVES_DEFAULT_COLORS[look.gloves] || '#3f86c9'}
+                canReset={Boolean(look.glovesColor)}
+                onReset={() => set({ glovesColor: undefined })}
+                onPick={(hex) => set({ glovesColor: hex })}
               />
             )}
           </div>
