@@ -4005,6 +4005,16 @@ export class Companion {
     if (this.thing) {
       this.thing.from = this.detail;
       this.inHand.add(this.thing.group);
+      // paper and jar glass have a paint of their own: the app's hook is added to it, or its light would be missing there
+      this.thing.group.traverse(({ material: m }) => {
+        if (!m?.isMaterial || !Object.hasOwn(m, 'onBeforeCompile') || m.onBeforeCompile === plainHook) return;
+        const own = m.onBeforeCompile;
+        m.onBeforeCompile = (shader) => {
+          own(shader);
+          HOOKS.shader?.(shader);
+        };
+        m.customProgramCacheKey = () => own.toString();
+      });
     }
   }
   /**
