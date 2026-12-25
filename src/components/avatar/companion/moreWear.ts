@@ -272,7 +272,8 @@ function bucketHat(c, { sweep }, cloth, { reach, drop, thick, round }) {
 export const HATS = {
   /** A ribbon bow over one ear, in a colour that stands out from the fur */
   bow(c, kit) {
-    const { H } = c.shape, mine = {}, y = 0.86 * H, phi = 0.62;
+    // on a figure whose eyes sit high it moves up with them, or its ribbons hang into the eye
+    const { H, face } = c.shape, mine = {}, y = Math.max(0.86, Math.min(0.9, face + 0.175)) * H, phi = 0.62 + 1.2 * (y / H - 0.86);
     c.base.getHSL(mine);
     const rosy = mine.s > 0.3 && (mine.h > 0.86 || mine.h < 0.06);
     const b = buildBow(kit, c.pickedColor('headColor', rosy ? '#fff0dc' : '#ff7d9c'), true);
