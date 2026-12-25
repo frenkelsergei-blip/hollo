@@ -1,6 +1,6 @@
 /**
  * Pieces laid on the body, and the thread that holds them: felt sewn on a cloth doll, clay pressed on a clay
- * one. A piece follows the body it lies on, stands up a little from it and has a soft edge, so a spot or a star
+ * one, a panel moulded on a vinyl toy. A piece follows the body it lies on, stands up a little from it and has a soft edge, so a spot or a star
  * is a real thing there and not only a colour.
  */
 import * as THREE from 'three';
@@ -14,27 +14,35 @@ export type Lay = (u: number, s: number) => [phi: number, y: number];
 
 const TAU = Math.PI * 2, { smoothstep } = THREE.MathUtils;
 
-/** How a piece ends: felt is thin and cut, clay is thick and round */
+/** How a piece ends: felt is thin and cut, clay is thick and round, a moulded panel is flat with a short round edge */
 const EDGES = {
   felt: { rows: [1, 0.985, 0.94, 0.86, 0.6, 0.3, 0], high: (d: number) => 0.62 * smoothstep(d, 0, 0.02) + 0.38 * smoothstep(d, 0.02, 0.2) },
-  clay: { rows: [1, 0.97, 0.91, 0.82, 0.68, 0.45, 0.2, 0], high: (d: number) => Math.sqrt(1 - (1 - Math.min(1, d / 0.34)) ** 2) },
+  clay: { rows: [1, 0.97, 0.91, 0.84, 0.76, 0.66, 0.5, 0.25, 0], high: (d: number) => Math.sqrt(1 - (1 - Math.min(1, d / 0.34)) ** 2) },
+  // crocheted: a puffy edge, where the last round turns in
+  knit: { rows: [1, 0.97, 0.90, 0.78, 0.55, 0.3, 0], high: (d: number) => Math.sqrt(1 - (1 - Math.min(1, d / 0.2)) ** 2) },
+  moulded: { rows: [1, 0.985, 0.955, 0.91, 0.6, 0.3, 0], high: (d: number) => Math.sqrt(1 - (1 - Math.min(1, d / 0.09)) ** 2) },
 };
 
 /**
  * One piece. round: it closes round its middle; else it is a strip, with its two edges at s = -1 and 1.
  * The points at the very edge are darker (as a multiple of the material's colour): that is where it meets the body.
+ * print: where a point lies in the picture of its material, if that is not the same all over the body.
+ * press: how many fingers pressed its edge down on the body; 1 is a thumb in its middle.
  */
-export function piece(on: Surface, lay: Lay, { around = 40, thick = 0.012, edge = 'felt' as keyof typeof EDGES, round = true, sink = 0.004, dark = 0.72 } = {}): THREE.BufferGeometry {
-  const { rows, high } = EDGES[edge], side = fineness() > 0.5 ? rows : rows.filter((_, i) => i % 2 === 0 || i === rows.length - 1);
+export function piece(on: Surface, lay: Lay, { around = 40, thick = 0.012, edge = 'felt' as keyof typeof EDGES, round = true, sink = 0.004, dark = 0.72, press = 0, print = null as null | ((phi: number, y: number, u: number, s: number) => [number, number]) } = {}): THREE.BufferGeometry {
+  const { rows, high } = EDGES[edge], side = fineness() > 0.5 ? rows : rows.filter((s, i) => i % 2 === 0 || s < 0.62); // a wide piece still has to bend with the body
   const across = round ? side : [...side, ...side.slice(0, -1).reverse().map((s) => -s)], n = steps(around, 8), w = across.length;
   const position: number[] = [], color: number[] = [], uv: number[] = [], index: number[] = [], p = new THREE.Vector3();
   for (let i = 0; i <= n; i++) {
     for (const s of across) {
-      const [phi, y] = lay(i / n, s), d = 1 - Math.abs(s), k = dark + (1 - dark) * smoothstep(d, 0, 0.12);
-      on(y, phi, thick * high(d) - (d ? 0 : sink), p);
+      const u = i / n, d = 1 - Math.abs(s), k = dark + (1 - dark) * smoothstep(d, 0, 0.12);
+      // under each finger the edge is thinner and flows out a little
+      const finger = press > 1 ? (0.5 - 0.5 * Math.cos(TAU * (press * u + 0.12 * Math.sin(TAU * 3 * u)))) ** 2.4 : 0, thumb = press === 1 ? 0.42 * smoothstep(d, 0.35, 0.8) : 0;
+      const [phi, y] = lay(u, s * (1 + 0.028 * finger * (1 - smoothstep(d, 0, 0.3))));
+      on(y, phi, thick * high(d) * (1 - thumb - 0.55 * finger * (1 - smoothstep(d, 0.1, 0.32))) - (d ? 0 : sink), p);
       position.push(p.x, p.y, p.z);
       color.push(k, k, k);
-      uv.push(phi * 0.34, y * 0.42);
+      uv.push(...(print ? print(phi, y, u, s) : [phi * 0.34, y * 0.42]));
     }
   }
   for (let i = 0; i < n; i++) {
@@ -66,6 +74,11 @@ export function piece(on: Surface, lay: Lay, { around = 40, thick = 0.012, edge 
       at.setXYZ(j, a.x, a.y, a.z);
       at.setXYZ(n * w + j, a.x, a.y, a.z);
     }
+    // and its middle is one point
+    a.set(0, 0, 0);
+    for (let i = 0; i <= n; i++) a.add(b.fromBufferAttribute(at, i * w + w - 1));
+    a.normalize();
+    for (let i = 0; i <= n; i++) at.setXYZ(i * w + w - 1, a.x, a.y, a.z);
   }
   return g;
 }

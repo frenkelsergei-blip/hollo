@@ -41,8 +41,9 @@ const MATERIAL_META: Record<string, { title: string; subtitle: string }> = {
   plush: { title: 'Plush', subtitle: 'Soft velvet glow' },
   fur: { title: 'Fur', subtitle: 'Fluffy, like a teddy bear' },
   sewn: { title: 'Sewn cloth', subtitle: 'Woven fabric and stitched seams' },
-  clay: { title: 'Clay', subtitle: 'Hand-sculpted satin' },
-  vinyl: { title: 'Vinyl toy', subtitle: 'Bright glossy lacquer' },
+  crochet: { title: 'Crochet', subtitle: 'Thick yarn, stitch by stitch' },
+  clay: { title: 'Clay', subtitle: 'Shaped and pressed by hand' },
+  vinyl: { title: 'Vinyl toy', subtitle: 'Smooth, soft to the touch' },
 };
 
 const PRESET_VIBE: Record<string, string> = {

@@ -85,6 +85,7 @@ export const COMPANION_OPTIONS = {
     ['plush', 'Plush'],
     ['fur', 'Fur'],
     ['sewn', 'Sewn cloth'],
+    ['crochet', 'Crochet'],
     ['clay', 'Clay'],
     ['vinyl', 'Vinyl toy'],
   ],
