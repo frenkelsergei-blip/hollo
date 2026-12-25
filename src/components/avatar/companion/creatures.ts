@@ -14,10 +14,12 @@ import { Companion, HOOKS, joinParts, joinSides, WEAVE_BODY, WEAVE_PART, withRim
 import { withFeel } from './finish';
 import { setDetail, sphereGeo, steps } from './geo';
 import { KINDS } from './creature-kinds';
+import { RARE_KINDS } from './creature-rares';
 import { paintPaw } from './paws';
 import { clamp, closeSeam, color, lerp, smoothstep, tinted } from './creature-parts';
 
-const listed = ([id, k]) => ({ id, name: k.name, say: k.say, land: k.land, fly: k.fly || 0, sideways: !!k.side, height: k.height });
+Object.assign(KINDS, RARE_KINDS);
+const listed = ([id, k]) => ({ id, name: k.name, say: k.say, land: k.land, fly: k.fly || 0, sideways: !!k.side, height: k.height, rare: k.rare || 0, swim: !!k.swim });
 /** The friends one meets in the world. New ones go at the end. */
 export const CREATURE_LIST = Object.entries(KINDS).filter(([, k]) => !k.extra).map(listed);
 /** Animals with a part of their own: the dinosaur one rides, the ducks and the sea */
