@@ -703,10 +703,10 @@ export class Companion {
     this.darkMat = new THREE.MeshPhysicalMaterial({ color: '#2c1f2e', roughness: 0.55 });
 
     // ---- eyes: soft dark eyeball, iris colour glowing from below, one highlight; closed & happy curves ----
-    this.irisMat = new THREE.MeshBasicMaterial({ map: irisTexture(IRIS.ink), transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    this.irisMat = new THREE.MeshBasicMaterial({ map: irisTexture(IRIS.ink), transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1 });
     // the concept's eyes: a deep glossy oval, almost black with a warm plum cast, one soft white glint
     this.eyeMat = new THREE.MeshPhysicalMaterial({ color: '#1c1016', roughness: 1, specularIntensity: 0, envMapIntensity: 0 });
-    this.eyeGlintMat = new THREE.MeshBasicMaterial({ map: glintTexture(), transparent: true, depthWrite: false });
+    this.eyeGlintMat = new THREE.MeshBasicMaterial({ map: glintTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.eyes = [-1, 1].map((side) => {
       const g = new THREE.Group();
       const shape = new THREE.Group(); // non-uniform scale: an oval eye
