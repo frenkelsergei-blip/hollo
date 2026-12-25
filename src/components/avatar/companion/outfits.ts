@@ -189,7 +189,7 @@ export function flutter(c, { at, live }, list, { y: wy, hide = false }) {
  * top(phi) is the height of its neck there, low the height of its hem.
  */
 export function dressMore(c, kit, item, color, { on, top, low }) {
-  const { withRim, sweep } = kit, { H } = c.shape, back = !['cape', 'backpack'].includes(c.opts.neck);
+  const { withRim, sweep } = kit, { H } = c.shape, back = !['cape', 'backpack'].includes(c.opts.neck) && !c.opts.wings;
   const add = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = true; m.userData.noShadow = !shadow; c.acc.add(m); return m; };
   const at = (y, phi, off = 0) => on(y, phi, off, new V3());
   /** Stands on the cloth there: z looks away from the body, y up along it */
