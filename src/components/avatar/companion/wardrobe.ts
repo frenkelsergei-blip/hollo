@@ -13,6 +13,8 @@ type DisplayWear = WardrobeItem & {
   cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees';
   /** How rare it is, 1 to 6; its parts that stand out from the cloth; a print that shines at night (outfits.ts) */
   lvl?: number; more?: string; glow?: boolean;
+  /** A cap's front panel, when it has a colour of its own */
+  front?: string;
 };
 
 export const BUILTIN_WEAR: DisplayWear[] = [
@@ -189,7 +191,8 @@ export const BUILTIN_WEAR: DisplayWear[] = [
     name: 'Baseball cap',
     slot: 'head',
     style: 'baseball',
-    color: '#34507d',
+    color: '#2f62b5',
+    front: '#fff6e8',
     print: [{ type: 'logo', value: 'mark:hollo', y: 0, size: 0.2, color: '#fff8ee' }],
     source: 'builtin',
   },
