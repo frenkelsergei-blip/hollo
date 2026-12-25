@@ -1231,6 +1231,8 @@ export class Companion {
     }
 
     this.glows = [];
+    this.blooming = false; // flowers in its steps, and a light it wears: { color, from } (outfits.ts, costumes.ts)
+    this.beacon = null;
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
