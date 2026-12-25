@@ -598,12 +598,6 @@ export function joinSides(g, rows) {
 }
 
 /** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
-/** Length of a lathe profile (rim to top), so a print on it keeps its proportions */
-function profileLength(pts) {
-  let L = 0;
-  for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]);
-  return L;
-}
 
 /** A round bar along points, thinner towards its end, with rounded ends (glasses' arms and bridges). */
 function taperedTube(pts, r, tip = r) {
