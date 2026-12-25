@@ -10,10 +10,11 @@ import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModif
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
 import { capsuleGeo, fineness, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
-import { grain, withFeel } from './finish';
+import { grain, HOLLOWS, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
 import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches, woolOf } from './moreWear';
-import { dropShape, feather, fluffBall, fluffRoll, joined, mirrored, pillow, starShape, stones } from './trims';
+import { label, labelPrint, piece, rounded, sign, Thread, yarnRelief } from './patches';
+import { dropShape, feather, fluffBall, fluffRoll, joined, pillow, starShape, stones } from './trims';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
 export const SHAPES = {
@@ -49,6 +50,7 @@ export function withRim<M extends THREE.Material>(m: M, scale = 1, floor = 0): M
     // for withFeel(). Always here: a material that changes its finish and changes back keeps the uniforms of the last one it was drawn with
     shader.uniforms.uGrain = { value: grain() };
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${HOLLOWS}`)
       .replace('void main() {', 'uniform vec3 uRimColor; uniform float uRim; uniform float uRimPow; uniform float uRimScale; uniform float uRimFloor;\nvoid main() {')
       .replace('#include <opaque_fragment>', `
         float rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), uRimPow);
@@ -81,72 +83,69 @@ function ownedCanvasTexture(cv) {
   t.userData.owned = true;
   return t;
 }
+/** Reliefs that all figures share */
+let reliefs;
+function shareReliefs() {
+  const fuzz = fuzzTexture(), felt = fuzz.clone();
+  felt.repeat.set(6, 3);
+  return { fuzz, felt, knit: knitTexture() };
+}
+/** Felt and flannel: short fine fibres that lie every way */
 function fuzzTexture() {
-  const [c, x] = canvas(256);
-  x.fillStyle = '#808080';
-  x.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2400; i++) {
-    const px = hash(i * 3) * 256;
-    const py = hash(i * 3 + 1) * 256;
-    const r = 1.6 + hash(i * 3 + 2) * 3.2;
-    const v = Math.floor(110 + hash(i * 7 + 5) * 135);
-    x.fillStyle = `rgba(${v},${v},${v},0.45)`;
-    x.beginPath();
-    x.arc(px, py, r, 0, Math.PI * 2);
-    x.fill();
+  const size = 256, [c, x] = canvas(size);
+  x.fillStyle = '#6c6c6c';
+  x.fillRect(0, 0, size, size);
+  x.lineCap = 'round';
+  for (let i = 0; i < 5200; i++) {
+    const px = hash(i * 3) * size, py = hash(i * 3 + 1) * size, a = hash(i * 3 + 2) * Math.PI * 2, long = 4 + hash(i * 5 + 4) * 6, v = Math.floor(84 + 156 * (i / 5200) * (.55 + .45 * hash(i * 7 + 5)));
+    const bend = a + (hash(i * 11 + 3) - .5) * 1.6, dx = Math.cos(a) * long / 2, dy = Math.sin(a) * long / 2;
+    x.strokeStyle = `rgba(${v},${v},${v},.62)`;
+    x.lineWidth = .9 + hash(i * 13 + 6);
+    // a fibre that leaves the picture on one side comes in again on the other
+    for (const ox of px < 16 ? [0, size] : px > size - 16 ? [0, -size] : [0]) for (const oy of py < 16 ? [0, size] : py > size - 16 ? [0, -size] : [0]) {
+      x.beginPath();
+      x.moveTo(px + ox - dx, py + oy - dy);
+      x.quadraticCurveTo(px + ox + Math.cos(bend) * 2, py + oy + Math.sin(bend) * 2, px + ox + dx, py + oy + dy);
+      x.stroke();
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(5, 4);
+  t.anisotropy = 8;
   return t;
 }
 
+/** How often the cloth repeats on the body and on the smaller parts: the threads are the same size on both */
+export const WEAVE_BODY = [10, 6.5], WEAVE_PART = [3.6, 2.4];
 let wovenMaps;
+/** The relief of plain cloth: plump threads over and under each other, spun a little unevenly. Its colour comes from it too (finish.ts, 'weave'). */
 function wovenCloth() {
   if (wovenMaps) return wovenMaps;
-  const size = 256, threads = 16;
-  const [height, hx] = canvas(size);
-  const [color, cx] = canvas(size);
-  const bumps = hx.createImageData(size, size), grain = cx.createImageData(size, size);
+  const size = 256, threads = 16, [height, hx] = canvas(size), bumps = hx.createImageData(size, size), wave = Math.PI * 2 / size;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const u = x / size * threads + .12 * Math.sin(y / size * Math.PI * 6);
-      const v = y / size * threads + .09 * Math.sin(x / size * Math.PI * 4);
-      const column = Math.floor(u), row = Math.floor(v);
-      const warp = Math.sin(Math.PI * (u - column)) ** .82;
-      const weft = Math.sin(Math.PI * (v - row)) ** .82;
-      const over = (column + row) % 2 === 0;
-      const yarn = over ? warp * (.56 + .42 * weft) : weft * (.56 + .42 * warp);
-      const strand = ((over ? column : row) + threads) % threads;
-      const uneven = hash(strand + (over ? 203 : 405)) - .5;
-      const fibre = Math.cos((over ? u : v) * Math.PI * 10) * .07 + (hash(x + y * size) - .5) * .14;
-      const i = (y * size + x) * 4;
-      const depth = 81 + 124 * yarn + 29 * uneven + 115 * fibre;
-      const tint = 208 + 42 * yarn + 18 * uneven + 34 * fibre; // plump threads with a warm gap between them, never a dark grid
-      for (let c = 0; c < 3; c++) {
-        bumps.data[i + c] = depth;
-        grain.data[i + c] = tint;
-      }
-      bumps.data[i + 3] = grain.data[i + 3] = 255;
+      const u = x / size * threads + .07 * Math.sin(y * wave * 3), v = y / size * threads + .07 * Math.sin(x * wave * 2);
+      const column = Math.floor(u), row = Math.floor(v), over = (column + row) % 2 === 0;
+      const across = (over ? u - column : v - row) * 2 - 1, along = (over ? v - row : u - column) * 2 - 1;
+      const strand = ((over ? column : row) + threads) % threads, uneven = hash(strand + (over ? 203 : 405)) - .5;
+      // each thread is round, bows over the one it crosses, and is spun of a few fibres that wind round it
+      const round = Math.sqrt(Math.max(0, 1 - (across * (.96 - .05 * uneven)) ** 2)), bow = 1 - .62 * along * along;
+      const twist = Math.sin((along * 2.2 + across * 1.5) * Math.PI) * .045, fuzz = (hash(x + y * size) - .5) * .09;
+      const h = round * bow * (1 + .10 * uneven) + twist * round + fuzz, i = (y * size + x) * 4;
+      bumps.data[i] = bumps.data[i + 1] = bumps.data[i + 2] = 30 + 212 * h;
+      bumps.data[i + 3] = 255;
     }
   }
   hx.putImageData(bumps, 0, 0);
-  cx.putImageData(grain, 0, 0);
-  const map = (image, x, y, srgb = false) => {
-    const texture = new THREE.CanvasTexture(image);
+  const map = (x, y) => {
+    const texture = new THREE.CanvasTexture(height);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(x, y);
     texture.anisotropy = 8;
-    if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
   };
-  wovenMaps = {
-    bodyBump: map(height, 8, 5),
-    bodyColor: map(color, 8, 5, true),
-    partBump: map(height, 3, 2),
-    partColor: map(color, 3, 2, true),
-  };
-  return wovenMaps;
+  return (wovenMaps = { body: map(...WEAVE_BODY), part: map(...WEAVE_PART) });
 }
 /** Checked cotton for a patch: two tones of one colour crossing on cream */
 function checked(color) {
@@ -174,19 +173,24 @@ function lensTexture(dark) {
   const g = c.getContext('2d');
   if (dark) {
     const grad = g.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0, '#463a58');
-    grad.addColorStop(0.6, '#1c1724');
-    grad.addColorStop(1, '#2a2235');
+    grad.addColorStop(0, '#5b4a78');
+    grad.addColorStop(.42, '#2a2138');
+    grad.addColorStop(.60, '#1a1522');
+    grad.addColorStop(1, '#3a2b45');
     g.fillStyle = grad;
-  } else g.fillStyle = 'rgba(235,245,255,0.10)';
+  } else g.fillStyle = 'rgba(235,245,255,0.006)';
   g.fillRect(0, 0, 128, 128);
+  // the light of a window runs over the glass in two stripes and fades on its way down
   g.save();
   g.translate(64, 64);
-  g.rotate(-0.7);
-  g.fillStyle = dark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.32)';
-  g.beginPath();
-  g.ellipse(0, -30, 40, 7, 0, 0, Math.PI * 2);
-  g.fill();
+  g.rotate(.62);
+  const run = g.createLinearGradient(0, -64, 0, 60), much = dark ? .34 : .40;
+  run.addColorStop(0, `rgba(255,255,255,${much})`);
+  run.addColorStop(.55, `rgba(255,255,255,${much * .45})`);
+  run.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = run;
+  g.fillRect(-38, -90, 17, 180);
+  g.fillRect(-15, -90, 6, 180);
   g.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -503,7 +507,7 @@ const MATERIALS = {
   // soft-touch: a velvet sheen with a faint gloss on top, like the concept's soft 3D figures (no felt fuzz)
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0, clearcoatRoughness: 0.55, bump: null, bumpScale: 0, feel: 'plush' },
   fur: { roughness: 0.8, sheen: 0.5, sheenRoughness: 0.45, clearcoat: 0, clearcoatRoughness: 1, bump: 'fuzz', bumpScale: 0.1 },
-  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .17, env: .9 },
+  sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .17, env: .9, feel: 'weave' },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
   clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: null, bumpScale: 0, env: 0.92, feel: 'clay' },
   // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
@@ -600,6 +604,16 @@ function sweep(fn, nu, nv, closedU = false, color = null) {
   if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // where a sweep comes back to its beginning, or runs together in one point, the light goes over it without a line
+  const n = g.attributes.normal.array, row = nv + 1, last = nu * row, same = (a, b) => Math.abs(pos[a * 3] - pos[b * 3]) + Math.abs(pos[a * 3 + 1] - pos[b * 3 + 1]) + Math.abs(pos[a * 3 + 2] - pos[b * 3 + 2]) < 1e-5;
+  const join = (all) => {
+    const m = p.set(0, 0, 0).clone();
+    for (const k of all) m.add(p.fromArray(n, k * 3));
+    m.normalize();
+    for (const k of all) m.toArray(n, k * 3);
+  };
+  for (let j = 0; j <= nv; j++) if (same(j, last + j)) join([j, last + j]);
+  if (nu > 2) for (const j of [0, nv]) if (same(j, row + j) && same(j, 2 * row + j)) join(Array.from({ length: nu + 1 }, (_, i) => i * row + j));
   return g;
 }
 
@@ -618,6 +632,35 @@ export function companionAccent(base) {
 const hash = (i) => {
   const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
+};
+
+/**
+ * The same colour, deeper: k is how much of its light is left. A yellow that is only made darker turns olive and a
+ * red one brown, so the colour also turns a little towards its warm (or, for blue and green, its cool) neighbour.
+ */
+export function deeper(color, k) {
+  const hsl = {}, much = 1 - k;
+  color.getHSL(hsl);
+  const { h, s, l } = hsl, turn = h > .055 && h < .2 ? -.085 * Math.min(1, (h - .02) / .09) : h >= .2 && h < .47 ? .055 : h >= .47 && h < .72 ? .035 : h >= .72 && h < .93 ? .02 : -.012;
+  return new THREE.Color().setHSL((h + turn * much * 1.6 + 1) % 1, Math.min(1, s * (1 + .22 * much) + (s > .12 ? .16 * much : 0)), l * (k + .10 * much * (1 - l)));
+}
+
+/** A form given by how far round it (u) and how far up (v), as a surface on which pieces can lie: see piece() */
+const onForm = (form) => (v, u, off, out = new THREE.Vector3()) => {
+  const e = .004, p = form(u, v, new THREE.Vector3()) ?? new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
+  form(u, v, p);
+  form(u + e, v, a);
+  form(u - e, v, b);
+  form(u, v + e, c);
+  form(u, Math.max(0, v - e), d);
+  const n = a.sub(b).cross(c.sub(d)).normalize();
+  if (n.x * p.x + n.y * .02 + n.z * (p.z - .03) < 0) n.negate();
+  return out.copy(p).addScaledVector(n, off);
+};
+/** How long a whole turn (u) and the whole height (v) of a form would be at one place */
+const formScale = (form, u, v, e = .01) => {
+  const at = (x, y) => { const p = new THREE.Vector3(); form(x, y, p); return p; };
+  return [at(u + e, v).distanceTo(at(u - e, v)) / e / 2, at(u, v + e).distanceTo(at(u, v - e)) / e / 2];
 };
 
 const KIT = { sweep, textileMap, withRim, taperedTube, companionAccent };
@@ -689,7 +732,7 @@ export class Companion {
     };
     /** Where the hands lie on the body or in front of it, left and right: see touch() */
     this.hands = [null, null];
-    this.tex = { fuzz: fuzzTexture(), knit: knitTexture() };
+    this.tex = (reliefs ||= shareReliefs());
 
     this.bodyMat = withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true }));
     this.body = new THREE.Mesh(new THREE.BufferGeometry(), this.bodyMat);
@@ -752,8 +795,9 @@ export class Companion {
     this.drive = { up: 0, ahead: 0 };
     this.acc = new THREE.Group(); // body-fixed accessories
     this.stitching = new THREE.Group();
+    this.marks = new THREE.Group(); // spots, stripes, a star: what is sewn or pressed on the body
     this.faceAcc = new THREE.Group(); // glasses: follow the face
-    this.pivot.add(this.limbs, this.earGroup, this.acc, this.loose, this.faceAcc, this.stitching);
+    this.pivot.add(this.limbs, this.earGroup, this.acc, this.loose, this.faceAcc, this.stitching, this.marks);
     this.feetGroup = new THREE.Group();
     this.root.add(this.feetGroup);
     this.configure(kind ? { ...DEFAULTS, ears: 'none', ...kind.look } : this.opts);
@@ -843,11 +887,12 @@ export class Companion {
     this.dress(next);
     // where a foot stands is kept with the foot: a figure that is dressed again in the middle of a step keeps it
     this.feetRest = this.feetGroup.children.map((f) => (f.userData.rest ??= { position: f.position.clone(), rotation: f.rotation.clone() }));
-    if (HOOKS.shader) {
-      this.root.traverse((n) => {
-        for (const m of n.isMesh ? [n.material].flat() : []) if (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) m.onBeforeCompile = plainHook;
-      });
-    }
+    this.root.traverse((n) => {
+      for (const m of n.isMesh ? [n.material].flat() : []) {
+        m.userData.figure = true; // an app with paints of its own knows by it what a figure wears
+        if (HOOKS.shader && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) m.onBeforeCompile = plainHook;
+      }
+    });
     setDetail('high');
   }
   dress(next) {
@@ -870,9 +915,8 @@ export class Companion {
     const base = new THREE.Color(this.opts.color);
     this.base = base;
     const belly = base.clone().lerp(new THREE.Color('#fff5e6'), 0.64);
-    const accent = base.clone().offsetHSL(0.015, 0.1, 0).multiplyScalar(0.56);
-    const maskCol = base.clone().offsetHSL(0.01, 0.06, 0).multiplyScalar(0.42);
-    const shade = base.clone().offsetHSL(0.015, 0.04, 0).multiplyScalar(0.68);
+    const accent = deeper(base, .56);
+    const shade = deeper(base, .68);
     const deep = base.clone().offsetHSL(-0.012, 0.14, -0.1);
     this.accent = accent;
     const mk = this.opts.markings;
@@ -885,7 +929,7 @@ export class Companion {
     // spots and stripes take any shade, from near-black ash (0) through the dark default (35) and the light one (70) to palest cream (100)
     const ms = Number.parseFloat(this.opts.markShade);
     const shadeT = THREE.MathUtils.clamp(Number.isFinite(ms) ? ms / 100 : mk.endsWith('-light') ? 0.7 : 0.35, 0, 1);
-    const ash = base.clone().multiplyScalar(0.24).lerp(new THREE.Color('#2b2522'), 0.45);
+    const ash = deeper(base, .26).lerp(new THREE.Color('#2b2522'), 0.45);
     const pale = base.clone().lerp(new THREE.Color('#fff8ee'), 0.7);
     const mkCol = shadeT < 0.35 ? ash.clone().lerp(accent, shadeT / 0.35) : shadeT < 0.7 ? accent.clone().lerp(light, (shadeT - 0.35) / 0.35) : light.clone().lerp(pale, (shadeT - 0.7) / 0.3);
     this.markCol = mkCol;
@@ -926,12 +970,22 @@ export class Companion {
     // The markings, at one point of the body. On cloth they are painted in the points of the mesh, softly;
     // on any other body in a picture of their own (markMap), so their edges are clean from close by too.
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
-    const inPicture = !sewn && (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || ['spots', 'stripes', 'twotone', 'patch', 'mask'].includes(mkKind));
+    // on a cloth doll they are cut from felt and sewn on, on a clay one pressed on (layMarks): there the body itself stays plain
+    const laid = (this.laid = (sewn || isClay) && this.detail === 'high' && !this.kind), painted = (k) => !laid && k.includes(mkKind);
+    const inPicture = (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || mk === 'twotone' || (isVinyl && mk === 'belly') || painted(['spots', 'stripes', 'patch', 'mask']));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
     const bandCol = base.clone().offsetHSL(-.015, .12, -.15); // the same colour, deeper and warmer: a mask and not a shadow
-    const patchCol = maskCol.clone().lerp(new THREE.Color('#2e211c'), 0.35);
+    const patchCol = deeper(base, .46);
+    // the smaller tummy of a mask and of a patch: soft, and clean on vinyl, where it is sprayed on through a stencil
+    const stencil = (y, phi) => Math.hypot((y - tummy.y) / tummy.h, phi / tummy.w);
+    const tum = (y, phi, h, w) => 1 - (isVinyl ? THREE.MathUtils.smoothstep(stencil(y, phi), .985, 1.015) : THREE.MathUtils.smoothstep(Math.hypot((y - 0.28 * H) / (h * H), phi / w), 0.7, 1.0));
     const mark = (c, y, phi, rr) => {
       const front = Math.abs(phi) < Math.PI / 2;
+      if (laid) {
+        // the cream tummy of a doll is a panel of the same cloth
+        if (sewn && front && ['belly', 'mask', 'patch'].includes(mk)) c.lerp(belly, 1 - THREE.MathUtils.smoothstep(stencil(y, phi), .97, 1.04));
+        if (mk !== 'twotone' && mk !== 'ombre') return;
+      }
       if (mkKind === 'spots') {
         for (const s of spots) {
           let dphi = phi - s.phi;
@@ -963,19 +1017,17 @@ export class Companion {
         c.lerp(fade, 0.85 * (1 - THREE.MathUtils.smoothstep(y + 0.03 * Math.sin(phi * 2), 0.06 * H, 0.70 * H)));
       } else if (mk === 'patch' && front) {
         // a cream tummy and a dark patch round one eye, like a pup
-        const bd = Math.hypot((y - 0.28 * H) / (0.24 * H), phi / 0.8);
-        c.lerp(belly, 1 - THREE.MathUtils.smoothstep(bd, 0.7, 1.0));
+        c.lerp(belly, tum(y, phi, .24, .8));
         const er = this.radiusAt(this.faceY);
         const ephi = 0.25 / er, x = (phi - ephi) * er, a = Math.atan2(y - this.faceY, x);
         c.lerp(patchCol, clean(Math.hypot(y - (this.faceY + 0.03), x), .195 * (1 + 0.10 * Math.sin(a * 3 + 1) + .03 * Math.sin(a * 5)), .02));
       } else if (mk === 'belly' && front) {
         // a big, softly blended cream belly (the concept's look), fading out at the sides
-        const d = sewn ? Math.hypot((y - tummy.y) / tummy.h, phi / tummy.w) : Math.hypot((y - 0.28 * H) / (0.3 * H), phi / 1.0);
-        c.lerp(belly, 1 - (sewn ? THREE.MathUtils.smoothstep(d, .97, 1.04) : THREE.MathUtils.smoothstep(d, 0.5, 1.05))); // on cloth the tummy is a panel sewn on
+        const d = sewn || isVinyl || isClay ? stencil(y, phi) : Math.hypot((y - 0.28 * H) / (0.3 * H), phi / 1.0);
+        c.lerp(belly, 1 - (sewn || isClay ? THREE.MathUtils.smoothstep(d, .97, 1.04) : isVinyl ? THREE.MathUtils.smoothstep(d, .985, 1.015) : THREE.MathUtils.smoothstep(d, 0.5, 1.05))); // on cloth and clay the tummy is a piece of its own, on vinyl it is sprayed on through a stencil
       } else if (mk === 'mask' && front) {
         // distinct eye-band mask + soft cream lower muzzle/belly
-        const bd = Math.hypot((y - 0.28 * H) / (0.2 * H), phi / 0.72);
-        c.lerp(belly, 1 - THREE.MathUtils.smoothstep(bd, 0.7, 1.0));
+        c.lerp(belly, tum(y, phi, .2, .72));
         // the band dips between the eyes and runs out in a point at each side
         const x = Math.abs(phi), tall = .215 * Math.sqrt(Math.max(0, 1 - (x / .98) ** 2.4)) - .06 * Math.exp(-((x / .12) ** 2));
         c.lerp(bandCol, (1 - THREE.MathUtils.smoothstep(Math.abs(y - (this.faceY + .02 - .05 * x * x)) - tall, -.045, .03)) * THREE.MathUtils.smoothstep(tall, 0, .06));
@@ -1032,8 +1084,10 @@ export class Companion {
     col.needsUpdate = true;
     this.paintMarks(inPicture ? (at, y, phi, rr) => { mark(at, y, phi, rr); this.kind?.paint?.(at, y, phi, this); } : null, own);
 
+    const marks = this.laid ? { spots, mark: mkCol, band: bandCol, patch: patchCol, belly, cream } : null;
     if (onlyMarkShadeChanged) {
       this.bodyMat.map = this.markMap;
+      this.layMarks(marks);
       this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
       if (this.markDark !== prevMarkDark) {
         this.buildLimbs();
@@ -1049,8 +1103,8 @@ export class Companion {
       const body = m === this.bodyMat;
       Object.assign(m, {
         roughness: mat.roughness, sheen: mat.sheen, sheenRoughness: mat.sheenRoughness, clearcoat: mat.clearcoat,
-        clearcoatRoughness: mat.clearcoatRoughness, bumpMap: cloth ? body ? cloth.bodyBump : cloth.partBump : bump,
-        map: cloth ? body ? cloth.bodyColor : cloth.partColor : body ? this.markMap : null, bumpScale: mat.bumpScale,
+        clearcoatRoughness: mat.clearcoatRoughness, bumpMap: cloth ? body ? cloth.body : cloth.part : bump,
+        map: body ? this.markMap : null, bumpScale: mat.bumpScale,
         envMapIntensity: mat.env ?? 1, envMap: null,
       });
       // a warm, saturated velvet glow at the rims (a white sheen washes the colour out)
@@ -1063,11 +1117,11 @@ export class Companion {
     this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
     this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
-    this.irisMat.opacity = sewn ? .46 : 1;
+    this.irisMat.opacity = sewn ? .78 : 1;
     this.irisMat.needsUpdate = true;
-    this.eyeGlintMat.opacity = sewn ? .66 : 1;
+    this.eyeGlintMat.opacity = sewn ? .94 : 1;
     this.eyeMat.color.set(sewn ? '#2b1921' : '#1c1016');
-    this.eyeMat.bumpMap = cloth?.partBump ?? null;
+    this.eyeMat.bumpMap = cloth?.part ?? null;
     this.eyeMat.bumpScale = cloth ? .071 : 0;
     this.eyeMat.sheen = sewn ? .15 : 0;
     this.eyeMat.needsUpdate = true;
@@ -1076,7 +1130,8 @@ export class Companion {
     this.buildEars();
     this.buildAccessories();
     this.buildClothSeams(sewn ? base : null);
-    if (mk === 'heart' || mk === 'star') this.buildHeart(cream, mat);
+    this.layMarks(marks);
+    if ((mk === 'heart' || mk === 'star') && !this.laid) this.buildHeart(cream, mat);
     this.shadeAll();
     this.buildFur();
     if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
@@ -1164,42 +1219,131 @@ export class Companion {
     const { H } = this.shape, top = Math.min(.50 * H, this.faceY - .36), bottom = .05 * H;
     return { y: (top + bottom) / 2, h: (top - bottom) / 2, w: .74 };
   }
-  /** What makes a sewn doll: seams with big stitches, a tummy panel sewn on, and a patch */
-  buildClothSeams(base) {
-    for (const old of this.stitching.children) {
-      old.geometry.dispose();
-      old.material.map?.dispose();
-      old.material.dispose();
-    }
-    this.stitching.clear();
-    if (!base) return;
-
-    const { H } = this.shape, V = THREE.Vector3;
-    const piping = [], stitches = [], bright = [];
-    // one stitch of thick yarn: it dives into the cloth at both ends and swells in the middle
-    const stitch = (list, from, to, r = .0095) => {
-      const long = from.distanceTo(to), g = this.detail === 'tiny' ? new THREE.CylinderGeometry(r * 1.3, r * 1.3, long, 3, 1, true) : capsuleGeo(r, long, 4, 10);
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, to.clone().sub(from).normalize()));
-      const middle = from.clone().lerp(to, .5);
-      list.push(g.translate(middle.x, middle.y, middle.z));
+  /** The markings of a cloth or a clay figure as real pieces: felt sewn on, or clay pressed on */
+  layMarks(look) {
+    this.clearGroup(this.marks);
+    if (!look) return;
+    const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), sewn = this.opts.material === 'sewn';
+    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : 'clay', { faceY } = this, tau = Math.PI * 2;
+    const lay = (color, where, long, { around = 40, thick = sewn ? .011 : .017, round = true, ...yarn } = {}) => {
+      const key = color.getHexString();
+      if (!pieces.has(key)) pieces.set(key, { color, list: [] });
+      pieces.get(key).list.push(piece(on, where, { around, thick, edge, round }));
+      if (!sewn) return;
+      if (round) thread.over(on, where, long, yarn);
+      else for (const e of [1, -1]) thread.over(on, (u, s) => where(u, e * s), long, yarn);
     };
-    for (const side of [-1, 1]) {
-      const at = (t, offset = 0, height = .003) => this.surface(t * H, side * (clothSeamAngle(t) + offset), height);
-      piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 34 }, (_, i) => at(.10 + .85 * i / 33))), 60, .0085, 8));
-      // slanted stitches that hold the two halves together
-      for (let t = .13; t < .93; t += .088 / H) stitch(stitches, at(t, -.046 / this.radiusAt(t * H), .009), at(t + .036 / H, .046 / this.radiusAt(t * H), .009));
-    }
-    const ring = (point, inside, count, list) => {
-      // blanket stitches over an edge
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2, out = point(a, 1), dir = point(a, inside);
-        stitch(list, out, dir, .0085);
+    const tummy = this.clothTummy();
+    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: 72, thick: .022 });
+    if (kind === 'spots') {
+      const seam = (phi, y) => Math.min(Math.PI - Math.abs(phi), Math.abs(Math.abs(phi) - clothSeamAngle(y / H)));
+      // none lies on the face, and on cloth none on a seam or on the patch
+      const free = (phi, y, r) => {
+        const rr = this.radiusAt(y);
+        if (Math.hypot(Math.max(0, Math.abs(phi) - r / rr) / .5, Math.max(0, Math.abs(y - faceY + .06) - r) / .28) < 1.02) return false;
+        return !sewn || (seam(phi, y) * rr > r + .045 && Math.hypot((phi - .99) * rr, y - .30 * H) > r + .19);
+      };
+      const placed = [];
+      for (const s of look.spots) {
+        if (s.r < .062) continue;
+        const apart = (phi, r) => placed.every((o) => { const turn = Math.abs(o.phi - phi); return Math.hypot(Math.min(turn, tau - turn) * this.radiusAt((o.y + s.y) / 2), o.y - s.y) > o.r + r + .05; });
+        let at = null;
+        for (const r of [s.r, s.r * .8]) for (let k = 0; k < 9 && !at; k++) {
+          const phi = s.phi + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * .09;
+          if (Math.abs(phi) < Math.PI && free(phi, s.y, r) && apart(phi, r)) at = { phi, y: s.y, r };
+        }
+        if (!at) continue;
+        placed.push(at);
+        const { phi, y, r } = at, rr = this.radiusAt(y);
+        lay(look.mark, rounded(phi, y, (a) => {
+          const k = r * (.95 + .06 * Math.sin(a * 2 + s.phi * 9) + .035 * Math.sin(a * 3 + s.y * 7));
+          return [phi + Math.cos(a) * k / rr, y + Math.sin(a) * k];
+        }), r * tau, { around: 32, every: .085 });
       }
+    } else if (kind === 'stripes') {
+      // bands from one side round the back to the other that run out in points, and three strokes on the forehead
+      const from = .60;
+      for (let k = 1; k < 4; k++) {
+        const y0 = H * (.0628 + .2513 * k);
+        lay(look.mark, (u, s) => {
+          const phi = from + u * (tau - from * 2), near = Math.min(phi, tau - phi), wide = THREE.MathUtils.smoothstep(near, .42, 1.15);
+          const half = H * Math.acos(Math.min(1, 1.14 - .80 * wide)) / 25 * Math.min(1, (near - from) / .12 + .02) ** .5;
+          return [phi, y0 - H * .028 * Math.sin(phi * 3) + s * half];
+        }, tau * .62, { around: 84, round: false, every: .13 });
+      }
+      for (const k of [-1, 0, 1]) {
+        const y0 = faceY + (k ? .27 : .215), y1 = H * (k ? .9 : .955);
+        lay(look.mark, (u, s) => {
+          const y = y0 + (y1 - y0) * u;
+          return [(k * (.098 + .035 * u) + s * .034 * Math.sin(Math.PI * u ** .8) ** .7 * (k ? .85 : 1)) / this.radiusAt(y), y];
+        }, y1 - y0, { around: 24, round: false, every: .10, out: .022, into: .020 });
+      }
+    } else if (mk === 'mask') {
+      // it dips between the eyes and runs out in a point at each side
+      lay(look.band, (u, s) => {
+        const phi = (u * 2 - 1) * .98, x = Math.abs(phi), tall = .215 * Math.sqrt(Math.max(0, 1 - (x / .98) ** 2.4)) - .06 * Math.exp(-((x / .12) ** 2));
+        return [phi, faceY + .02 - .05 * x * x + s * tall];
+      }, 1.55, { around: 72, round: false, every: .092 });
+    } else if (mk === 'patch') {
+      const er = this.radiusAt(faceY), y0 = faceY + .03;
+      lay(look.patch, rounded(.25 / er, y0, (a) => {
+        const k = .195 * (1 + .09 * Math.sin(a * 3 + 1) + .03 * Math.sin(a * 5));
+        return [(.25 + Math.cos(a) * k) / er, y0 + Math.sin(a) * k];
+      }), 1.22, { around: 56 });
+    } else if (mk === 'heart' || mk === 'star') {
+      // below the mouth on every body, also the short round ones
+      const room = faceY - .31, half = room - .25 < .3 * H - .02 ? .21 : .25, y0 = Math.min(.3 * H, room - half), size = half * .95;
+      lay(look.cream, rounded(0, y0, (a) => {
+        const [x, y] = sign(mk, a);
+        return [x * size / this.radiusAt(y0 + y * size), y0 + y * size];
+      }), mk === 'heart' ? 1.36 : 1.45, { around: mk === 'heart' ? 72 : 90, thick: sewn ? .014 : .026 });
+    } else if (mk === 'twotone' && sewn) {
+      // the two halves are different cloth, joined with one row of big stitches
+      const at = (phi, dy) => on(.4 * H + .035 * Math.sin(phi * 3 + .6) + dy, phi, .004), n = Math.round(tau * this.radiusAt(.4 * H) / .092);
+      for (let i = 0; i < n; i++) { const phi = (i / n) * tau; thread.add(at(phi, -.040), at(phi + .034, .040), this.normalAt(.4 * H, phi).clone()); }
+    }
+    for (const { color, list } of pieces.values()) {
+      const m = sewn
+        ? withRim(new THREE.MeshPhysicalMaterial({ roughness: .96, sheen: .55, sheenRoughness: .5, sheenColor: color.clone().lerp(new THREE.Color('#fff0e2'), .35), bumpMap: this.tex.fuzz, bumpScale: .16 }), .6)
+        : this.bareSkin(.9, .1);
+      m.color.copy(color);
+      m.vertexColors = true;
+      const mesh = new THREE.Mesh(joined(list), m);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      this.marks.add(mesh);
+    }
+    const yarn = thread.done(), first = [...pieces.values()][0]?.color ?? look.cream;
+    // light thread on dark felt, dark thread on light felt
+    if (yarn) this.marks.add(this.yarn(yarn, .2126 * first.r + .7152 * first.g + .0722 * first.b > .42 && mk !== 'twotone' ? deeper(this.base, .52) : this.threadColor()));
+  }
+  threadColor() {
+    return this.base.clone().lerp(new THREE.Color('#fff3df'), .82);
+  }
+  yarn(geometry, color) {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .9, bumpMap: yarnRelief(), bumpScale: .16 }));
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+  /** What makes a sewn doll: seams with big stitches, a tummy panel sewn on, a patch, and the label in its side */
+  buildClothSeams(base) {
+    this.clearGroup(this.stitching);
+    if (!base) return;
+    const { H } = this.shape, V = THREE.Vector3, on = (y, phi, off, out) => this.surface(y, phi, off, out);
+    const piping = [], stitches = new Thread(), bright = new Thread(.0112);
+    const seam = (angle, from, to) => {
+      const at = (t, offset = 0, height = .005) => this.surface(t * H, angle(t) + offset, height);
+      piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 34 }, (_, i) => at(from + (to - from) * i / 33))), 60, .0085, 8));
+      // slanted stitches that hold the two halves together
+      for (let t = from + .03; t < to - .02; t += .088 / H) stitches.add(at(t, -.046 / this.radiusAt(t * H), .004), at(t + .036 / H, .046 / this.radiusAt(t * H), .004), this.normalAt((t + .018 / H) * H, angle(t)).clone(), .0125);
     };
-    if ((this.opts.markings || 'belly') === 'belly') {
-      const { y, h, w } = this.clothTummy(), edge = (a, k) => this.surface(y + h * k * Math.sin(a), w * k * Math.cos(a), .008);
-      piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 60 }, (_, i) => edge(i / 60 * Math.PI * 2, 1).clone()), true), 120, .0085, 8, true));
-      ring((a, k) => edge(a, k === 1 ? 1.06 : .93), 0, 32, stitches);
+    for (const side of [-1, 1]) seam((t) => side * clothSeamAngle(t), .10, .95);
+    seam(() => Math.PI, .13, .96); // down the back
+    const mk = this.opts.markings || 'belly';
+    if (mk === 'belly' || (this.laid && ['mask', 'patch'].includes(mk))) {
+      const { y, h, w } = this.clothTummy(), edge = rounded(0, y, (a) => [w * Math.cos(a), y + h * Math.sin(a)]);
+      piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 60 }, (_, i) => { const [phi, at] = edge(i / 60, 1); return on(at, phi, .006); }), true), 120, .0085, 8, true));
+      stitches.over(on, edge, 32 * .078, { out: .032, into: .034, lift: .005 });
     }
     // a patch of checked cloth low on one side, as if it had been mended with love
     const y0 = .30 * H, phi0 = .99, half = .118, tilt = .16;
@@ -1220,19 +1364,24 @@ export class Companion {
       const [x, y] = round(uv.getX(i) * Math.PI * 2), k = 1 - uv.getY(i);
       uv.setXY(i, x * k / half * .5 + .5, y * k / half * .5 + .5);
     }
-    const accent = companionAccent(base), patchMesh = new THREE.Mesh(patch, new THREE.MeshStandardMaterial({ map: checked(accent), bumpMap: wovenCloth().partBump, bumpScale: .12, roughness: .95, side: THREE.DoubleSide }));
+    const accent = companionAccent(base), print = checked(accent);
+    print.userData.owned = true;
+    const patchMesh = new THREE.Mesh(patch, new THREE.MeshStandardMaterial({ map: print, bumpMap: wovenCloth().part, bumpScale: .12, roughness: .95, side: THREE.DoubleSide }));
     patchMesh.receiveShadow = true;
     this.stitching.add(patchMesh);
-    ring((a, k) => { const [x, y] = round(a); return place(x * (k === 1 ? 1.13 : .84), y * (k === 1 ? 1.13 : .84), k === 1 ? .008 : .019); }, 0, 20, bright);
-
-    const thread = base.clone().lerp(new THREE.Color('#fff3df'), .82);
-    for (const [segments, color] of [[piping, base.clone().multiplyScalar(.74)], [stitches, thread], [bright, new THREE.Color('#fff6e6')]]) {
-      const geometry = mergeGeometries(segments);
-      for (const piece of segments) piece.dispose();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .9 }));
-      mesh.receiveShadow = true;
-      this.stitching.add(mesh);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2, [x, y] = round(a), middle = place(x, y, 0).clone();
+      bright.add(place(x * 1.14, y * 1.14, .004).clone(), place(x * .83, y * .83, .014).clone(), place(x, y, 1).clone().sub(middle), .0125);
     }
+    const dark = joined(piping), rope = new THREE.Mesh(dark, new THREE.MeshStandardMaterial({ color: deeper(base, .78), roughness: .9 }));
+    rope.receiveShadow = true;
+    this.stitching.add(rope, this.yarn(stitches.done(), this.threadColor()), this.yarn(bright.done(), new THREE.Color('#fff6e6')));
+    if (this.kind) return;
+    // the little label sewn into the seam at its side
+    const t = .185, phi = -clothSeamAngle(t), out = this.normalAt(t * H, phi).clone().setY(.05).normalize();
+    const tag = new THREE.Mesh(label(this.surface(t * H, phi, 0).clone(), out, new V(0, 1, 0)), new THREE.MeshStandardMaterial({ map: labelPrint(), roughness: .85, side: THREE.DoubleSide, bumpMap: wovenCloth().part, bumpScale: .05 }));
+    tag.castShadow = tag.receiveShadow = true;
+    this.stitching.add(tag);
   }
 
   /** Every soft part of the figure (hat, antennae, scarf...) gets the same edge light and casts a soft shadow, so it reads as one lit object. */
@@ -1402,7 +1551,7 @@ export class Companion {
       sole(bottom, 1.02, .008, .030, .008);
       add(sweep((u, v, out) => {
         const a = u * Math.PI * 2, t = v * Math.PI * 2;
-        out.copy(solePoint(a, 1.045 + .035 * Math.cos(t) * (1 + .16 * Math.cos(a * 34)), .050 + .017 * Math.sin(t)));
+        out.copy(solePoint(a, 1.075 + .035 * Math.cos(t) * (1 + .22 * Math.max(0, Math.cos(t)) * Math.cos(a * 34)), .050 + .017 * Math.sin(t)));
       }, 220, 12, true), new THREE.MeshPhysicalMaterial({ color: new THREE.Color(upper).lerp(new THREE.Color('#fff4e4'), .72), roughness: .45, clearcoat: .4 }));
     } else {
       sole(bottom, 1, .010, .027);
@@ -1470,25 +1619,23 @@ export class Companion {
       };
       add(sweep(upperPoint, 64, 24, true), cloth);
 
-      // Smooth dome closing the toe box cleanly
-      const toeCap = (u, v, out) => {
-        const a = (u - .5) * Math.PI * 1.05; // front arc only
-        const baseP = solePoint(a, .992, 0);
-        const dome = Math.sin(v * Math.PI * .5);
-        const inset = THREE.MathUtils.lerp(1.0, .42, Math.pow(v, 1.5));
-        const zFront = .135 + (baseP.z - .135) * inset;
-        out.set(
-          baseP.x * THREE.MathUtils.lerp(1.0, .72, Math.pow(v, 1.4)),
-          .049 + .054 * dome * (.68 + .32 * Math.cos(a)),
-          Math.max(.145, zFront),
-        );
-      };
-      add(sweep(toeCap, 36, 14), rubber);
-      // Clean rubber bumper cap over front of toe
-      const bumper = new THREE.Mesh(sphereGeo(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * .55), rubber);
-      bumper.scale.set(.122, .052, .086);
-      bumper.position.set(0, .050, .178);
-      shoe.add(bumper);
+      // everything on the upper follows it exactly: the rubber toe cap, the strip up the heel and the round patch at the ankle
+      const on = onForm(upperPoint), white = rubber.clone();
+      white.vertexColors = true;
+      add(piece(on, (u, t) => {
+        const a = u * Math.PI * 2;
+        return [t * .19 * Math.cos(a), Math.max(0, .27 + t * .36 * Math.sin(a))];
+      }, { around: 56, thick: .008, edge: 'clay', dark: .8 }), white);
+      add(piece(on, (u, t) => [.5 + t * .034, .04 + .90 * u], { around: 20, thick: .006, round: false, dark: .8 }), Object.assign(heelTab.clone(), { vertexColors: true }));
+      const thread = new THREE.MeshStandardMaterial({ color: '#f3e9d6', roughness: .9 });
+      for (const e of [-1, 1]) stitch(thread, Array.from({ length: 12 }, (_, i) => on(.10 + .80 * i / 11, .5 + e * .050, .003)), .0026, .017);
+      for (const e of [-1, 1]) stitch(thread, Array.from({ length: 14 }, (_, i) => { const t = i / 13; return on(.10 + .70 * t, e * (.205 - .075 * t * t), .003); }), .0026, .017);
+      const patchAt = side * .285, scale = formScale(upperPoint, patchAt, .50), round = (r, off, shape, thick, material) => add(piece((v, u, high, out) => on(v, u, high + off, out), rounded(patchAt, .50, (a) => {
+        const [x, y] = shape ? shape(a) : [Math.sin(a), Math.cos(a)];
+        return [patchAt + side * x * r / scale[0], .50 + y * r / scale[1]];
+      }), { around: 40, thick, edge: 'felt', dark: .86 }), material);
+      round(.037, .001, null, .005, white);
+      round(.026, .005, (a) => sign('star', a), .005, Object.assign(heelTab.clone(), { vertexColors: true, color: upper.clone() }));
 
       // Padded ankle collar rim tucked cleanly under the body
       const collarPts = Array.from({ length: 40 }, (_, i) => {
@@ -1533,8 +1680,7 @@ export class Companion {
           tube(lace, [lp, mid, to], .0062);
         }
       }
-      // Subtle contrast heel patch on back of sneaker
-      form(heelTab, [.086, .042, .035], [0, .112, -.162]);
+      this.ankle(form, -.055);
     } else if (style === 'rain') {
       // one piece of shiny rubber: a round toe, an instep, and a wide shaft with a rolled edge
       const rubber = withRim(new THREE.MeshPhysicalMaterial({ color: upper, roughness: .26, clearcoat: .8, clearcoatRoughness: .16 }), .35);
@@ -1543,15 +1689,15 @@ export class Companion {
         const r = .118 + .10 * Math.max(0, y - .20);
         return out.set(r * Math.sin(a), y, -.058 + r * 1.04 * Math.cos(a));
       };
-      const top = new THREE.Vector3(), end = .272;
+      const top = new THREE.Vector3(), end = .318; // the edge is up in the body while standing, and shows when a foot is lifted
       const boot = (u, v, out) => {
         const a = u * Math.PI * 2, front = Math.max(0, Math.cos(a)), base = solePoint(a, 1.01, .052);
         if (v > .74) return shaft(a, THREE.MathUtils.lerp(.196 + .010 * front, end, (v - .74) / .26), out);
-        const t = v / .74, p = (1 - t) ** 2, q = 2 * t * (1 - t), r = t * t;
+        const t = v / .74, e = 1 - t, p = e ** 3, q = 3 * t * e * e, w = 3 * t * t * e, r = t ** 3;
         shaft(a, .196 + .010 * front, top);
-        // a full, round toe; behind, the heel goes straight up
-        const cx = base.x * (1.10 + .06 * front), cz = .034 + (base.z - .034) * (1.05 + .10 * front), cy = .122 + .068 * front;
-        return out.set(base.x * p + cx * q + top.x * r, base.y * p + cy * q + top.y * r, base.z * p + cz * q + top.z * r);
+        // a full, round toe; behind, the heel goes straight up; the instep runs into the shaft without a crease
+        const k = 1.12 + .20 * front, cx = base.x * k, cz = .034 + (base.z - .034) * k, cy = .118 + .078 * front, near = 1 + .30 * front;
+        return out.set(base.x * p + cx * q + top.x * near * w + top.x * r, base.y * p + cy * q + (top.y - .022) * w + top.y * r, base.z * p + cz * q + (-.058 + (top.z + .058) * near) * w + top.z * r);
       };
       add(sweep((u, v, out) => boot(1 - u, v, out), 72, 40, true), rubber);
       add(sweep((u, v, out) => {
@@ -1564,19 +1710,18 @@ export class Companion {
       for (const s of [-1, 1]) {
         const loop = add(torusGeo(.026, .0085, 9, 24).scale(1, 1.25, 1), light);
         loop.rotation.y = Math.PI / 2;
-        loop.position.set(s * .134, .283, -.056);
+        loop.position.set(s * .138, .329, -.056);
       }
       add(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 40 }, (_, i) => boot(i / 40, .16, new THREE.Vector3())), true), 90, .0052, 7, true), light);
-      const drops = [[.215, .50, .020], [.285, .60, .014], [.150, .66, .0155]].map(([u, v, r]) => {
-        const e = .004, at = boot(u, v, new THREE.Vector3()), along = boot(u + e, v, new THREE.Vector3()).sub(at), up = boot(u, v + e, new THREE.Vector3()).sub(at).normalize();
-        const out = along.normalize().clone().cross(up).normalize();
-        if (out.dot(at.clone().setY(0)) < 0) out.negate();
-        return pillow(dropShape(r), .0095, 28).applyMatrix4(new THREE.Matrix4().makeBasis(up.clone().cross(out), up, out).setPosition(at));
-      });
-      const rain = joined(drops);
-      add(side > 0 ? rain : mirrored(rain), light);
+      // round dots all over, two rows that stand between each other
+      const on = onForm(boot), print = Object.assign(light.clone(), { vertexColors: true }), bits = [];
+      for (const [v, count, r, turn] of [[.300, 9, .0205, 0], [.505, 8, .0185, .5]]) for (let i = 0; i < count; i++) {
+        const u = (i + turn) / count, scale = formScale(boot, u, v);
+        bits.push(piece(on, rounded(u, v, (a) => [u + r * Math.sin(a) / scale[0], v + r * Math.cos(a) / scale[1]]), { around: 28, thick: .0045, edge: 'clay', dark: .88 }));
+      }
+      add(joined(bits), print);
       const lining = add(new THREE.CircleGeometry(.118, 28).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: upper.clone().multiplyScalar(.42), roughness: .9 }));
-      lining.position.set(0, .255, -.058);
+      lining.position.set(0, .300, -.058);
       this.ankle(form, -.055);
     } else {
       const straps = withRim(this.clothMaterial(null, upper, { roughness: .81, bumpScale: .21, sheen: .27 }), .27);
@@ -1630,15 +1775,16 @@ export class Companion {
     // where the foot goes in: low behind, rising over the instep
     const mouth = (a, grow = 0) => new THREE.Vector3((.094 + grow) * Math.sin(a), .124 + .034 * Math.cos(a), -.052 + (.108 + grow) * Math.cos(a));
     const top = new THREE.Vector3();
-    add(sweep((u, v, out) => {
+    const skin = (u, v, out) => {
       const a = u * Math.PI * 2;
       const base = solePoint(a, 1.0, .026);
       top.copy(mouth(a));
       const front = Math.max(0, Math.cos(a));
       const cx = base.x * 1.05, cz = .034 + (base.z - .034) * 1.05, cy = top.y + .012 + .052 * front;
       const p = (1 - v) ** 2, q = 2 * v * (1 - v), r = v * v;
-      out.set(base.x * p + cx * q + top.x * r, base.y * p + cy * q + top.y * r, base.z * p + cz * q + top.z * r);
-    }, 72, 22, true), cloth);
+      return out.set(base.x * p + cx * q + top.x * r, base.y * p + cy * q + top.y * r, base.z * p + cz * q + top.z * r);
+    };
+    add(sweep(skin, 72, 22, true), cloth);
     // a rolled welt where cloth meets sole
     add(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 48 }, (_, i) => solePoint(i * Math.PI / 24, 1.012, .031)), true), 96, .0085, 8, true),
       new THREE.MeshStandardMaterial({ color: upper.clone().multiplyScalar(.72), roughness: .9 }));
@@ -1652,21 +1798,25 @@ export class Companion {
     form(fleece, [.092, .03, .106], [0, .098, -.052]);
     this.ankle(form);
     if (style === 'slippers') {
-      const seam = new THREE.MeshStandardMaterial({ color: upper.clone().lerp(new THREE.Color('#f4dabc'), .35), roughness: 1 });
-      // a moccasin seam over the toe
-      stitch(seam, Array.from({ length: 25 }, (_, i) => {
-        const a = (i / 24 - .5) * Math.PI * .92;
-        return new THREE.Vector3(Math.sin(a) * .098, .171 - .012 * Math.sin(a) ** 2 - .010 * Math.cos(a), .098 + Math.cos(a) * .070);
-      }), .0034, .024);
+      // a moccasin: a rolled seam goes round over the toe, with big stitches across it
+      const on = onForm(skin), over = (t, off, side = 0) => on(.44 + .36 * Math.abs(t) ** 2.2 + side, t * .235, off), seams = [];
+      const roll = this.clothMaterial(null, upper.clone().multiplyScalar(.86), { roughness: .95 });
+      add(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => over(i / 20 - 1, .003))), 90, .0078, 9), roll);
+      for (let i = 0; i < 17; i++) {
+        const t = (i / 16 - .5) * 1.86;
+        seams.push(tubeGeo(new THREE.CatmullRomCurve3([over(t, .001, -.032), over(t, .0125, 0), over(t, .001, .032)]), 8, .0036, 6));
+      }
+      add(joined(seams), new THREE.MeshStandardMaterial({ color: '#fff0d8', roughness: .95 }));
       return;
     }
     // a little bunny on each toe
     const pink = this.clothMaterial(null, upper.clone().lerp(new THREE.Color('#ff8fa3'), .5), { roughness: .9 });
     const ink = new THREE.MeshPhysicalMaterial({ color: '#2b1921', roughness: .25, clearcoat: .8 });
     for (const s of [-1, 1]) {
-      const ear = form(cloth, [.027, .078, .015], [s * .046, .212, .098]);
-      ear.rotation.set(-.62, 0, -s * .30);
-      const inner = form(pink, [.015, .055, .010], [s * .0475, .217, .1065]);
+      // long ears that flop to the sides, so the body never cuts them
+      const ear = form(cloth, [.030, .074, .017], [s * .086, .186, .128]);
+      ear.rotation.set(-.30, s * .30, -s * 1.02);
+      const inner = form(pink, [.017, .054, .011], [s * .0885, .1905, .1355]);
       inner.rotation.copy(ear.rotation);
       form(ink, [.0125, .015, .009], [s * .044, .143, .2285]);
     }
@@ -1679,8 +1829,8 @@ export class Companion {
   /** The leg between a shoe and the body, so a shoe is worn and never floats. */
   ankle(form, z = -.05) {
     const fur = this.bareSkin();
-    fur.color.copy(this.base).offsetHSL(0, .06, -.07);
-    form(fur, [.080, .115, .084], [0, .165, z]);
+    fur.color.copy(deeper(this.base, .22)); // it stands in the shade of the body
+    form(fur, [.080, .175, .084], [0, .200, z - .015]);
   }
 
   buildEars() {
@@ -1688,20 +1838,53 @@ export class Companion {
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
     const innerMat = new THREE.MeshPhysicalMaterial({ color: this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55), roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
-    if (this.opts.material === 'sewn') {
+    const sewn = this.opts.material === 'sewn';
+    if (sewn) {
       const weave = wovenCloth();
-      Object.assign(innerMat, { map: weave.partColor, bumpMap: weave.partBump, bumpScale: .12, roughness: .97, sheen: .20 });
+      withFeel(withRim(Object.assign(innerMat, { bumpMap: weave.part, bumpScale: .12, roughness: .97, sheen: .20 }), .5), 'weave');
     }
     innerMat.userData.flatTint = '#f8cfc2'; // the flat line-art style keeps a pink inner ear
     // the pink melts into the fur at its edges, like a brushed-on tint
-    Object.assign(innerMat, { transparent: true, depthWrite: false });
-    if (innerMat.map) innerMat.alphaMap = softEdge();
-    else innerMat.map = softEdge(true);
+    if (!sewn) Object.assign(innerMat, { transparent: true, depthWrite: false, map: softEdge(true) });
     const blend = (geometry) => {
       geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox, at = geometry.attributes.position, uv = geometry.attributes.uv;
-      for (let i = 0; i < at.count; i++) uv.setXY(i, (at.getX(i) - min.x) / (max.x - min.x), (at.getY(i) - min.y) / (max.y - min.y));
+      // on cloth the threads are as thick as those of the body
+      for (let i = 0; i < at.count; i++) sewn ? uv.setXY(i, at.getX(i) / 1.8, at.getY(i) / 1.2) : uv.setXY(i, (at.getX(i) - min.x) / (max.x - min.x), (at.getY(i) - min.y) / (max.y - min.y));
       return geometry;
+    };
+    /** Stitches round the pink cloth in an ear */
+    const hem = (outer, inn) => {
+      const at = inn.geometry.attributes.position, far = new Float32Array(48), { min, max } = inn.geometry.boundingBox, cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2, tau = Math.PI * 2;
+      const index = inn.geometry.index, corners = index ? index.count : at.count, corner = (i) => (index ? index.getX(i) : i);
+      for (let i = 0; i < corners; i++) {
+        const a = corner(i), b = corner(i % 3 === 2 ? i - 2 : i + 1), n = Math.ceil(Math.hypot(at.getX(a) - at.getX(b), at.getY(a) - at.getY(b)) / .012) || 1;
+        for (let q = 0; q < n; q++) {
+          const x = THREE.MathUtils.lerp(at.getX(a), at.getX(b), q / n) - cx, y = THREE.MathUtils.lerp(at.getY(a), at.getY(b), q / n) - cy, k = Math.round((Math.atan2(y, x) / tau + 1) * 48) % 48;
+          far[k] = Math.max(far[k], Math.hypot(x, y));
+        }
+      }
+      // where the front of the ear is
+      const ear = [outer, inn].map((m) => { const one = new THREE.Mesh(m.geometry); one.position.copy(m.position); one.scale.copy(m.scale); one.updateMatrixWorld(); return one; }), ray = new THREE.Raycaster(), dir = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(0, 0, 1);
+      const point = (a, k) => {
+        const i = ((a / tau) * 48 + 48) % 48, j = Math.floor(i), r = THREE.MathUtils.lerp(far[j % 48], far[(j + 1) % 48], i - j) * k, p = new THREE.Vector3(inn.position.x + (cx + Math.cos(a) * r) * inn.scale.x, inn.position.y + cy + Math.sin(a) * r, 1);
+        ray.set(p, dir);
+        const [hit] = ray.intersectObjects(ear);
+        return hit ? hit.point.clone() : null;
+      };
+      const thread = new Thread(.0100);
+      let long = 0;
+      for (let a = 0; a < 48; a++) long += Math.hypot(far[(a + 1) % 48] - far[a], far[a] * tau / 48);
+      // as many stitches along the long sides as along the short ones
+      for (let a = 0, gone = 0, next = 0; a < 48; a++) {
+        gone += Math.hypot(far[(a + 1) % 48] - far[a], far[a] * tau / 48);
+        if (gone < next) continue;
+        next += long / Math.round(long / .082);
+        const from = point(a / 48 * tau, 1.10), to = point(a / 48 * tau, .84);
+        if (from && to && Math.abs(from.z - to.z) < .05) thread.add(from, to, up, .012);
+      }
+      const g = thread.done();
+      return g && this.yarn(g, this.threadColor());
     };
     /** A round ear, hollow in front: its size, how thick it is and how deep the hollow is */
     const dish = (r, depth, cup) => {
@@ -1815,6 +1998,10 @@ export class Companion {
         pv.add(outer, inn);
         pv.rotation.x = -0.08;
         baseZ = -side * 0.33;
+      }
+      if (sewn && type !== 'antenna' && this.detail !== 'tiny' && !this.kind) {
+        const yarn = hem(...pv.children);
+        if (yarn) pv.add(yarn);
       }
       pv.userData.baseZ = baseZ;
       pv.rotation.z = baseZ;
@@ -2003,12 +2190,7 @@ export class Companion {
   }
   clothMaterial(map, color, extra = {}) {
     const c = new THREE.Color(color);
-    const fabric = extra.bumpMap || this.tex.fuzz.clone();
-    if (!extra.bumpMap) {
-      fabric.repeat.set(6, 3);
-      fabric.wrapS = fabric.wrapT = THREE.RepeatWrapping;
-      fabric.needsUpdate = true;
-    }
+    const fabric = extra.bumpMap || this.tex.felt;
     return new THREE.MeshPhysicalMaterial({
       color: map ? '#ffffff' : c, map, roughness: 0.82, sheen: 0.55, sheenRoughness: 0.5,
       sheenColor: c.clone().lerp(new THREE.Color('#ffffff'), 0.45), bumpMap: fabric, bumpScale: 0.25, side: THREE.DoubleSide, ...extra,
@@ -2232,7 +2414,7 @@ export class Companion {
       });
     }
     const shell = { bumpMap: textileMap('twill'), roughness: .74, clearcoat: .22, clearcoatRoughness: .55, bumpScale: .42, sheen: .24 };
-    const weave = { bumpMap: textileMap(camp ? 'linen' : 'fleece'), roughness: .89, bumpScale: camp ? .59 : .23, sheen: .54 };
+    const weave = { bumpMap: textileMap(camp ? 'linen' : 'fleece'), roughness: .89, bumpScale: camp ? .59 : .14, sheen: .54 };
     const material = rain ? shell : weave;
     const teeCloth = jersey ? { bumpMap: textileMap('mesh'), bumpScale: .55, roughness: .62, sheen: .5 } : { bumpMap: textileMap('cotton'), bumpScale: .42, roughness: .92, sheen: .6 };
     const mat = this.clothMaterial(tex, color, tailored ? material : knit ? knitDetail : teeCloth);
@@ -2304,38 +2486,30 @@ export class Companion {
     }
   }
   paintElfYoke(ctx, width, height, color, trim) {
+    // trees and snowflakes between two borders, and a row of little hearts: 16 stitches that repeat round the body
     const rows = [
-      '...*...',
-      '...x...',
-      '..xxx..',
-      '...x...',
-      '..xxx..',
-      '.xxxxx.',
-      '...x...',
+      'c.c.c.c.c.c.c.c.', '.c.c.c.c.c.c.c.c', '................', '...*........c...', '...t......c.c.c.', '..ttt......ccc..', '...t......ccrcc.', '..ttt......ccc..',
+      '.ttttt....c.c.c.', '...r........c...', '................', 'r.r.r.r.r.r.r.r.', 'rrr.rrr.rrr.rrr.', '.r...r...r...r..', '................', '.c.c.c.c.c.c.c.c', 'c.c.c.c.c.c.c.c.',
     ];
-    const branch = new THREE.Color(color).lerp(new THREE.Color('#b3cd9c'), .57).getStyle();
-    const repeat = width / 12, stitchWidth = repeat / 8, stitchHeight = height * .033;
+    const yarns = { '*': trim, t: new THREE.Color(color).lerp(new THREE.Color('#c3e3a2'), .72).getStyle(), c: '#fff4e0', r: '#e8574b' };
+    const across = 11, wide = width / across / 16, tall = height * .0185;
     ctx.save();
     ctx.lineCap = 'round';
-    for (let tree = 0; tree <= 12; tree++) {
-      rows.forEach((row, j) => {
-        for (let i = 0; i < row.length; i++) {
-          if (row[i] === '.') continue;
-          const x = repeat * tree + (i - 3) * stitchWidth;
-          const y = height * .118 + j * stitchHeight;
-          // Each colour change follows the V of the knitted stitch.
-          ctx.strokeStyle = row[i] === '*' ? trim : branch;
-          ctx.lineWidth = stitchHeight * .42;
-          ctx.beginPath();
-          ctx.moveTo(x - stitchWidth * .39, y);
-          ctx.lineTo(x, y + stitchHeight * .66);
-          ctx.lineTo(x + stitchWidth * .39, y);
-          ctx.stroke();
-        }
-      });
-      ctx.fillStyle = trim;
-      ctx.fillRect(repeat * (tree + .5) - stitchWidth * .22, height * .226, stitchWidth * .44, stitchHeight * .46);
-    }
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = tall * .62;
+    rows.forEach((row, j) => {
+      for (let i = 0; i < 16 * across; i++) {
+        const kind = row[i % 16], x = (i + .5) * wide, y = height * .085 + j * tall;
+        if (kind === '.') continue;
+        // each colour follows the V of the knitted stitch
+        ctx.strokeStyle = yarns[kind];
+        ctx.beginPath();
+        ctx.moveTo(x - wide * .36, y);
+        ctx.lineTo(x, y + tall * .58);
+        ctx.lineTo(x + wide * .36, y);
+        ctx.stroke();
+      }
+    });
     ctx.restore();
   }
 
@@ -3066,16 +3240,12 @@ export class Companion {
       const margin = new THREE.CatmullRomCurve3(outline.map((p) => moveToFace(p, off)), true);
       this.faceAcc.add(new THREE.Mesh(tubeGeo(margin, 80, thickness, 12, true), material));
     }
-    const shape = new THREE.ShapeGeometry(new THREE.Shape(outline), 20);
-    const lens = new TessellateModifier(.057, 6).modify(shape);
-    shape.dispose();
-    const vertex = lens.attributes.position;
-    for (let i = 0; i < vertex.count; i++) {
-      const p = moveToFace({ x: vertex.getX(i), y: vertex.getY(i) }, .135);
-      vertex.setXYZ(i, p.x, p.y, p.z);
-    }
-    lens.computeVertexNormals();
-    const glass = new THREE.MeshPhysicalMaterial({ color: '#9ee9f0', transparent: true, opacity: .20, depthWrite: false, roughness: .14, clearcoat: .85, side: THREE.DoubleSide });
+    // one smooth pane that swells a little in the middle
+    const lens = sweep((u, v, out) => {
+      const p = outline[Math.round(u * 64) % 64];
+      return out.copy(moveToFace({ x: p.x * v, y: p.y * v }, .122 + .026 * (1 - v ** 2.2)));
+    }, 64, 12, true);
+    const glass = new THREE.MeshPhysicalMaterial({ color: '#9ee9f0', transparent: true, opacity: .10, depthWrite: false, roughness: .14, clearcoat: .85, side: THREE.DoubleSide });
     this.faceAcc.add(new THREE.Mesh(lens, glass));
     for (const s of [-1, 1]) {
       const strap = new THREE.CatmullRomCurve3([.43 / r, 1.2, 1.75, 2.25, Math.PI].map((a) => this.surface(y - .026, s * a, .052)));
@@ -3096,8 +3266,10 @@ export class Companion {
       ? withRim(this.clothMaterial(null, tint, {
         bumpMap: textileMap('sweater-knit'), bumpScale: .29, roughness: .98, sheen: .18, sheenColor: tint.clone().offsetHSL(0, -.05, .08),
       }), .10)
-      : new THREE.MeshPhysicalMaterial({ color: tint, roughness: .38, clearcoat: .51 });
-    const pad = this.clothMaterial(null, '#eee3d0', { bumpMap: textileMap('fleece'), bumpScale: .39 });
+      : new THREE.MeshPhysicalMaterial({ color: tint, roughness: .34, clearcoat: .8, clearcoatRoughness: .16 });
+    const pad = this.clothMaterial(null, '#f3e6d2', { bumpScale: .16, roughness: .6, sheen: .3 });
+    const metal = new THREE.MeshPhysicalMaterial({ color: '#cfd6e2', metalness: .7, roughness: .28 }), glow = new THREE.MeshStandardMaterial({ color: '#c9f3ff', emissive: '#58cdf0', emissiveIntensity: .75, roughness: .4 });
+    metal.userData.rim = glow.userData.rim = true;
     const points = [];
     for (let i = 0; i <= 48; i++) {
       const t = Math.PI * i / 48;
@@ -3108,7 +3280,19 @@ export class Companion {
       points.push(this.surface(h, i < 24 ? -angle : angle, earmuffs ? .020 : .032));
     }
     this.acc.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(points), 96, earmuffs ? .037 : .033, 14), outer));
-    const cushion = earmuffs ? null : sphereGeo(1, 48, 30);
+    if (!earmuffs) {
+      // it rests on a soft cushion, and slides on two bars of metal
+      const soft = points.slice(13, 36).map((p) => p.clone().addScaledVector(this.normalAt(Math.min(p.y, H * .999), Math.atan2(p.x, p.z)), -.016));
+      this.acc.add(new THREE.Mesh(sweep((u, v, out) => {
+        const i = u * (soft.length - 1), k = Math.floor(i), p = out.copy(soft[k]).lerp(soft[Math.min(k + 1, soft.length - 1)], i - k), a = v * Math.PI * 2, end = Math.min(1, Math.min(u, 1 - u) / .06) ** .5;
+        const n = p.clone().sub(new THREE.Vector3(0, H * .5, p.z)).normalize();
+        return p.addScaledVector(n, Math.cos(a) * .026 * end).setZ(p.z + Math.sin(a) * .050 * end);
+      }, 48, 14), pad));
+      for (const part of [points.slice(1, 9), points.slice(-9, -1)]) this.acc.add(new THREE.Mesh(sweep((u, v, out) => {
+        const i = u * (part.length - 1), k = Math.floor(i), p = out.copy(part[k]).lerp(part[Math.min(k + 1, part.length - 1)], i - k), a = v * Math.PI * 2, n = p.clone().sub(new THREE.Vector3(0, H * .5, p.z)).normalize();
+        return p.addScaledVector(n, Math.cos(a) * .0385).setZ(p.z + Math.sin(a) * .0385);
+      }, 16, 14), metal));
+    }
     const fluff = earmuffs ? woolOf(this, withRim, tint.clone().lerp(new THREE.Color('#fff0e2'), .62)) : null;
     for (const side of [-1, 1]) {
       const phi = side * Math.acos(THREE.MathUtils.clamp(cupZ / this.radiusAt(y), 0, 1));
@@ -3122,18 +3306,12 @@ export class Companion {
         const button = new THREE.Mesh(sphereGeo(1, 24, 16).scale(.056, .056, .030).translate(0, 0, .166), outer);
         cup.add(wool, button);
       } else {
-        const cushionMesh = new THREE.Mesh(cushion, pad);
-        cushionMesh.scale.set(.160, .176, .075);
-        cup.add(cushionMesh);
-        const shell = new THREE.Mesh(new THREE.CylinderGeometry(.143, .156, .079, 44), outer);
-        shell.rotation.x = Math.PI / 2;
-        shell.scale.z = 1.10;
-        shell.position.z = .088;
-        const seal = new THREE.Mesh(torusGeo(.143, .009, 9, 42),
-          new THREE.MeshStandardMaterial({ color: '#788598', metalness: .55, roughness: .38 }));
-        seal.scale.y = 1.10;
-        seal.position.z = .116;
-        cup.add(shell, seal);
+        // a leather cushion with a seam, a shell with round edges, and a ring of light round a small star
+        const lathe = (points, material) => { const m = new THREE.Mesh(latheGeo(points.map(([x, y]) => new THREE.Vector2(x, y)), 48).rotateX(Math.PI / 2).scale(1, 1.10, 1), material); cup.add(m); return m; };
+        lathe([[.020, .030], [.085, .034], [.128, .046], [.158, .030], [.166, .002], [.158, -.028], [.128, -.050]].reverse(), pad);
+        lathe([[.150, .036], [.153, .050], [.153, .086], [.149, .102], [.139, .114], [.124, .120], [.108, .119], [.104, .114], [.080, .117], [.001, .121]], outer);
+        cup.add(new THREE.Mesh(torusGeo(.1535, .0052, 8, 48).scale(1, 1.10, 1).translate(0, 0, .046), metal), new THREE.Mesh(torusGeo(.106, .0060, 8, 48).scale(1, 1.10, 1).translate(0, 0, .1165), glow));
+        cup.add(new THREE.Mesh(pillow(starShape(.050), .010, 50).translate(0, 0, .117), glow));
       }
       this.acc.add(cup);
     }
@@ -3302,7 +3480,7 @@ export class Companion {
       const y0 = this.faceY - 0.36, yd = y0 - 0.17, open = .80;
       // half the ribbon: from the middle of the chest over the shoulder to the back
       const lineAt = (t, out) => {
-        const phi = -.045 + t * (Math.PI + .045), f = Math.min(1, Math.max(0, 1 - phi / open));
+        const phi = -.045 + t * (Math.PI + .045), d = 1 - phi / open, f = Math.min(1, (d + Math.sqrt(d * d + .05)) / 2); // it bends softly over the side
         return out.set(phi, y0 + .05 * THREE.MathUtils.smoothstep(phi, open * .6, Math.PI) - (y0 - yd) * f ** 1.15, 0);
       };
       const p = new THREE.Vector3(), q = new THREE.Vector3();
@@ -3336,7 +3514,7 @@ export class Companion {
     } else if (neck === 'pearls') {
       // a string of beads round the neck, dipping in front
       const y0 = this.faceY - 0.37;
-      const pearl = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('neckColor', '#f7f0e4'), roughness: 0.22, clearcoat: 0.9, clearcoatRoughness: 0.1, sheen: 0.4, sheenColor: '#ffe7f0' });
+      const pearl = new THREE.MeshPhysicalMaterial({ color: this.pickedColor('neckColor', '#f7f0e4'), roughness: 0.22, clearcoat: 0.9, clearcoatRoughness: 0.1, sheen: 0.7, sheenRoughness: .35, sheenColor: '#ffd6ea', vertexColors: true });
       pearl.userData.rim = true;
       const at = (phi, off) => this.surface(y0 - 0.09 * Math.max(0, Math.cos(phi)) ** 1.6 + 0.02 * Math.min(0, Math.cos(phi)), phi, off + layer);
       // bead by bead, touching, the largest in front
@@ -3348,7 +3526,14 @@ export class Companion {
         while (Math.abs(phi) < Math.PI) {
           const r = size(phi);
           const p = at(phi, r * 0.82);
-          beads.push(sphereGeo(r, 18, 12).translate(p.x, p.y, p.z));
+          const bead = sphereGeo(r, 18, 12), up = bead.attributes.normal, shine = new Float32Array(up.count * 3);
+          // the lustre of a pearl: cream above, a breath of rose at the side and of blue below
+          for (let i = 0; i < up.count; i++) {
+            const k = up.getY(i), side = 1 - Math.abs(k);
+            shine.set([1 - .13 * Math.max(0, -k), .97 - .10 * side - .12 * Math.max(0, -k), .95 + .05 * side], i * 3);
+          }
+          bead.setAttribute('color', new THREE.BufferAttribute(shine, 3));
+          beads.push(bead.translate(p.x, p.y, p.z));
           phi += (side * r * 1.99) / this.radiusAt(p.y);
         }
       }
@@ -3678,7 +3863,7 @@ export class Companion {
     }
     for (const b of this.brows) {
       const by = ey + 0.19 + (this.glasses ? this.glasses.brow ?? 0.06 : 0) + p.browRaise * 0.055 + (b.side > 0 ? p.browTilt * 0.03 : -p.browTilt * 0.03);
-      this.placeOnFace(b.m, by, fy + b.side * (eyePhi + 0.01), this.furry ? .012 : -0.002, Math.PI / 2 + b.side * (0.12 - p.browRaise * 0.12) + p.browTilt * 0.25);
+      this.placeOnFace(b.m, by, fy + b.side * (eyePhi + 0.01), this.furry ? .012 : this.laid && (this.opts.markings === 'mask' || this.opts.markings === 'patch') ? .021 : -0.002, Math.PI / 2 + b.side * (0.12 - p.browRaise * 0.12) + p.browTilt * 0.25);
     }
     // glasses were built at the face centre; the body is round, so turning them with the face keeps them fitted
     this.faceAcc.rotation.y = fy;

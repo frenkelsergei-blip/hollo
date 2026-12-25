@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
+import { Thread } from './patches';
 
 const TAU = Math.PI * 2;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
@@ -435,6 +436,7 @@ export const HATS = {
     };
     glow.customProgramCacheKey = () => 'halo-glow';
     glow.userData.soft = true;
+    glow.userData.glow = true;
     add(torusGeo(0.25, 0.100, 18, 72), glow).renderOrder = 4;
     const stars = [[0.9, 0.055, 0.036], [2.55, 0.075, 0.026], [4.35, 0.060, 0.030]].map(([a, up, size]) => {
       const both = [pillow(starShape(size), size * 0.42, 40), pillow(starShape(size), size * 0.42, 40).rotateY(Math.PI)];
@@ -950,8 +952,15 @@ export const NECKS = {
   bell(c, { sweep, layer, strap }) {
     const main = c.pickedColor('neckColor', '#d8483f');
     const y = c.faceY - 0.39;
-    strap(y, 0.05, 0.062, 0.006, c.clothMaterial(null, main, { roughness: 0.6, bumpScale: 0.12 }));
-    const gold = goldOf();
+    // a leather collar with a row of stitches along each edge, and a buckle at the side
+    const wide = 0.078, gold = goldOf(), along = (phi, v, off) => c.surface(y + 0.05 * (0.5 - 0.5 * Math.cos(phi)) + (v - 0.5) * wide, phi, 0.006 + layer + off);
+    strap(y, 0.05, wide, 0.006, c.clothMaterial(null, main, { roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4, bumpScale: 0.14 }));
+    const seams = new Thread(0.0052);
+    for (const v of [0.17, 0.83]) seams.along((t, out) => out.copy(along(t * TAU, v, 0.0055)), (t) => c.normalAt(y, t * TAU).clone(), TAU * c.radiusAt(y), { every: 0.062, part: 0.6 });
+    c.acc.add(new THREE.Mesh(seams.done(), new THREE.MeshStandardMaterial({ color: '#ffeed8', roughness: 0.9 })));
+    const at = -0.72, half = 0.052 / c.radiusAt(y), frame = [[-1, -0.35], [-1, 1.35], [1, 1.35], [1, -0.35]].flatMap(([a, v], i, all) => { const [b, w] = all[(i + 1) % 4]; return [0.12, 0.5, 0.88].map((k) => along(at + half * lerp(a, b, k), lerp(v, w, k), 0.016)); });
+    c.acc.add(new THREE.Mesh(joined([tubeGeo(new THREE.CatmullRomCurve3(frame, true), 60, 0.0088, 9, true), tubeGeo(new THREE.CatmullRomCurve3([along(at - half, 0.5, 0.016), along(at, 0.5, 0.022), along(at + half, 0.5, 0.018)]), 12, 0.0062, 7),
+      ...[0.13, 0.20, 0.27].map((d) => { const p = along(at + d, 0.5, 0.007); return sphereGeo(0.0088, 10, 7).translate(p.x, p.y, p.z); })]), gold));
     const r = 0.082, bell = c.hang('bob', c.surface(y - 0.098, 0, r * 0.80 + layer).add(new V3(0, r + 0.02, 0)));
     const body = new THREE.Group();
     body.position.y = -r - 0.02;
