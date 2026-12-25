@@ -578,6 +578,9 @@ export interface CompanionLook {
   footwear?: string;
   /** Footwear colour, when you changed it */
   footwearColor?: string;
+  /** Gloves, and their colour when you changed it */
+  gloves?: string;
+  glovesColor?: string;
   capeColor?: string;
   /** The neck piece's colour, when you changed it */
   neckColor?: string;

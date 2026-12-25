@@ -10,6 +10,7 @@ import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
 import { Thread } from './patches';
 import { buildBackpack } from './backpack';
+import { hats } from './hats';
 
 const TAU = Math.PI * 2;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
@@ -271,6 +272,7 @@ function bucketHat(c, { sweep }, cloth, { reach, drop, thick, round }) {
 }
 
 export const HATS = {
+  ...hats,
   /** A ribbon bow over one ear, in a colour that stands out from the fur */
   bow(c, kit) {
     const { H } = c.shape, mine = {}, y = 0.86 * H, phi = 0.62;
