@@ -17,21 +17,21 @@ import { stitches } from './moreWear';
 import { cap, clamp, closeSeam, color, fade, lerp, line, patch, smoothstep, soft, tinted, toward } from './creature-parts';
 
 const PI = Math.PI, TAU = PI * 2;
-const faceOf = (c) => c.shape.face * c.shape.H;
-const blend = (c, hex, k) => c.lerp(color(hex), clamp(k, 0, 1));
-const bell = (x, w) => Math.exp(-((x / w) ** 2));
+export const faceOf = (c) => c.shape.face * c.shape.H;
+export const blend = (c, hex, k) => c.lerp(color(hex), clamp(k, 0, 1));
+export const bell = (x, w) => Math.exp(-((x / w) ** 2));
 
 /** A soft snout under the eyes, part of the body itself */
-const snout = ({ down = 0.18, h = 0.15, w = 0.2, out = 0.13 } = {}) => (y, phi, c) => (Math.abs(phi) > 1.5 ? 0 : out * bell(y - faceOf(c) + down, h) * bell(phi * c.radiusAt(y), w));
+export const snout = ({ down = 0.18, h = 0.15, w = 0.2, out = 0.13 } = {}) => (y, phi, c) => (Math.abs(phi) > 1.5 ? 0 : out * bell(y - faceOf(c) + down, h) * bell(phi * c.radiusAt(y), w));
 /** Fluffy cheeks at the sides of the face */
-const cheeks = (y, phi, c, out = 0.08, down = 0.17) => out * bell(y - faceOf(c) + down, 0.17) * bell(Math.abs(phi) - 1.15, 0.6);
+export const cheeks = (y, phi, c, out = 0.08, down = 0.17) => out * bell(y - faceOf(c) + down, 0.17) * bell(Math.abs(phi) - 1.15, 0.6);
 /** A cream tummy that melts into the body */
-const tummy = (c, hex, y, phi, d, { at = 0.27, h = 0.29, w = 0.95 } = {}) => {
+export const tummy = (c, hex, y, phi, d, { at = 0.27, h = 0.29, w = 0.95 } = {}) => {
   const k = Math.hypot((y - at * d.shape.H) / (h * d.shape.H), phi / w);
   if (Math.abs(phi) < PI / 2) blend(c, hex, fade(k, 0.6, 1.02));
 };
 /** A small soft nose, half sunk in the snout */
-const nose = (d, { down = 0.12, w = 0.062, h = 0.046, hex = '#33202a', off = 0.012 } = {}) => {
+export const nose = (d, { down = 0.12, w = 0.062, h = 0.046, hex = '#33202a', off = 0.012 } = {}) => {
   const g = sphereGeo(1, 22, 16), at = g.attributes.position;
   // wide above, narrow below
   for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) * (1 + 0.28 * at.getY(i)));
@@ -44,25 +44,25 @@ const nose = (d, { down = 0.12, w = 0.062, h = 0.046, hex = '#33202a', off = 0.0
   d.acc.add(m);
   return m;
 };
-const PINK = '#ffb3a6', INK = '#33202a', CREAM = '#fff1de';
+const PINK = '#ffb3a6'; export const INK = '#33202a', CREAM = '#fff1de';
 /** A patch of colour round each eye. x, y move it, turn tilts it, all in the body's own size */
-const eyePatches = (c, y, phi, d, hex, { w = 0.17, h = 0.2, x = 0.26, up = -0.01, turn = 0.35, soft = 0.12 } = {}) => {
+export const eyePatches = (c, y, phi, d, hex, { w = 0.17, h = 0.2, x = 0.26, up = -0.01, turn = 0.35, soft = 0.12 } = {}) => {
   const px = Math.abs(phi) * d.radiusAt(y) - x, py = y - d.faceY - up, a = px * Math.cos(turn) + py * Math.sin(turn), b = py * Math.cos(turn) - px * Math.sin(turn);
   if (Math.abs(phi) < 1.6) blend(c, hex, fade(Math.hypot(a / w, b / h), 1 - soft, 1 + soft));
 };
 /** A pale snout with the mouth on it */
-const muzzle = (c, y, phi, d, hex, { w = 0.24, h = 0.17, down = 0.19 } = {}) => {
+export const muzzle = (c, y, phi, d, hex, { w = 0.24, h = 0.17, down = 0.19 } = {}) => {
   if (Math.abs(phi) < 1.6) blend(c, hex, fade(Math.hypot((phi * d.radiusAt(y)) / w, (y - d.faceY + down) / h), 0.8, 1.08));
 };
 /** Round spots with soft edges: [direction, height, size, ...] in the body's own size */
-const spots = (c, y, phi, d, hex, list, k = 1) => {
+export const spots = (c, y, phi, d, hex, list, k = 1) => {
   for (const [a, b, r] of list) {
     const turn = Math.abs(phi - a), far = Math.hypot(Math.min(turn, TAU - turn) * d.radiusAt(y), y - b);
     if (far < r + 0.04) blend(c, hex, k * fade(far, r - 0.035, r + 0.035));
   }
 };
 /** Evenly scattered spots on the back and the sides */
-const scattered = (n, H, { from = 1.25, low = 0.2, high = 0.85, r = 0.05, more = 0.02 } = {}) => Array.from({ length: n }, (_, i) => {
+export const scattered = (n, H, { from = 1.25, low = 0.2, high = 0.85, r = 0.05, more = 0.02 } = {}) => Array.from({ length: n }, (_, i) => {
   const a = from + ((i * 0.7549) % 1) * (TAU - 2 * from);
   return [a > PI ? a - TAU : a, H * lerp(low, high, (i * 0.5698 + 0.2) % 1), r + more * ((i * 0.27) % 1)];
 });
@@ -70,7 +70,7 @@ const scattered = (n, H, { from = 1.25, low = 0.2, high = 0.85, r = 0.05, more =
 const bands = (c, y, phi, hex, { n = 24, from = 0.75, thin = 0.35, shift = 0 } = {}) =>
   blend(c, hex, smoothstep(Math.sin(y * n + shift + 0.5 * Math.sin(phi * 2)), thin, thin + 0.25) * smoothstep(Math.abs(phi), from, from + 0.35));
 /** A beak that opens when it talks. The mouth of the face stays hidden behind it */
-const beak = (d, { hex = '#f6a13c', w = 0.12, long = 0.17, down = 0.17 } = {}) => {
+export const beak = (d, { hex = '#f6a13c', w = 0.12, long = 0.17, down = 0.17 } = {}) => {
   d.mouth.mesh.visible = d.tongue.mesh.visible = false;
   const y = d.faceY - down, z = d.reach(y, 0) - 0.05;
   for (const [name, low] of [['beak', 0], ['jaw', 1]]) {
@@ -80,12 +80,12 @@ const beak = (d, { hex = '#f6a13c', w = 0.12, long = 0.17, down = 0.17 } = {}) =
 };
 const beakMoves = (d, { bones }) => { bones.jaw.rotation.x = 0.1 + d.p.mouthOpen * 0.7; };
 /** A flat wing in place of an arm */
-const flipper = ({ base, tip = null, w = 0.13, long = 0.42, thick = 0.045 }) => (side) => soft({
+export const flipper = ({ base, tip = null, w = 0.13, long = 0.42, thick = 0.045 }) => (side) => soft({
   path: line([-side * 0.02, 0.05, 0.02], [side * 0.1, -long * 0.45, 0.03], [side * 0.15, -long, 0.02]), side: new THREE.Vector3(0, 0, 1), w: (t) => w * (0.8 + 0.4 * Math.sin(t * PI * 0.8)), d: thick, ends: [0.25, 0.45], base,
   paint: tip && ((t, f, x, c) => blend(c, tip, smoothstep(t, 0.55, 0.75))),
 });
 /** A bird's foot: one soft form with three toes */
-const birdFoot = (hex, wide = 0.15) => () => {
+export const birdFoot = (hex, wide = 0.15) => () => {
   const g = sphereGeo(1, 30, 14), at = g.attributes.position;
   for (let i = 0; i < at.count; i++) {
     const x = at.getX(i), z = at.getZ(i), a = Math.atan2(x, z), front = smoothstep(z, -0.3, 0.5), k = 1 + 0.2 * front * Math.cos(a * 5.2);
@@ -95,13 +95,13 @@ const birdFoot = (hex, wide = 0.15) => () => {
   return tinted(g, hex);
 };
 /** A tail on the back: points from its root, in the body's own size */
-const tail = (d, points, form, fur, y = 0.26) => {
+export const tail = (d, points, form, fur, y = 0.26) => {
   const b = d.bone('tail', 0, y, -d.reach(y, PI) + 0.1);
   return d.grow(b, soft({ path: line(...points), nu: 32, ...form }), fur);
 };
-const pompon = (d, hex, r = 0.17, y = 0.34) => tail(d, [[0, -r * 0.4, 0.02], [0, 0.03, -r], [0, r * 0.5, -r * 1.7]], { w: r, ends: [0.5, 0.5], base: hex }, { tufts: 800, length: 0.06, tuft: 0.07, comb: [0, 0.3, -1] }, y);
+export const pompon = (d, hex, r = 0.17, y = 0.34) => tail(d, [[0, -r * 0.4, 0.02], [0, 0.03, -r], [0, r * 0.5, -r * 1.7]], { w: r, ends: [0.5, 0.5], base: hex }, { tufts: 800, length: 0.06, tuft: 0.07, comb: [0, 0.3, -1] }, y);
 /** A horn on each side of the head */
-const horns = (d, { h = 0.3, w = 0.075, out = 0.45, at = 0.93, lean = 0.3, hex = '#fff1d8', tip = '#f0c98f', curl = 0.1 } = {}) => {
+export const horns = (d, { h = 0.3, w = 0.075, out = 0.45, at = 0.93, lean = 0.3, hex = '#fff1d8', tip = '#f0c98f', curl = 0.1 } = {}) => {
   for (const side of [-1, 1]) {
     const y = at * d.shape.H, b = d.bone(side < 0 ? 'hornL' : 'hornR', side * d.radiusAt(y) * out, y, 0.02);
     b.rotation.z = -side * lean;
@@ -147,7 +147,7 @@ const wings = (d, { at = 0.56, w = 0.2, long = 0.6, up = 0.35, hex = '#ffffff', 
   }
 };
 /** A pointed ear, wide at its root and hollow in front */
-const pointed = ({ w = 0.2, h = 0.5, base, tip = null, inner = PINK, from = 0.62, bend = 0.05 }) => (side) => soft({
+export const pointed = ({ w = 0.2, h = 0.5, base, tip = null, inner = PINK, from = 0.62, bend = 0.05 }) => (side) => soft({
   path: line([0, -0.08, 0], [side * bend * 0.5, h * 0.45, 0.01], [side * bend, h, -0.02]), w: (t) => w * (1.08 - 0.2 * t - 0.72 * t ** 2.2), d: 0.075, ends: [0.12, 0.16], cup: 0.85, base,
   paint: (t, front, x, c) => {
     if (tip) blend(c, tip, smoothstep(t, from, from + 0.14));
@@ -155,7 +155,7 @@ const pointed = ({ w = 0.2, h = 0.5, base, tip = null, inner = PINK, from = 0.62
   },
 });
 /** A round ear */
-const rounded = ({ r = 0.19, deep = 0.09, base, inner = PINK, size = 0.72 }) => () => soft({
+export const rounded = ({ r = 0.19, deep = 0.09, base, inner = PINK, size = 0.72 }) => () => soft({
   path: line([0, -r * 0.7, 0], [0, r * 1.5, 0]), w: r, d: deep, ends: [0.5, 0.5], cup: 0.9, base,
   paint: (t, front, x, c) => { if (inner && front > 0) blend(c, inner, fade(Math.hypot(x * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)), (t - 0.5) * 2), size - 0.2, size + 0.06)); },
 });
@@ -866,7 +866,7 @@ export const KINDS = {
 };
 
 /** The body of a sea animal: from above, a drop that runs out into the tail */
-const swimmer = (y, phi, d, long) => { const a = smoothstep(Math.abs(phi), 1.35, PI); return long * a * a * bell(y - d.shape.H * 0.5, d.shape.H * 0.27); };
+export const swimmer = (y, phi, d, long) => { const a = smoothstep(Math.abs(phi), 1.35, PI); return long * a * a * bell(y - d.shape.H * 0.5, d.shape.H * 0.27); };
 /** The tail of a dolphin or a whale, on a joint of its own */
 const flukes = (d, hex, dark, wide, back) => {
   const y = d.shape.H * 0.5, b = d.bone('tail', 0, y, -d.reach(y, PI) + 0.36);
@@ -874,7 +874,7 @@ const flukes = (d, hex, dark, wide, back) => {
   for (const s of [-1, 1]) d.grow(b, soft({ path: line([-s * 0.04, 0.02, -0.46 * back], [s * wide * 0.42, 0.03, -0.66 * back], [s * wide * 0.8, 0.04, -0.96 * back]), w: (t) => 0.1 + 0.11 * Math.sin(PI * t), d: 0.045, ends: [0.2, 0.35], base: dark }));
 };
 /** Swimming: the tail beats up and down, the fins row */
-function paddles(d, { t, w, bones }) {
+export function paddles(d, { t, w, bones }) {
   const beat = Math.sin(t * (2.6 + 3.4 * w));
   if (bones.tail) { bones.tail.rotation.set(0.32 * beat, 0, 0); d.pivot.rotation.x += 0.05 * Math.sin(t * (2.6 + 3.4 * w) + 1.2); }
   d.arms.forEach(({ pv, side }) => { pv.rotation.z = side * 0.25 * Math.sin(t * 2.4 + 0.6); });
