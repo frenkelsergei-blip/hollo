@@ -26,8 +26,10 @@ export const SHAPES = {
   round: { H: 1.56, R: 0.86, f: (s, c) => Math.pow(c, 0.88) * (1 - 0.05 * s), face: 0.57, arm: 0.42 },
   pear: { H: 1.82, R: 0.84, f: (s, c) => c * (0.72 + 0.32 / (1 + Math.exp(3.4 * (s - 0.05)))), face: 0.71, arm: 0.49 },
   bean: { H: 1.9, R: 0.68, f: (s, c) => Math.pow(c, 0.62) * (1 - 0.07 * s) * (1 - 0.035 * Math.exp(-(((s - 0.12) / 0.3) ** 2))), face: 0.68 },
-  // head on a body, with a soft neck — where a scarf naturally sits
-  peanut: { H: 1.9, R: 0.78, f: (s, c) => c * (0.93 - 0.03 * s) * (1 - 0.13 * Math.exp(-(((s - 0.12) / 0.22) ** 2))), face: 0.74, arm: 0.47, armZ: 0.12 },
+  // a round head that grows out of a fuller body: widest low down, the neck only a soft turn of the line (no dent), where a scarf naturally sits
+  peanut: { H: 1.85, R: 0.8, f: (s, c) => Math.pow(c, 0.77 + 0.23 / (1 + Math.exp(-5 * (s - 0.3)))) * (0.925 + 0.095 / (1 + Math.exp(6 * s))) * (1 - 0.078 * Math.exp(-(((s - 0.1) / 0.24) ** 2))), face: 0.722, arm: 0.45, armZ: 0.1 },
+  // the animals of the game's world (creature-kinds.ts, creature-rares.ts): a slimmer body and a waist under the face
+  animal: { H: 1.9, R: 0.78, f: (s, c) => c * (0.93 - 0.03 * s) * (1 - 0.13 * Math.exp(-(((s - 0.12) / 0.22) ** 2))), face: 0.74, arm: 0.47, armZ: 0.12 },
   // a soft drop with a little point on top
   drop: { H: 1.8, R: 0.84, f: (s, c) => c * Math.pow((1 - s) / 2, 0.3) * 1.2, face: 0.52, arm: 0.36 },
 };
