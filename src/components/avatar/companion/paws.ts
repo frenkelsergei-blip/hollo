@@ -227,6 +227,25 @@ function makeHand(side: number, { pads = null, thread = null, mesh = 1, knit = f
   return skin.finish();
 }
 
+/**
+ * A glove over a hand: the same form, a little thicker below the wrist (y = `cuff`) and hidden in the arm above it.
+ * tint: the colour at a place; look.pads gives it pads on the palm; look.knit makes a plain mitten.
+ */
+export function gloveGeo(side: number, { cuff = -0.05, grow = 0.012, look = {}, weave = [2, 1.4], tint }: { cuff?: number; grow?: number; look?: PawLook; weave?: [number, number]; tint: (x: number, y: number, z: number, out: THREE.Color) => void }): THREE.BufferGeometry {
+  const g = handGeo(side, look), { position, normal, color, uv } = g.attributes, bare = g.userData.bare as Float32Array, c = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i), out = lerp(-0.012, grow, smoothstep(cuff - y, -0.016, 0.010));
+    position.setXYZ(i, x + normal.getX(i) * out, y + normal.getY(i) * out, z + normal.getZ(i) * out);
+    if (bare[i] > 0.999) continue;
+    tint(x * side, y, z, c);
+    const f = color.getX(i);
+    color.setXYZ(i, c.r * f, c.g * f, c.b * f);
+    uv.setXY(i, uv.getX(i) * weave[0], uv.getY(i) * weave[1]);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /** The middle of a foot, round which it turns, over the floor */
 export const FOOT_UP = 0.073;
 

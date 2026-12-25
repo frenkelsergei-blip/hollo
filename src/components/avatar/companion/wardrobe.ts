@@ -332,6 +332,32 @@ export function printBox(layers: PrintLayer[] | undefined): { top: number; botto
   return { top, bottom, left, right };
 }
 
+/** Pictures that are sewn on as a patch: a cream border follows their outline, with a soft shadow under it */
+const SEWN = new Set(['castle', 'tower', 'jelly', 'rexy', 'whale', 'ufo', 'planet']);
+function sewn(ctx: CanvasRenderingContext2D, draw: (x: CanvasRenderingContext2D, glow: boolean) => void): void {
+  const S = 4, M = 12, side = (100 + 2 * M) * S, make = () => Object.assign(document.createElement('canvas'), { width: side, height: side });
+  const own = make(), x = own.getContext('2d')!, edge = make(), y = edge.getContext('2d')!;
+  x.setTransform(S, 0, 0, S, M * S, M * S);
+  draw(x, false);
+  // small stars and drops get no border: what is thinner than twice `thin` goes away first
+  const core = make(), z = core.getContext('2d')!, thin = 3.6, shift = (to: CanvasRenderingContext2D, from: HTMLCanvasElement, r: number, n: number) => { for (let i = 0; i < n; i++) to.drawImage(from, Math.cos((i / n) * Math.PI * 2) * r * S, Math.sin((i / n) * Math.PI * 2) * r * S); };
+  z.drawImage(own, 0, 0);
+  z.globalCompositeOperation = 'destination-in';
+  shift(z, own, thin, 16);
+  shift(y, core, thin + 2.8, 40);
+  y.drawImage(core, 0, 0);
+  shift(y, core, (thin + 2.8) / 2, 20);
+  y.globalCompositeOperation = 'source-in';
+  y.fillStyle = '#fff8ea';
+  y.fillRect(0, 0, side, side);
+  ctx.save();
+  ctx.shadowColor = 'rgba(60,30,40,.45)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 3;
+  ctx.drawImage(edge, -M, -M, 100 + 2 * M, 100 + 2 * M);
+  ctx.restore();
+}
+
 export function paintPrint(
   ctx: CanvasRenderingContext2D,
   layers: PrintLayer[] | undefined,
@@ -368,7 +394,9 @@ export function paintPrint(
         ctx.scale(h / 100, h / 100);
         ctx.translate(-50, -50);
         ctx.shadowColor = 'transparent';
-        ART[v.slice(4) as keyof typeof ART]?.(ctx, !!at.glow);
+        const draw = ART[v.slice(4) as keyof typeof ART];
+        if (draw && !at.glow && SEWN.has(v.slice(4))) sewn(ctx, draw);
+        draw?.(ctx, !!at.glow);
       } else if (v.startsWith('emoji:')) {
         ctx.font = `${h}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
         ctx.textAlign = 'center';
