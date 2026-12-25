@@ -163,7 +163,7 @@ export const rounded = ({ r = 0.19, deep = 0.09, base, inner = PINK, size = 0.72
 export const KINDS = {
   'c-dino': {
     name: 'דינו הקטן', say: 'רָאאר! אני עוד קטן, אבל האגדה גדולה!', land: 'dino', height: 1.25, head: 0.1,
-    look: { shape: 'peanut', color: '#74c281', material: 'sewn', markings: 'plain' },
+    look: { shape: 'animal', color: '#74c281', material: 'sewn', markings: 'plain' },
     sculpt: snout({ down: 0.17, h: 0.17, w: 0.3, out: 0.2 }),
     paint(c, y, phi, d) {
       tummy(c, '#fdf0c9', y, phi, d, { at: 0.24, h: 0.26, w: 0.8 });
@@ -200,7 +200,7 @@ export const KINDS = {
   },
   'c-gummy': {
     name: 'דובי גומי', say: 'בוינג! אצלנו הכול קופץ. בואו לקפוץ איתי!', land: 'sweets', height: 1.2, head: 0.1, gait: 'hop',
-    look: { shape: 'peanut', color: '#ff6f8f', material: 'vinyl', markings: 'plain' },
+    look: { shape: 'animal', color: '#ff6f8f', material: 'vinyl', markings: 'plain' },
     sculpt: snout({ down: 0.17, h: 0.13, w: 0.2, out: 0.1 }),
     paint(c, y, phi, d) { tummy(c, '#ffb0bf', y, phi, d); muzzle(c, y, phi, d, '#ffb7c4', { w: 0.22, h: 0.14 }); },
     ears: (d) => d.earPair({ h: 0.88, out: 0.85, lean: 0.45 }, rounded({ r: 0.17, deep: 0.1, base: '#ff6f8f', inner: '#ffb7c4' })),
@@ -351,7 +351,7 @@ export const KINDS = {
   },
   'c-dragon': {
     name: 'דרקון ניצוץ', say: 'אל דאגה, אני נושף רק לחמניות חמות!', land: 'dino', height: 1.3, head: 0.24,
-    look: { shape: 'peanut', color: '#9a7fd6', material: 'sewn', markings: 'plain' },
+    look: { shape: 'animal', color: '#9a7fd6', material: 'sewn', markings: 'plain' },
     sculpt: snout({ down: 0.18, h: 0.16, w: 0.27, out: 0.17 }),
     paint(c, y, phi, d) {
       if (Math.abs(phi) < 0.75 && y < d.faceY - 0.32) blend(c, '#ffdf9c', fade(Math.abs(phi) * d.radiusAt(y), 0.36, 0.4) * (1 - 0.35 * smoothstep(Math.cos(y * 42), 0.75, 0.95)));
@@ -366,7 +366,7 @@ export const KINDS = {
   },
   'c-fox': {
     name: 'שועל ערמון', say: 'ששש… אני יודע איפה הדלעות הכי גדולות!', land: 'forest', height: 1.3, head: 0.48,
-    look: { shape: 'peanut', color: '#f27a30', material: 'fur', markings: 'plain' },
+    look: { shape: 'animal', color: '#f27a30', material: 'fur', markings: 'plain' },
     sculpt: (y, phi, c) => snout({ down: 0.18, h: 0.13, w: 0.17, out: 0.2 })(y, phi, c) + cheeks(y, phi, c, 0.1),
     gloves: '#4a2a24', socks: '#4a2a24',
     paint(c, y, phi, d) {
@@ -388,7 +388,7 @@ export const KINDS = {
   },
   'c-bunny': {
     name: 'ארנבת פונפון', say: 'היי! ראית גזר? כל גזר שווה קפיצה.', land: 'meadow', height: 1.35, head: 0.66, gait: 'hop',
-    look: { shape: 'peanut', color: '#f6e3cf', material: 'fur', markings: 'plain' },
+    look: { shape: 'animal', color: '#f6e3cf', material: 'fur', markings: 'plain' },
     sculpt: (y, phi, c) => snout({ down: 0.18, h: 0.11, w: 0.19, out: 0.07 })(y, phi, c) + cheeks(y, phi, c, 0.05),
     paint(c, y, phi, d) { tummy(c, '#fffaf2', y, phi, d); muzzle(c, y, phi, d, '#fffaf2', { w: 0.22, h: 0.13 }); blend(c, '#e2bd9c', 0.75 * smoothstep(Math.abs(phi), 1.3, 2.4)); },
     ears: (d) => d.earPair({ h: 0.91, out: 0.5, lean: 0.2 }, (s) => soft({ path: line([0, -0.08, 0], [s * 0.03, 0.35, 0.01], [s * 0.1, 0.74, -0.05]), w: (t) => 0.1 + 0.055 * Math.sin(PI * t), d: 0.06, ends: [0.15, 0.24], cup: 0.9, nu: 30, base: '#ecd2b8', paint: (t, f, x, c) => { if (f > 0) blend(c, '#ffb9b0', fade(Math.abs(x), 0.4, 0.78) * smoothstep(t, 0.12, 0.25) * fade(t, 0.82, 0.95)); } }), { tufts: 800, comb: [0, 1, 0] }),
@@ -438,7 +438,7 @@ export const KINDS = {
   },
   'c-fawn': {
     name: 'עופר נמש', say: 'ששש, הולכים בשקט, על קצות הרגליים.', land: 'forest', height: 1.35, head: 0.3,
-    look: { shape: 'peanut', color: '#d2935c', material: 'fur', markings: 'plain' }, gloves: '#6b4232', socks: '#6b4232', fur: { length: 0.06, tuft: 0.07 },
+    look: { shape: 'animal', color: '#d2935c', material: 'fur', markings: 'plain' }, gloves: '#6b4232', socks: '#6b4232', fur: { length: 0.06, tuft: 0.07 },
     sculpt: snout({ down: 0.18, h: 0.13, w: 0.17, out: 0.14 }),
     paint(c, y, phi, d) {
       tummy(c, CREAM, y, phi, d); muzzle(c, y, phi, d, CREAM, { w: 0.21, h: 0.12 });
@@ -468,7 +468,7 @@ export const KINDS = {
   },
   'c-lion': {
     name: 'אריה רעמה', say: 'אני שואג רק כשאני שמח. רָאאר!', land: 'mesa', height: 1.35, head: 0.16,
-    look: { shape: 'peanut', color: '#f3b95a', material: 'fur', markings: 'plain' }, fur: { length: 0.075, tuft: 0.11 },
+    look: { shape: 'animal', color: '#f3b95a', material: 'fur', markings: 'plain' }, fur: { length: 0.075, tuft: 0.11 },
     sculpt: (y, phi, d) => mane(y, phi, d) * 0.2 + snout({ down: 0.18, h: 0.13, w: 0.2, out: 0.13 })(y, phi, d),
     paint(c, y, phi, d) { tummy(c, '#fff0cf', y, phi, d, { at: 0.2, h: 0.24 }); blend(c, '#a9552a', mane(y, phi, d) ** 0.5); muzzle(c, y, phi, d, '#fff0cf', { w: 0.23, h: 0.13 }); },
     ears: (d) => d.earPair({ h: 0.93, out: 1.15, z: 0.1, lean: 0.5 }, rounded({ r: 0.16, base: '#f3b95a', inner: '#ffe2c0' }), { tufts: 200, tuft: 0.04 }),
@@ -508,7 +508,7 @@ export const KINDS = {
   },
   'c-unicorn': {
     name: 'חד־קרן סוכריה', say: 'אם מבקשים יפה, הקרן שלי מנצנצת.', land: 'sweets', height: 1.4, head: 0.42,
-    look: { shape: 'peanut', color: '#fff3f6', material: 'plush', markings: 'plain' }, gloves: '#ffb3d0', socks: '#ffb3d0',
+    look: { shape: 'animal', color: '#fff3f6', material: 'plush', markings: 'plain' }, gloves: '#ffb3d0', socks: '#ffb3d0',
     sculpt: snout({ down: 0.18, h: 0.15, w: 0.21, out: 0.13 }),
     paint(c, y, phi, d) { muzzle(c, y, phi, d, '#ffd9e2', { w: 0.24, h: 0.15 }); },
     ears: (d) => d.earPair({ h: 0.88, out: 0.72, lean: 0.4 }, pointed({ w: 0.1, h: 0.32, base: '#fff3f6', inner: '#ffb9cb' })),

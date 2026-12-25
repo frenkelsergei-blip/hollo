@@ -66,7 +66,7 @@ export const RARE_KINDS = {
   },
   'c-fennec': {
     name: 'פנק מדבר', say: 'שמעתי אתכם מגיעים כבר לפני שעה!', land: 'mesa', height: 1.45, head: 0.86, rare: 3,
-    look: { shape: 'peanut', color: '#f1cf98', material: 'fur', markings: 'plain' }, fur: { length: 0.06, tuft: 0.075 },
+    look: { shape: 'animal', color: '#f1cf98', material: 'fur', markings: 'plain' }, fur: { length: 0.06, tuft: 0.075 },
     sculpt: (y, phi, c) => snout({ down: 0.18, h: 0.12, w: 0.15, out: 0.17 })(y, phi, c) + cheeks(y, phi, c, 0.09),
     paint(c, y, phi, d) {
       const x = Math.abs(phi) * d.radiusAt(y), up = y - d.faceY, top = -0.12 + 0.2 * smoothstep(x, 0.05, 0.42);
@@ -84,7 +84,7 @@ export const RARE_KINDS = {
   },
   'c-redpanda': {
     name: 'פנדה אדומה', say: 'אני מרימה ידיים כדי להיראות ענקית. עובד?', land: 'forest', height: 1.35, head: 0.24, rare: 3,
-    look: { shape: 'peanut', color: '#c9582e', material: 'fur', markings: 'plain' }, gloves: '#3c2422', socks: '#3c2422',
+    look: { shape: 'animal', color: '#c9582e', material: 'fur', markings: 'plain' }, gloves: '#3c2422', socks: '#3c2422',
     sculpt: (y, phi, c) => snout({ down: 0.18, h: 0.12, w: 0.18, out: 0.12 })(y, phi, c) + cheeks(y, phi, c, 0.11),
     paint(c, y, phi, d) {
       const x = Math.abs(phi) * d.radiusAt(y), up = y - d.faceY;
@@ -216,7 +216,7 @@ export const RARE_KINDS = {
   },
   'c-leopard': {
     name: 'נמר השלג', say: 'אף אחד לא רואה אותי כאן למעלה. איך מצאתם אותי?', land: 'snow', height: 1.4, head: 0.18, rare: 4,
-    look: { shape: 'peanut', color: '#e4e6ea', material: 'fur', markings: 'plain', iris: 'blue' }, fur: { length: 0.08, tuft: 0.09 },
+    look: { shape: 'animal', color: '#e4e6ea', material: 'fur', markings: 'plain', iris: 'blue' }, fur: { length: 0.08, tuft: 0.09 },
     sculpt: (y, phi, c) => snout({ down: 0.18, h: 0.12, w: 0.2, out: 0.11 })(y, phi, c) + cheeks(y, phi, c, 0.08),
     paint(c, y, phi, d) {
       tummy(c, '#ffffff', y, phi, d); muzzle(c, y, phi, d, '#ffffff', { w: 0.24, h: 0.13 });
@@ -267,7 +267,7 @@ export const RARE_KINDS = {
   // ---------- legendary ----------
   'c-stag': {
     name: 'אייל הפריחה', say: 'איפה שאני עובר, האביב מגיע קצת קודם.', land: 'forest', height: 1.95, head: 0.92, rare: 5,
-    look: { shape: 'peanut', color: '#a9714b', material: 'fur', markings: 'plain' }, gloves: '#5a3a2c', socks: '#5a3a2c', fur: { length: 0.07, tuft: 0.08 },
+    look: { shape: 'animal', color: '#a9714b', material: 'fur', markings: 'plain' }, gloves: '#5a3a2c', socks: '#5a3a2c', fur: { length: 0.07, tuft: 0.08 },
     sculpt: snout({ down: 0.18, h: 0.14, w: 0.18, out: 0.17 }),
     paint(c, y, phi, d) { tummy(c, '#fbe7cb', y, phi, d); muzzle(c, y, phi, d, '#fbe7cb', { w: 0.21, h: 0.12 }); if (Math.abs(phi) < 1.7 && y > 0.7 && y < d.faceY - 0.33) blend(c, '#fff4e2', 0.9 * fade(Math.abs(phi), 0.9, 1.4)); },
     ears: (d) => d.earPair({ h: 0.8, out: 0.86, lean: 1.25 }, (s) => soft({ path: line([0, -0.05, 0], [0, 0.17, 0.02], [0, 0.42, 0]), w: (t) => 0.115 * (1.1 - 0.7 * t), d: 0.05, ends: [0.2, 0.2], cup: 0.9, base: '#96613e', paint: (t, f, x, c) => { if (f > 0) blend(c, '#ffd9c4', fade(Math.abs(x), 0.4, 0.8) * smoothstep(t, 0.1, 0.25)); } }), { tufts: 350, comb: [0, 1, 0] }),
