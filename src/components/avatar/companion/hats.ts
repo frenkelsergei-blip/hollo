@@ -9,6 +9,8 @@ import { capsuleGeo, sphereGeo, torusGeo, tubeGeo } from './geo';
 import { joined, tinted } from './trims';
 import { blossom, butterfly, spine } from './outfits';
 import { gloss, taper } from './costumes';
+import { FANCY } from './fancy';
+import { HERO, hoodKit } from './heroes';
 import { GLINT, INK, eye, star3 } from './shoes';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, M4 = THREE.Matrix4, { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -24,7 +26,8 @@ export const hats = Object.fromEntries(HATS_NEW.map(({ id, color }) => [id, (c, 
   /** Stands on such a cap: z away from it, y up along it */
   const on = (wall, a, v, off = 0) => { const p = (k, q) => { const [r, y] = wall(clamp(q, 0, 1)); return new V3(r * Math.sin(k), y, r * Math.cos(k)); }, x = new V3(Math.cos(a), 0, -Math.sin(a)), y = p(a, v + .015).sub(p(a, v - .015)).normalize(), z = x.clone().cross(y).normalize(); return new M4().makeBasis(x, y, z).setPosition(p(a, v).addScaledVector(z, off)); };
   const eyes = (list, r) => { const e = list.map((m) => eye(m, r)); add(joined(e.map((q) => q[0])), INK()); add(joined(e.map((q) => q[1])), GLINT(), false); };
-  HAT[id](c, c.pickedColor('headColor', color), { sweep, withRim, textileMap, H, add, live, felt, lamp, cap, on, eyes });
+  const tools = { sweep, withRim, textileMap, H, add, live, felt, lamp, cap, on, eyes }, own = c.pickedColor('headColor', color);
+  if (HERO[id]) HERO[id](c, own, hoodKit(c, kit, tools)); else (HAT[id] || FANCY[id])(c, own, tools);
 }]));
 
 const HAT = {

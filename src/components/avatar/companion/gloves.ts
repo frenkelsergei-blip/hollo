@@ -11,7 +11,8 @@ import { sphereGeo, torusGeo, tubeGeo } from './geo';
 import { fluffRoll, heartShape, joined, pillow, tinted } from './trims';
 import { blossom, picture, spine } from './outfits';
 import { gloss, soft } from './costumes';
-import { star3 } from './shoes';
+import { FIRE, fire, taper } from './costumes';
+import { GLINT, INK, boltGeo, eye, star3 } from './shoes';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, M4 = THREE.Matrix4, { clamp, lerp, smoothstep } = THREE.MathUtils, WRIST = -.050;
 const col = (k) => new THREE.Color(k);
@@ -95,5 +96,62 @@ const GLOVE = {
     const moon = new THREE.Shape(); moon.absarc(0, 0, .034, Math.PI * .28, Math.PI * 1.72, false); moon.absarc(.0145, 0, .0275, Math.PI * 1.62, Math.PI * .38, true); add(new THREE.ExtrudeGeometry(moon, { depth: .006, bevelSize: .003, bevelThickness: .003, bevelSegments: 2, curveSegments: 20 }).rotateZ(side * .3).applyMatrix4(at(-.120, 0, .001)), light, false);
     add(joined([[-.150, .046, .010], [-.090, .046, .012], [-.092, -.050, .010], [-.158, -.040, .008], [-.172, .004, .007]].map(([y, z, r]) => star3(r, .003).applyMatrix4(at(y, z, .001)))), light, false);
     for (let i = 0; i < 4; i++) live(new M4(), star3(.013, .004), light, (o, t, f) => { const n = t * .45 + i / 4 + (side > 0 ? .13 : 0), k = n % 1, a = Math.floor(n) * 2.4 + i * 1.7; o.position.set(side * (.02 + .09 * k) + .02 * Math.sin(a + k * 5), -.215 + .17 * k, .05 * Math.sin(a) - .06 * k); o.rotation.set(0, k * 5 + a, 0); o.scale.setScalar(Math.sin(Math.PI * k) * 1.1 + .001); });
+  },
+
+  /** A crab's two pincers. They open and close, and two eyes on stalks look on */
+  crab({ c, color, dark, pale, add, live, felt, body, cloth, at, cuff, side, withRim }) {
+    const shell = withRim(gloss(color, { roughness: .34 }), .4), light = pale(.55, '#ffe2c4'), bright = withRim(gloss(light, { roughness: .4 }), .3); body(cloth({ roughness: .5, clearcoat: .3 }), (x, y, z, k) => k.copy(color).lerp(light, smoothstep(-x, .018, .034)), { grow: .020 }); cuff(-.044, .020, .012, bright, 1.1, (a) => 1 + .16 * Math.cos(a * 9), 80);
+    // a pincer: a thick crescent, flat inside
+    const claw = (l, w, s) => { const g = taper([[0, 0, 0], [0, -l * .34, s * w * .66], [0, -l * .72, s * w * .60], [0, -l, -s * w * .10]], w * .74, .009, 26, 14); g.scale(1.10, 1, 1); return g; }, teeth = (l, w, s) => joined([.38, .52, .66].map((v) => sphereGeo(.0085, 10, 8).translate(0, -l * v, s * w * (.12 + .45 * (v - .38))))), st = { a: 0 };
+    const open = (t, f) => { const go = clamp(c.drive.ahead / 2.2, 0, 1), k = (t * .43 + (side > 0 ? .5 : 0)) % 1; return Math.max(k < .30 ? Math.abs(Math.sin(k / .30 * Math.PI * 2)) : 0, go * (.5 + .5 * Math.sin(t * 13 + side * 1.6))); };
+    for (const s of [-1, 1]) { const l = s > 0 ? .170 : .195, g = live(new M4().setPosition(side * .004, -.118, .016 + s * .018), claw(l, .090, s), shell, (o, t, f) => { if (s < 0) st.a = lerp(st.a, open(t, f), .3); o.rotation.x = -s * (-.02 + .36 * st.a); }, true); g.add(new THREE.Mesh(teeth(l, .090, s), bright)); }
+    const m = at(-.088, 0, 0); for (const s of [-1, 1]) { const [ink, lit] = eye(new M4().makeTranslation(0, .050, .008), .0125), g = live(m.clone().multiply(new M4().makeTranslation(s * .024, 0, 0)).multiply(new M4().makeRotationX(Math.PI / 2 - .5)), joined([taper([[0, -.010, 0], [0, .020, 0], [0, .046, 0]], .0080, .0065, 8, 8), sphereGeo(.0175, 14, 10).translate(0, .050, 0)]), shell, (o, t, f, rest) => { o.quaternion.copy(rest); o.rotateZ(s * .10 + .16 * Math.sin(t * 1.4 + s)); }); g.add(new THREE.Mesh(ink, INK()), new THREE.Mesh(lit, GLINT())); }
+  },
+
+  /** What a hero wears: a wide cuff with fins that spread on the run, and a star that shines */
+  'hero-gloves'({ c, color, dark, add, live, felt, body, cloth, at, cuff, lamp, withRim, sweep, side }) {
+    const deep = dark(.60), gold = lamp(withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd23e', emissive: '#ffb31f', roughness: .28, clearcoat: .7 }), .3), .9, .08).m; body(cloth({ roughness: .5, sheen: .5, bumpScale: .12 }), (x, y, z, k) => k.copy(color).lerp(deep, smoothstep(-x, .024, .032)), { grow: .020 });
+    const wide = (h) => .078 + .040 * h ** 1.3; add(sweep((u, v, out) => { const a = u * TAU, inn = v > .5, h = inn ? (1 - v) * 2 : v * 2, R = wide(h) - (inn ? .008 : 0); return out.set(R * Math.cos(a), -.066 + .104 * h, R / .86 * Math.sin(a)); }, 60, 20, true), withRim(gloss(color, { roughness: .4, side: THREE.DoubleSide }), .35)); for (const [h, r] of [[0, .010], [1, .0085]]) add(sweep((u, v, out) => { const a = u * TAU, q = v * TAU, R = wide(h) + r * Math.cos(q); return out.set(R * Math.cos(a), -.066 + .104 * h + r * Math.sin(q), R / .86 * Math.sin(a)); }, 56, 10, true), gold);
+    for (let i = 0; i < 3; i++) live(new M4().setPosition(side * .020, -.052 + .036 * i, -.080 - .014 * i), spine(.012, .110, .044), gold, (o, t, f) => { const go = clamp(c.drive.ahead / 2.2, 0, 1); o.rotation.x = -(.80 + .45 * go + .03 * Math.sin(t * 2 + i)); }, true);
+    add(star3(.036, .010).applyMatrix4(at(-.124, 0, .000)), gold);
+  },
+
+  /** Hands of steel: joints, a piston on the wrist that pumps, and lamps that count */
+  'robot-hands'({ c, color, add, live, body, at, cuff, lamp, withRim, side }) {
+    const steel = withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, metalness: .35, roughness: .32, clearcoat: .5 }), .35), dusk = col('#5a6580'), white = col('#e9eef6'), paint = withRim(gloss(color, { roughness: .34 }), .3), iron = new THREE.MeshPhysicalMaterial({ color: '#c4cddb', metalness: .7, roughness: .28 });
+    body(steel, (x, y, z, k) => { const j = Math.min(Math.abs(y + .140), Math.abs(y + .172)); k.copy(white).lerp(dusk, 1 - smoothstep(j, .002, .011)).lerp(color, smoothstep(-y, .186, .191)); }, { grow: .022, look: { mesh: 2.2 } });
+    cuff(-.036, .024, .014, paint, .9); cuff(-.064, .011, .020, iron); cuff(-.010, .011, .012, iron);
+    const m = at(-.108, 0, -.002); add(soft(.082, .062, .017, .014).applyMatrix4(m), paint); const lamps = [0, 1, 2].map((i) => { const q = lamp(new THREE.MeshStandardMaterial({ color: '#9ff4ff', emissive: '#35d6ff', roughness: .3 }), 1.4, .3); add(sphereGeo(.0085, 12, 8).scale(1, 1, .6).translate((i - 1) * .023, .012, .017).applyMatrix4(m), q.m, false); return q; }); add(joined([-1, 0, 1].map((i) => sphereGeo(1, 10, 8).scale(.0050, .0105, .0040).translate(i * .020, -.014, .017))).applyMatrix4(m), iron);
+    c.quick.push((t) => { const k = Math.floor(t * (2.2 + 5 * clamp(c.drive.ahead / 2.2, 0, 1))) % 4; lamps.forEach((q, i) => { q.day = i < k ? 1.1 : .08; q.k = i < k ? 1.9 : .3; }); });
+    for (const z of [-.052, .052]) { add(new THREE.CylinderGeometry(.010, .010, .052, 14).translate(side * .086, -.022, z), iron); live(new M4().setPosition(side * .086, -.052, z), new THREE.CylinderGeometry(.006, .006, .050, 10), new THREE.MeshPhysicalMaterial({ color: '#eef2f8', metalness: .6, roughness: .2 }), (o, t, f, rest, pos) => { o.position.y = pos.y + .012 * Math.sin(t * (2 + 9 * clamp(c.drive.ahead / 2.2, 0, 1)) + z * 30); }); }
+  },
+
+  /** Gloves with suction cups: they hold on to everything, so one climbs faster. The ends curl */
+  suckers({ c, color, pale, add, live, body, cloth, felt, at, cuff, withRim, side }) {
+    const light = pale(.62, '#fff2ea'), wet = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: .36, clearcoat: .5, sheen: .6 }), .5); body(cloth({ roughness: .4, clearcoat: .45, bumpScale: .1 }), (x, y, z, k) => { k.copy(color).lerp(light, smoothstep(-x, .012, .030)); const s = Math.sin(y * 90 + 5) * Math.sin(z * 80 + 2); if (x * side > 0) k.lerp(light, .45 * smoothstep(s, .55, .8)); }, { grow: .021 });
+    cuff(-.044, .018, .012, wet, 1.1); const cups = []; for (const [y, z, r] of [[-.095, .012, .0165], [-.125, -.020, .0140], [-.128, .034, .0140], [-.160, .044, .0110], [-.166, .002, .0115], [-.160, -.040, .0110]]) cups.push(torusGeo(r, r * .40, 8, 20).applyMatrix4(at(y, z, .003, -1))); add(joined(cups), felt(light, { bumpScale: .1 }));
+    // six small arms round the wrist
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .3, w = i % 2 ? 1 : -1; live(new M4().makeRotationY(-a + Math.PI / 2).setPosition(.080 * Math.cos(a), -.036, .092 * Math.sin(a)), taper([[0, 0, 0], [0, .030, .030], [w * .006, .034, .066], [w * .022, .010, .082], [w * .034, .014, .062]], .0155, .0065, 22, 9), wet, (o, t, f, rest) => { o.quaternion.copy(rest); o.rotateX(.22 * Math.sin(t * 1.7 + i * 1.3) - .5 * clamp(f.cape, 0, .6)).rotateZ(.18 * Math.sin(t * 1.2 + i * 2)); }, true); }
+    add(joined([.6, 2.2].map((x, i) => sphereGeo(.010 + .003 * i, 12, 8).scale(1, 1, .4).applyMatrix4(at(-.085 - .025 * i, (i - .5) * .044, .001)))), felt(light), false);
+  },
+
+  /** Wings on the hands: long feathers that spread in the air. Whoever jumps comes down slowly */
+  'wing-gloves'({ c, color, dark, pale, add, live, body, cloth, cuff, at, withRim, side }) {
+    const light = pale(.70, '#ffffff'), deep = dark(.62); body(cloth({ sheen: .8 }), (x, y, z, k) => { const v = ((y * 34 + .25 * Math.cos(z * 110)) % 1 + 1) % 1; k.copy(color).lerp(deep, .8 * (1 - smoothstep(v, 0, .6))); }, { grow: .021 });
+    const quill = (l, w) => { const g = sphereGeo(1, 12, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2; p.setXYZ(i, p.getX(i) * .0055, -v * l, p.getZ(i) * w * (.55 + .7 * v)); } g.computeVertexNormals(); return g; }, coat = withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .8, sheen: .8 }), .5);
+    // three rows, the longest behind
+    const st = { k: 0 }; for (const [n, l0, l1, w, x, hue] of [[6, .25, .15, .026, .054, light], [5, .17, .11, .024, .064, color], [4, .10, .07, .021, .072, deep]]) for (let i = 0; i < n; i++) { const q = i / (n - 1); live(new M4().setPosition(side * x, -.056 - .012 * q, -.060 + .118 * q), tinted(quill(lerp(l0, l1, q), w), hue), coat, (o, t, f) => { if (!i) st.k = lerp(st.k, Math.max(Math.abs(c.drive.up) > .12 ? 1 : 0, .45 * clamp(c.drive.ahead / 2.2, 0, 1)), .06); o.rotation.set(lerp(.62, -.30, q) * (.30 + .95 * st.k) + .03 * Math.sin(t * 2 + i), 0, side * (.10 + .50 * st.k + .10 * st.k * Math.sin(t * 9 + q * 2))); }, true); }
+    cuff(-.046, .017, .014, withRim(c.clothMaterial(null, light, { roughness: .95, bumpScale: .3 }), .5), 1.2, (a) => 1 + .14 * Math.cos(a * 11), 90);
+  },
+
+  /** Dark rock with fire in its cracks. It glows in the night, more so while one runs */
+  'lava-gloves'({ c, color, add, live, body, cloth, at, cuff, lamp, withRim, side, dark }) {
+    const hot = new THREE.Color('#ffc23a'); body(cloth({ roughness: .9, bumpScale: .5 }), (x, y, z, k) => { k.copy(color).multiplyScalar(.80 + .35 * Math.abs(Math.sin(y * 70 + 3 * Math.sin(z * 60)))); }, { grow: .021 });
+    const seam = lamp(new THREE.MeshPhysicalMaterial({ color: hot, emissive: '#ff7a10', roughness: .3, clearcoat: .6 }), .7, .35); cuff(-.050, .012, .018, seam.m);
+    // the cracks: jagged lines that run down to the fingers and branch
+    const crack = (l, r, s = 1) => { const p = l.map(([y, z]) => new V3().setFromMatrixPosition(at(y, z, .0005, s))); return joined(p.slice(1).map((q, i) => tubeGeo(new THREE.LineCurve3(p[i], q), 1, r, 6))); }; add(joined([[[-.066, -.034], [-.088, -.024], [-.100, -.040], [-.128, -.030], [-.146, -.046], [-.172, -.040]], [[-.066, .030], [-.082, .042], [-.104, .036], [-.118, .052], [-.150, .044], [-.176, .052]], [[-.100, -.040], [-.112, -.058]], [[-.128, -.030], [-.150, -.012], [-.168, -.004], [-.190, .002]], [[-.104, .036], [-.090, .062], [-.098, .080]]].flatMap((l) => [crack(l, .0042), crack(l.map(([y, z]) => [y, -z]), .0042, -1)])), seam.m, false); const stone = withRim(gloss(dark(1), { roughness: .75, clearcoat: .1, flatShading: true }), .3);
+    add(joined(Array.from({ length: 9 }, (_, i) => { const a = i / 9 * TAU, r = .020 + .006 * (i % 2); return new THREE.IcosahedronGeometry(r, 0).scale(1, 1.15, 1).rotateY(i).translate(.092 * Math.cos(a), -.026 + .006 * (i % 3), .108 * Math.sin(a)); })), stone);
+    const m = at(-.120, 0, -.006); add(new THREE.IcosahedronGeometry(.030, 0).scale(1.1, 1.2, .55).applyMatrix4(m), stone); add(sphereGeo(.017, 14, 10).scale(1.1, 1.2, .8).translate(0, 0, .012).applyMatrix4(m), seam.m, false);
+    c.quick.push((t) => { const go = clamp(c.drive.ahead / 2.2, 0, 1), k = .5 + .5 * Math.sin(t * lerp(2, 7, go)); seam.day = .30 + .25 * k; seam.k = .62 + .35 * k; }); const flame = FIRE(); for (let i = 0; i < 3; i++) live(new M4(), fire(.016, .060, 10), flame, (o, t, f) => { const n = t * .8 + i / 3, k = n % 1, a = i * 2.1 + Math.floor(n) * 1.7 + side, go = clamp(c.drive.ahead / 2.2, 0, 1); o.position.set(.085 * Math.cos(a), -.020 + .055 * k, .100 * Math.sin(a) - .05 * go * k); o.scale.setScalar(Math.sin(Math.PI * k) * (.75 + .5 * go) + .001); });
   },
 };
