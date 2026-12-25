@@ -10,7 +10,8 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Companion, HOOKS, joinParts, withRim } from './companion';
+import { Companion, HOOKS, joinParts, WEAVE_BODY, WEAVE_PART, withRim } from './companion';
+import { withFeel } from './finish';
 import { setDetail, sphereGeo, steps } from './geo';
 import { KINDS } from './creature-kinds';
 import { paintPaw } from './paws';
@@ -247,7 +248,9 @@ const LOOK = new Map();
 /** One material for every small creature of a finish, so they cost little */
 function sharedSkin(from, finish) {
   if (LOOK.has(finish)) return LOOK.get(finish);
-  const m = withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: finish === 'vinyl' ? 0.35 : 0.8, map: from.map, side: THREE.FrontSide }), finish === 'sewn' ? 0.55 : 0.9, 0.2);
+  const m = withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: finish === 'vinyl' ? 0.35 : 0.8, side: THREE.FrontSide }), finish === 'sewn' ? 0.55 : 0.9, 0.2);
+  if (finish === 'sewn') withFeel(Object.assign(m, { bumpMap: from.bumpMap, bumpScale: 0.1 }), 'weave');
+  m.userData.figure = true;
   // the eyes stay deep and dark: no light of the edge or the sky on them
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (shader) => {
@@ -297,8 +300,8 @@ function pieces(critter) {
       const a = source.getAttribute(name);
       g.setAttribute(name, a ? new THREE.BufferAttribute(Float32Array.from(a.array), size) : new THREE.BufferAttribute(new Float32Array(n * size), size));
     }
-    // the weave of the body is finer than that of the parts
-    if (m === c.body && m.material.map) for (let i = 0, uv = g.attributes.uv; i < n; i++) uv.setXY(i, uv.getX(i) * 8 / 3, uv.getY(i) * 5 / 2);
+    // the weave repeats more often on the body than on the parts
+    if (m === c.body && c.opts.material === 'sewn') for (let i = 0, uv = g.attributes.uv; i < n; i++) uv.setXY(i, uv.getX(i) * WEAVE_BODY[0] / WEAVE_PART[0], uv.getY(i) * WEAVE_BODY[1] / WEAVE_PART[1]);
     g.setIndex(source.index ? [...source.index.array] : Array.from({ length: n }, (_, i) => i));
     const own = m.material.vertexColors && source.getAttribute('color'), tone = glint ? color('#ffffff') : toneOf(m.material, c.limbMat), out = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) out.set(own ? [own.getX(i) * tone.r, own.getY(i) * tone.g, own.getZ(i) * tone.b] : [tone.r, tone.g, tone.b], i * 3);
