@@ -1325,15 +1325,20 @@ export class Companion {
     // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
     const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
     const tummy = this.clothTummy();
-    const lay = (color, where, long, { around = 40, thick = sewn ? .011 : clay ? .021 : knit ? .022 : .010, round = true, press = 0, print = null, ...yarn } = {}) => {
+    const lay = (color, where, long, { around = 40, thick = sewn ? .011 : clay ? .021 : knit ? .022 : .010, round = true, press = 0, print = null, over = on, ...yarn } = {}) => {
       const key = color.getHexString();
       if (!pieces.has(key)) pieces.set(key, { color, list: [] });
-      pieces.get(key).list.push(piece(on, where, { around, thick, edge, round, press: clay ? press : 0, print: knit ? print ?? rows : null }));
+      pieces.get(key).list.push(piece(over, where, { around, thick, edge, round, press: clay ? press : 0, print: knit ? print ?? rows : null }));
       if (!sewn) return;
       if (round) thread.over(on, where, long, yarn);
       else for (const e of [1, -1]) thread.over(on, (u, s) => where(u, e * s), long, yarn);
     };
-    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : .012, press: 13, print: rounds(34, .43) });
+    // a big sheet of clay lies in the hollows at its edge, but in its middle it stretches smoothly over them
+    const sheet = (y, phi, off, out) => {
+      const s = Math.hypot(phi / tummy.w, (y - tummy.y) / tummy.h), k = Math.min(1, Math.max(0, (.98 - s) / .4));
+      return on(y, phi, off + (clay ? .72 * this.pressed(y, phi) * k * k * (3 - 2 * k) : 0), out);
+    };
+    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : .012, press: 9, print: rounds(34, .43), over: sheet });
     if (kind === 'spots') {
       const seam = (phi, y) => Math.min(Math.PI - Math.abs(phi), Math.abs(Math.abs(phi) - clothSeamAngle(y / H)));
       // none lies on the face, and on cloth none on a seam or on the patch
