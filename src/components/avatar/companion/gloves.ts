@@ -18,7 +18,7 @@ const col = (k) => new THREE.Color(k);
 
 export function buildGloves(c, kit, id, side, hand) {
   const { sweep, withRim, textileMap } = kit, row = GLOVES.find((q) => q.id === id), glove = new THREE.Group(), still = new THREE.Group();
-  glove.add(still); hand.add(glove);
+  glove.userData.glove = true; glove.add(still); hand.add(glove);
   { const g = hand.geometry, y = g.attributes.position, bare = (g.userData.bare = Float32Array.from(g.userData.bare)); for (let i = 0; i < bare.length; i++) if (y.getY(i) < WRIST + .035) bare[i] = 1; } // no fur under a glove
   const color = col(/^#[0-9a-f]{6}$/i.test(c.opts.glovesColor || '') ? c.opts.glovesColor : id === 'mittens' && onRed(c.base) ? '#3f86c9' : row.color), dark = (k) => color.clone().multiplyScalar(k), pale = (k, to = '#fff6e8') => color.clone().lerp(col(to), k);
   const add = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.userData.noShadow = !shadow; m.receiveShadow = true; still.add(m); return m; };
