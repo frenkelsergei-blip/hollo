@@ -1246,7 +1246,7 @@ export class Companion {
     if ((mk === 'heart' || mk === 'star') && !this.laid) this.buildHeart(cream, mat);
     this.shadeAll();
     this.buildFur();
-    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup).flatMap((f) => (f.userData.parts ? f.children : [f])), ...this.arms.flatMap(({ hand }) => hand.children[0]?.children ?? [])]) if (g.children.length) joinParts(g);
+    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup).flatMap((f) => (f.userData.parts ? f.children : [f])), ...this.arms.flatMap(({ hand }) => hand?.children.find((q) => q.userData.glove)?.children ?? [])]) if (g.children.length) joinParts(g);
   }
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
