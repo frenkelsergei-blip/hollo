@@ -31,6 +31,9 @@ export const taper = (pts, r0, r1, n = 26, k = 10) => {
   g.computeVertexNormals(); return g;
 };
 export const gloss = (color, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .3, clearcoat: .7, clearcoatRoughness: .2, ...more });
+/** A tongue of fire, yellow at its foot and red at its tip; it needs no light. Its colours are in its points: draw it with FIRE(). */
+export const FIRE = () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+export const fire = (w, h, k = 24) => { const hues = ['#fff2a0', '#ffd23a', '#ff9d22', '#ff6418'].map((q) => new THREE.Color(q)), s = sphereGeo(1, k, k), p = s.attributes.position, col = []; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2, a = Math.atan2(p.getX(i), p.getZ(i)), r = w * Math.sin(Math.PI * Math.min(1, v ** .62)) ** .9 * (1 + .10 * Math.cos(a * 3 + v * 3)), u = clamp(v * 3.4 - .15 - .7 * Math.max(0, Math.cos(a)) * (1 - v), 0, 2.999), j = Math.floor(u); p.setXYZ(i, Math.sin(a) * r + .07 * h * Math.sin(v * 4), v * h, Math.cos(a) * r); col.push(...hues[j].clone().lerp(hues[j + 1], u - j).toArray()); } s.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); s.computeVertexNormals(); return s; };
 /** A box with soft edges, its back at z = 0 */
 export const soft = (w, h, d, r = .03) => { const s = new THREE.Shape(), a = w / 2 - .012, b = h / 2 - .012; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ExtrudeGeometry(s, { depth: d - .024, bevelEnabled: true, bevelSize: .012, bevelThickness: .012, bevelSegments: 3, curveSegments: 6 }).translate(0, 0, .012); };
 
