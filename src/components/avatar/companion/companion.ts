@@ -1233,6 +1233,7 @@ export class Companion {
     this.glows = [];
     this.blooming = false; // flowers in its steps, and a light it wears: { color, from } (outfits.ts, costumes.ts)
     this.beacon = null;
+    this.clothOver = null; // (y, phi) => how far a shirt stands off the body there
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
@@ -2567,12 +2568,16 @@ export class Companion {
     const shirt = new THREE.Mesh(geo, mat);
     shirt.receiveShadow = true;
     this.acc.add(shirt);
-    if (item.more) {
+    if (knit || !tailored) {
       const flat = (phi) => Math.atan2(Math.sin(phi), Math.cos(phi)), neck = knit ? (phi) => yTop - .189 * Math.max(0, Math.cos(phi)) ** 2.1 : (phi) => yTop - neckAt(flat(phi));
-      dressMore(this, KIT, item, color, {
-        low: yBot, top: neck,
-        on: knit ? (y, phi, off, out) => sweaterPoint(phi / tau + .25, (y - yBot) / (neck(phi) - yBot), out, off) : (y, phi, off, out) => teePoint(y, flat(phi), out, off),
-      });
+      const on = knit ? (y, phi, off, out) => sweaterPoint(phi / tau + .25, (y - yBot) / (neck(phi) - yBot), out, off) : (y, phi, off, out) => teePoint(y, flat(phi), out, off);
+      // how far the cloth stands off the body there, with the roll of its neck; nothing above it
+      const spot = new THREE.Vector3(), roll = knit ? .085 : .045;
+      this.clothOver = (y, phi) => {
+        const n = neck(phi), h = THREE.MathUtils.clamp(y, yBot, n), off = Math.hypot(on(h, phi, 0, spot).x, spot.z) - this.radiusAt(h);
+        return (off + (knit ? .045 : .012) * THREE.MathUtils.smoothstep(y, n - .10, n)) * (1 - THREE.MathUtils.smoothstep(y, n + roll, n + roll + .09));
+      };
+      if (item.more) dressMore(this, KIT, item, color, { low: yBot, top: neck, on });
     }
 
     if (tailored) {

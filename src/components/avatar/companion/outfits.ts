@@ -23,7 +23,7 @@ export const OUTFITS = [
   { id: 'whale-tee', name: 'Cloud whale tee', slot: 'shirt', style: 'tee', lvl: 2, color: '#8ccbe9', trim: '#fff6e6', print: [{ type: 'logo', value: 'art:clouds', size: 0.36, x: -0.46 }, { type: 'logo', value: 'art:clouds', size: 0.36, x: 0.46 }, { type: 'logo', value: 'art:whale', size: 0.52 }], back: [{ type: 'logo', value: 'art:clouds', size: 0.46, x: -0.26 }, { type: 'logo', value: 'art:clouds', size: 0.46, x: 0.26, y: 0.03 }], source: 'builtin' },
   { id: 'ufo-tee', name: 'Flying saucer tee', slot: 'shirt', style: 'tee', lvl: 2, color: '#4a3c78', trim: '#8df0c0', glow: true, print: [{ type: 'logo', value: 'art:stars', size: 0.36, x: -0.42 }, { type: 'logo', value: 'art:planet', size: 0.34, x: 0.44, y: 0.04 }, { type: 'logo', value: 'art:ufo', size: 0.52 }], back: [{ type: 'logo', value: 'art:stars', size: 0.4, x: -0.42 }, { type: 'logo', value: 'art:planet', size: 0.48 }, { type: 'logo', value: 'art:stars', size: 0.4, x: 0.42 }], source: 'builtin' },
   { id: 'explorer-vest', name: 'Explorer vest', slot: 'shirt', style: 'tee', lvl: 3, more: 'vest', color: '#f3e3c3', trim: '#b98a55', print: [{ type: 'stripe', value: Array.from({ length: 14 }, (_, i) => (i % 2 ? '#d9694a' : '#f7ead0')).join(','), size: .05, rotate: 0 }], source: 'builtin' },
-  { id: 'dino-hoodie', name: 'Dinosaur hoodie', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'dino', color: '#5fae72', print: [{ type: 'logo', value: 'art:tummy', size: .56 }], source: 'builtin' },
+  { id: 'dino-hoodie', name: 'Dinosaur hoodie', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'dino', color: '#5fae72', source: 'builtin' },
   { id: 'bee-jumper', name: 'Bee jumper', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'bee', color: '#f7c12f', print: [{ type: 'stripe', value: '#3a2a30,#f7c12f,#3a2a30,#f7c12f,#3a2a30', size: .1, rotate: 0 }], source: 'builtin' },
   { id: 'deep-tee', name: 'Deep sea tee', slot: 'shirt', style: 'tee', lvl: 4, more: 'deep', color: '#15466f', trim: '#5fe0d8', glow: true, print: [{ type: 'logo', value: 'art:deep2', size: 0.34, x: -0.46 }, { type: 'logo', value: 'art:weeds', size: 0.36, x: 0.46, y: -0.04 }, { type: 'logo', value: 'art:deep', size: 0.52 }], back: [{ type: 'logo', value: 'art:weeds', size: 0.4, x: -0.42, y: -0.03 }, { type: 'logo', value: 'art:deep2', size: 0.5 }, { type: 'logo', value: 'art:deep', size: 0.4, x: 0.46 }], source: 'builtin' },
   { id: 'night-sweater', name: 'Starry night sweater', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 5, more: 'night', color: '#27356f', source: 'builtin' },
@@ -160,17 +160,30 @@ export const butterfly = (c, size, light, dark) => {
 };
 
 /** The hood of a costume lies on the back like a soft bag, with an eye on each side. Gives back the height of its middle. */
-export function bag(c, { at, frame, add, felt, top, low }, { skin, rim, eye = .062, tall = 1, smile, blush }) {
+export function bag(c, { at, frame, add, felt, top, low }, { skin, rim, eye = .066, tall = 1, spread = .46, blush = '#ff9d8a' }) {
   const y0 = top(Math.PI), R = c.radiusAt(y0 - .06), wide = R * .66, hy = y0 - .06, hood = sphereGeo(1, 56, 36), p = hood.attributes.position, puff = (v, k) => Math.sign(v) * Math.abs(v) ** k;
   for (let i = 0; i < p.count; i++) { const x = puff(p.getX(i), .78), y = puff(p.getY(i), .86), z = puff(p.getZ(i), .8), phi = Math.PI - x * wide / R, h = hy + y * (y < 0 ? .145 * tall : .15) + .035 * x * x, q = at(clamp(h, low, 9), phi, .055 + .085 * tall * z + .02 * z * (1 - y)); p.setXYZ(i, q.x, h, q.z); }
   hood.computeVertexNormals(); add(hood, skin);
   const edge = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1; return at(hy + .125 + .045 * u * u, Math.PI + u * 1.02 * wide / R, .115 - .125 * u * u); })); add(tubeGeo(edge, 60, .030, 10), rim);
+  // the family's face: tall dark eyes with a glint, round cheeks and a small smile
+  const far = .138 + .07 * (tall - 1), ink = [], light = [], pink = [];
   for (const s of [-1, 1]) {
-    const m = frame(hy - .01, Math.PI + s * .62 * wide / R, .138 + .07 * (tall - 1)), k = eye / .062; add(sphereGeo(eye, 22, 14).scale(1, 1, .5).applyMatrix4(m), felt('#fff8ea')); add(sphereGeo(.036 * k, 18, 12).scale(1, 1.15, .4).translate(0, 0, .024 * k).applyMatrix4(m), new THREE.MeshPhysicalMaterial({ color: '#2b2030', roughness: .25, clearcoat: .8 }));
-    if (blush) add(sphereGeo(.030, 14, 8).scale(1.3, 1, .3).translate(s * .02, -.085, -.010).applyMatrix4(m), felt(blush));
+    const m = frame(hy + .005, Math.PI + s * spread * wide / R, far); ink.push(sphereGeo(1, 24, 16).scale(eye * .74, eye, eye * .46).applyMatrix4(m));
+    light.push(sphereGeo(eye * .24, 12, 8).scale(1, 1.15, .5).translate(-eye * .20, eye * .40, eye * .40).applyMatrix4(m), sphereGeo(eye * .11, 10, 6).translate(eye * .24, -eye * .30, eye * .40).applyMatrix4(m));
+    pink.push(sphereGeo(eye * .52, 16, 8).scale(1.25, .85, .22).applyMatrix4(frame(hy - .075, Math.PI + s * (spread + .26) * wide / R, far - .012)));
   }
-  if (smile) add(tubeGeo(new THREE.CatmullRomCurve3([-1, -.5, 0, .5, 1].map((u) => new V3(u * .042, -.022 * (1 - u * u), 0))), 14, .010, 8).applyMatrix4(frame(hy - .05, Math.PI, .148 + .085 * (tall - 1))), new THREE.MeshStandardMaterial({ color: smile, roughness: .6 }));
+  add(joined(ink), new THREE.MeshPhysicalMaterial({ color: '#2b1d24', roughness: .22, clearcoat: .9 })); add(joined(light), new THREE.MeshBasicMaterial({ color: '#ffffff' }), false); add(joined(pink), felt(blush), false);
+  add(tubeGeo(new THREE.CatmullRomCurve3([-1, -.5, 0, .5, 1].map((u) => at(hy - .052 - .020 * (1 - u * u), Math.PI + u * .056 / R, far + .012))), 18, .0085, 8), new THREE.MeshStandardMaterial({ color: '#2b1d24', roughness: .5 }));
   return hy;
+}
+/** The belly of a dinosaur or a dragon: broad plates, each lying over the next one */
+export function belly(c, { on, top, low, add, sweep, withRim }, [light, dark], n = 5) {
+  const y0 = low + .035, y1 = top(0) - .055, R = c.radiusAt((y0 + y1) / 2), a = new THREE.Color(light), b = new THREE.Color(dark), list = [];
+  for (let i = 0; i < n; i++) {
+    const h = (y1 - y0) / n, mid = y0 + (i + .5) * h;
+    list.push(tinted(sweep((u, v, out) => { const x = u * 2 - 1, flat = clamp(mid + (v - .5) * h * 1.30, y0 - .015, y1), k = clamp((flat - y0) / (y1 - y0) * 2 - 1, -1, 1), y = flat - .026 * (1 - x * x) * (1 - k * k), w = .45 * Math.max(.002, 1 - Math.abs(k) ** 2.2) ** .5; return on(y, x * w / R, .004 + (.012 + .026 * (1 - v)) * Math.sqrt(Math.max(0, 1 - Math.abs(x) ** 6)) * Math.min(1, v * 9 + .02, (1 - v) * 9 + .02), out); }, 44, 12), a.clone().lerp(b, 1 - i / (n - 1))));
+  }
+  return add(joined(list), withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .8, bumpScale: .15, side: THREE.DoubleSide }), .4));
 }
 /** Clear wings on the back that hum when one runs. list: which pair, how far out, how tall, how much they rise; hide = they are seen only then. */
 export function flutter(c, { at, live }, list, { y: wy, hide = false }) {
@@ -205,10 +218,10 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
   costume[item.more]?.(c, color, T);
 
   if (item.more === 'dino') {
-    const orange = felt('#f08a4a'), green = felt(color, { bumpScale: .4 }), y0 = top(Math.PI);
+    const orange = felt('#f08a4a'), green = felt(color, { bumpScale: .4 }), y0 = top(Math.PI); belly(c, T, ['#fbeebc', '#ecd285']);
     if (back) {
-      bag(c, T, { skin: green, rim: felt(new THREE.Color(color).offsetHSL(0, 0, -.06)), eye: .062 }); // the hood, with an eye on each side and the first spines on it
-      const n = 6; for (let i = 0; i < n; i++) { const k = i / (n - 1), y = i < 2 ? y0 + .05 - .115 * i : lerp(y0 - .235, low + .12, (i - 2) / (n - 3)), big = [.25, .24, .22, .20, .175, .15][i], m = frame(y, Math.PI, i < 2 ? .125 - .01 * i : .012); m.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .60)); live(m, spine(.125 * big / .25, big, .070), orange, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2.2 + .05 * Math.sin(t * 2 - i * .8)).rotateX(-f.back * 1.6 + .03 * Math.sin(t * 9 - i) * Math.min(1, f.cape * 3)); }); }
+      bag(c, T, { skin: green, rim: felt(new THREE.Color(color).offsetHSL(0, 0, -.06))  }); // the hood, with an eye on each side and the first spines on it
+      const n = 6; for (let i = 0; i < n; i++) { const k = i / (n - 1), y = i < 2 ? y0 + .05 - .115 * i : lerp(y0 - .215, low + .13, (i - 2) / (n - 3)), big = [.27, .27, .27, .25, .22, .18][i], m = frame(y, Math.PI, i < 2 ? .125 - .01 * i : .012); m.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .60)); live(m, spine(.125 * big / .25, big, .078), orange, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2.2 + .05 * Math.sin(t * 2 - i * .8)).rotateX(-f.back * 1.6 + .03 * Math.sin(t * 9 - i) * Math.min(1, f.cape * 3)); }); }
       // and a short plump tail that wags
       const tail = spine(.18, .50, .17), q = tail.attributes.position; for (let i = 0; i < q.count; i++) q.setZ(i, q.getZ(i) - 1.5 * q.getY(i) ** 2); tail.computeVertexNormals(); const m = frame(low + .06, Math.PI, -.05).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 + .12)); live(m, tail, green, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 3 + (.12 + .28 * Math.min(1, f.cape * 2)) * Math.sin(t * (2.2 + 5 * Math.min(1, f.cape * 2)))); });
     }
@@ -218,7 +231,8 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
 
   if (item.more === 'bee') {
     const wool = withRim(c.clothMaterial(null, '#fff3d8', { vertexColors: true, roughness: 1, bumpScale: .12, sheen: .55 }), .4);
-    if (!['scarf', 'bandana', 'garland'].includes(c.opts.neck)) add(fluffRoll((a, k, out) => { const phi = a, q = k * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, sweep((u, v, out) => { const phi = u * TAU, q = -v * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, 72, 12, true), 820, .043, .022), wool);
+    if (!['scarf', 'bandana', 'garland'].includes(c.opts.neck)) add(fluffRoll((a, k, out) => { const phi = a, q = k * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, sweep((u, v, out) => { const phi = u * TAU, q = -v * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, 72, 12, true), 1500, .032, .0145), wool);
+    { const m = frame(low + .10, Math.PI, -.01).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .10)); live(m, joined([tinted(spine(.055, .17, .055), '#3a2a30'), tinted(torusGeo(.052, .016, 8, 22).rotateX(Math.PI / 2).translate(0, .012, 0), '#f7c12f')]), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .45, clearcoat: .4 }), .4), (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2 + .06 * Math.sin(t * 3)); }); }
     if (back) {
       flutter(c, T, [[0, .64, .37, .46], [1, .44, .27, -.20]], { y: lerp(low, top(Math.PI), .66) });
     }
@@ -238,10 +252,15 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
     const dial = picture(128, 128, (x) => { x.fillStyle = '#fff9e8'; x.fillRect(0, 0, 128, 128); x.strokeStyle = '#6a5140'; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = i % 4 ? 50 : 42; x.lineWidth = i % 4 ? 2 : 5; x.beginPath(); x.moveTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); x.lineTo(64 + Math.cos(a) * 57, 64 + Math.sin(a) * 57); x.stroke(); } star(x, 64, 64, 26, '#e8d3a0', 4, .3); }); const plate = add(new THREE.CircleGeometry(.074, 32).translate(0, 0, .0185).applyMatrix4(cm), new THREE.MeshStandardMaterial({ map: dial, roughness: .5 }), false); plate.receiveShadow = true;
     const hand = joined([tinted(new THREE.ConeGeometry(.013, .056, 4).scale(1, 1, .4).translate(0, .028, 0), '#e23d3d'), tinted(new THREE.ConeGeometry(.013, .056, 4).scale(1, 1, .4).rotateZ(Math.PI).translate(0, -.028, 0), '#3d4a63'), tinted(sphereGeo(.010, 10, 8), '#d9a441')]);
     live(cm.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, .027)), hand, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4 }), (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ((c.north ?? .5) + .10 * Math.sin(t * 3.1) + f.side * 3); });
-    if (back) { // a rolled map and a coil of rope behind
-      const by = lerp(low, top(Math.PI), .34), bm = pocket(by, Math.PI, .15, .10, false), roll = joined([[-.05, .46, '#f2dfb0', -.10], [.055, .40, '#e8cd92', .13]].map(([a, h, k, r]) => tinted(new THREE.CylinderGeometry(.043, .043, h, 20).translate(0, .16, 0).rotateZ(-r).translate(a, 0, .036), k))); add(roll.applyMatrix4(bm), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .8 }), .4));
-      add(joined([[-.05, -.10], [.055, .13]].map(([a, r]) => torusGeo(.046, .010, 8, 24).rotateX(Math.PI / 2).translate(0, .24, 0).rotateZ(-r).translate(a, 0, .036))).applyMatrix4(bm), felt('#d9694a'));
-      const rm = frame(lerp(low, top(Math.PI), .30), Math.PI + .62, .055); add(joined([0, 1, 2].map((i) => torusGeo(.082 + i * .004, .015, 8, 34).rotateX(.12 * (i - 1)).translate(0, 0, .010 * i))).applyMatrix4(rm), felt('#efe0bd'));
+    if (back) { // a rolled blanket held by two leather belts, a pocket with a map in it, and a rope with its end tucked in
+      const by = lerp(low, top(Math.PI), .74), bm = frame(by, Math.PI, .085), Rb = c.radiusAt(by), len = .40, arc = (x, y, z) => new V3(x, y, z - x * x * .42 / Rb), roll = [], ends = [];
+      const mat = new THREE.CatmullRomCurve3(Array.from({ length: 11 }, (_, i) => arc((i / 5 - 1) * len, 0, 0))); roll.push(tinted(tubeGeo(mat, 40, .078, 20), '#7fa35c'));
+      for (const s of [-1, 1]) { const tip = arc(s * len, 0, 0), m = new THREE.Matrix4().makeRotationY(s * (Math.PI / 2 + .84 * len / Rb * .9)).setPosition(tip), swirl = Array.from({ length: 40 }, (_, i) => { const a = i / 39 * TAU * 2.4, r = lerp(.066, .010, i / 39); return new V3(Math.cos(a) * r, Math.sin(a) * r, .004); }); ends.push(tinted(sphereGeo(.077, 22, 10).scale(1, 1, .16).applyMatrix4(m), '#c9d79b'), tinted(tubeGeo(new THREE.CatmullRomCurve3(swirl), 70, .0075, 6).translate(0, 0, .010).applyMatrix4(m), '#5e8142')); }
+      add(joined([...roll, ...ends]).applyMatrix4(bm), withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .95, bumpScale: .3 }), .4));
+      for (const s of [-1, 1]) { const x = s * .20, q = arc(x, 0, 0); add(torusGeo(.083, .013, 8, 30).scale(1, 1, 2.1).rotateY(Math.PI / 2).translate(q.x, q.y, q.z).applyMatrix4(bm), hem); add(joined([torusGeo(.024, .0065, 8, 4).rotateZ(Math.PI / 4).translate(x, .012, q.z + .092), capsuleGeo(.0045, .034, 4, 8).translate(x, .012, q.z + .098)]).applyMatrix4(bm), brass); }
+      const py = lerp(low, top(Math.PI), .27), pm = pocket(py, Math.PI - .16, .135, .092, false), chart = picture(256, 160, (x, w, h) => { x.fillStyle = '#f4e4b8'; x.fillRect(0, 0, w, h); x.fillStyle = '#a9cf86'; x.beginPath(); x.ellipse(74, 70, 52, 34, .3, 0, TAU); x.fill(); x.fillStyle = '#86c5dc'; x.beginPath(); x.ellipse(190, 60, 44, 30, -.2, 0, TAU); x.fill(); x.setLineDash([12, 10]); x.strokeStyle = '#c4573b'; x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.moveTo(24, 104); x.bezierCurveTo(80, 20, 130, 120, 206, 44); x.stroke(); x.setLineDash([]); x.beginPath(); x.moveTo(196, 34); x.lineTo(218, 56); x.moveTo(218, 34); x.lineTo(196, 56); x.stroke(); });
+      const paper = new THREE.PlaneGeometry(.216, .15, 12, 1), pp = paper.attributes.position; for (let i = 0; i < pp.count; i++) pp.setZ(i, .030 + .004 * Math.sin(pp.getX(i) * 40)); paper.computeVertexNormals(); add(paper.rotateZ(.10).translate(0, .105, 0).applyMatrix4(pm), new THREE.MeshStandardMaterial({ map: chart, roughness: .85, side: THREE.DoubleSide }));
+      const rm = frame(lerp(low, top(Math.PI), .30), Math.PI + .46, .040), rope = [0, 1, 2].map((i) => tinted(torusGeo(.074 + .013 * (i % 2), .0155, 8, 34).rotateX(.10 * (i - 1)).translate(0, 0, .018 * i), ['#e2c98f', '#f0dcab', '#e2c98f'][i])); rope.push(tinted(tubeGeo(new THREE.CatmullRomCurve3([[-.052, .060, .055], [-.066, .072, .040], [-.078, .070, 0], [-.066, .050, -.02]].map((q) => new V3(...q))), 20, .0145, 8), '#f0dcab'), tinted(tubeGeo(new THREE.CatmullRomCurve3([[.060, -.030, .040], [.070, -.075, .046], [.066, -.125, .036], [.074, -.155, .034]].map((q) => new V3(...q))), 20, .0135, 8), '#f0dcab'), tinted(torusGeo(.0165, .007, 6, 16).rotateX(Math.PI / 2).translate(.070, -.135, .035), '#d9694a')); add(joined(rope).applyMatrix4(rm), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .9, sheen: .4 }), .4));
     }
   }
 
