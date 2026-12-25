@@ -10,12 +10,16 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Companion, HOOKS, joinParts, withRim } from './companion';
+import { Companion, HOOKS, joinParts, joinSides, WEAVE_BODY, WEAVE_PART, withRim } from './companion';
+import { withFeel } from './finish';
 import { setDetail, sphereGeo, steps } from './geo';
 import { KINDS } from './creature-kinds';
+import { RARE_KINDS } from './creature-rares';
+import { paintPaw } from './paws';
 import { clamp, closeSeam, color, lerp, smoothstep, tinted } from './creature-parts';
 
-const listed = ([id, k]) => ({ id, name: k.name, say: k.say, land: k.land, fly: k.fly || 0, sideways: !!k.side, height: k.height });
+Object.assign(KINDS, RARE_KINDS);
+const listed = ([id, k]) => ({ id, name: k.name, say: k.say, land: k.land, fly: k.fly || 0, sideways: !!k.side, height: k.height, rare: k.rare || 0, swim: !!k.swim });
 /** The friends one meets in the world. New ones go at the end. */
 export const CREATURE_LIST = Object.entries(KINDS).filter(([, k]) => !k.extra).map(listed);
 /** Animals with a part of their own: the dinosaur one rides, the ducks and the sea */
@@ -54,31 +58,16 @@ class Doll extends Companion {
         }
       }
       g.computeVertexNormals();
-      this.joinSides(g, rows, around);
+      joinSides(g, rows);
     }
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(at.count * 3), 3));
     this.body.geometry.dispose();
     this.body.geometry = g;
   }
-  /** The first and the last column of a lathe are the same line: one light for both */
-  joinSides(g, rows, around) {
-    const n = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
-    for (let j = 0; j <= rows; j++) {
-      const k = around * (rows + 1) + j;
-      a.fromBufferAttribute(n, j).add(b.fromBufferAttribute(n, k)).normalize();
-      n.setXYZ(j, a.x, a.y, a.z);
-      n.setXYZ(k, a.x, a.y, a.z);
-    }
-    for (let i = 0; i <= around; i++) {
-      n.setXYZ(i * (rows + 1), 0, -1, 0);
-      n.setXYZ(i * (rows + 1) + rows, 0, 1, 0);
-    }
-  }
-
   /** The finish of the figure with the colours painted on each part */
   get skin() {
     if (this.partMat) return this.partMat;
-    const m = withRim(this.limbMat.clone(), this.opts.material === 'sewn' ? 0.55 : 1, 0.25);
+    const m = this.bareSkin(this.opts.material === 'sewn' ? 0.55 : 1, 0.25);
     m.color.set('#ffffff');
     m.vertexColors = true;
     return (this.partMat = m);
@@ -116,13 +105,9 @@ class Doll extends Companion {
   }
   buildLimbs() {
     super.buildLimbs();
-    const { arm, foot, socks, gloves } = this.kind, own = this.base.clone().offsetHSL(0, 0.06, -0.045);
+    const { arm, foot, socks, gloves, sleeves } = this.kind, own = this.base.clone().offsetHSL(0, 0.06, -0.045);
     const both = (meshes, paint) => {
-      const g = meshes[0].geometry, at = g.attributes.position, shade = g.attributes.color, c = new THREE.Color();
-      for (let i = 0; i < at.count; i++) {
-        paint(at.getX(i), at.getY(i), at.getZ(i), c.copy(own));
-        shade.setXYZ(i, shade.getX(i) * c.r, shade.getY(i) * c.g, shade.getZ(i) * c.b);
-      }
+      for (const g of new Set(meshes.map((m) => m.geometry))) paintPaw(g, own, paint);
       for (const m of meshes) m.material.color.set('#ffffff');
     };
     // the arms sit on the sides as they really are, where the kind swells them
@@ -130,8 +115,8 @@ class Doll extends Companion {
     else if (this.kind.sculpt) for (const { pv, side } of this.arms) pv.position.x += side * Math.max(0, this.reach(pv.position.y, Math.PI / 2) - this.radiusAt(pv.position.y));
     const arms = this.arms.map((a) => a.pv.children[0]), feet = this.feetGroup.children.filter((m) => m.isMesh);
     if (arm === null) for (const m of arms) m.removeFromParent();
-    else if (arm) this.arms.forEach(({ pv, side }) => { pv.clear(); this.grow(pv, arm(side, this)); });
-    else both(arms, (x, y, z, c) => gloves && c.lerp(color(gloves), 1 - smoothstep(y, -0.07, -0.01)));
+    else if (arm) this.arms.forEach((a) => { const { pv, side } = a; a.hand = null; pv.clear(); this.grow(pv, arm(side, this)); });
+    else both(arms, (x, y, z, c) => { if (sleeves) c.copy(color(sleeves)); if (gloves) c.lerp(color(gloves), 1 - smoothstep(y, -0.06, 0)); });
     if (foot === null) this.clearGroup(this.feetGroup);
     else if (foot) for (const m of feet) {
       const side = Math.sign(m.position.x);
@@ -250,7 +235,9 @@ const LOOK = new Map();
 /** One material for every small creature of a finish, so they cost little */
 function sharedSkin(from, finish) {
   if (LOOK.has(finish)) return LOOK.get(finish);
-  const m = withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: finish === 'vinyl' ? 0.35 : 0.8, map: from.map, side: THREE.FrontSide }), finish === 'sewn' ? 0.55 : 0.9, 0.2);
+  const m = withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: finish === 'vinyl' ? 0.35 : 0.8, side: THREE.FrontSide }), finish === 'sewn' ? 0.55 : 0.9, 0.2);
+  if (finish === 'sewn') withFeel(Object.assign(m, { bumpMap: from.bumpMap, bumpScale: 0.1 }), 'weave');
+  m.userData.figure = true;
   // the eyes stay deep and dark: no light of the edge or the sky on them
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (shader) => {
@@ -300,8 +287,8 @@ function pieces(critter) {
       const a = source.getAttribute(name);
       g.setAttribute(name, a ? new THREE.BufferAttribute(Float32Array.from(a.array), size) : new THREE.BufferAttribute(new Float32Array(n * size), size));
     }
-    // the weave of the body is finer than that of the parts
-    if (m === c.body && m.material.map) for (let i = 0, uv = g.attributes.uv; i < n; i++) uv.setXY(i, uv.getX(i) * 8 / 3, uv.getY(i) * 5 / 2);
+    // the weave repeats more often on the body than on the parts
+    if (m === c.body && c.opts.material === 'sewn') for (let i = 0, uv = g.attributes.uv; i < n; i++) uv.setXY(i, uv.getX(i) * WEAVE_BODY[0] / WEAVE_PART[0], uv.getY(i) * WEAVE_BODY[1] / WEAVE_PART[1]);
     g.setIndex(source.index ? [...source.index.array] : Array.from({ length: n }, (_, i) => i));
     const own = m.material.vertexColors && source.getAttribute('color'), tone = glint ? color('#ffffff') : toneOf(m.material, c.limbMat), out = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) out.set(own ? [own.getX(i) * tone.r, own.getY(i) * tone.g, own.getZ(i) * tone.b] : [tone.r, tone.g, tone.b], i * 3);

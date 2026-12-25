@@ -12,7 +12,7 @@ type Shader = THREE.WebGLProgramParametersWithUniforms;
 
 /** Tileable field of strands: R = how near the middle of a strand, G = a number of its own for every strand. */
 let strands: THREE.Data3DTexture | undefined;
-function strandField(): THREE.Data3DTexture {
+export function strandField(): THREE.Data3DTexture {
   if (strands) return strands;
   const N = 60, C = 12, step = C / N;
   let seed = 7;
@@ -150,7 +150,22 @@ const INNER = `uniform vec4 uFurInner; uniform vec3 uFurInnerColor;
     return mix(own, uFurInnerColor, (1.0 - smoothstep(0.55, 1.0, d)) * smoothstep(-0.005, 0.02, p.z));
   }`;
 
-function uniforms(shader: Shader, { length, scale, face, inner, comb }: Coat) {
+/**
+ * What a material of the fur adds to an ordinary shader: lines that change `transformed` (or, for the locks, `gl_Position`)
+ * and `diffuseColor`. An app that draws with paints of its own (the magnet game on phones and tablets) finds them here.
+ */
+export interface FurBits {
+  part: 'skin' | 'shell' | 'lock';
+  key: string;
+  uniforms: Shader['uniforms'];
+  vertexHead: string;
+  vertex: string;
+  fragmentHead: string;
+  fragment: string;
+}
+export const furOf = new WeakMap<THREE.Material, FurBits>();
+
+function uniforms(shader: { uniforms: Shader['uniforms'] }, { length, scale, face, inner, comb }: Coat) {
   shader.uniforms.uFurLen = { value: length };
   shader.uniforms.uFurScale = { value: scale };
   shader.uniforms.uFurComb = { value: comb };
@@ -169,6 +184,11 @@ function uniforms(shader: Shader, { length, scale, face, inner, comb }: Coat) {
 }
 const kind = (coat: Coat) => `${coat.face ? 1 : 0}${coat.inner ? 1 : 0}`;
 
+/** The light at the edges is softer on dark fur: there every strand would shine like a wire */
+const softRim = (shader: Shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('uRimColor * rimF', 'uRimColor * rimF * mix(0.25, 1.0, smoothstep(0.02, 0.32, dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))))');
+};
+
 function chain<M extends THREE.Material>(m: M, key: string, extra: (shader: Shader) => void): M {
   const before = m.onBeforeCompile.bind(m), name = m.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => { before(shader, renderer); extra(shader); };
@@ -177,17 +197,36 @@ function chain<M extends THREE.Material>(m: M, key: string, extra: (shader: Shad
   return m;
 }
 
+/** Weaves the fur into a material, and notes how for whoever paints it another way */
+function weave(m: THREE.Material, bits: FurBits, extra?: (shader: Shader) => void) {
+  furOf.set(m, bits);
+  chain(m, bits.key, (shader) => {
+    Object.assign(shader.uniforms, bits.uniforms);
+    extra?.(shader);
+    const place = bits.part === 'lock' ? '#include <project_vertex>' : '#include <begin_vertex>';
+    shader.vertexShader = shader.vertexShader.replace('void main() {', `${bits.vertexHead}\nvoid main() {`).replace(place, `${bits.part === 'lock' ? '' : place}\n${bits.vertex}`);
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${bits.fragmentHead}\nvoid main() {`).replace('#include <color_fragment>', `#include <color_fragment>\n${bits.fragment}`);
+  });
+}
+const numbers = (coat: Coat, more: Shader['uniforms'] = {}) => {
+  const box = { uniforms: more };
+  uniforms(box, coat);
+  return box.uniforms;
+};
+
 /** The skin under the fur: a step in, and a fuller shade of its colour, like light that has been through the fur. */
 function furSkin(m: THREE.Material, coat: Coat) {
-  chain(m, `skin${kind(coat)}`, (shader) => {
-    uniforms(shader, coat);
-    shader.vertexShader = shader.vertexShader.replace('void main() {', `${HEAD(coat)}\nattribute float aFur; varying vec3 vRoot;\nvoid main() {`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRoot = position; vFur = furAt(position); transformed -= normalize(normal) / uFurScale * uFurLen * ${INSET.toFixed(2)} * vFur * aFur;`);
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `varying float vFur; varying vec3 vRoot; ${coat.inner ? INNER : ''}\nvoid main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        ${coat.inner ? 'diffuseColor.rgb = furInner(diffuseColor.rgb, vRoot);' : ''}
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.86, 0.84), vFur);`);
+  weave(m, {
+    part: 'skin',
+    key: `skin${kind(coat)}`,
+    uniforms: numbers(coat),
+    vertexHead: `${HEAD(coat)}\nattribute float aFur; varying vec3 vRoot;`,
+    // it slides along with the lower half of the strands, so what shows between them has their colour
+    vertex: `vRoot = position; vFur = furAt(position); vec3 fn = normalize(normal);
+        transformed += (combed(position, fn) * 0.30 - fn * ${INSET.toFixed(2)}) / uFurScale * uFurLen * vFur * aFur;`,
+    fragmentHead: `varying float vFur; varying vec3 vRoot; ${coat.inner ? INNER : ''}`,
+    fragment: `${coat.inner ? 'diffuseColor.rgb = furInner(diffuseColor.rgb, vRoot);' : ''}
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.92, 0.86, 0.84), vFur);`,
   });
 }
 
@@ -196,20 +235,17 @@ function furLayers(m: THREE.MeshPhysicalMaterial, layers: number, coat: Coat) {
   m.bumpMap = null;
   m.clearcoat = 0;
   m.roughness = 0.9;
-  chain(m, `fur${kind(coat)}_${layers}`, (shader) => {
-    uniforms(shader, coat);
-    shader.uniforms.uStrands = { value: strandField() };
-    shader.vertexShader = shader.vertexShader
-      .replace('void main() {', `${HEAD(coat)}\nattribute float aFur; varying float vH; varying vec3 vRoot; varying vec3 vPlace;\nvoid main() {`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vH = float(gl_InstanceID + 1) / ${layers.toFixed(1)}; vFur = furAt(position) * aFur; vPlace = position; vRoot = position * uFurScale;
+  weave(m, {
+    part: 'shell',
+    key: `fur${kind(coat)}`,
+    uniforms: numbers(coat, { uStrands: { value: strandField() }, uFurLayers: { value: layers } }),
+    vertexHead: `${HEAD(coat)}\nuniform float uFurLayers; attribute float aFur; varying float vH; varying vec3 vRoot; varying vec3 vPlace;`,
+    vertex: `vH = float(gl_InstanceID + 1) / uFurLayers; vFur = furAt(position) * aFur; vPlace = position; vRoot = position * uFurScale;
         vec3 fn = normalize(normal);
-        transformed += (fn * (vH - ${INSET.toFixed(2)}) + combed(position, fn) * pow(vH, 1.4) * 0.75) / uFurScale * uFurLen * vFur;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform mediump sampler3D uStrands; varying float vH; varying float vFur; varying vec3 vRoot; varying vec3 vPlace;
-        ${coat.face ? 'uniform vec4 uFurCheeks[2];' : ''} ${coat.inner ? INNER : ''}\nvoid main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 fq = vRoot * 6.2; vec2 st = texture(uStrands, fq).rg; vec2 lock = texture(uStrands, vRoot * 1.55).rg;
+        transformed += (fn * (vH - ${INSET.toFixed(2)}) + combed(position, fn) * mix(0.28, 0.88, pow(vH, 1.4))) / uFurScale * uFurLen * vFur;`,
+    fragmentHead: `uniform mediump sampler3D uStrands; varying float vH; varying float vFur; varying vec3 vRoot; varying vec3 vPlace;
+        ${coat.face ? 'uniform vec4 uFurCheeks[2];' : ''} ${coat.inner ? INNER : ''}`,
+    fragment: `vec3 fq = vRoot * 6.2; vec2 st = texture(uStrands, fq).rg; vec2 lock = texture(uStrands, vRoot * 1.55).rg;
         float far = smoothstep(0.55, 1.7, length(fwidth(fq)) * 12.0); // strands thinner than a dot melt together
         float soft = smoothstep(0.05, 0.62, lock.r); // strands gather in soft locks, highest in the middle of each
         float tall = vH / mix(0.60, 1.0, clamp(soft * 0.75 + st.g * 0.3, 0.0, 1.0));
@@ -222,8 +258,8 @@ function furLayers(m: THREE.MeshPhysicalMaterial, layers: number, coat: Coat) {
         vec3 own = diffuseColor.rgb;
         vec3 deep = pow(own, vec3(1.16)) * mix(vec3(0.92, 0.86, 0.85), vec3(0.99, 0.95, 0.92), smoothstep(0.35, 0.8, min(own.r, min(own.g, own.b))));
         diffuseColor.rgb = mix(deep, own * 1.06 + 0.012, smoothstep(0.1, 0.95, vH) * mix(0.55, 1.0, soft)) * mix(0.97, 1.03, st.g);
-        ${coat.face ? 'for (int i = 0; i < 2; i ++) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.24, 0.30), uFurCheeks[i].w * smoothstep(0.17, 0.02, distance(vRoot, uFurCheeks[i].xyz)));' : ''}`);
-  });
+        ${coat.face ? 'for (int i = 0; i < 2; i ++) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.24, 0.30), uFurCheeks[i].w * smoothstep(0.08, 0.5, own.r) * smoothstep(0.17, 0.02, distance(vRoot, uFurCheeks[i].xyz)));' : ''}`,
+  }, softRim);
 }
 
 /** Four locks of fur side by side, white on nothing: fine strands that lean together towards the tip */
@@ -264,8 +300,11 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
   let seed = 97;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const roots: number[] = [], normals: number[] = [], colors: number[] = [], sizes: number[] = [];
-  const tint = new THREE.Color(), inner = coat.inner;
+  const tint = new THREE.Color(), inner = coat.inner, uv = mesh.geometry.attributes.uv;
   const own = soft.color;
+  // markings painted in a picture: each lock has the colour of the picture at its root
+  const marks = soft.map?.userData.pixels as ImageData | undefined, dot = new THREE.Color();
+  soft.map = null;
   for (let i = 0; i < count; i++) {
     // evenly along the area, so the locks are spread out and not in heaps
     const want = ((i + rnd()) / count) * whole;
@@ -282,6 +321,10 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
     normals.push(...[0, 1, 2].map((k) => mixed(normal, k)));
     tint.setRGB(1, 1, 1);
     if (color) tint.setRGB(mixed(color, 0), mixed(color, 1), mixed(color, 2));
+    if (marks) {
+      const { width, height, data } = marks, x = Math.min(width - 1, Math.floor(mixed(uv, 0) * width)), y = Math.min(height - 1, Math.floor((1 - mixed(uv, 1)) * height)), k = (y * width + x) * 4;
+      tint.multiply(dot.setRGB(data[k] / 255, data[k + 1] / 255, data[k + 2] / 255, THREE.SRGBColorSpace));
+    }
     if (inner && p[2] > 0) {
       const d = Math.hypot((p[0] - inner.x) / inner.w, (p[1] - inner.y) / inner.h), k = 1 - THREE.MathUtils.smoothstep(d, 0.55, 1);
       tint.lerp(new THREE.Color(inner.color.r / own.r, inner.color.g / own.g, inner.color.b / own.b), k);
@@ -310,14 +353,12 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
   soft.bumpMap = null;
   soft.clearcoat = 0;
   soft.roughness = 0.95;
-  chain(soft, `tuft${kind(coat)}`, (shader) => {
-    uniforms(shader, coat);
-    shader.uniforms.uTuft = { value: coat.tuft };
-    shader.uniforms.uLocks = { value: lockTexture() };
-    shader.vertexShader = shader.vertexShader
-      .replace('void main() {', `${HEAD(coat)}\nuniform float uTuft; attribute vec2 aCard; attribute vec4 aTuft; varying vec2 vLock; varying float vShow; varying float vAlong;\nvoid main() {`)
-      .replace('#include <project_vertex>', `
-        vec3 fn = normalize(position == vec3(0.0) ? vec3(0.0, 1.0, 0.0) : normal);
+  weave(soft, {
+    part: 'lock',
+    key: `tuft${kind(coat)}`,
+    uniforms: numbers(coat, { uTuft: { value: coat.tuft }, uLocks: { value: lockTexture() } }),
+    vertexHead: `${HEAD(coat)}\nuniform float uTuft; attribute vec2 aCard; attribute vec4 aTuft; varying vec2 vLock; varying float vShow; varying float vAlong;`,
+    vertex: `vec3 fn = normalize(position == vec3(0.0) ? vec3(0.0, 1.0, 0.0) : normal);
         vFur = furAt(position);
         vec3 fc = combed(position, fn);
         vec3 along = normalize(normalMatrix * normalize(fn + fc * 0.62 + 0.22 * aTuft.w * cross(fn, fc)));
@@ -330,15 +371,13 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
         vec3 aside = cross(along, look); aside /= max(0.05, length(aside));
         mvPosition.xyz += along * aCard.y * grow + bend * aCard.y * aCard.y * grow * 0.7 + aside * aCard.x * grow * 0.42 * aTuft.y;
         vLock = vec2((aTuft.z + 0.5 + aCard.x * 0.48) / 4.0, aCard.y); vAlong = aCard.y;
-        gl_Position = projectionMatrix * mvPosition;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'uniform sampler2D uLocks; varying vec2 vLock; varying float vShow; varying float vAlong; varying float vFur;\nvoid main() {')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float hair = texture(uLocks, vLock).a * vShow * (1.0 - 0.62 * vAlong);
+        gl_Position = projectionMatrix * mvPosition;`,
+    fragmentHead: 'uniform sampler2D uLocks; varying vec2 vLock; varying float vShow; varying float vAlong; varying float vFur;',
+    fragment: `float hair = texture(uLocks, vLock).a * vShow * (1.0 - 0.62 * vAlong);
         if (hair < 0.02) discard;
         diffuseColor.a *= hair;
-        diffuseColor.rgb = diffuseColor.rgb * mix(0.98, 1.10, vAlong) + 0.02 * vAlong;`);
-  });
+        diffuseColor.rgb = diffuseColor.rgb * mix(0.98, 1.10, vAlong) + 0.02 * vAlong;`,
+  }, softRim);
   return new THREE.Mesh(g, soft);
 }
 
@@ -369,7 +408,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
   const coat: Coat = { length, tuft, scale: mesh.scale.clone(), face, inner, comb: new THREE.Vector3(...comb), sole };
   const material = mesh.material as THREE.MeshPhysicalMaterial;
   const same = () => Object.assign(material.clone(), { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
-  const { position, normal } = mesh.geometry.attributes, free = new Float32Array(position.count).fill(1);
+  const { position, normal } = mesh.geometry.attributes, bare = mesh.geometry.userData.bare as Float32Array | undefined, free = new Float32Array(position.count).fill(1);
   if (covered) {
     const p = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i < free.length; i++) {
@@ -379,6 +418,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
       free[i] = covered.free(p, n);
     }
   }
+  if (bare) for (let i = 0; i < free.length; i++) free[i] *= 1 - bare[i]; // paw pads
   const pressed = new THREE.BufferAttribute(free, 1), light = lighter(mesh.geometry);
   mesh.geometry.setAttribute('aFur', pressed);
   light.setAttribute('aFur', pressed);
@@ -395,6 +435,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
   // the same locks once more behind the shells, so nothing bright shines through their thin rim
   const back = new THREE.Mesh(edge.geometry, tuftMaterial);
   back.renderOrder = -3;
+  edge.userData.twice = behind; // an app in a hurry may draw only the set behind
   const all = behind ? [back, fur, edge] : [fur, edge];
   for (const m of all) {
     m.raycast = () => {};

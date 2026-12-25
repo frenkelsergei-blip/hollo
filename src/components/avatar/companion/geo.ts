@@ -19,3 +19,5 @@ export const torusGeo = (r = 1, tube = 0.4, radial = 12, tubular = 48, arc?: num
 export const tubeGeo = (path: THREE.Curve<THREE.Vector3>, along = 64, r = 1, around = 8, closed = false) => new THREE.TubeGeometry(path, along < 3 ? along : steps(along, 12), r, steps(around, 5), closed);
 export const capsuleGeo = (r = 1, length = 1, cap = 4, around = 8) => new THREE.CapsuleGeometry(r, length, steps(cap, 3), steps(around, 7));
 export const latheGeo = (points: THREE.Vector2[], around = 12, ...rest: number[]) => new THREE.LatheGeometry(points, steps(around, 20), ...rest);
+/** How fine this build is: 1 in full, less for figures that are far away */
+export const fineness = (): number => detail;
