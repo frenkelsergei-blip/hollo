@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Companion, HOOKS, joinParts, WEAVE_BODY, WEAVE_PART, withRim } from './companion';
+import { Companion, HOOKS, joinParts, joinSides, WEAVE_BODY, WEAVE_PART, withRim } from './companion';
 import { withFeel } from './finish';
 import { setDetail, sphereGeo, steps } from './geo';
 import { KINDS } from './creature-kinds';
@@ -56,27 +56,12 @@ class Doll extends Companion {
         }
       }
       g.computeVertexNormals();
-      this.joinSides(g, rows, around);
+      joinSides(g, rows);
     }
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(at.count * 3), 3));
     this.body.geometry.dispose();
     this.body.geometry = g;
   }
-  /** The first and the last column of a lathe are the same line: one light for both */
-  joinSides(g, rows, around) {
-    const n = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
-    for (let j = 0; j <= rows; j++) {
-      const k = around * (rows + 1) + j;
-      a.fromBufferAttribute(n, j).add(b.fromBufferAttribute(n, k)).normalize();
-      n.setXYZ(j, a.x, a.y, a.z);
-      n.setXYZ(k, a.x, a.y, a.z);
-    }
-    for (let i = 0; i <= around; i++) {
-      n.setXYZ(i * (rows + 1), 0, -1, 0);
-      n.setXYZ(i * (rows + 1) + rows, 0, 1, 0);
-    }
-  }
-
   /** The finish of the figure with the colours painted on each part */
   get skin() {
     if (this.partMat) return this.partMat;

@@ -1583,11 +1583,19 @@ html:root .orion-phone .st-view .orion-page-subtitle { font-size: 0.93rem; margi
     radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--c, #f8886c) 68%, #fff6ea), var(--c, #f8886c));
 }
 .st-char-mat__orb--sewn::after { content: ''; position: absolute; inset: 2px 7px 2px 3px; border-right: 1px dashed #fff4e6b8; border-radius: 50%; }
+.st-char-mat__orb--crochet {
+  background:
+    repeating-linear-gradient(0deg, #583e3947 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(62deg, #fff4e64d 0 1.5px, transparent 1.5px 4px),
+    radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--c, #f8886c) 70%, #fff6ea), var(--c, #f8886c) 70%);
+}
 .st-char-mat__orb--clay {
-  background: radial-gradient(circle at 32% 30%, color-mix(in srgb, var(--c, #f8886c) 82%, #fff3e4), var(--c, #f8886c) 62%, color-mix(in srgb, var(--c, #f8886c) 66%, #3b2416));
+  background:
+    radial-gradient(circle at 66% 64%, color-mix(in srgb, var(--c, #f8886c) 82%, #3b2416) 0 9%, transparent 24%),
+    radial-gradient(circle at 32% 30%, color-mix(in srgb, var(--c, #f8886c) 82%, #fff3e4), var(--c, #f8886c) 62%, color-mix(in srgb, var(--c, #f8886c) 66%, #3b2416));
 }
 .st-char-mat__orb--vinyl {
-  background: radial-gradient(circle at 30% 26%, #ffffff 0%, color-mix(in srgb, var(--c, #f8886c) 55%, #ffffff) 22%, var(--c, #f8886c) 56%, color-mix(in srgb, var(--c, #f8886c) 76%, #1f1428));
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--c, #f8886c) 48%, #ffffff) 0%, color-mix(in srgb, var(--c, #f8886c) 84%, #ffffff) 34%, var(--c, #f8886c) 62%, color-mix(in srgb, var(--c, #f8886c) 78%, #1f1428));
 }
 .st-char-mat__copy { display: grid; gap: 1px; min-width: 0; }
 .st-char-mat__copy strong { font-size: 0.83rem; font-weight: 660; color: var(--ink, var(--text-primary)); }

@@ -9,6 +9,7 @@ import { Covered, furFace, furOf, growFur } from './fur';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { paintPrint, printBox, inkFor, resolveWear } from './wardrobe';
+import { between, crocheted, FINE, KNIT_PART, roundsOf, stitchAt, STITCH } from './crochet';
 import { capsuleGeo, fineness, latheGeo, setDetail, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { grain, HOLLOWS, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
@@ -508,10 +509,12 @@ const MATERIALS = {
   plush: { roughness: 0.7, sheen: 0.65, sheenRoughness: 0.3, clearcoat: 0, clearcoatRoughness: 0.55, bump: null, bumpScale: 0, feel: 'plush' },
   fur: { roughness: 0.8, sheen: 0.5, sheenRoughness: 0.45, clearcoat: 0, clearcoatRoughness: 1, bump: 'fuzz', bumpScale: 0.1 },
   sewn: { roughness: .92, sheen: .36, sheenRoughness: .62, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .17, env: .9, feel: 'weave' },
+  // crocheted of thick soft yarn (crochet.ts)
+  crochet: { roughness: .94, sheen: .42, sheenRoughness: .58, clearcoat: 0, clearcoatRoughness: 1, bump: null, bumpScale: .010, env: .92, feel: 'knit' },
   // hand-sculpted polymer clay: warm, tactile thumb-marks and soft satin volume (not chalky-dark)
-  clay: { roughness: 0.58, sheen: 0.18, sheenRoughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.42, bump: null, bumpScale: 0, env: 0.92, feel: 'clay' },
-  // designer vinyl toy: luminous bright lacquer with crisp glossy white highlights (uses PMREM scene env so color never darkens)
-  vinyl: { roughness: 0.24, sheen: 0.24, sheenRoughness: 0.48, clearcoat: 0.92, clearcoatRoughness: 0.14, bump: null, bumpScale: 0, env: 1.05 },
+  clay: { roughness: 0.66, sheen: 0.22, sheenRoughness: 0.62, clearcoat: 0.10, clearcoatRoughness: 0.55, bump: null, bumpScale: 0, env: 0.9, feel: 'clay' },
+  // a designer's vinyl toy: smooth and soft to the touch, with one broad quiet light and no mirror in it
+  vinyl: { roughness: 0.56, sheen: 0.34, sheenRoughness: 0.42, clearcoat: 0.30, clearcoatRoughness: 0.50, bump: null, bumpScale: 0, env: 1 },
 };
 
 /**
@@ -542,7 +545,22 @@ function makePatch(n, material, shades = null) {
   m.frustumCulled = false;
   return { mesh: m, n, local: new Float32Array((n + 1) * 2) };
 }
-const PATCH_RING = .62;
+const PATCH_RING = .62, CLAY_CHEEK = [-.006, .017, .015];
+
+/** The first and the last column of a lathe are the same line, and each end is one point: one light for both */
+export function joinSides(g, rows) {
+  const n = g.attributes.normal, around = n.count / (rows + 1) - 1, a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let j = 0; j <= rows; j++) {
+    const k = around * (rows + 1) + j;
+    a.fromBufferAttribute(n, j).add(b.fromBufferAttribute(n, k)).normalize();
+    n.setXYZ(j, a.x, a.y, a.z);
+    n.setXYZ(k, a.x, a.y, a.z);
+  }
+  for (let i = 0; i <= around; i++) {
+    n.setXYZ(i * (rows + 1), 0, -1, 0);
+    n.setXYZ(i * (rows + 1) + rows, 0, 1, 0);
+  }
+}
 
 /** A swept surface: fn(u, v, out) gives the point for u along the sweep and v around the cross-section (both 0..1). */
 /** Length of a lathe profile (rim to top), so a print on it keeps its proportions */
@@ -777,7 +795,7 @@ export class Companion {
     const near = fineness() > .5;
     this.mouth = makePatch(near ? 62 : 40, new THREE.MeshStandardMaterial({ color: '#3b1a2a', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), [1.12, .95, .62]);
     this.tongue = makePatch(near ? 28 : 16, new THREE.MeshStandardMaterial({ color: '#ef7c93', roughness: 0.42, polygonOffset: true, polygonOffsetFactor: -4 }), [.84, 1, 1.08]);
-    const cheekMat = new THREE.MeshBasicMaterial({ map: blushTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+    const cheekMat = this.blush = new THREE.MeshBasicMaterial({ map: blushTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
     this.cheeks = [-1, 1].map(() => makePatch(near ? 24 : 14, cheekMat));
     for (const p of [this.mouth, this.tongue, ...this.cheeks]) this.pivot.add(p.mesh);
 
@@ -809,9 +827,36 @@ export class Companion {
     const s = THREE.MathUtils.clamp((2 * y) / H - 1, -0.9999, 0.9999);
     return R * f(s, Math.sqrt(1 - s * s));
   }
-  /** How far the body reaches at a height, in one direction. The same all round, unless a creature has a snout. */
-  reach(y, _phi) {
-    return this.radiusAt(y);
+  /** How far the body reaches at a height, in one direction. The same all round, unless a creature has a snout or clay was pressed by fingers. */
+  reach(y, phi) {
+    return this.presses ? this.radiusAt(y) - this.pressed(y, phi) : this.radiusAt(y);
+  }
+  /** Where fingers pressed the clay while it was being shaped: all over, gently on the face */
+  pressClay() {
+    this.presses = null;
+    if (this.opts.material !== 'clay' || this.kind) return;
+    const { H } = this.shape, n = 46, list = [];
+    for (let i = 0; i < n; i++) {
+      const up = 1 - (i + .5) / n * 2, y = H * (.5 + .47 * up) + (hash(i * 7 + 2) - .5) * .07;
+      let phi = (i * 2.39996 + hash(i * 5 + 1) * .5) % (Math.PI * 2);
+      if (phi > Math.PI) phi -= Math.PI * 2;
+      const face = Math.max(0, 1 - Math.hypot(phi / .95, (y - this.shape.face * H + .05) / .42));
+      list.push({ y, phi, r: .17 + hash(i * 3 + 9) * .10, deep: (.017 + hash(i * 11 + 4) * .015) * (1 - .75 * Math.min(1, face * 2)) });
+    }
+    this.presses = list;
+  }
+  pressed(y, phi) {
+    const rr = this.radiusAt(y);
+    let sum = .006 + .003 * (Math.sin(phi * 2 + y * 3.1) + Math.sin(phi * 3 - y * 4.3 + 1));
+    for (const p of this.presses) {
+      const dy = y - p.y;
+      if (dy > p.r || dy < -p.r) continue;
+      let turn = Math.abs(phi - p.phi) % (Math.PI * 2);
+      if (turn > Math.PI) turn = Math.PI * 2 - turn;
+      const d = (turn * turn * rr * rr + dy * dy) / (p.r * p.r);
+      if (d < 1) sum += p.deep * (1 - d) ** 2;
+    }
+    return Math.min(sum, rr * .5);
   }
   surface(y, phi, off = 0, out = new THREE.Vector3()) {
     const n = this.normalAt(y, phi);
@@ -837,14 +882,25 @@ export class Companion {
   }
 
   buildBody() {
-    const { H, R, f } = this.shape;
-    const pts = [];
-    for (let i = 0; i <= 80; i++) {
-      const th = -Math.PI / 2 + (i / 80) * Math.PI;
+    const { H, R, f } = this.shape, knit = this.opts.material === 'crochet' && fineness() > .5 ? roundsOf(this.shape) : null;
+    // a crocheted body has four rows of points to a round, so its outline goes in between them
+    const pts = [], heights = knit ? Array.from({ length: knit.list.length * 4 + 1 }, (_, i) => (i % (knit.list.length * 4) ? knit.back(i / 4) : i ? 1 : 0)) : Array.from({ length: 81 }, (_, i) => i / 80);
+    for (const v of heights) {
+      const th = (v - .5) * Math.PI;
       const s = Math.sin(th);
-      pts.push(new THREE.Vector2(Math.max(0.0001, R * f(s, Math.cos(th))), (H / 2) * (1 + s)));
+      pts.push(new THREE.Vector2(Math.max(0.0001, R * f(s, Math.max(0, Math.cos(th))) - (knit ? .013 * between(knit.at(v)) : 0)), (H / 2) * (1 + s)));
     }
-    const g = latheGeo(pts, 112);
+    const g = latheGeo(pts, knit ? 96 : 112);
+    if (knit) for (let i = 0, uv = g.attributes.uv; i < uv.count; i++) uv.setY(i, heights[i % heights.length]);
+    if (this.presses) {
+      const at = g.attributes.position;
+      for (let i = 0; i < at.count; i++) {
+        const y = at.getY(i), phi = Math.atan2(at.getX(i), at.getZ(i)), far = this.reach(y, phi);
+        at.setXYZ(i, Math.sin(phi) * far, y, Math.cos(phi) * far);
+      }
+      g.computeVertexNormals();
+      joinSides(g, pts.length - 1);
+    }
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
     this.body.geometry.dispose();
     this.body.geometry = g;
@@ -908,7 +964,12 @@ export class Companion {
       Object.keys(DEFAULTS).every((k) => k === 'markShade' || (prevOpts[k] ?? '') === (this.opts[k] ?? ''))
     );
     this.shape = this.kind?.shape || SHAPES[this.opts.shape] || SHAPES.egg;
-    if (shapeChanged) this.buildBody();
+    const formed = ['clay', 'crochet'].includes(this.opts.material) ? this.opts.material : '';
+    if (shapeChanged || formed !== this.formed) {
+      this.formed = formed;
+      this.pressClay();
+      this.buildBody();
+    }
     const { H } = this.shape;
     this.faceY = this.shape.face * H;
 
@@ -966,19 +1027,20 @@ export class Companion {
     const capRing = capPlace ? { r: capPlace.rc, y: capPlace.pos.y, z: capPlace.pos.z } : null;
     const isVinyl = this.opts.material === 'vinyl';
     const isClay = this.opts.material === 'clay';
-    const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : sewn ? -0.02 : -0.045;
+    const isKnit = this.opts.material === 'crochet';
+    const bodyLightDelta = isVinyl ? 0.015 : isClay ? -0.015 : sewn || isKnit ? -0.02 : -0.045;
     // The markings, at one point of the body. On cloth they are painted in the points of the mesh, softly;
     // on any other body in a picture of their own (markMap), so their edges are clean from close by too.
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
-    // on a cloth doll they are cut from felt and sewn on, on a clay one pressed on (layMarks): there the body itself stays plain
-    const laid = (this.laid = (sewn || isClay) && this.detail === 'high' && !this.kind), painted = (k) => !laid && k.includes(mkKind);
-    const inPicture = (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || mk === 'twotone' || (isVinyl && mk === 'belly') || painted(['spots', 'stripes', 'patch', 'mask']));
+    // on a cloth doll they are cut from felt and sewn on, on a clay one pressed on, on a vinyl toy moulded (layMarks): there the body itself stays plain
+    const laid = (this.laid = (sewn || isClay || isVinyl || (isKnit && !['twotone', 'ombre'].includes(mk) && mkKind !== 'stripes')) && (this.detail === 'high' || (this.detail === 'low' && !sewn)) && !this.kind), painted = (k) => !laid && k.includes(mkKind);
+    const inPicture = (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || mk === 'twotone' || ((isVinyl || isKnit) && !laid && mk === 'belly') || (isKnit && mk === 'ombre') || painted(['spots', 'stripes', 'patch', 'mask']));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
     const bandCol = base.clone().offsetHSL(-.015, .12, -.15); // the same colour, deeper and warmer: a mask and not a shadow
     const patchCol = deeper(base, .46);
     // the smaller tummy of a mask and of a patch: soft, and clean on vinyl, where it is sprayed on through a stencil
     const stencil = (y, phi) => Math.hypot((y - tummy.y) / tummy.h, phi / tummy.w);
-    const tum = (y, phi, h, w) => 1 - (isVinyl ? THREE.MathUtils.smoothstep(stencil(y, phi), .985, 1.015) : THREE.MathUtils.smoothstep(Math.hypot((y - 0.28 * H) / (h * H), phi / w), 0.7, 1.0));
+    const tum = (y, phi, h, w) => 1 - (isVinyl || isKnit ? THREE.MathUtils.smoothstep(stencil(y, phi), .985, 1.015) : THREE.MathUtils.smoothstep(Math.hypot((y - 0.28 * H) / (h * H), phi / w), 0.7, 1.0));
     const mark = (c, y, phi, rr) => {
       const front = Math.abs(phi) < Math.PI / 2;
       if (laid) {
@@ -997,6 +1059,10 @@ export class Companion {
           const a = Math.atan2(dy, dx), r = s.r * (.92 + .07 * Math.sin(a * 2 + s.phi * 9) + .045 * Math.sin(a * 3 + s.y * 7)), clear = Math.hypot(phi / .5, (y - this.faceY + 0.06) / .28);
           c.lerp(mkCol, clean(Math.hypot(dx, dy), r, .022) * THREE.MathUtils.smoothstep(clear, .92, 1.05));
         }
+      } else if (mkKind === 'stripes' && isKnit) {
+        // whole rounds of another colour, from one side round the back to the other
+        const wave = Math.sin((y / H) * 25);
+        if (wave > .30 && y > .07 * H && Math.abs(phi) > (wave > .85 ? .62 : .80)) c.copy(mkCol);
       } else if (mkKind === 'stripes') {
         // tabby stripes on the sides and the back that run out in points towards the front
         const wide = THREE.MathUtils.smoothstep(Math.abs(phi), 0.42, 1.15), v = Math.sin((y / H) * 25 + Math.sin(phi * 3) * 0.7), least = 1.16 - .86 * wide;
@@ -1010,7 +1076,7 @@ export class Companion {
         }
       } else if (mk === 'twotone') {
         // dipped in cream: the lower half all round, with a soft wavy edge
-        const edgeY = 0.4 * H + 0.035 * Math.sin(phi * 3 + 0.6);
+        const edgeY = 0.4 * H + (isKnit ? 0 : 0.035 * Math.sin(phi * 3 + 0.6)); // or a whole round of stitches
         c.lerp(cream, clean(y, edgeY, .02));
       } else if (mk === 'ombre') {
         // two neighbouring tones melting into each other from the feet up
@@ -1023,8 +1089,8 @@ export class Companion {
         c.lerp(patchCol, clean(Math.hypot(y - (this.faceY + 0.03), x), .195 * (1 + 0.10 * Math.sin(a * 3 + 1) + .03 * Math.sin(a * 5)), .02));
       } else if (mk === 'belly' && front) {
         // a big, softly blended cream belly (the concept's look), fading out at the sides
-        const d = sewn || isVinyl || isClay ? stencil(y, phi) : Math.hypot((y - 0.28 * H) / (0.3 * H), phi / 1.0);
-        c.lerp(belly, 1 - (sewn || isClay ? THREE.MathUtils.smoothstep(d, .97, 1.04) : isVinyl ? THREE.MathUtils.smoothstep(d, .985, 1.015) : THREE.MathUtils.smoothstep(d, 0.5, 1.05))); // on cloth and clay the tummy is a piece of its own, on vinyl it is sprayed on through a stencil
+        const d = sewn || isVinyl || isClay || isKnit ? stencil(y, phi) : Math.hypot((y - 0.28 * H) / (0.3 * H), phi / 1.0);
+        c.lerp(belly, 1 - (sewn || isClay ? THREE.MathUtils.smoothstep(d, .97, 1.04) : isVinyl || isKnit ? THREE.MathUtils.smoothstep(d, .985, 1.015) : THREE.MathUtils.smoothstep(d, 0.5, 1.05))); // on cloth and clay the tummy is a piece of its own, on vinyl it is sprayed on through a stencil
       } else if (mk === 'mask' && front) {
         // distinct eye-band mask + soft cream lower muzzle/belly
         c.lerp(belly, tum(y, phi, .2, .72));
@@ -1098,7 +1164,7 @@ export class Companion {
 
     const mat = MATERIALS[this.opts.material] || MATERIALS.plush;
     const bump = mat.bump ? this.tex[mat.bump] : null;
-    const cloth = sewn ? wovenCloth() : null;
+    const cloth = sewn ? wovenCloth() : isKnit ? crocheted(this.shape, this.detail === 'high') : null;
     for (const m of [this.bodyMat, this.limbMat, this.accentMat, this.earMat]) {
       const body = m === this.bodyMat;
       Object.assign(m, {
@@ -1108,8 +1174,8 @@ export class Companion {
         envMapIntensity: mat.env ?? 1, envMap: null,
       });
       // a warm, saturated velvet glow at the rims (a white sheen washes the colour out)
-      m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), sewn ? .32 : isVinyl ? .65 : .50);
-      withRim(m, m === this.bodyMat ? sewn ? .62 : 1 : m === this.earMat ? .85 : m === this.accentMat ? .8 : 1);
+      m.sheenColor = base.clone().lerp(new THREE.Color('#fff0e2'), cloth ? .32 : isVinyl ? .65 : .50);
+      withRim(m, m === this.bodyMat ? cloth ? .62 : 1 : m === this.earMat ? .85 : m === this.accentMat ? .8 : 1);
       withFeel(m, mat.feel || 'none');
       m.needsUpdate = true;
     }
@@ -1122,10 +1188,18 @@ export class Companion {
     this.irisMat.needsUpdate = true;
     this.eyeGlintMat.opacity = sewn ? .94 : 1;
     this.eyeMat.color.set(sewn ? '#2b1921' : '#1c1016');
-    this.eyeMat.bumpMap = cloth?.part ?? null;
-    this.eyeMat.bumpScale = cloth ? .071 : 0;
+    this.eyeMat.bumpMap = sewn ? cloth.part : null;
+    this.eyeMat.bumpScale = sewn ? .071 : 0;
     this.eyeMat.sheen = sewn ? .15 : 0;
     this.eyeMat.needsUpdate = true;
+
+    if (this.cheeks[0].mesh.material !== this.blush) this.cheeks[0].mesh.material.dispose();
+    const cheek = this.presses ? this.bareSkin(.8, .2) : this.blush;
+    if (this.presses) cheek.color = base.clone().lerp(new THREE.Color('#ff5f78'), .62);
+    for (const ch of this.cheeks) {
+      ch.mesh.material = cheek;
+      ch.mesh.receiveShadow = !!this.presses;
+    }
 
     this.buildLimbs();
     this.buildEars();
@@ -1153,7 +1227,19 @@ export class Companion {
     c.width = W;
     c.height = h;
     const x = c.getContext('2d'), image = x.createImageData(W, h);
-    for (let j = 0; j < h; j++) {
+    // on a crocheted figure each stitch has one colour
+    const rounds = material === 'crochet' ? roundsOf(this.shape) : null, stitches = new Map();
+    if (rounds) for (let j = 0; j < h; j++) for (let i = 0; i < W; i++) {
+      const u0 = (i + .5) / W, v0 = 1 - (j + .5) / h, k = (j * W + i) * 4, { key: one, u, v } = stitchAt(rounds, u0, v0);
+      let rgb = stitches.get(one);
+      if (!rgb) {
+        const y = (H / 2) * (1 + Math.sin((v - .5) * Math.PI));
+        mark(at.copy(own), y, (u > .5 ? u - 1 : u) * Math.PI * 2, this.radiusAt(y));
+        stitches.set(one, (rgb = [at.r, at.g, at.b].map((q) => SCREEN[Math.min(4095, q * 4095 | 0)])));
+      }
+      image.data.set(rgb, k);
+      image.data[k + 3] = 255;
+    } else for (let j = 0; j < h; j++) {
       const y = (H / 2) * (1 + Math.sin(-Math.PI / 2 + (1 - (j + .5) / h) * Math.PI)), rr = this.radiusAt(y);
       for (let i = 0; i < W; i++) {
         const u = (i + .5) / W, k = (j * W + i) * 4;
@@ -1223,19 +1309,30 @@ export class Companion {
   /** The markings of a cloth or a clay figure as real pieces: felt sewn on, or clay pressed on */
   layMarks(look) {
     this.clearGroup(this.marks);
+    if (this.opts.material === 'crochet' && /^stripes/.test(this.opts.markings) && !this.kind && ['high', 'low'].includes(this.detail)) {
+      // three long stitches of thick yarn on the forehead
+      const strokes = new Thread(.024), at = (k, y) => this.surface(y, k * .115 * (1 + .3 * (y - this.faceY)) / this.radiusAt(y), .004).clone();
+      for (const k of [-1, 0, 1]) {
+        const y0 = this.faceY + (k ? .29 : .25), y1 = y0 + (k ? .15 : .22);
+        strokes.add(at(k, y0), at(k, y1), this.normalAt((y0 + y1) / 2, k * .15).clone(), .030);
+      }
+      this.marks.add(this.yarn(strokes.done(), this.markCol));
+    }
     if (!look) return;
-    const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), sewn = this.opts.material === 'sewn';
-    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : 'clay', { faceY } = this, tau = Math.PI * 2;
-    const lay = (color, where, long, { around = 40, thick = sewn ? .011 : .017, round = true, ...yarn } = {}) => {
+    const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), knit = this.opts.material === 'crochet', sewn = this.opts.material === 'sewn', clay = this.opts.material === 'clay';
+    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
+    // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
+    const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
+    const tummy = this.clothTummy();
+    const lay = (color, where, long, { around = 40, thick = sewn ? .011 : clay ? .021 : knit ? .022 : .010, round = true, press = 0, print = null, ...yarn } = {}) => {
       const key = color.getHexString();
       if (!pieces.has(key)) pieces.set(key, { color, list: [] });
-      pieces.get(key).list.push(piece(on, where, { around, thick, edge, round }));
+      pieces.get(key).list.push(piece(on, where, { around, thick, edge, round, press: clay ? press : 0, print: knit ? print ?? rows : null }));
       if (!sewn) return;
       if (round) thread.over(on, where, long, yarn);
       else for (const e of [1, -1]) thread.over(on, (u, s) => where(u, e * s), long, yarn);
     };
-    const tummy = this.clothTummy();
-    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: 72, thick: .022 });
+    if (!sewn && ['belly', 'mask', 'patch'].includes(mk)) lay(look.belly, rounded(0, tummy.y, (a) => [tummy.w * Math.cos(a), tummy.y + tummy.h * Math.sin(a)]), 0, { around: clay ? 96 : 72, thick: clay ? .030 : .012, press: 13, print: rounds(34, .43) });
     if (kind === 'spots') {
       const seam = (phi, y) => Math.min(Math.PI - Math.abs(phi), Math.abs(Math.abs(phi) - clothSeamAngle(y / H)));
       // none lies on the face, and on cloth none on a seam or on the patch
@@ -1259,7 +1356,7 @@ export class Companion {
         lay(look.mark, rounded(phi, y, (a) => {
           const k = r * (.95 + .06 * Math.sin(a * 2 + s.phi * 9) + .035 * Math.sin(a * 3 + s.y * 7));
           return [phi + Math.cos(a) * k / rr, y + Math.sin(a) * k];
-        }), r * tau, { around: 32, every: .085 });
+        }), r * tau, { around: 32, every: .085, press: 1, print: rounds(Math.max(6, Math.round(r * tau / STITCH[0] / FINE)), r) });
       }
     } else if (kind === 'stripes') {
       // bands from one side round the back to the other that run out in points, and three strokes on the forehead
@@ -1290,14 +1387,14 @@ export class Companion {
       lay(look.patch, rounded(.25 / er, y0, (a) => {
         const k = .195 * (1 + .09 * Math.sin(a * 3 + 1) + .03 * Math.sin(a * 5));
         return [(.25 + Math.cos(a) * k) / er, y0 + Math.sin(a) * k];
-      }), 1.22, { around: 56 });
+      }), 1.22, { around: 56, print: rounds(15, .195) });
     } else if (mk === 'heart' || mk === 'star') {
       // below the mouth on every body, also the short round ones
       const room = faceY - .31, half = room - .25 < .3 * H - .02 ? .21 : .25, y0 = Math.min(.3 * H, room - half), size = half * .95;
       lay(look.cream, rounded(0, y0, (a) => {
         const [x, y] = sign(mk, a);
         return [x * size / this.radiusAt(y0 + y * size), y0 + y * size];
-      }), mk === 'heart' ? 1.36 : 1.45, { around: mk === 'heart' ? 72 : 90, thick: sewn ? .014 : .026 });
+      }), mk === 'heart' ? 1.36 : 1.45, { around: mk === 'heart' ? 72 : 90, thick: sewn ? .014 : clay || knit ? .030 : .013, print: rounds(mk === 'heart' ? 16 : 20, size * .8) });
     } else if (mk === 'twotone' && sewn) {
       // the two halves are different cloth, joined with one row of big stitches
       const at = (phi, dy) => on(.4 * H + .035 * Math.sin(phi * 3 + .6) + dy, phi, .004), n = Math.round(tau * this.radiusAt(.4 * H) / .092);
@@ -1413,9 +1510,10 @@ export class Companion {
     const sy = (this.shape.arm || 0.45) * H;
     // pink pads on the palms and under the feet; a cloth doll has yarn stitched between its fingers and toes
     const sewn = this.opts.material === 'sewn', padCol = this.base.clone().lerp(new THREE.Color('#ffb6b0'), sewn ? .58 : .68), yarnCol = this.base.clone().offsetHSL(0, .05, 0).multiplyScalar(.36);
+    const knit = this.opts.material === 'crochet';
     const over = (own) => { // the points carry their colour as a multiple of the material's
       const part = (c) => new THREE.Color(c.r / Math.max(.02, own.r), c.g / Math.max(.02, own.g), c.b / Math.max(.02, own.b));
-      return { pads: part(padCol), thread: sewn ? part(yarnCol) : null, mesh: this.opts.material === 'fur' ? .7 : 1 };
+      return { pads: part(padCol), thread: sewn ? part(yarnCol) : null, mesh: this.opts.material === 'fur' ? .7 : 1, knit };
     };
     const armMat = withFeel(withRim(this.limbMat.clone(), sewn ? .53 : 1.05, 0.3), this.limbMat.userData.feel); // the same lit edge as the body, so the arms belong to it
     armMat.vertexColors = true;
@@ -1736,7 +1834,7 @@ export class Companion {
       const foot = this.bareSkin();
       foot.color.copy(this.base);
       foot.vertexColors = true;
-      const bare = add(footGeo(side), foot);
+      const bare = add(footGeo(side, { knit: this.opts.material === 'crochet' }), foot);
       bare.scale.set(.86, .57, .90);
       bare.position.set(0, .104 + FOOT_UP * .57, .026);
       this.ankle(form, -.03);
@@ -1838,16 +1936,20 @@ export class Companion {
     this.clearGroup(this.earGroup);
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
-    const innerMat = new THREE.MeshPhysicalMaterial({ color: this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55), roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
-    const sewn = this.opts.material === 'sewn';
-    if (sewn) {
-      const weave = wovenCloth();
-      withFeel(withRim(Object.assign(innerMat, { bumpMap: weave.part, bumpScale: .12, roughness: .97, sheen: .20 }), .5), 'weave');
-    }
+    const clay = this.opts.material === 'clay', pink = this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55);
+    const innerMat = clay ? Object.assign(this.bareSkin(.8, .2), { color: pink }) : new THREE.MeshPhysicalMaterial({ color: pink, roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
+    const sewn = this.opts.material === 'sewn', knit = this.opts.material === 'crochet', cloth = sewn || knit;
+    if (cloth) withFeel(withRim(Object.assign(innerMat, { bumpMap: this.earMat.bumpMap, bumpScale: sewn ? .12 : .009, roughness: .97, sheen: .20 }), .5), sewn ? 'weave' : 'knit');
     innerMat.userData.flatTint = '#f8cfc2'; // the flat line-art style keeps a pink inner ear
     // the pink melts into the fur at its edges, like a brushed-on tint
-    if (!sewn) Object.assign(innerMat, { transparent: true, depthWrite: false, map: softEdge(true) });
+    if (!cloth && !clay) Object.assign(innerMat, { transparent: true, depthWrite: false, map: softEdge(true) });
+    /** Rows of stitches from the root of an ear to its tip, as big as those of the body */
+    const worked = (geometry) => {
+      if (knit) for (let i = 0, { position: at, uv } = geometry.attributes; i < at.count; i++) uv.setXY(i, (at.getX(i) / STITCH[0] / FINE + .5) / KNIT_PART[0], at.getY(i) / STITCH[1] / FINE / KNIT_PART[1]);
+      return geometry;
+    };
     const blend = (geometry) => {
+      if (knit) return worked(geometry);
       geometry.computeBoundingBox();
       const { min, max } = geometry.boundingBox, at = geometry.attributes.position, uv = geometry.attributes.uv;
       // on cloth the threads are as thick as those of the body
@@ -1907,7 +2009,7 @@ export class Companion {
         // plump and round, with a soft hollow in front
         const y = 0.87 * H;
         pv.position.set(side * this.radiusAt(y) * 0.86, y, 0.02);
-        const outer = new THREE.Mesh(dish(0.19, 0.58, 0.075), this.earMat);
+        const outer = new THREE.Mesh(worked(dish(0.19, 0.58, 0.075)), this.earMat);
         outer.position.y = 0.1;
         const inn = new THREE.Mesh(blend(dish(0.152, 0.60, 0.058)), innerMat);
         inn.position.set(0, 0.1, 0.012);
@@ -1918,7 +2020,7 @@ export class Companion {
         // big round dishes, thin and a little cupped
         const y = 0.86 * H;
         pv.position.set(side * this.radiusAt(y) * 0.84, y, 0.0);
-        const outer = new THREE.Mesh(dish(0.27, 0.34, 0.045), this.earMat);
+        const outer = new THREE.Mesh(worked(dish(0.27, 0.34, 0.045)), this.earMat);
         const inn = new THREE.Mesh(blend(dish(0.225, 0.40, 0.045)), innerMat);
         outer.position.y = 0.2;
         inn.position.set(0, 0.2, 0.012);
@@ -1939,7 +2041,7 @@ export class Companion {
           g.translate(0, 0, -0.025);
           return g;
         };
-        const outer = new THREE.Mesh(catEarGeo(0.145, 0.29), this.earMat);
+        const outer = new THREE.Mesh(worked(catEarGeo(0.145, 0.29)), this.earMat);
         outer.position.y = 0.04;
         const inn = new THREE.Mesh(blend(catEarGeo(0.105, 0.225)), innerMat);
         inn.scale.set(1, 1, 0.55);
@@ -1951,7 +2053,7 @@ export class Companion {
       } else if (type === 'lop') {
         const y = 0.84 * H;
         pv.position.set(side * (this.radiusAt(y) + 0.02), y, 0.04);
-        const outer = new THREE.Mesh(capsuleGeo(0.12, 0.42, 10, 18), this.earMat);
+        const outer = new THREE.Mesh(worked(capsuleGeo(0.12, 0.42, 10, 18)), this.earMat);
         outer.scale.set(1, 1, 0.5);
         outer.position.set(side * 0.06, -0.26, 0);
         const inn = new THREE.Mesh(blend(capsuleGeo(0.092, 0.36, 10, 20)), innerMat);
@@ -1991,7 +2093,7 @@ export class Companion {
           g.computeVertexNormals();
           return g;
         };
-        const outer = new THREE.Mesh(leaf(0.145, 0.44, 0.52), this.earMat);
+        const outer = new THREE.Mesh(worked(leaf(0.145, 0.44, 0.52)), this.earMat);
         outer.position.y = 0.34;
         const inn = new THREE.Mesh(blend(leaf(0.122, 0.40, 0.34)), innerMat);
         inn.position.set(0, 0.34, 0.042);
@@ -3478,7 +3580,7 @@ export class Companion {
       const ribbonCol = this.pickedColor('neckColor', companionAccent(this.base)), pale = ribbonCol.clone().lerp(new THREE.Color('#fff6e6'), .82);
       const gold = withRim(new THREE.MeshPhysicalMaterial({ color: '#f2b941', roughness: 0.27, metalness: 0.4, clearcoat: 0.6 }), .35);
       const satin = withRim(this.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .55, sheen: .6, bumpMap: textileMap('twill'), bumpScale: .12 }), .3);
-      const y0 = this.faceY - 0.36, yd = y0 - 0.17, open = .80;
+      const y0 = this.faceY - 0.36, yd = Math.max(y0 - .17, Math.min(y0 - .05, .285 * H)), open = .80; // not too low on a short body, or the medal hangs under it
       // half the ribbon: from the middle of the chest over the shoulder to the back
       const lineAt = (t, out) => {
         const phi = -.045 + t * (Math.PI + .045), d = 1 - phi / open, f = Math.min(1, (d + Math.sqrt(d * d + .05)) / 2); // it bends softly over the side
@@ -3720,13 +3822,19 @@ export class Companion {
   }
 
   /** Place a patch: local (x, y) around (yc, faceYaw) projected onto the body. */
-  writePatch(patch, yc, phi0, off) {
+  /** dome: how high its outline, its ring and its middle stand, for a patch that is a little cushion */
+  writePatch(patch, yc, phi0, off, dome = null) {
     const { n, local } = patch, { position, normal } = patch.mesh.geometry.attributes, [cx, cy] = local;
     for (let i = 0; i <= 2 * n; i++) {
       const j = i <= n ? i : i - n, k = i <= n ? 1 : PATCH_RING;
-      const y = yc + cy + (local[j * 2 + 1] - cy) * k, phi = phi0 + (cx + (local[j * 2] - cx) * k) / this.radiusAt(y), r = this.reach(y, phi) + off;
+      const dx = local[j * 2] - cx, dy = local[j * 2 + 1] - cy, y = yc + cy + dy * k, phi = phi0 + (cx + dx * k) / this.radiusAt(y), r = this.reach(y, phi) + off + (dome ? dome[i ? i <= n ? 0 : 1 : 2] : 0);
       position.setXYZ(i, r * Math.sin(phi), y, r * Math.cos(phi));
       this.normalAt(y, phi, FACE);
+      if (dome && i) {
+        // it leans outwards, most at its edge
+        const lean = (i <= n ? 1.1 : .32) / Math.hypot(dx, dy);
+        FACE.set(FACE.x + Math.cos(phi) * dx * lean, FACE.y + dy * lean, FACE.z - Math.sin(phi) * dx * lean).normalize();
+      }
       normal.setXYZ(i, FACE.x, FACE.y, FACE.z);
     }
     position.needsUpdate = normal.needsUpdate = true;
@@ -3913,15 +4021,18 @@ export class Companion {
       tg.local[(i + 1) * 2 + 1] = -h * 0.75 + Math.sin(a) * h * 0.32 * tv + p.smile * 0.05 * ((x / w) ** 2 - 0.35);
     }
     this.writePatch(tg, my, fy, 0.006);
+    const pressed = !!this.presses;
     this.cheeks.forEach((ch, k) => {
       const side = k ? 1 : -1;
       for (let i = 0; i < ch.n; i++) {
         const a = (i / ch.n) * Math.PI * 2;
-        ch.local[(i + 1) * 2] = Math.cos(a) * 0.1;
-        ch.local[(i + 1) * 2 + 1] = Math.sin(a) * 0.07;
+        // of clay it is a little ball, squashed on with a thumb
+        const wide = pressed ? .074 * (1 + .10 * p.happy) * (1 + .03 * Math.sin(a * 2 + k)) : .1;
+        ch.local[(i + 1) * 2] = Math.cos(a) * wide;
+        ch.local[(i + 1) * 2 + 1] = Math.sin(a) * (pressed ? wide * .86 : .07);
       }
-      ch.mesh.material.opacity = 0.55 + p.happy * 0.4;
-      this.writePatch(ch, ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0.003);
+      if (!pressed) ch.mesh.material.opacity = 0.55 + p.happy * 0.4;
+      this.writePatch(ch, ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0.003, pressed ? CLAY_CHEEK : null);
     });
 
     if (this.furry) {
