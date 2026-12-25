@@ -435,6 +435,7 @@ export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers =
   // the same locks once more behind the shells, so nothing bright shines through their thin rim
   const back = new THREE.Mesh(edge.geometry, tuftMaterial);
   back.renderOrder = -3;
+  edge.userData.twice = behind; // an app in a hurry may draw only the set behind
   const all = behind ? [back, fur, edge] : [fur, edge];
   for (const m of all) {
     m.raycast = () => {};
