@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
+import { COSTUMES, costume } from './costumes';
 import { fluffRoll, joined, pillow, starShape, tinted } from './trims';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, { clamp, lerp } = THREE.MathUtils;
@@ -22,11 +23,12 @@ export const OUTFITS = [
   { id: 'whale-tee', name: 'Cloud whale tee', slot: 'shirt', style: 'tee', lvl: 2, color: '#8ccbe9', trim: '#fff6e6', print: [{ type: 'logo', value: 'art:clouds', size: 0.36, x: -0.46 }, { type: 'logo', value: 'art:clouds', size: 0.36, x: 0.46 }, { type: 'logo', value: 'art:whale', size: 0.52 }], back: [{ type: 'logo', value: 'art:clouds', size: 0.46, x: -0.26 }, { type: 'logo', value: 'art:clouds', size: 0.46, x: 0.26, y: 0.03 }], source: 'builtin' },
   { id: 'ufo-tee', name: 'Flying saucer tee', slot: 'shirt', style: 'tee', lvl: 2, color: '#4a3c78', trim: '#8df0c0', glow: true, print: [{ type: 'logo', value: 'art:stars', size: 0.36, x: -0.42 }, { type: 'logo', value: 'art:planet', size: 0.34, x: 0.44, y: 0.04 }, { type: 'logo', value: 'art:ufo', size: 0.52 }], back: [{ type: 'logo', value: 'art:stars', size: 0.4, x: -0.42 }, { type: 'logo', value: 'art:planet', size: 0.48 }, { type: 'logo', value: 'art:stars', size: 0.4, x: 0.42 }], source: 'builtin' },
   { id: 'explorer-vest', name: 'Explorer vest', slot: 'shirt', style: 'tee', lvl: 3, more: 'vest', color: '#f3e3c3', trim: '#b98a55', print: [{ type: 'stripe', value: Array.from({ length: 14 }, (_, i) => (i % 2 ? '#d9694a' : '#f7ead0')).join(','), size: .05, rotate: 0 }], source: 'builtin' },
-  { id: 'dino-hoodie', name: 'Dinosaur hoodie', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'dino', color: '#5fae72', print: [{ type: 'logo', value: 'art:tummy', size: .56 }], source: 'builtin' },
+  { id: 'dino-hoodie', name: 'Dinosaur hoodie', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'dino', color: '#5fae72', source: 'builtin' },
   { id: 'bee-jumper', name: 'Bee jumper', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 3, more: 'bee', color: '#f7c12f', print: [{ type: 'stripe', value: '#3a2a30,#f7c12f,#3a2a30,#f7c12f,#3a2a30', size: .1, rotate: 0 }], source: 'builtin' },
   { id: 'deep-tee', name: 'Deep sea tee', slot: 'shirt', style: 'tee', lvl: 4, more: 'deep', color: '#15466f', trim: '#5fe0d8', glow: true, print: [{ type: 'logo', value: 'art:deep2', size: 0.34, x: -0.46 }, { type: 'logo', value: 'art:weeds', size: 0.36, x: 0.46, y: -0.04 }, { type: 'logo', value: 'art:deep', size: 0.52 }], back: [{ type: 'logo', value: 'art:weeds', size: 0.4, x: -0.42, y: -0.03 }, { type: 'logo', value: 'art:deep2', size: 0.5 }, { type: 'logo', value: 'art:deep', size: 0.4, x: 0.46 }], source: 'builtin' },
   { id: 'night-sweater', name: 'Starry night sweater', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 5, more: 'night', color: '#27356f', source: 'builtin' },
   { id: 'meadow-tunic', name: 'Living meadow tunic', slot: 'shirt', style: 'tee', lvl: 6, more: 'meadow', color: '#79b85a', trim: '#4c8b46', source: 'builtin' },
+  ...COSTUMES,
 ];
 
 // ---------- pictures ----------
@@ -136,10 +138,10 @@ export const ART = {
 // ---------- what is more than cloth ----------
 const HOUR = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
 /** A soft leaf-like shape of cloth: a spine of the dinosaur, an ear, a petal. Its foot stands on the origin and it points up. */
-const spine = (w, h, d) => { const g = sphereGeo(1, 22, 16), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2, k = (1 - v ** 1.7) ** .62 * .5 + .5 * Math.sqrt(Math.max(0, 1 - p.getY(i) ** 2)); const a = Math.atan2(p.getX(i), p.getZ(i)); const e = p.getY(i) > .995 || p.getY(i) < -.995 ? 0 : 1; p.setXYZ(i, Math.sin(a) * w * k * e * (1 - .55 * v), v * h - .06 * h, Math.cos(a) * d * k * e * (1 - .5 * v)); } g.computeVertexNormals(); return g; };
+export const spine = (w, h, d) => { const g = sphereGeo(1, 22, 16), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2, k = (1 - v ** 1.7) ** .62 * .5 + .5 * Math.sqrt(Math.max(0, 1 - p.getY(i) ** 2)); const a = Math.atan2(p.getX(i), p.getZ(i)); const e = p.getY(i) > .995 || p.getY(i) < -.995 ? 0 : 1; p.setXYZ(i, Math.sin(a) * w * k * e * (1 - .55 * v), v * h - .06 * h, Math.cos(a) * d * k * e * (1 - .5 * v)); } g.computeVertexNormals(); return g; };
 /** A wing: a thin bowed pane. out = how long, tall = how wide; it grows along +x from the origin. */
 const wing = (out, tall, bow = .08, n = 26) => { const pts = [], index = [], uv = [], rows = steps(n, 12), cols = 10; for (let i = 0; i <= rows; i++) { const u = i / rows, w = Math.sin(Math.PI * Math.min(1, u * .86 + .10)) ** .62 * tall * (u > .97 ? .55 : 1); for (let j = 0; j <= cols; j++) { const v = j / cols - .5; pts.push(u * out, v * w + tall * .28 * u, -bow * (Math.sin(Math.PI * u) + 4 * v * v * .4)); uv.push(u, j / cols); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + cols + 1; index.push(a, b, a + 1, b, b + 1, a + 1); } } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index); g.computeVertexNormals(); return g; };
-const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.owned = true; t.anisotropy = 4; return t; };
+export const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.owned = true; t.anisotropy = 4; return t; };
 /** Five petals round a middle, facing +z. The colour is in its points. */
 export const blossom = (r, petal, heart, petals = 5) => {
   const list = [];
@@ -157,12 +159,50 @@ export const butterfly = (c, size, light, dark) => {
   return g;
 };
 
+/** The hood of a costume lies on the back like a soft bag, with an eye on each side. Gives back the height of its middle. */
+export function bag(c, { at, frame, add, felt, top, low }, { skin, rim, eye = .066, tall = 1, spread = .46, blush = '#ff9d8a' }) {
+  const y0 = top(Math.PI), R = c.radiusAt(y0 - .06), wide = R * .66, hy = y0 - .06, hood = sphereGeo(1, 56, 36), p = hood.attributes.position, puff = (v, k) => Math.sign(v) * Math.abs(v) ** k;
+  for (let i = 0; i < p.count; i++) { const x = puff(p.getX(i), .78), y = puff(p.getY(i), .86), z = puff(p.getZ(i), .8), phi = Math.PI - x * wide / R, h = hy + y * (y < 0 ? .145 * tall : .15) + .035 * x * x, q = at(clamp(h, low, 9), phi, .055 + .085 * tall * z + .02 * z * (1 - y)); p.setXYZ(i, q.x, h, q.z); }
+  hood.computeVertexNormals(); add(hood, skin);
+  const edge = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1; return at(hy + .125 + .045 * u * u, Math.PI + u * 1.02 * wide / R, .115 - .125 * u * u); })); add(tubeGeo(edge, 60, .030, 10), rim);
+  // the family's face: tall dark eyes with a glint, round cheeks and a small smile
+  const far = .138 + .07 * (tall - 1), ink = [], light = [], pink = [];
+  for (const s of [-1, 1]) {
+    const m = frame(hy + .005, Math.PI + s * spread * wide / R, far); ink.push(sphereGeo(1, 24, 16).scale(eye * .74, eye, eye * .46).applyMatrix4(m));
+    light.push(sphereGeo(eye * .24, 12, 8).scale(1, 1.15, .5).translate(-eye * .20, eye * .40, eye * .40).applyMatrix4(m), sphereGeo(eye * .11, 10, 6).translate(eye * .24, -eye * .30, eye * .40).applyMatrix4(m));
+    pink.push(sphereGeo(eye * .52, 16, 8).scale(1.25, .85, .22).applyMatrix4(frame(hy - .075, Math.PI + s * (spread + .26) * wide / R, far - .012)));
+  }
+  add(joined(ink), new THREE.MeshPhysicalMaterial({ color: '#2b1d24', roughness: .22, clearcoat: .9 })); add(joined(light), new THREE.MeshBasicMaterial({ color: '#ffffff' }), false); add(joined(pink), felt(blush), false);
+  add(tubeGeo(new THREE.CatmullRomCurve3([-1, -.5, 0, .5, 1].map((u) => at(hy - .052 - .020 * (1 - u * u), Math.PI + u * .056 / R, far + .012))), 18, .0085, 8), new THREE.MeshStandardMaterial({ color: '#2b1d24', roughness: .5 }));
+  return hy;
+}
+/** The belly of a dinosaur or a dragon: broad plates, each lying over the next one */
+export function belly(c, { on, top, low, add, sweep, withRim }, [light, dark], n = 5) {
+  const y0 = low + .035, y1 = top(0) - .030, R = c.radiusAt((y0 + y1) / 2), a = new THREE.Color(light), b = new THREE.Color(dark), list = [];
+  for (let i = 0; i < n; i++) {
+    const h = (y1 - y0) / n, mid = y0 + (i + .5) * h;
+    list.push(tinted(sweep((u, v, out) => { const x = u * 2 - 1, flat = clamp(mid + (v - .5) * h * 1.30, y0 - .015, y1), k = clamp((flat - y0) / (y1 - y0) * 2 - 1, -1, 1), y = flat - .026 * (1 - x * x) * (1 - k * k), w = .345 * Math.max(.002, 1 - Math.abs(k) ** 2.2) ** .5; return on(y, x * w / R, .004 + (.012 + .026 * (1 - v)) * Math.sqrt(Math.max(0, 1 - Math.abs(x) ** 6)) * Math.min(1, v * 9 + .02, (1 - v) * 9 + .02), out); }, 44, 12), a.clone().lerp(b, 1 - i / (n - 1))));
+  }
+  return add(joined(list), withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .8, bumpScale: .15, side: THREE.DoubleSide }), .4));
+}
+/** Clear wings on the back that hum when one runs. list: which pair, how far out, how tall, how much they rise; hide = they are seen only then. */
+export function flutter(c, { at, live }, list, { y: wy, hide = false }) {
+  const veins = picture(256, 128, (x, w, h) => { x.fillStyle = 'rgba(214,240,255,.50)'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,.15)'); g.addColorStop(1, 'rgba(255,255,255,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(96,142,190,.75)'; x.lineWidth = 3; for (const [a, b] of [[20, 14], [44, 40], [64, 66], [86, 92], [108, 116]]) { x.beginPath(); x.moveTo(0, 64); x.bezierCurveTo(70, a, 150, b, 256, b); x.stroke(); } for (const a of [90, 150, 205]) { x.beginPath(); x.moveTo(a, 8); x.quadraticCurveTo(a + 18, 64, a, 120); x.stroke(); } });
+  const pane = new THREE.MeshPhysicalMaterial({ map: veins, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: .18, clearcoat: .8 }), edge = new THREE.MeshPhysicalMaterial({ color: '#8fb6d8', roughness: .35, clearcoat: .6 });
+  for (const s of [-1, 1]) for (const [k, out, tall, rise] of list) {
+    const base = new THREE.Matrix4().makeBasis(new V3(s, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)).setPosition(at(wy - k * .10, Math.PI - s * .16, .03)), g = wing(out, tall), rows = steps(26, 12), P = g.attributes.position, rim = []; for (let i = 0; i <= rows; i++) rim.push(new V3().fromBufferAttribute(P, i * 11)); for (let i = rows; i >= 0; i--) rim.push(new V3().fromBufferAttribute(P, i * 11 + 10));
+    const pv = live(new THREE.Matrix4(), g, pane, null, false); base.decompose(pv.position, new THREE.Quaternion(), new V3()); pv.scale.x = s; pv.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(rim), 70, .008, 6), edge));
+    pv.children.forEach((m, i) => { m.renderOrder = i ? 0 : 3; m.castShadow = !!i; });
+    const rest = new THREE.Quaternion(), e = new THREE.Euler(); pv.userData.sway = { at: pv.position.clone(), move: (o, t, f) => { const go = clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1), beat = Math.sin(t * lerp(3.2, 34, go) + k * .7) * lerp(.10, .34, go); e.set(0, s * (.62 - .22 * go + beat), s * rise); o.quaternion.copy(rest.setFromEuler(e)); if (hide) { o.visible = go > .05; o.scale.set(s * go, go, go); } } };
+  }
+}
+
 /**
  * The parts that stand out from a shirt. on(y, phi, off, out) is a place on its cloth, off = how far above it;
  * top(phi) is the height of its neck there, low the height of its hem.
  */
 export function dressMore(c, kit, item, color, { on, top, low }) {
-  const { withRim, sweep } = kit, { H } = c.shape, back = !['cape', 'backpack'].includes(c.opts.neck);
+  const { withRim, sweep } = kit, { H } = c.shape, back = !['cape', 'backpack'].includes(c.opts.neck) && !c.opts.wings;
   const add = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = true; m.userData.noShadow = !shadow; c.acc.add(m); return m; };
   const at = (y, phi, off = 0) => on(y, phi, off, new V3());
   /** Stands on the cloth there: z looks away from the body, y up along it */
@@ -174,16 +214,14 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
   /** What shines in the dark: `shine` = how strong by day, the rest comes with the night */
   const lamp = (mat, k = 1, day = .1) => { c.glows.push({ m: mat, k, day }); return mat; };
 
+  const T = { on, top, low, H, back, add, at, frame, live, felt, metal, lamp, withRim, sweep };
+  costume[item.more]?.(c, color, T);
+
   if (item.more === 'dino') {
-    const orange = felt('#f08a4a'), green = felt(color, { bumpScale: .4 }), y0 = top(Math.PI);
+    const orange = felt('#f08a4a'), green = felt(color, { bumpScale: .4 }), y0 = top(Math.PI); belly(c, T, ['#fbeebc', '#ecd285']);
     if (back) {
-      // the hood lies on the back like a soft bag, with an eye on each side and the first spines on it
-      const R = c.radiusAt(y0 - .06), wide = R * .66, hy = y0 - .06, hood = sphereGeo(1, 56, 36), p = hood.attributes.position, puff = (v, k) => Math.sign(v) * Math.abs(v) ** k;
-      for (let i = 0; i < p.count; i++) { const x = puff(p.getX(i), .78), y = puff(p.getY(i), .86), z = puff(p.getZ(i), .8), phi = Math.PI - x * wide / R, h = hy + y * (y < 0 ? .145 : .15) + .035 * x * x, q = at(clamp(h, low, 9), phi, .055 + .085 * z + .02 * z * (1 - y)); p.setXYZ(i, q.x, h, q.z); }
-      hood.computeVertexNormals(); add(hood, green);
-      const rim = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1; return at(hy + .125 + .045 * u * u, Math.PI + u * 1.02 * wide / R, .115 - .125 * u * u); })); add(tubeGeo(rim, 60, .030, 10), felt(new THREE.Color(color).offsetHSL(0, 0, -.06)));
-      for (const s of [-1, 1]) { const m = frame(hy - .01, Math.PI + s * .62 * wide / R, .138); add(sphereGeo(.062, 22, 14).scale(1, 1, .5).applyMatrix4(m), felt('#fff8ea')); add(sphereGeo(.036, 18, 12).scale(1, 1.15, .4).translate(0, 0, .024).applyMatrix4(m), new THREE.MeshPhysicalMaterial({ color: '#2b2030', roughness: .25, clearcoat: .8 })); }
-      const n = 6; for (let i = 0; i < n; i++) { const k = i / (n - 1), y = i < 2 ? y0 + .05 - .115 * i : lerp(y0 - .235, low + .12, (i - 2) / (n - 3)), big = [.25, .24, .22, .20, .175, .15][i], m = frame(y, Math.PI, i < 2 ? .125 - .01 * i : .012); m.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .60)); live(m, spine(.125 * big / .25, big, .070), orange, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2.2 + .05 * Math.sin(t * 2 - i * .8)).rotateX(-f.back * 1.6 + .03 * Math.sin(t * 9 - i) * Math.min(1, f.cape * 3)); }); }
+      bag(c, T, { skin: green, rim: felt(new THREE.Color(color).offsetHSL(0, 0, -.06))  }); // the hood, with an eye on each side and the first spines on it
+      const n = 6; for (let i = 0; i < n; i++) { const k = i / (n - 1), y = i < 2 ? y0 + .05 - .115 * i : lerp(y0 - .215, low + .13, (i - 2) / (n - 3)), big = [.27, .27, .27, .25, .22, .18][i], m = frame(y, Math.PI, i < 2 ? .125 - .01 * i : .012); m.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .60)); live(m, spine(.125 * big / .25, big, .078), orange, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2.2 + .05 * Math.sin(t * 2 - i * .8)).rotateX(-f.back * 1.6 + .03 * Math.sin(t * 9 - i) * Math.min(1, f.cape * 3)); }); }
       // and a short plump tail that wags
       const tail = spine(.18, .50, .17), q = tail.attributes.position; for (let i = 0; i < q.count; i++) q.setZ(i, q.getZ(i) - 1.5 * q.getY(i) ** 2); tail.computeVertexNormals(); const m = frame(low + .06, Math.PI, -.05).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 + .12)); live(m, tail, green, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 3 + (.12 + .28 * Math.min(1, f.cape * 2)) * Math.sin(t * (2.2 + 5 * Math.min(1, f.cape * 2)))); });
     }
@@ -193,17 +231,10 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
 
   if (item.more === 'bee') {
     const wool = withRim(c.clothMaterial(null, '#fff3d8', { vertexColors: true, roughness: 1, bumpScale: .12, sheen: .55 }), .4);
-    if (!['scarf', 'bandana', 'garland'].includes(c.opts.neck)) add(fluffRoll((a, k, out) => { const phi = a, q = k * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, sweep((u, v, out) => { const phi = u * TAU, q = -v * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, 72, 12, true), 820, .043, .022), wool);
+    if (!['scarf', 'bandana', 'garland'].includes(c.opts.neck)) add(fluffRoll((a, k, out) => { const phi = a, q = k * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, sweep((u, v, out) => { const phi = u * TAU, q = -v * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, 72, 12, true), 1500, .032, .0145), wool);
+    { const m = frame(low + .10, Math.PI, -.01).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .10)); live(m, joined([tinted(spine(.055, .17, .055), '#3a2a30'), tinted(torusGeo(.052, .016, 8, 22).rotateX(Math.PI / 2).translate(0, .012, 0), '#f7c12f')]), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .45, clearcoat: .4 }), .4), (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2 + .06 * Math.sin(t * 3)); }); }
     if (back) {
-      const veins = picture(256, 128, (x, w, h) => { x.fillStyle = 'rgba(214,240,255,.50)'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,.15)'); g.addColorStop(1, 'rgba(255,255,255,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(96,142,190,.75)'; x.lineWidth = 3; for (const [a, b] of [[20, 14], [44, 40], [64, 66], [86, 92], [108, 116]]) { x.beginPath(); x.moveTo(0, 64); x.bezierCurveTo(70, a, 150, b, 256, b); x.stroke(); } for (const a of [90, 150, 205]) { x.beginPath(); x.moveTo(a, 8); x.quadraticCurveTo(a + 18, 64, a, 120); x.stroke(); } });
-      const pane = new THREE.MeshPhysicalMaterial({ map: veins, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: .18, clearcoat: .8 }), edge = new THREE.MeshPhysicalMaterial({ color: '#8fb6d8', roughness: .35, clearcoat: .6 });
-      const wy = lerp(low, top(Math.PI), .66);
-      for (const s of [-1, 1]) for (const [k, out, tall, rise] of [[0, .64, .37, .46], [1, .44, .27, -.20]]) {
-        const base = new THREE.Matrix4().makeBasis(new V3(s, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)).setPosition(at(wy - k * .10, Math.PI - s * .16, .03)), g = wing(out, tall), rows = steps(26, 12), P = g.attributes.position, rim = []; for (let i = 0; i <= rows; i++) rim.push(new V3().fromBufferAttribute(P, i * 11)); for (let i = rows; i >= 0; i--) rim.push(new V3().fromBufferAttribute(P, i * 11 + 10));
-        const pv = live(new THREE.Matrix4(), g, pane, null, false); base.decompose(pv.position, new THREE.Quaternion(), new V3()); pv.scale.x = s; pv.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(rim), 70, .008, 6), edge));
-        pv.children.forEach((m, i) => { m.renderOrder = i ? 0 : 3; m.castShadow = !!i; });
-        const rest = new THREE.Quaternion(), e = new THREE.Euler(); pv.userData.sway = { at: pv.position.clone(), move: (o, t, f) => { const go = clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1), beat = Math.sin(t * lerp(3.2, 34, go) + k * .7) * lerp(.10, .34, go); e.set(0, s * (.62 - .22 * go + beat), s * rise); o.quaternion.copy(rest.setFromEuler(e)); } };
-      }
+      flutter(c, T, [[0, .64, .37, .46], [1, .44, .27, -.20]], { y: lerp(low, top(Math.PI), .66) });
     }
   }
 
@@ -221,10 +252,15 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
     const dial = picture(128, 128, (x) => { x.fillStyle = '#fff9e8'; x.fillRect(0, 0, 128, 128); x.strokeStyle = '#6a5140'; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = i % 4 ? 50 : 42; x.lineWidth = i % 4 ? 2 : 5; x.beginPath(); x.moveTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); x.lineTo(64 + Math.cos(a) * 57, 64 + Math.sin(a) * 57); x.stroke(); } star(x, 64, 64, 26, '#e8d3a0', 4, .3); }); const plate = add(new THREE.CircleGeometry(.074, 32).translate(0, 0, .0185).applyMatrix4(cm), new THREE.MeshStandardMaterial({ map: dial, roughness: .5 }), false); plate.receiveShadow = true;
     const hand = joined([tinted(new THREE.ConeGeometry(.013, .056, 4).scale(1, 1, .4).translate(0, .028, 0), '#e23d3d'), tinted(new THREE.ConeGeometry(.013, .056, 4).scale(1, 1, .4).rotateZ(Math.PI).translate(0, -.028, 0), '#3d4a63'), tinted(sphereGeo(.010, 10, 8), '#d9a441')]);
     live(cm.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, .027)), hand, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4 }), (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ((c.north ?? .5) + .10 * Math.sin(t * 3.1) + f.side * 3); });
-    if (back) { // a rolled map and a coil of rope behind
-      const by = lerp(low, top(Math.PI), .34), bm = pocket(by, Math.PI, .15, .10, false), roll = joined([[-.05, .46, '#f2dfb0', -.10], [.055, .40, '#e8cd92', .13]].map(([a, h, k, r]) => tinted(new THREE.CylinderGeometry(.043, .043, h, 20).translate(0, .16, 0).rotateZ(-r).translate(a, 0, .036), k))); add(roll.applyMatrix4(bm), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .8 }), .4));
-      add(joined([[-.05, -.10], [.055, .13]].map(([a, r]) => torusGeo(.046, .010, 8, 24).rotateX(Math.PI / 2).translate(0, .24, 0).rotateZ(-r).translate(a, 0, .036))).applyMatrix4(bm), felt('#d9694a'));
-      const rm = frame(lerp(low, top(Math.PI), .30), Math.PI + .62, .055); add(joined([0, 1, 2].map((i) => torusGeo(.082 + i * .004, .015, 8, 34).rotateX(.12 * (i - 1)).translate(0, 0, .010 * i))).applyMatrix4(rm), felt('#efe0bd'));
+    if (back) { // a rolled blanket held by two leather belts, a pocket with a map in it, and a rope with its end tucked in
+      const by = lerp(low, top(Math.PI), .74), bm = frame(by, Math.PI, .085), Rb = c.radiusAt(by), len = .40, arc = (x, y, z) => new V3(x, y, z - x * x * .42 / Rb), roll = [], ends = [];
+      const mat = new THREE.CatmullRomCurve3(Array.from({ length: 11 }, (_, i) => arc((i / 5 - 1) * len, 0, 0))); roll.push(tinted(tubeGeo(mat, 40, .078, 20), '#7fa35c'));
+      for (const s of [-1, 1]) { const tip = arc(s * len, 0, 0), m = new THREE.Matrix4().makeRotationY(s * (Math.PI / 2 + .84 * len / Rb * .9)).setPosition(tip), swirl = Array.from({ length: 40 }, (_, i) => { const a = i / 39 * TAU * 2.4, r = lerp(.066, .010, i / 39); return new V3(Math.cos(a) * r, Math.sin(a) * r, .004); }); ends.push(tinted(sphereGeo(.077, 22, 10).scale(1, 1, .16).applyMatrix4(m), '#c9d79b'), tinted(tubeGeo(new THREE.CatmullRomCurve3(swirl), 70, .0075, 6).translate(0, 0, .010).applyMatrix4(m), '#5e8142')); }
+      add(joined([...roll, ...ends]).applyMatrix4(bm), withRim(c.clothMaterial(null, '#ffffff', { vertexColors: true, roughness: .95, bumpScale: .3 }), .4));
+      for (const s of [-1, 1]) { const x = s * .20, q = arc(x, 0, 0); add(torusGeo(.083, .013, 8, 30).scale(1, 1, 2.1).rotateY(Math.PI / 2).translate(q.x, q.y, q.z).applyMatrix4(bm), hem); add(joined([torusGeo(.024, .0065, 8, 4).rotateZ(Math.PI / 4).translate(x, .012, q.z + .092), capsuleGeo(.0045, .034, 4, 8).translate(x, .012, q.z + .098)]).applyMatrix4(bm), brass); }
+      const py = lerp(low, top(Math.PI), .27), pm = pocket(py, Math.PI - .16, .135, .092, false), chart = picture(256, 160, (x, w, h) => { x.fillStyle = '#f4e4b8'; x.fillRect(0, 0, w, h); x.fillStyle = '#a9cf86'; x.beginPath(); x.ellipse(74, 70, 52, 34, .3, 0, TAU); x.fill(); x.fillStyle = '#86c5dc'; x.beginPath(); x.ellipse(190, 60, 44, 30, -.2, 0, TAU); x.fill(); x.setLineDash([12, 10]); x.strokeStyle = '#c4573b'; x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.moveTo(24, 104); x.bezierCurveTo(80, 20, 130, 120, 206, 44); x.stroke(); x.setLineDash([]); x.beginPath(); x.moveTo(196, 34); x.lineTo(218, 56); x.moveTo(218, 34); x.lineTo(196, 56); x.stroke(); });
+      const paper = new THREE.PlaneGeometry(.216, .125, 12, 1), pp = paper.attributes.position; for (let i = 0; i < pp.count; i++) pp.setZ(i, .030 + .004 * Math.sin(pp.getX(i) * 40)); paper.computeVertexNormals(); add(paper.rotateZ(.10).translate(0, .152, 0).applyMatrix4(pm), new THREE.MeshStandardMaterial({ map: chart, roughness: .85, side: THREE.DoubleSide }));
+      const rm = frame(lerp(low, top(Math.PI), .30), Math.PI + .46, .040), rope = [0, 1, 2].map((i) => tinted(torusGeo(.074 + .013 * (i % 2), .0155, 8, 34).rotateX(.10 * (i - 1)).translate(0, 0, .018 * i), ['#e2c98f', '#f0dcab', '#e2c98f'][i])); rope.push(tinted(tubeGeo(new THREE.CatmullRomCurve3([[-.052, .060, .055], [-.066, .072, .040], [-.078, .070, 0], [-.066, .050, -.02]].map((q) => new V3(...q))), 20, .0145, 8), '#f0dcab'), tinted(tubeGeo(new THREE.CatmullRomCurve3([[.060, -.030, .040], [.070, -.075, .046], [.066, -.125, .036], [.074, -.155, .034]].map((q) => new V3(...q))), 20, .0135, 8), '#f0dcab'), tinted(torusGeo(.0165, .007, 6, 16).rotateX(Math.PI / 2).translate(.070, -.135, .035), '#d9694a')); add(joined(rope).applyMatrix4(rm), withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .9, sheen: .4 }), .4));
     }
   }
 

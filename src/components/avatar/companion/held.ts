@@ -121,7 +121,7 @@ const MAKE = {
     let a = 0, v = 1; return { lean: .06, tick: ({ t, dt, ahead, up }) => { v = lag(v, 1.2 + .7 * Math.sin(t * .5) + ahead * 4.6 + Math.abs(up) * 3, dt, 1.8); a -= v * dt; wheel.rotation.z = a; } };
   },
   bubbles(g) {
-    g.add(new Kit().add(rod(.022, -.18, .34), '#7f6bd0').add(torusGeo(.150, .021, 12, 48).translate(0, .50, 0), '#9b86ea').add(sphereGeo(.034, 14, 10).translate(0, -.18, 0), '#ffd04a').add(torusGeo(.028, .012, 8, 20).rotateX(Math.PI / 2).translate(0, .33, 0), '#ffd04a').mesh());
+    g.add(new Kit().add(rod(.022, -.18, .34), '#7f6bd0').add(torusGeo(.150, .021, 12, 48).translate(0, .50, 0), '#9b86ea').add(joined([-1, 1].map((e) => torusGeo(.044, .017, 10, 28).scale(1, 1.75, 1).rotateZ(-e * .28).translate(e * .088, .700, 0))), '#9b86ea').add(sphereGeo(.034, 14, 10).translate(0, -.18, 0), '#ffd04a').add(torusGeo(.028, .012, 8, 20).rotateX(Math.PI / 2).translate(0, .33, 0), '#ffd04a').mesh());
     const skin = () => new THREE.MeshPhysicalMaterial({ color: '#d5f3ff', transparent: true, opacity: .34, roughness: .03, clearcoat: 1, clearcoatRoughness: .02, depthWrite: false, side: THREE.DoubleSide }), film = new THREE.Mesh(new THREE.CircleGeometry(.142, 36).translate(0, .50, 0), skin()); g.add(film);
     // bubbles leave the ring, drift behind and go out
     const ball = sphereGeo(1, 22, 16), mat = skin(), list = Array.from({ length: 9 }, (_, i) => { const m = new THREE.Mesh(ball, mat), s = new THREE.Mesh(sphereGeo(.17, 8, 6).scale(1, 1.4, .5).translate(-.42, .52, .66), new THREE.MeshBasicMaterial({ color: '#ffffff' })); m.add(s); m.renderOrder = 4; g.add(m); return { m, k: i / 9, x: 0, y: 0, z: 0, r: .05 + .055 * ((i * .618) % 1), a: i * 2.4 }; });

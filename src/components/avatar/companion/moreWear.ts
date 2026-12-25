@@ -9,6 +9,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
 import { Thread } from './patches';
+import { buildBackpack } from './backpack';
+import { hats } from './hats';
 
 const TAU = Math.PI * 2;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
@@ -270,6 +272,7 @@ function bucketHat(c, { sweep }, cloth, { reach, drop, thick, round }) {
 }
 
 export const HATS = {
+  ...hats,
   /** A ribbon bow over one ear, in a colour that stands out from the fur */
   bow(c, kit) {
     const { H } = c.shape, mine = {}, y = 0.86 * H, phi = 0.62;
@@ -855,98 +858,7 @@ export const NECKS = {
     c.orientOn(button, line(0), 0);
     c.acc.add(button);
   },
-  /** A little backpack with two straps that go round the arms */
-  backpack(c, { sweep, withRim, textileMap, bulk: layer }) {
-    const { H } = c.shape;
-    const main = c.pickedColor('neckColor', '#e2574c');
-    const weave = { bumpMap: textileMap('twill'), bumpScale: 0.24, roughness: 0.82, sheen: 0.35 };
-    const cloth = withRim(c.clothMaterial(null, main, weave), 0.4);
-    const lidCloth = withRim(c.clothMaterial(null, main.clone().offsetHSL(0.012, 0.02, 0.055), weave), 0.4);
-    const dark = c.clothMaterial(null, main.clone().multiplyScalar(0.62), weave), cream = c.clothMaterial(null, '#fff1dc', { roughness: 0.85, bumpScale: 0.1 });
-    const leather = c.clothMaterial(null, '#8a5a3a', { roughness: 0.62, bumpScale: 0.12 });
-    const bag = new THREE.Group();
-    const yc = 0.46 * H, wide = 0.33, tall = 0.31, deep = 0.165;
-    c.surface(yc, Math.PI, deep * 0.52 + layer, bag.position);
-    c.orientOn(bag, yc, Math.PI);
-    bag.rotateX(0.10);
-    const put = (g, m) => {
-      const o = new THREE.Mesh(g, m);
-      bag.add(o);
-      return o;
-    };
-    // soft boxes: rounded all over, a little fuller at the bottom
-    const box = (w, h, d, sag = 0.08) => sweep((u, v, out) => {
-      const a = u * TAU, b = (v - 0.5) * Math.PI;
-      const pow = (s, e) => Math.sign(s) * Math.abs(s) ** e;
-      const cx = pow(Math.sin(a), 0.5) * Math.cos(b) ** 0.42, cz = pow(Math.cos(a), 0.55) * Math.cos(b) ** 0.42, cy = pow(Math.sin(b), 0.6);
-      const full = 1 + sag * (0.5 - 0.5 * cy);
-      out.set(cx * w * full, cy * h, cz * d * full);
-    }, 56, 30, true);
-    put(box(wide, tall, deep), cloth);
-    const pocket = put(box(wide * 0.68, tall * 0.42, deep * 0.42), lidCloth);
-    pocket.position.set(0, -tall * 0.42, deep * 0.98);
-    // a small pocket at each side, gathered at its top, with something in it
-    for (const s of [-1, 1]) {
-      const side = put(box(deep * 0.66, tall * 0.46, deep * 0.42, 0.14), lidCloth);
-      side.position.set(s * wide * 0.99, -tall * 0.42, 0);
-      side.rotation.y = s * Math.PI / 2;
-      const band = put(torusGeo(1, 0.13, 8, 28).scale(deep * 0.43, deep * 0.64, 0.075), dark);
-      band.rotation.x = Math.PI / 2;
-      band.position.set(s * wide * 0.99, -tall * 0.08, 0);
-    }
-    const lip = put(sweep((u, v, out) => {
-      const x = (u - 0.5) * 2;
-      out.set(x * wide * 0.66, -tall * 0.10 - v * 0.055 * (1 - 0.35 * x * x), deep * (1.36 - 0.10 * v * 0) + 0.012 * Math.sin(Math.PI * v) - 0.07 * x ** 6);
-    }, 28, 8), dark);
-    lip.position.z = 0.006;
-    // the lid folds over the top and halfway down the front
-    put(sweep((u, v, out) => {
-      const x = (u - 0.5) * 2, a = lerp(-0.45, 2.02, v);
-      const sx = Math.sign(x) * Math.abs(x) ** 0.9;
-      const round = 1 - 0.17 * Math.abs(x) ** 5;
-      const drop = v > 0.82 ? 0.030 * (1 - x * x) * ((v - 0.82) / 0.18) : 0;
-      const pow = (s, e) => Math.sign(s) * Math.abs(s) ** e;
-      out.set(sx * wide * 1.06, pow(Math.cos(a), 0.6) * tall * 1.055 * round - drop, pow(Math.sin(a), 0.55) * deep * 1.13 * round);
-    }, 36, 36), lidCloth);
-    // cord along the lid's edge, stitches inside it, and a stitched line round the pocket
-    const lidEdge = (inset) => (t, out) => {
-      const x = (t - 0.5) * 2, sx = Math.sign(x) * Math.abs(x) ** 0.9, a = 2.02 - inset * 1.5, round = 1 - 0.17 * Math.abs(x) ** 5;
-      const pow = (s, e) => Math.sign(s) * Math.abs(s) ** e;
-      return out.set(sx * wide * (1.06 - inset * 0.5), pow(Math.cos(a), 0.6) * tall * 1.055 * round - 0.030 * (1 - x * x) * (1 - inset * 5), pow(Math.sin(a), 0.55) * deep * 1.13 * round + 0.004);
-    };
-    put(tubeOf(Array.from({ length: 30 }, (_, i) => lidEdge(0)((i + 0.5) / 30, new V3())), 0.0115), cream);
-    put(stitches(lidEdge(0.10), 20, 0.0042), cream);
-    const front = (t, out) => {
-      const a = t * TAU, pow = (s, e) => Math.sign(s) * Math.abs(s) ** e, x = pow(Math.sin(a), 0.5), y = pow(Math.cos(a), 0.55);
-      return out.set(x * wide * 0.56, -tall * 0.46 + y * tall * 0.26, deep * (1.405 - 0.05 * x ** 4 - 0.03 * y ** 4));
-    };
-    put(stitches(front, 34, 0.0040), cream);
-    const star = put(pillow(starShape(0.058), 0.020, 50), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd062', roughness: 0.6, sheen: 0.6 }), 0.4));
-    star.position.set(0, -tall * 0.50, deep * 1.395);
-    const strapDown = put(capsuleGeo(0.021, 0.11, 6, 12), leather);
-    strapDown.scale.z = 0.5;
-    strapDown.position.set(0, -tall * 0.06, deep * 1.22);
-    const buckle = put(torusGeo(0.030, 0.0075, 8, 24), goldOf());
-    buckle.position.set(0, -tall * 0.12, deep * 1.30);
-    const handle = put(torusGeo(0.055, 0.013, 10, 24, Math.PI), leather);
-    handle.position.set(0, tall * 0.98, -deep * 0.1);
-    c.acc.add(bag);
-    // straps: over the shoulder, down the chest and back under the arm
-    const arm = (c.shape.arm || 0.45) * H;
-    for (const s of [-1, 1]) {
-      const line = new THREE.CatmullRomCurve3([[2.76, arm + 0.17], [2.2, arm + 0.20], [1.57, arm + 0.175], [1.05, arm + 0.10], [0.80, arm - 0.04], [0.90, arm - 0.19], [1.35, arm - 0.27], [2.0, arm - 0.25], [2.72, arm - 0.16]]
-        .map(([phi, h]) => new V3(phi, h, 0)));
-      const p = new V3(), q = new V3();
-      add(c, sweep((u, v, out) => {
-        line.getPoint(u, p);
-        line.getTangent(u, q);
-        // a flat strap lying on the chest: its width runs across its own direction
-        const re = c.radiusAt(p.y), len = Math.hypot(q.x * re, q.y) || 1;
-        const w = (v - 0.5) * 0.066;
-        c.surface(p.y + (w * q.x * re) / len, s * (p.x - (w * q.y) / len / re), 0.012 + layer + 0.010 * Math.sin(Math.PI * v) ** 0.4, out);
-      }, 90, 8), dark);
-    }
-  },
+  backpack: buildBackpack,
 
   /** A collar with a round golden bell */
   bell(c, { sweep, layer, strap }) {
