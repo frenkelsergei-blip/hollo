@@ -8,7 +8,7 @@ import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/chara
 export type { PrintLayer, WardrobeItem };
 
 /** Comes with Hollo: shirts and a cap, with original logos only. */
-type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees' };
+type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees'; /** a cap's front panel, when it has a colour of its own */ front?: string };
 
 export const BUILTIN_WEAR: DisplayWear[] = [
   {
@@ -183,7 +183,8 @@ export const BUILTIN_WEAR: DisplayWear[] = [
     name: 'Baseball cap',
     slot: 'head',
     style: 'baseball',
-    color: '#34507d',
+    color: '#2f62b5',
+    front: '#fff6e8',
     print: [{ type: 'logo', value: 'mark:hollo', y: 0, size: 0.2, color: '#fff8ee' }],
     source: 'builtin',
   },
