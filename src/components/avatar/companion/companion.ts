@@ -841,7 +841,7 @@ export class Companion {
       let phi = (i * 2.39996 + hash(i * 5 + 1) * .5) % (Math.PI * 2);
       if (phi > Math.PI) phi -= Math.PI * 2;
       const face = Math.max(0, 1 - Math.hypot(phi / .95, (y - this.shape.face * H + .05) / .42));
-      list.push({ y, phi, r: .17 + hash(i * 3 + 9) * .10, deep: (.017 + hash(i * 11 + 4) * .015) * (1 - .75 * Math.min(1, face * 2)) });
+      list.push({ y, phi, r: .17 + hash(i * 3 + 9) * .10, deep: (.024 + hash(i * 11 + 4) * .020) * (1 - .75 * Math.min(1, face * 2)) });
     }
     this.presses = list;
   }
@@ -1131,6 +1131,7 @@ export class Companion {
         const under = THREE.MathUtils.smoothstep(y, billY - 0.15, billY - 0.025) * (1 - THREE.MathUtils.smoothstep(y, billY + 0.03, billY + 0.09));
         c.lerp(jointShade, 0.85 * under * (1 - THREE.MathUtils.smoothstep(Math.abs(phi), 0.45, 0.95)) * (z > 0 ? 1 : 0));
       }
+      if (this.presses) c.multiplyScalar(1.06 - 2.6 * this.pressed(y, phi)); // less light falls into the hollows
       for (const side of [-1, 1]) {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
         c.lerp(jointShade, 0.62 * (1 - THREE.MathUtils.smoothstep(d, 0.03, 0.26)));

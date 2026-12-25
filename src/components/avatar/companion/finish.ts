@@ -58,7 +58,7 @@ export const FEEL: Record<'plush' | 'clay', string> = {
     vec4 a = texture(uGrain, p * 0.62 + 0.17), b = texture(uGrain, p * 1.5 + 0.53), c = texture(uGrain, p * 9.5);
     float wide = length(fwidth(p)), far = smoothstep(0.35, 1.3, wide * 70.0); c = mix(c, vec4(0.5), far);
     vec3 q = p * 2.1 + vec3(0.37, 0.12, 0.71), i = floor(q), h = fract(sin(vec3(dot(i, vec3(127.1, 311.7, 74.7)), dot(i, vec3(269.5, 183.3, 246.1)), dot(i, vec3(113.5, 271.9, 124.6)))) * 43758.5453), d = q - i - 0.5 - (h - 0.5) * 0.24;
-    float r = length(d) + 1e-4, some = step(h.x, 0.5), thumb = smoothstep(0.37, 0.25, r) * some; vec3 e = d + (h.yzx - 0.5) * vec3(0.62, 0.70, 0.62); float far1 = length(e * vec3(1.0, 0.60, 1.0)) + 1e-4, line = (far1 + 0.03 * sin(d.x * 9.0 + h.y * 6.0) + 0.03 * sin(d.y * 8.0 + h.z * 6.0)) * 118.0, fine = thumb * smoothstep(0.018, 0.007, wide); // the lines of a thumb are bows, not rings
+    float r = length(d) + 1e-4, some = step(h.x, 0.5), thumb = smoothstep(0.37, 0.25, r) * some; vec3 e = d + normalize(h.yzx - 0.47) * 0.40; float far1 = length(e * vec3(1.0, 0.60, 1.0)) + 1e-4, line = (far1 + 0.03 * sin(d.x * 9.0 + h.y * 6.0) + 0.03 * sin(d.y * 8.0 + h.z * 6.0)) * 118.0, fine = thumb * smoothstep(0.018, 0.007, wide); // the lines of a thumb are bows, not rings
     float streak = smoothstep(0.80, 1.0, sin(p.y * 7.0 + p.x * 3.0 + (a.x + a.z) * 9.0 + b.y * 3.0)) * b.a;
     vec3 dent = e / far1 * sin(line) * fine * 0.12 - d / r * smoothstep(0.10, 0.30, r) * smoothstep(0.40, 0.31, r) * some * 0.30;
     return vec4((0.5 - a.xyz) * 0.30 + (0.5 - b.xyz) * 0.24 + (c.xyz - 0.5) * 0.07 + dent, mix(1.035, 0.965, a.a) * mix(0.98, 1.015, c.a) * (1.0 - 0.045 * thumb + 0.022 * cos(line) * fine + 0.05 * streak)); }`,
