@@ -14,6 +14,8 @@ import { capsuleGeo, fineness, latheGeo, setDetail, sphereGeo, steps, torusGeo, 
 import { grain, HOLLOWS, withFeel } from './finish';
 import { FOOT_UP, footGeo, handGeo } from './paws';
 import { HATS, NECKS, buildDungarees, buildSock, buildBow, stitches, woolOf } from './moreWear';
+import { dressMore } from './outfits';
+import { buildHeld, HOLDS } from './held';
 import { label, labelPrint, piece, rounded, sign, Thread, yarnRelief } from './patches';
 import { dropShape, feather, fluffBall, fluffRoll, joined, pillow, starShape, stones } from './trims';
 
@@ -701,7 +703,7 @@ const formScale = (form, u, v, e = .01) => {
 
 const KIT = { sweep, textileMap, withRim, taperedTube, companionAccent };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '', held: 'none' };
 
 /**
  * Join a group's still parts that share a material into one mesh each, so the figure costs a few draw
@@ -835,7 +837,15 @@ export class Companion {
     this.stitching = new THREE.Group();
     this.marks = new THREE.Group(); // spots, stripes, a star: what is sewn or pressed on the body
     this.faceAcc = new THREE.Group(); // glasses: follow the face
-    this.pivot.add(this.limbs, this.earGroup, this.acc, this.loose, this.faceAcc, this.stitching, this.marks);
+    this.inHand = new THREE.Group(); // what it carries about: see hold()
+    /** What the app knows of the world: how dark it is (0 to 1), how wet, and where north lies from where one looks */
+    this.dark = 0;
+    this.wet = undefined;
+    this.north = undefined;
+    /** How firmly it holds the thing in its hand: 0 puts it away, while the hands are needed for something else */
+    this.grasp = 1;
+    this.glows = [];
+    this.pivot.add(this.limbs, this.earGroup, this.acc, this.loose, this.faceAcc, this.stitching, this.marks, this.inHand);
     this.feetGroup = new THREE.Group();
     this.root.add(this.feetGroup);
     this.configure(kind ? { ...DEFAULTS, ears: 'none', ...kind.look } : this.opts);
@@ -1225,15 +1235,17 @@ export class Companion {
       ch.mesh.receiveShadow = !!this.presses;
     }
 
+    this.glows = [];
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
+    this.takeInHand();
     this.buildClothSeams(sewn ? base : null);
     this.layMarks(marks);
     if ((mk === 'heart' || mk === 'star') && !this.laid) this.buildHeart(cream, mat);
     this.shadeAll();
     this.buildFur();
-    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children, ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
+    if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup)]) if (g.children.length) joinParts(g);
   }
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
@@ -2434,11 +2446,11 @@ export class Companion {
     // fit a print into the room between the collar and the hem, so on a short or round body it
     // shrinks and keeps its spacing instead of running into the neckline
     const fitOnce = (layers, cx, collar) => {
-      const box = printBox(layers);
-      const top = yTop - collar - 0.025, bottom = yBot + 0.05 + 0.015;
+      const box = printBox(layers), scene = !!layers?.length && layers.every((l) => String(l.value).startsWith('art:')); // a picture may fill the cloth from the neck to the hem
+      const top = yTop - collar - (scene ? -.012 : .025), bottom = yBot + (scene ? .052 : .065);
       if (!box) return { k: 1, at: { cx, cy: py(yc), sx, sy, cloth: color, from: item.color } };
       const room = Math.max(0.08, top - bottom);
-      const wide = rc * 1.25; // what you see of the chest from the front
+      const wide = rc * (scene ? 1.9 : 1.25); // what you see of the chest from the front
       const k = Math.min(1.1, room / Math.max(0.01, box.top - box.bottom), wide / Math.max(0.01, box.right - box.left));
       const mid = Math.min(top - k * box.top, Math.max(bottom - k * box.bottom, (top + bottom) / 2 + 0.01 - (k * (box.top + box.bottom)) / 2));
       return { k, at: { cx, cy: py(mid), sx: sx * k, sy: sy * k, cloth: color, from: item.color } };
@@ -2459,6 +2471,7 @@ export class Companion {
     tex.anisotropy = 4;
     if (!knit) tex.wrapS = THREE.RepeatWrapping;
     if (tailored) tex.offset.x = .25;
+    const printed = [];
     const paint = () => {
       x.globalCompositeOperation = 'source-over';
       x.clearRect(0, 0, W, Hc);
@@ -2539,6 +2552,7 @@ export class Companion {
       });
       const back = fit(backLayers, W * 0.75, elf ? span * .39 : tee ? .035 : .05);
       paintPrint(x, back.layers, back.at);
+      printed.splice(0, 2, front, back);
     };
     paint();
     tex.needsUpdate = true;
@@ -2554,10 +2568,18 @@ export class Companion {
     const material = rain ? shell : weave;
     const teeCloth = jersey ? { bumpMap: textileMap('mesh'), bumpScale: .55, roughness: .62, sheen: .5 } : { bumpMap: textileMap('cotton'), bumpScale: .42, roughness: .92, sheen: .6 };
     const mat = this.clothMaterial(tex, color, tailored ? material : knit ? knitDetail : teeCloth);
+    if (item.glow) this.glowPrint(geo, printed);
     if (elf || tee) withRim(mat, .30);
     const shirt = new THREE.Mesh(geo, mat);
     shirt.receiveShadow = true;
     this.acc.add(shirt);
+    if (item.more) {
+      const flat = (phi) => Math.atan2(Math.sin(phi), Math.cos(phi)), neck = knit ? (phi) => yTop - .189 * Math.max(0, Math.cos(phi)) ** 2.1 : (phi) => yTop - neckAt(flat(phi));
+      dressMore(this, KIT, item, color, {
+        low: yBot, top: neck,
+        on: knit ? (y, phi, off, out) => sweaterPoint(phi / tau + .25, (y - yBot) / (neck(phi) - yBot), out, off) : (y, phi, off, out) => teePoint(y, flat(phi), out, off),
+      });
+    }
 
     if (tailored) {
       this.buildTailoredDetails({ camp, varsity, rain, color, trim, cutPoint, cutAngle, edge, material });
@@ -2569,6 +2591,24 @@ export class Companion {
     }
 
     this.buildTeeDetails({ jersey, color, trim: jersey || item.trim ? trim : null, mat, teePoint, neckAt, yTop, yBot, span });
+  }
+  /** A second, very thin layer over the shirt, with the parts of its print that shine in the dark */
+  glowPrint(geo, printed) {
+    const cv = document.createElement('canvas');
+    cv.width = 1024;
+    cv.height = 512;
+    const x = cv.getContext('2d');
+    x.scale(.5, .5);
+    for (const { layers, at } of printed) paintPrint(x, layers, { ...at, glow: true });
+    const map = ownedCanvasTexture(cv);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    const m = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, opacity: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const layer = new THREE.Mesh(geo.clone(), m);
+    layer.userData.noShadow = true;
+    layer.renderOrder = 2;
+    this.acc.add(layer);
+    this.glows.push({ m, k: 1, day: 0, beat: 1 });
   }
   /** What makes a tee a tee: a ribbed collar, a turned hem with two rows of stitches, and short sleeves that move with the arms */
   buildTeeDetails({ jersey, color, trim, mat, teePoint, neckAt, yTop, yBot, span }) {
@@ -2665,7 +2705,7 @@ export class Companion {
       const ribbing = (.5 + .5 * Math.cos((collar ? 54 : 72) * angle)) ** 1.8;
       const thickness = (.012 + .008 * ribbing) * fold;
       point(u, collar ? 1 : (elfTrim ? .14 : .092) * v, out, (collar ? -.025 : -.008) + thickness + .027 * fold + raise);
-      if (collar) out.y += (elfTrim ? .113 : .133) * v;
+      if (collar) out.y += (elfTrim ? .113 : .133) * v - .016 * (1 - v); // it overlaps the knit, so no body shows between them
       const radius = Math.hypot(out.x, out.z);
       const clearance = Math.max(0, this.radiusAt(out.y) + .018 - radius);
       out.x *= 1 + clearance / radius;
@@ -3956,6 +3996,42 @@ export class Companion {
     pv.quaternion.slerp(q, k);
     pv.scale.y = THREE.MathUtils.lerp(pv.scale.y, THREE.MathUtils.clamp(far / long, .8, 1.4), k);
   }
+  /** Builds the thing it carries (held.ts), when it is another one than before */
+  takeInHand() {
+    if (this.carries === this.opts.held && this.thing?.from === this.detail) return;
+    this.carries = this.opts.held;
+    this.clearGroup(this.inHand);
+    this.thing = this.carries && this.carries !== 'none' ? buildHeld(this, this.carries) : null;
+    if (this.thing) {
+      this.thing.from = this.detail;
+      this.inHand.add(this.thing.group);
+    }
+  }
+  /**
+   * The hand on its left side comes forward and holds the thing upright. Called at the end of pose(); an app that moves the
+   * arms itself after pose() calls it once more, after that.
+   */
+  hold(t) {
+    const it = this.thing, k = this.grasp;
+    this.inHand.visible = !!it && k > .02;
+    if (!this.inHand.visible) return;
+    const { pv, side, hand } = this.arms[1], way = HOLDS[it.mode], { H } = this.shape, f = this.trail, stir = Math.min(1, Math.abs(this.drive.ahead) / 2);
+    const home = (pv.userData.home ??= pv.position.clone()), y = home.y + way.up * H, to = (this.holdAt ??= new THREE.Vector3()).set(home.x + this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2), y, home.z);
+    pv.position.lerp(to, k);
+    pv.quaternion.slerp((this.holdTurn ??= new THREE.Quaternion()).setFromEuler((this.holdWay ??= new THREE.Euler()).set(way.x + .05 * Math.sin(t * 1.6) + .10 * stir * Math.sin(t * 9), 0, side * way.z)), k);
+    pv.scale.y = THREE.MathUtils.lerp(pv.scale.y, way.long, k);
+    hand.rotation.y = THREE.MathUtils.lerp(hand.rotation.y, side * way.turn, k);
+    pv.updateMatrix();
+    hand.updateMatrix();
+    const g = it.group;
+    g.position.set(side * -.052, -.150, .012).applyMatrix4(hand.matrix).applyMatrix4(pv.matrix);
+    g.scale.setScalar(k);
+    if (it.mode === 'hang') g.rotation.set(-f.back * 2.2 - .10 * stir, 0, f.side * 2.4 + .035 * Math.sin(t * 1.7));
+    else g.rotation.set((it.lean ?? .10) - f.back * 1.2, 0, -side * (it.out ?? .16) + f.side * 1.3);
+    const dt = t - (this.holdT ?? t);
+    this.holdT = t;
+    it.tick?.({ t, dt: dt > 0 && dt < .25 ? dt : 0, dark: this.dark, wet: this.wet, ahead: this.drive.ahead, up: this.drive.up, trail: f });
+  }
   turnHands() {
     for (const { pv, side, hand } of this.arms) {
       if (!hand) continue;
@@ -4091,7 +4167,11 @@ export class Companion {
       e.pv.rotation.z = trail.side * soft + e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
     for (const g of this.loose.children) {
-      const { kind, y, turn } = g.userData.sway;
+      const { kind, y, turn, move } = g.userData.sway;
+      if (move) { // a part that knows by itself how it moves (outfits.ts)
+        move(g, t, trail, this);
+        continue;
+      }
       if (kind === 'cape') { // it stays at the collar and leans out behind, the more the lower
         const k = Math.max(0, trail.cape + .012 * Math.sin(t * 1.3)), { x, z } = g.position;
         g.matrixAutoUpdate = false;
@@ -4125,6 +4205,11 @@ export class Companion {
       const to = this.hands[i] ?? (i && p.chin > .01 ? { phi: .16, y: 'mouth', up: -.115, off: .035, k: p.chin } : null);
       if (to && to.k > .001) this.touch(arm, to, my, fy);
     });
+    for (const { m, k, day, beat } of this.glows) {
+      const now = k * (day + (1 - day) * this.dark) * (beat ? .84 + .16 * Math.sin(t * 1.9) : 1);
+      if (m.isMeshBasicMaterial) m.opacity = now; else m.emissiveIntensity = now;
+    }
+    this.hold(t);
     this.dots.forEach((d, i) => {
       const s = p.think * (0.75 + 0.25 * Math.sin(t * 4 - i * 0.9));
       d.scale.setScalar(Math.max(0.001, s));

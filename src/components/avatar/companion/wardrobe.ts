@@ -4,11 +4,16 @@
  * numbers onto the cloth. The 3D figure (companion.ts) asks resolveWear() for an item by id.
  */
 import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/characterData';
+import { ART, OUTFITS } from './outfits';
 
 export type { PrintLayer, WardrobeItem };
 
 /** Comes with Hollo: shirts and a cap, with original logos only. */
-type DisplayWear = WardrobeItem & { cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees' };
+type DisplayWear = WardrobeItem & {
+  cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees';
+  /** How rare it is, 1 to 6; its parts that stand out from the cloth; a print that shines at night (outfits.ts) */
+  lvl?: number; more?: string; glow?: boolean;
+};
 
 export const BUILTIN_WEAR: DisplayWear[] = [
   {
@@ -178,6 +183,7 @@ export const BUILTIN_WEAR: DisplayWear[] = [
     print: [{ type: 'stripe', value: '#e8604c,#f5a03c,#f8d04e,#7dbb6a,#5a9fd4,#8a72c4', size: 0.055, rotate: 0 }],
     source: 'builtin',
   },
+  ...(OUTFITS as unknown as DisplayWear[]),
   {
     id: 'hollo-cap',
     name: 'Baseball cap',
@@ -326,7 +332,7 @@ export function printBox(layers: PrintLayer[] | undefined): { top: number; botto
 export function paintPrint(
   ctx: CanvasRenderingContext2D,
   layers: PrintLayer[] | undefined,
-  at: { cx: number; cy: number; sx: number; sy: number; cloth: string; from?: string },
+  at: { cx: number; cy: number; sx: number; sy: number; cloth: string; from?: string; glow?: boolean },
   onLater?: () => void,
 ): void {
   if (!layers?.length) return;
@@ -355,7 +361,12 @@ export function paintPrint(
     }
     if (l.type === 'logo') {
       const v = l.value;
-      if (v.startsWith('emoji:')) {
+      if (v.startsWith('art:')) {
+        ctx.scale(h / 100, h / 100);
+        ctx.translate(-50, -50);
+        ctx.shadowColor = 'transparent';
+        ART[v.slice(4) as keyof typeof ART]?.(ctx, !!at.glow);
+      } else if (v.startsWith('emoji:')) {
         ctx.font = `${h}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
