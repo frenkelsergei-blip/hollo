@@ -916,7 +916,7 @@ export class Companion {
     this.base = base;
     const belly = base.clone().lerp(new THREE.Color('#fff5e6'), 0.64);
     const accent = deeper(base, .56);
-    const shade = deeper(base, .68);
+    const shade = deeper(base, .68).lerp(base.clone().offsetHSL(.015, .04, 0).multiplyScalar(.68), .55); // rich, but never hot
     const deep = base.clone().offsetHSL(-0.012, 0.14, -0.1);
     this.accent = accent;
     const mk = this.opts.markings;
@@ -1113,6 +1113,7 @@ export class Companion {
       withFeel(m, mat.feel || 'none');
       m.needsUpdate = true;
     }
+    if (mat.clearcoat > .5) this.limbMat.roughness = this.limbMat.clearcoatRoughness = .36; // fingers and toes are small: sharp lights on them look like specks
     this.limbMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
     this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
@@ -1770,7 +1771,7 @@ export class Companion {
 
   /** A soft slipper: a puffed toe sewn to the sole all round, a fleece collar, and the foot really in it. */
   buildSlipper({ style, upper, add, form, stitch, solePoint }) {
-    const cloth = withRim(this.clothMaterial(null, upper, { bumpMap: style === 'slippers' ? this.tex.fuzz : textileMap('fleece'), roughness: .95, sheen: .55, bumpScale: .24 }), .5);
+    const cloth = withRim(this.clothMaterial(null, upper, { bumpMap: style === 'slippers' ? this.tex.fuzz : textileMap('fleece'), roughness: .95, sheen: .55, bumpScale: .16 }), .5);
     const fleece = withRim(this.clothMaterial(null, style === 'slippers' ? '#f0dfc4' : '#fff6ee', { bumpMap: textileMap('fleece'), bumpScale: .5, roughness: .97, sheen: .5 }), .38);
     // where the foot goes in: low behind, rising over the instep
     const mouth = (a, grow = 0) => new THREE.Vector3((.094 + grow) * Math.sin(a), .124 + .034 * Math.cos(a), -.052 + (.108 + grow) * Math.cos(a));
@@ -1829,7 +1830,7 @@ export class Companion {
   /** The leg between a shoe and the body, so a shoe is worn and never floats. */
   ankle(form, z = -.05) {
     const fur = this.bareSkin();
-    fur.color.copy(deeper(this.base, .22)); // it stands in the shade of the body
+    fur.color.copy(deeper(this.base, .38)); // it stands in the shade of the body
     form(fur, [.080, .175, .084], [0, .200, z - .015]);
   }
 
