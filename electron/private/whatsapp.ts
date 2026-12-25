@@ -17,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PrivateChatInfo } from '../types';
 import { MessageSource } from './source';
 import { hostAppName } from '../hostApp';
+import { cloneSqliteSync } from '../engine/cloneFile';
 
 const CONTAINER = path.join(os.homedir(), 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared');
 // ORION_WA_DB: tests point this at a sample database
@@ -39,7 +40,7 @@ export interface WaMessage {
 export function whatsappAccess(): { status: WaAccess; detail: string } {
   // Only WhatsApp for Mac keeps a readable copy of the chats; the Windows app's is encrypted
   if (process.platform !== 'darwin') return { status: 'not_installed', detail: 'Reading WhatsApp works with WhatsApp for Mac only, for now' };
-  if (!fs.existsSync(CONTAINER) && !fs.existsSync('/Applications/WhatsApp.app')) {
+  if (!process.env.ORION_WA_DB && !fs.existsSync(CONTAINER) && !fs.existsSync('/Applications/WhatsApp.app')) {
     return { status: 'not_installed', detail: 'WhatsApp for Mac is not installed' };
   }
   try {
@@ -79,18 +80,55 @@ function isHiddenJid(jid: string): boolean {
 }
 
 /**
+ * What WhatsApp's files look like now (which file, size, time of the last write), without reading
+ * them: the same stamp means no new messages. Null when they can't be looked at. Take it BEFORE
+ * reading, so a message that comes in during the read gives a new stamp the next time.
+ */
+export function whatsappStamp(): string | null {
+  const one = (file: string) => {
+    const s = fs.statSync(file, { bigint: true });
+    return `${s.ino}:${s.size}:${s.mtimeNs}`;
+  };
+  try {
+    const main = one(DB);
+    try {
+      return `${main}|${one(`${DB}-wal`)}`;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      return `${main}|-`;
+    }
+  } catch {
+    return null;
+  }
+}
+
+type Cols = (table: string) => Set<string>;
+let shared: { db: DatabaseSync; cols: Cols } | null = null;
+
+/** Several reads in a row from one clone. `fn` must not be async: the clone is gone when it returns. */
+export function withOneWhatsappCopy<T>(fn: () => T): T {
+  return withDb((db, cols) => {
+    const before = shared;
+    shared = { db, cols };
+    try {
+      return fn();
+    } finally {
+      shared = before;
+    }
+  });
+}
+
+/**
  * Open a private clone of WhatsApp's database (APFS clone: instant, no extra space), run `fn`,
  * delete the clone. The live files are only ever read.
  */
-function withDb<T>(fn: (db: DatabaseSync, cols: (table: string) => Set<string>) => T): T {
+function withDb<T>(fn: (db: DatabaseSync, cols: Cols) => T): T {
+  if (shared) return fn(shared.db, shared.cols);
   const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'orion-wa-'));
   fs.chmodSync(dir, 0o700);
   const copy = path.join(dir, 'chat.sqlite');
   try {
-    fs.copyFileSync(DB, copy, fs.constants.COPYFILE_FICLONE);
-    for (const ext of ['-wal', '-shm']) {
-      if (fs.existsSync(DB + ext)) fs.copyFileSync(DB + ext, copy + ext, fs.constants.COPYFILE_FICLONE);
-    }
+    cloneSqliteSync(DB, copy);
     const db = new DatabaseSync(copy);
     const cache = new Map<string, Set<string>>();
     const cols = (table: string) => {
