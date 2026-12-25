@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
+import { COSTUMES, costume } from './costumes';
 import { fluffRoll, joined, pillow, starShape, tinted } from './trims';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, { clamp, lerp } = THREE.MathUtils;
@@ -27,6 +28,7 @@ export const OUTFITS = [
   { id: 'deep-tee', name: 'Deep sea tee', slot: 'shirt', style: 'tee', lvl: 4, more: 'deep', color: '#15466f', trim: '#5fe0d8', glow: true, print: [{ type: 'logo', value: 'art:deep2', size: 0.34, x: -0.46 }, { type: 'logo', value: 'art:weeds', size: 0.36, x: 0.46, y: -0.04 }, { type: 'logo', value: 'art:deep', size: 0.52 }], back: [{ type: 'logo', value: 'art:weeds', size: 0.4, x: -0.42, y: -0.03 }, { type: 'logo', value: 'art:deep2', size: 0.5 }, { type: 'logo', value: 'art:deep', size: 0.4, x: 0.46 }], source: 'builtin' },
   { id: 'night-sweater', name: 'Starry night sweater', slot: 'shirt', style: 'tee', cut: 'knit', lvl: 5, more: 'night', color: '#27356f', source: 'builtin' },
   { id: 'meadow-tunic', name: 'Living meadow tunic', slot: 'shirt', style: 'tee', lvl: 6, more: 'meadow', color: '#79b85a', trim: '#4c8b46', source: 'builtin' },
+  ...COSTUMES,
 ];
 
 // ---------- pictures ----------
@@ -136,10 +138,10 @@ export const ART = {
 // ---------- what is more than cloth ----------
 const HOUR = (i, salt = 0) => { const s = Math.sin(i * 127.1 + salt * 311.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
 /** A soft leaf-like shape of cloth: a spine of the dinosaur, an ear, a petal. Its foot stands on the origin and it points up. */
-const spine = (w, h, d) => { const g = sphereGeo(1, 22, 16), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2, k = (1 - v ** 1.7) ** .62 * .5 + .5 * Math.sqrt(Math.max(0, 1 - p.getY(i) ** 2)); const a = Math.atan2(p.getX(i), p.getZ(i)); const e = p.getY(i) > .995 || p.getY(i) < -.995 ? 0 : 1; p.setXYZ(i, Math.sin(a) * w * k * e * (1 - .55 * v), v * h - .06 * h, Math.cos(a) * d * k * e * (1 - .5 * v)); } g.computeVertexNormals(); return g; };
+export const spine = (w, h, d) => { const g = sphereGeo(1, 22, 16), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = (p.getY(i) + 1) / 2, k = (1 - v ** 1.7) ** .62 * .5 + .5 * Math.sqrt(Math.max(0, 1 - p.getY(i) ** 2)); const a = Math.atan2(p.getX(i), p.getZ(i)); const e = p.getY(i) > .995 || p.getY(i) < -.995 ? 0 : 1; p.setXYZ(i, Math.sin(a) * w * k * e * (1 - .55 * v), v * h - .06 * h, Math.cos(a) * d * k * e * (1 - .5 * v)); } g.computeVertexNormals(); return g; };
 /** A wing: a thin bowed pane. out = how long, tall = how wide; it grows along +x from the origin. */
 const wing = (out, tall, bow = .08, n = 26) => { const pts = [], index = [], uv = [], rows = steps(n, 12), cols = 10; for (let i = 0; i <= rows; i++) { const u = i / rows, w = Math.sin(Math.PI * Math.min(1, u * .86 + .10)) ** .62 * tall * (u > .97 ? .55 : 1); for (let j = 0; j <= cols; j++) { const v = j / cols - .5; pts.push(u * out, v * w + tall * .28 * u, -bow * (Math.sin(Math.PI * u) + 4 * v * v * .4)); uv.push(u, j / cols); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + cols + 1; index.push(a, b, a + 1, b, b + 1, a + 1); } } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index); g.computeVertexNormals(); return g; };
-const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.owned = true; t.anisotropy = 4; return t; };
+export const picture = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.owned = true; t.anisotropy = 4; return t; };
 /** Five petals round a middle, facing +z. The colour is in its points. */
 export const blossom = (r, petal, heart, petals = 5) => {
   const list = [];
@@ -156,6 +158,31 @@ export const butterfly = (c, size, light, dark) => {
   g.userData.flap = (t) => { const a = .25 + .95 * Math.abs(Math.sin(t)); for (const [h, s] of wings) h.rotation.z = s * a; };
   return g;
 };
+
+/** The hood of a costume lies on the back like a soft bag, with an eye on each side. Gives back the height of its middle. */
+export function bag(c, { at, frame, add, felt, top, low }, { skin, rim, eye = .062, tall = 1, smile, blush }) {
+  const y0 = top(Math.PI), R = c.radiusAt(y0 - .06), wide = R * .66, hy = y0 - .06, hood = sphereGeo(1, 56, 36), p = hood.attributes.position, puff = (v, k) => Math.sign(v) * Math.abs(v) ** k;
+  for (let i = 0; i < p.count; i++) { const x = puff(p.getX(i), .78), y = puff(p.getY(i), .86), z = puff(p.getZ(i), .8), phi = Math.PI - x * wide / R, h = hy + y * (y < 0 ? .145 * tall : .15) + .035 * x * x, q = at(clamp(h, low, 9), phi, .055 + .085 * tall * z + .02 * z * (1 - y)); p.setXYZ(i, q.x, h, q.z); }
+  hood.computeVertexNormals(); add(hood, skin);
+  const edge = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1; return at(hy + .125 + .045 * u * u, Math.PI + u * 1.02 * wide / R, .115 - .125 * u * u); })); add(tubeGeo(edge, 60, .030, 10), rim);
+  for (const s of [-1, 1]) {
+    const m = frame(hy - .01, Math.PI + s * .62 * wide / R, .138 + .07 * (tall - 1)), k = eye / .062; add(sphereGeo(eye, 22, 14).scale(1, 1, .5).applyMatrix4(m), felt('#fff8ea')); add(sphereGeo(.036 * k, 18, 12).scale(1, 1.15, .4).translate(0, 0, .024 * k).applyMatrix4(m), new THREE.MeshPhysicalMaterial({ color: '#2b2030', roughness: .25, clearcoat: .8 }));
+    if (blush) add(sphereGeo(.030, 14, 8).scale(1.3, 1, .3).translate(s * .02, -.085, -.010).applyMatrix4(m), felt(blush));
+  }
+  if (smile) add(tubeGeo(new THREE.CatmullRomCurve3([-1, -.5, 0, .5, 1].map((u) => new V3(u * .042, -.022 * (1 - u * u), 0))), 14, .010, 8).applyMatrix4(frame(hy - .05, Math.PI, .148 + .085 * (tall - 1))), new THREE.MeshStandardMaterial({ color: smile, roughness: .6 }));
+  return hy;
+}
+/** Clear wings on the back that hum when one runs. list: which pair, how far out, how tall, how much they rise; hide = they are seen only then. */
+export function flutter(c, { at, live }, list, { y: wy, hide = false }) {
+  const veins = picture(256, 128, (x, w, h) => { x.fillStyle = 'rgba(214,240,255,.50)'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,.15)'); g.addColorStop(1, 'rgba(255,255,255,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(96,142,190,.75)'; x.lineWidth = 3; for (const [a, b] of [[20, 14], [44, 40], [64, 66], [86, 92], [108, 116]]) { x.beginPath(); x.moveTo(0, 64); x.bezierCurveTo(70, a, 150, b, 256, b); x.stroke(); } for (const a of [90, 150, 205]) { x.beginPath(); x.moveTo(a, 8); x.quadraticCurveTo(a + 18, 64, a, 120); x.stroke(); } });
+  const pane = new THREE.MeshPhysicalMaterial({ map: veins, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: .18, clearcoat: .8 }), edge = new THREE.MeshPhysicalMaterial({ color: '#8fb6d8', roughness: .35, clearcoat: .6 });
+  for (const s of [-1, 1]) for (const [k, out, tall, rise] of list) {
+    const base = new THREE.Matrix4().makeBasis(new V3(s, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)).setPosition(at(wy - k * .10, Math.PI - s * .16, .03)), g = wing(out, tall), rows = steps(26, 12), P = g.attributes.position, rim = []; for (let i = 0; i <= rows; i++) rim.push(new V3().fromBufferAttribute(P, i * 11)); for (let i = rows; i >= 0; i--) rim.push(new V3().fromBufferAttribute(P, i * 11 + 10));
+    const pv = live(new THREE.Matrix4(), g, pane, null, false); base.decompose(pv.position, new THREE.Quaternion(), new V3()); pv.scale.x = s; pv.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(rim), 70, .008, 6), edge));
+    pv.children.forEach((m, i) => { m.renderOrder = i ? 0 : 3; m.castShadow = !!i; });
+    const rest = new THREE.Quaternion(), e = new THREE.Euler(); pv.userData.sway = { at: pv.position.clone(), move: (o, t, f) => { const go = clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1), beat = Math.sin(t * lerp(3.2, 34, go) + k * .7) * lerp(.10, .34, go); e.set(0, s * (.62 - .22 * go + beat), s * rise); o.quaternion.copy(rest.setFromEuler(e)); if (hide) { o.visible = go > .05; o.scale.set(s * go, go, go); } } };
+  }
+}
 
 /**
  * The parts that stand out from a shirt. on(y, phi, off, out) is a place on its cloth, off = how far above it;
@@ -174,15 +201,13 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
   /** What shines in the dark: `shine` = how strong by day, the rest comes with the night */
   const lamp = (mat, k = 1, day = .1) => { c.glows.push({ m: mat, k, day }); return mat; };
 
+  const T = { on, top, low, H, back, add, at, frame, live, felt, metal, lamp, withRim, sweep };
+  costume[item.more]?.(c, color, T);
+
   if (item.more === 'dino') {
     const orange = felt('#f08a4a'), green = felt(color, { bumpScale: .4 }), y0 = top(Math.PI);
     if (back) {
-      // the hood lies on the back like a soft bag, with an eye on each side and the first spines on it
-      const R = c.radiusAt(y0 - .06), wide = R * .66, hy = y0 - .06, hood = sphereGeo(1, 56, 36), p = hood.attributes.position, puff = (v, k) => Math.sign(v) * Math.abs(v) ** k;
-      for (let i = 0; i < p.count; i++) { const x = puff(p.getX(i), .78), y = puff(p.getY(i), .86), z = puff(p.getZ(i), .8), phi = Math.PI - x * wide / R, h = hy + y * (y < 0 ? .145 : .15) + .035 * x * x, q = at(clamp(h, low, 9), phi, .055 + .085 * z + .02 * z * (1 - y)); p.setXYZ(i, q.x, h, q.z); }
-      hood.computeVertexNormals(); add(hood, green);
-      const rim = new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => { const u = i / 8 - 1; return at(hy + .125 + .045 * u * u, Math.PI + u * 1.02 * wide / R, .115 - .125 * u * u); })); add(tubeGeo(rim, 60, .030, 10), felt(new THREE.Color(color).offsetHSL(0, 0, -.06)));
-      for (const s of [-1, 1]) { const m = frame(hy - .01, Math.PI + s * .62 * wide / R, .138); add(sphereGeo(.062, 22, 14).scale(1, 1, .5).applyMatrix4(m), felt('#fff8ea')); add(sphereGeo(.036, 18, 12).scale(1, 1.15, .4).translate(0, 0, .024).applyMatrix4(m), new THREE.MeshPhysicalMaterial({ color: '#2b2030', roughness: .25, clearcoat: .8 })); }
+      bag(c, T, { skin: green, rim: felt(new THREE.Color(color).offsetHSL(0, 0, -.06)), eye: .062 }); // the hood, with an eye on each side and the first spines on it
       const n = 6; for (let i = 0; i < n; i++) { const k = i / (n - 1), y = i < 2 ? y0 + .05 - .115 * i : lerp(y0 - .235, low + .12, (i - 2) / (n - 3)), big = [.25, .24, .22, .20, .175, .15][i], m = frame(y, Math.PI, i < 2 ? .125 - .01 * i : .012); m.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - .60)); live(m, spine(.125 * big / .25, big, .070), orange, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 2.2 + .05 * Math.sin(t * 2 - i * .8)).rotateX(-f.back * 1.6 + .03 * Math.sin(t * 9 - i) * Math.min(1, f.cape * 3)); }); }
       // and a short plump tail that wags
       const tail = spine(.18, .50, .17), q = tail.attributes.position; for (let i = 0; i < q.count; i++) q.setZ(i, q.getZ(i) - 1.5 * q.getY(i) ** 2); tail.computeVertexNormals(); const m = frame(low + .06, Math.PI, -.05).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 + .12)); live(m, tail, green, (g, t, f) => { g.quaternion.copy(g.userData.sway.rest); g.rotateZ(f.side * 3 + (.12 + .28 * Math.min(1, f.cape * 2)) * Math.sin(t * (2.2 + 5 * Math.min(1, f.cape * 2)))); });
@@ -195,15 +220,7 @@ export function dressMore(c, kit, item, color, { on, top, low }) {
     const wool = withRim(c.clothMaterial(null, '#fff3d8', { vertexColors: true, roughness: 1, bumpScale: .12, sheen: .55 }), .4);
     if (!['scarf', 'bandana', 'garland'].includes(c.opts.neck)) add(fluffRoll((a, k, out) => { const phi = a, q = k * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, sweep((u, v, out) => { const phi = u * TAU, q = -v * TAU; on(top(phi) + .055 + .05 * Math.sin(q), phi, .035 + .05 * Math.cos(q), out); }, 72, 12, true), 820, .043, .022), wool);
     if (back) {
-      const veins = picture(256, 128, (x, w, h) => { x.fillStyle = 'rgba(214,240,255,.50)'; x.fillRect(0, 0, w, h); const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,.15)'); g.addColorStop(1, 'rgba(255,255,255,.55)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(96,142,190,.75)'; x.lineWidth = 3; for (const [a, b] of [[20, 14], [44, 40], [64, 66], [86, 92], [108, 116]]) { x.beginPath(); x.moveTo(0, 64); x.bezierCurveTo(70, a, 150, b, 256, b); x.stroke(); } for (const a of [90, 150, 205]) { x.beginPath(); x.moveTo(a, 8); x.quadraticCurveTo(a + 18, 64, a, 120); x.stroke(); } });
-      const pane = new THREE.MeshPhysicalMaterial({ map: veins, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: .18, clearcoat: .8 }), edge = new THREE.MeshPhysicalMaterial({ color: '#8fb6d8', roughness: .35, clearcoat: .6 });
-      const wy = lerp(low, top(Math.PI), .66);
-      for (const s of [-1, 1]) for (const [k, out, tall, rise] of [[0, .64, .37, .46], [1, .44, .27, -.20]]) {
-        const base = new THREE.Matrix4().makeBasis(new V3(s, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)).setPosition(at(wy - k * .10, Math.PI - s * .16, .03)), g = wing(out, tall), rows = steps(26, 12), P = g.attributes.position, rim = []; for (let i = 0; i <= rows; i++) rim.push(new V3().fromBufferAttribute(P, i * 11)); for (let i = rows; i >= 0; i--) rim.push(new V3().fromBufferAttribute(P, i * 11 + 10));
-        const pv = live(new THREE.Matrix4(), g, pane, null, false); base.decompose(pv.position, new THREE.Quaternion(), new V3()); pv.scale.x = s; pv.add(new THREE.Mesh(tubeGeo(new THREE.CatmullRomCurve3(rim), 70, .008, 6), edge));
-        pv.children.forEach((m, i) => { m.renderOrder = i ? 0 : 3; m.castShadow = !!i; });
-        const rest = new THREE.Quaternion(), e = new THREE.Euler(); pv.userData.sway = { at: pv.position.clone(), move: (o, t, f) => { const go = clamp(f.cape * 2.4 + Math.max(0, -f.back) * 6, 0, 1), beat = Math.sin(t * lerp(3.2, 34, go) + k * .7) * lerp(.10, .34, go); e.set(0, s * (.62 - .22 * go + beat), s * rise); o.quaternion.copy(rest.setFromEuler(e)); } };
-      }
+      flutter(c, T, [[0, .64, .37, .46], [1, .44, .27, -.20]], { y: lerp(low, top(Math.PI), .66) });
     }
   }
 
