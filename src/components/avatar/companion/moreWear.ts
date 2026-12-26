@@ -7,11 +7,13 @@
  * itself (`c`) and its own building tools (`kit`), so a new piece needs no change there but one line.
  */
 import * as THREE from 'three';
+import { standing } from './traits';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
 import { Thread } from './patches';
 import { buildBackpack } from './backpack';
+import { buildTilePack } from './gifts';
 import { hats } from './hats';
 
 const TAU = Math.PI * 2;
@@ -422,7 +424,7 @@ export const HATS = {
   /** A ring of light over the head, with a soft glow about it and three small stars */
   halo(c, { withRim }) {
     const { H } = c.shape, color = c.pickedColor('headColor', '#ffd36e'), light = mix(color, '#fffbe8', 0.55), tip = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 1.5 + 0.22, 0, 0.08));
-    const halo = c.hang('float', new V3(0, H + ({ bunny: 0.72, antenna: 0.56, cat: 0.36 }[c.opts.ears] ?? 0.2), -0.02), tip); // above the ears, not through them
+    const halo = c.hang('float', new V3(0, H + Math.max({ bunny: 0.72, antenna: 0.56, cat: 0.36, fox: 0.4, leaf: 0.42 }[c.opts.ears] ?? 0.2, standing(c.opts)), -0.02), tip); // above the ears, not through them
     const lit = new THREE.MeshStandardMaterial({ color: light, emissive: color, emissiveIntensity: 0.62, roughness: 0.35 });
     lit.userData.rim = true;
     const add = (geometry, material) => {
@@ -862,6 +864,7 @@ export const NECKS = {
     c.acc.add(button);
   },
   backpack: buildBackpack,
+  'tile-pack': buildTilePack,
 
   /** A collar with a round golden bell */
   bell(c, { sweep, layer, strap }) {

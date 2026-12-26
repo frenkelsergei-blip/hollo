@@ -24,6 +24,9 @@ import { buildShoes } from './shoes';
 import { buildGloves } from './gloves';
 import { buildHeld, HOLDS } from './held';
 import { label, labelPrint, piece, rounded, sign, Thread, yarnRelief } from './patches';
+import { earShape, growParts, suits } from './parts';
+import { drawPattern, eyePicture, isPattern, patternColors } from './patterns';
+import { LOW_EARS, PART_COLORS, PLAIN_PARTS } from './traits';
 import { dropShape, feather, fluffBall, fluffRoll, joined, pillow, starShape, stones } from './trims';
 
 // ---------- silhouettes: x = R·f(sinθ, cosθ), y = H/2·(1 + sinθ) ----------
@@ -160,6 +163,8 @@ function wovenCloth() {
   };
   return (wovenMaps = { body: map(...WEAVE_BODY), part: map(...WEAVE_PART) });
 }
+/** How the thread of a figure looks: how far it is from the colour of its cloth, and how thick it is */
+const THREAD = { quiet: [.10, .0066], soft: [.34, .0088], bold: [.82, .0115] };
 /** Checked cotton for a patch: two tones of one colour crossing on cream */
 function checked(color) {
   const [c, x] = canvas(128);
@@ -722,7 +727,7 @@ const formScale = (form, u, v, e = .01) => {
 
 const KIT = { sweep, textileMap, withRim, taperedTube, companionAccent };
 
-export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '', held: 'none', wings: '', gloves: 'none', glovesColor: '' };
+export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none', stitch: '', capeColor: '', neckColor: '', shirt: 'none', footwear: 'none', footwearColor: '', shirtColor: '', headColor: '', capFit: '', faceStyle: '', faceColor: '', shirtText: '', markShade: '', held: 'none', wings: '', gloves: 'none', glovesColor: '', ...PLAIN_PARTS, ...Object.fromEntries(PART_COLORS.map((k) => [k, ''])) };
 
 /**
  * Join a group's still parts that share a material into one mesh each, so the figure costs a few draw
@@ -772,6 +777,8 @@ export class Companion {
    */
   constructor({ detail = 'high', join = true, fur = detail === 'high' ? 20 : 5, locks = 1, kind = null } = {}) {
     this.kind = kind;
+    /** What a game puts on a figure by itself, and is not in the look: { head: 'all' | 'horns' | 'none', what its hat leaves room for; back: true when something is on the back }. Set it before configure(). */
+    this.cover = null;
     this.furLayers = fur;
     this.locks = locks; // how many of the locks at the edge of the fur: less than 1 for weaker devices
     this.detail = detail;
@@ -1024,24 +1031,25 @@ export class Companion {
 
     const base = new THREE.Color(this.opts.color);
     this.base = base;
-    const belly = base.clone().lerp(new THREE.Color('#fff5e6'), 0.64);
+    const belly = (this.opts.markings === 'belly' && this.chosenColor('markColor')) || base.clone().lerp(new THREE.Color('#fff5e6'), 0.64);
     const accent = deeper(base, .56);
     const shade = deeper(base, .68).lerp(base.clone().offsetHSL(.015, .04, 0).multiplyScalar(.68), .55); // rich, but never hot
     const deep = base.clone().offsetHSL(-0.012, 0.14, -0.1);
     this.accent = accent;
-    const mk = this.opts.markings;
+    const pattern = !this.kind && isPattern(this.opts.markings) ? this.opts.markings : null; // a picture of its own (patterns.ts): the rest is as on a plain body
+    const mk = pattern ? 'plain' : this.opts.markings, dye = this.chosenColor('markColor'); // dye: the colour somebody chose for the markings
     // markings come dark (a deeper shade of the fur) or light (a soft cream of it)
     // light markings: a soft, warm tint of the fur (not white), so they sit in the colour
     const light = base.clone().offsetHSL(0, -0.08, 0).lerp(new THREE.Color('#fff3e4'), 0.38);
-    const cream = base.clone().lerp(new THREE.Color('#fff8ee'), 0.6); // two-tone and the heart
-    const fade = base.clone().offsetHSL(0.13, 0.06, 0.05);
+    const cream = dye ?? base.clone().lerp(new THREE.Color('#fff8ee'), 0.6); // two-tone and the heart
+    const fade = dye ?? base.clone().offsetHSL(0.13, 0.06, 0.05);
     const mkKind = mk.replace(/-light$/, '');
     // spots and stripes take any shade, from near-black ash (0) through the dark default (35) and the light one (70) to palest cream (100)
     const ms = Number.parseFloat(this.opts.markShade);
     const shadeT = THREE.MathUtils.clamp(Number.isFinite(ms) ? ms / 100 : mk.endsWith('-light') ? 0.7 : 0.35, 0, 1);
     const ash = deeper(base, .26).lerp(new THREE.Color('#2b2522'), 0.45);
     const pale = base.clone().lerp(new THREE.Color('#fff8ee'), 0.7);
-    const mkCol = shadeT < 0.35 ? ash.clone().lerp(accent, shadeT / 0.35) : shadeT < 0.7 ? accent.clone().lerp(light, (shadeT - 0.35) / 0.35) : light.clone().lerp(pale, (shadeT - 0.7) / 0.3);
+    const mkCol = dye ? dye.clone() : shadeT < 0.35 ? ash.clone().lerp(accent, shadeT / 0.35) : shadeT < 0.7 ? accent.clone().lerp(light, (shadeT - 0.35) / 0.35) : light.clone().lerp(pale, (shadeT - 0.7) / 0.3);
     this.markCol = mkCol;
     this.markDark = (mkKind === 'spots' || mkKind === 'stripes') && shadeT < 0.5;
 
@@ -1069,7 +1077,6 @@ export class Companion {
     const armR = Math.max(this.radiusAt(armY), this.radiusAt(Math.max(0.1 * H, armY - 0.18)) * 0.94);
     const armZ = this.shape.armZ || 0.06;
     const jointShade = base.clone().offsetHSL(-0.01, 0.12, -0.2);
-    const hatY = ['cap', 'mint-bucket'].includes(this.opts.head) ? Math.max(this.faceY + 0.3, 0.62 * H) : this.capItem() ? capFit(this, this.capIsBig(this.capItem())).y0 : 0;
     const isVinyl = MOULDED.has(this.opts.material), gummy = this.opts.material === 'gummy';
     this.flavour = gummy ? flavourBeside(base) : null;
     const isClay = this.opts.material === 'clay';
@@ -1080,10 +1087,10 @@ export class Companion {
     const own = base.clone().offsetHSL(0, 0.06, bodyLightDelta);
     // on a cloth doll they are cut from felt and sewn on, on a clay one pressed on, on a vinyl toy moulded (layMarks): there the body itself stays plain
     const laid = (this.laid = (sewn || isClay || isVinyl || (isKnit && !['twotone', 'ombre'].includes(mk) && mkKind !== 'stripes')) && (this.detail === 'high' || (this.detail === 'low' && !sewn)) && !this.kind), painted = (k) => !laid && k.includes(mkKind);
-    const inPicture = (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || mk === 'twotone' || ((isVinyl || isKnit) && !laid && mk === 'belly') || (isKnit && mk === 'ombre') || painted(['spots', 'stripes', 'patch', 'mask']));
+    const inPicture = !!pattern || (this.detail === 'high' || this.detail === 'mid' || (this.kind && this.detail === 'low')) && (!!this.kind?.paint || mk === 'twotone' || ((isVinyl || isKnit) && !laid && mk === 'belly') || (isKnit && mk === 'ombre') || painted(['spots', 'stripes', 'patch', 'mask']));
     const clean = (d, r, w) => (inPicture ? 1 - THREE.MathUtils.smoothstep(d, r - w * .5, r + w * .5) : 1 - THREE.MathUtils.smoothstep(d, r - w * 2.2, r + w));
-    const bandCol = base.clone().offsetHSL(-.015, .12, -.15); // the same colour, deeper and warmer: a mask and not a shadow
-    const patchCol = deeper(base, .46);
+    const bandCol = dye ?? base.clone().offsetHSL(-.015, .12, -.15); // the same colour, deeper and warmer: a mask and not a shadow
+    const patchCol = dye ?? deeper(base, .46);
     // the smaller tummy of a mask and of a patch: soft, and clean on vinyl, where it is sprayed on through a stencil
     const stencil = (y, phi) => Math.hypot((y - tummy.y) / tummy.h, phi / tummy.w);
     const tum = (y, phi, h, w) => 1 - (isVinyl || isKnit ? THREE.MathUtils.smoothstep(stencil(y, phi), .985, 1.015) : THREE.MathUtils.smoothstep(Math.hypot((y - 0.28 * H) / (h * H), phi / w), 0.7, 1.0));
@@ -1161,11 +1168,6 @@ export class Companion {
       c.lerp(deep, (isVinyl ? 0.22 : isClay ? 0.30 : 0.4) * edge);
       c.lerp(new THREE.Color('#fff1e4'), (isVinyl ? 0.08 : 0.05) * Math.pow(y / H, 2)); // top catches the warm light
       c.lerp(shade, (gummy ? .15 : isVinyl ? 0.65 : 1) * (1 - THREE.MathUtils.smoothstep(y, 0.0, 0.22 * H))); // contact shade
-      if (hatY) {
-        // the hat's soft shadow on the brow, darkest just under the brim
-        const under = THREE.MathUtils.smoothstep(y, hatY - 0.34, hatY - 0.12) * (1 - THREE.MathUtils.smoothstep(y, hatY - 0.04, hatY + 0.02));
-        c.lerp(jointShade, 0.6 * under * (z > 0 ? 1 : 0.5));
-      }
       if (this.presses) c.multiplyScalar(1.06 - 2.6 * this.pressed(y, phi)); // less light falls into the hollows
       for (const side of [-1, 1]) {
         const d = Math.hypot(x - side * armR, (y - (armY - 0.13)) * 0.7, z - armZ);
@@ -1184,12 +1186,13 @@ export class Companion {
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
-    this.paintMarks(inPicture ? (at, y, phi, rr) => { mark(at, y, phi, rr); this.kind?.paint?.(at, y, phi, this); } : null, own);
+    this.paintMarks(inPicture ? (at, y, phi, rr) => { mark(at, y, phi, rr); this.kind?.paint?.(at, y, phi, this); } : null, own, pattern && { id: pattern, colors: patternColors(pattern, own, dye, suits(this.opts.color).mark, this.opts.color) });
 
     const marks = this.laid ? { spots, mark: mkCol, band: bandCol, patch: patchCol, belly, cream } : null;
     if (onlyMarkShadeChanged) {
       this.bodyMat.map = this.markMap;
       this.layMarks(marks);
+      this.shadeUnderHat();
       this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
       if (this.markDark !== prevMarkDark) {
         this.buildLimbs();
@@ -1218,9 +1221,9 @@ export class Companion {
     }
     if (mat.clearcoat > .5) this.limbMat.roughness = this.limbMat.clearcoatRoughness = .36; // fingers and toes are small: sharp lights on them look like specks
     this.limbMat.color = this.opts.material === 'wood' ? bareWood(base) : base.clone().offsetHSL(0, 0.06, bodyLightDelta); // same tone as the body; only the joints are shaded
-    this.earMat.color = base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
+    this.earMat.color = this.chosenColor('earColor') ?? base.clone().offsetHSL(0, 0.06, bodyLightDelta); // ears match the fur, so they read as one figure
     this.accentMat.color = mk === 'plain' ? base.clone().lerp(new THREE.Color('#ff6a3d'), 0.62) : mk === 'belly' || mk === 'mask' || mk === 'patch' || mk === 'heart' || mk === 'star' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : (/^(spots|stripes)/.test(mk) && !this.markDark) || mk === 'twotone' ? base.clone().lerp(new THREE.Color('#ff9fb2'), 0.5) : accent;
-    this.irisMat.map = irisTexture(IRIS[this.opts.iris] || IRIS.ink);
+    this.irisMat.map = eyePicture(this.opts.iris) ?? irisTexture(IRIS[this.opts.iris] || IRIS.ink);
     this.irisMat.opacity = sewn ? .78 : 1;
     this.irisMat.needsUpdate = true;
     this.eyeGlintMat.opacity = sewn ? .94 : 1;
@@ -1246,18 +1249,21 @@ export class Companion {
     this.buildEars();
     this.buildAccessories();
     this.takeInHand();
+    this.grown?.drop();
+    this.grown = this.kind ? null : growParts(this, KIT);
     this.buildClothSeams(sewn ? base : null);
     this.layMarks(marks);
     if ((mk === 'heart' || mk === 'star') && !this.laid) this.buildHeart(cream, mat);
+    this.shadeUnderHat();
     this.shadeAll();
     this.buildFur();
     if (this.join) for (const g of [this.acc, this.faceAcc, ...this.loose.children.filter((g) => !g.userData.keep), ...this.feetGroup.children.filter((f) => f.isGroup).flatMap((f) => (f.userData.parts ? f.children : [f])), ...this.arms.flatMap(({ hand }) => hand?.children.find((q) => q.userData.glove)?.children ?? [])]) if (g.children.length) joinParts(g);
   }
 
   /** The picture of the body's own colour with its markings. Without markings in a picture there is none. */
-  paintMarks(mark, own) {
+  paintMarks(mark, own, pattern = null) {
     // a hat or a shirt changes nothing here: the picture stays as long as all it is made of is the same
-    const { shape, color, material, markings } = this.opts, key = mark ? [shape, color, material, markings, this.markCol?.getHexString(), own.getHexString()].join() : '';
+    const { shape, color, material, markings, markColor } = this.opts, key = mark ? [shape, color, material, markings, markColor, this.markCol?.getHexString(), own.getHexString()].join() : '';
     if (!this.kind && this.markMap && key === this.markKey) return;
     this.markKey = key;
     if (!this.kind) this.markMap?.dispose();
@@ -1265,23 +1271,25 @@ export class Companion {
     if (!mark) return;
     // creatures of one kind all wear the same picture
     if (this.kind && KIND_MARKS.has(this.kind)) { this.markMap = KIND_MARKS.get(this.kind); return; }
-    const { H } = this.shape, W = this.detail === 'high' ? 768 : this.kind ? 256 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
+    const { H } = this.shape, W = this.detail === 'high' ? (pattern ? 1024 : 768) : this.kind ? 256 : 512, h = W / 2, c = document.createElement('canvas'), at = new THREE.Color();
     c.width = W;
     c.height = h;
-    const x = c.getContext('2d'), image = x.createImageData(W, h);
+    const x = c.getContext('2d', { willReadFrequently: !!pattern });
+    if (pattern) drawPattern(this, pattern.id, x, W, h, pattern.colors, !!markColor);
+    const image = pattern ? x.getImageData(0, 0, W, h) : x.createImageData(W, h), drawn = pattern && material === 'crochet' ? image.data.slice() : null;
     // on a crocheted figure each stitch has one colour
     const rounds = material === 'crochet' ? roundsOf(this.shape) : null, stitches = new Map();
     if (rounds) for (let j = 0; j < h; j++) for (let i = 0; i < W; i++) {
       const u0 = (i + .5) / W, v0 = 1 - (j + .5) / h, k = (j * W + i) * 4, { key: one, u, v } = stitchAt(rounds, u0, v0);
       let rgb = stitches.get(one);
       if (!rgb) {
-        const y = (H / 2) * (1 + Math.sin((v - .5) * Math.PI));
-        mark(at.copy(own), y, (u > .5 ? u - 1 : u) * Math.PI * 2, this.radiusAt(y));
-        stitches.set(one, (rgb = [at.r, at.g, at.b].map((q) => SCREEN[Math.min(4095, q * 4095 | 0)])));
+        const y = (H / 2) * (1 + Math.sin((v - .5) * Math.PI)), dot = (Math.min(h - 1, Math.max(0, (1 - v) * h | 0)) * W + ((u % 1 + 1) % 1 * W | 0)) * 4;
+        if (!drawn) mark(at.copy(own), y, (u > .5 ? u - 1 : u) * Math.PI * 2, this.radiusAt(y));
+        stitches.set(one, (rgb = drawn ? [drawn[dot], drawn[dot + 1], drawn[dot + 2]] : [at.r, at.g, at.b].map((q) => SCREEN[Math.min(4095, q * 4095 | 0)])));
       }
       image.data.set(rgb, k);
       image.data[k + 3] = 255;
-    } else for (let j = 0; j < h; j++) {
+    } else if (!pattern) for (let j = 0; j < h; j++) {
       const y = (H / 2) * (1 + Math.sin(-Math.PI / 2 + (1 - (j + .5) / h) * Math.PI)), rr = this.radiusAt(y);
       for (let i = 0; i < W; i++) {
         const u = (i + .5) / W, k = (j * W + i) * 4;
@@ -1312,7 +1320,7 @@ export class Companion {
     this.bodyFur = null;
     furOf.delete(this.bodyMat);
     this.furry = this.opts.material === 'fur' && this.furLayers > 0;
-    for (const ch of this.cheeks) ch.mesh.visible = !this.furry; // the blush is brushed into the fur instead
+    for (const ch of this.cheeks) ch.mesh.visible = !this.furry && this.opts.cheeks === 'blush'; // the blush is brushed into the fur instead
     if (!this.furry) return;
     // everything worn presses the fur under it down
     this.root.updateMatrixWorld(true);
@@ -1329,15 +1337,16 @@ export class Companion {
       growFur(mesh, { length: this.kind ? 0.04 : 0.05, tuft: this.kind ? 0.05 : 0.07, layers: Math.ceil(this.furLayers * (this.kind ? 0.5 : 0.75)), behind: !this.kind, covered, toBody: inBody(mesh), ...look, tufts: look.tufts * many });
     };
     for (const { pv } of this.arms) if (pv.children[0]) part(pv.children[0], { tufts: 500, ...(this.kind && { length: 0.03, tuft: 0.036 }), ...this.kind?.armFur });
-    if (this.opts.ears !== 'antenna') for (const pv of this.earGroup.children) {
-      const outer = pv.children.find((m) => m.material === this.earMat), inn = pv.children.find((m) => m !== outer);
+    if (!['antenna', 'fins', 'leaf'].includes(this.opts.ears)) for (const pv of this.earGroup.children) {
+      const outer = pv.children.find((m) => m.material === this.earMat), inn = pv.children.find((m) => m !== outer), hangs = ['lop', 'puppy'].includes(this.opts.ears);
+      if (!inn) { part(outer, { tufts: 900, comb: [0, hangs ? -1 : 1, 0] }); continue; }
       // the pink inside is brushed onto the same fur, so the whole ear is evenly furry
       inn.geometry.computeBoundingBox();
       const { min, max } = inn.geometry.boundingBox, k = 1 / outer.scale.x;
       const inner = { x: (inn.position.x - outer.position.x + ((min.x + max.x) / 2) * inn.scale.x) * k, y: inn.position.y - outer.position.y + (min.y + max.y) / 2,
         w: ((max.x - min.x) / 2) * inn.scale.x * k, h: (max.y - min.y) / 2, color: inn.material.color.clone() };
       inn.visible = false;
-      part(outer, { tufts: 900, inner, comb: [0, this.opts.ears === 'lop' ? -1 : 1, 0] });
+      part(outer, { tufts: 900, inner, comb: [0, hangs ? -1 : 1, 0] });
     }
     for (const foot of this.feetGroup.children) if (foot.isMesh) part(foot, { tufts: 600, comb: [0, 0, 1], sole: true });
     for (const [mesh, look] of this.furParts || []) part(mesh, look);
@@ -1363,7 +1372,7 @@ export class Companion {
     if (!look) return;
     if (this.opts.material === 'wood') look = { ...look, belly: bareWood(this.base), cream: bareWood(this.base) };
     const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), thickly = ['gummy', 'wood'].includes(this.opts.material), knit = this.opts.material === 'crochet', sewn = this.opts.material === 'sewn', clay = this.opts.material === 'clay';
-    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
+    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(this.threadSize()), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
     // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
     const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
     // under a shirt every piece lies thin and close to the body, or it would show through the cloth
@@ -1466,8 +1475,83 @@ export class Companion {
     // light thread on dark felt, dark thread on light felt
     if (yarn) this.marks.add(this.yarn(yarn, .2126 * first.r + .7152 * first.g + .0722 * first.b > .42 && mk !== 'twotone' ? deeper(this.base, .52) : this.threadColor()));
   }
-  threadColor() {
-    return this.base.clone().lerp(new THREE.Color('#fff3df'), .82);
+  /**
+   * The shade a hat throws on the head: under its brim, close below its edge, and on what is sewn on there. Each point of the
+   * head loses as much light as the hat takes of the sky above and in front of it.
+   */
+  shadeUnderHat() {
+    const patches = new Map(), a = new THREE.Vector3(), n = new THREE.Vector3(), p = new Float64Array(9), size = .075, { H } = this.shape;
+    this.root.updateMatrixWorld(true);
+    const home = this.pivot.matrixWorld.clone().invert(), m = new THREE.Matrix4();
+    for (const hat of this.headwear || []) hat.traverse((mesh) => {
+      if (!mesh.isMesh || [mesh.material].flat().some((q) => q.transparent)) return; // glass lets the light through
+      const e = m.multiplyMatrices(home, mesh.matrixWorld).elements, { index, attributes: { position: at } } = mesh.geometry, count = index ? index.count : at.count;
+      for (let i = 0; i < count; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const v = index ? index.getX(i + k) : i + k, x = at.getX(v), y = at.getY(v), z = at.getZ(v);
+          for (let q = 0; q < 3; q++) p[k * 3 + q] = e[q] * x + e[q + 4] * y + e[q + 8] * z + e[q + 12];
+        }
+        const bx = p[3] - p[0], by = p[4] - p[1], bz = p[5] - p[2], cx = p[6] - p[0], cy = p[7] - p[1], cz = p[8] - p[2], area = Math.hypot(by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx) / 2;
+        if (!(area > 1e-9)) continue;
+        const x = (p[0] + p[3] + p[6]) / 3, y = (p[1] + p[4] + p[7]) / 3, z = (p[2] + p[5] + p[8]) / 3, key = (Math.round(x / size) + 64) * 65536 + (Math.round(y / size) + 64) * 256 + Math.round(z / size) + 64;
+        let one = patches.get(key);
+        if (!one) patches.set(key, (one = [0, 0, 0, 0]));
+        one[0] += x * area; one[1] += y * area; one[2] += z * area; one[3] += area;
+      }
+    });
+    if (!patches.size) return;
+    const list = [...patches.values()].map(([x, y, z, w]) => [x / w, y / w, z / w, w / 2]); // half of it: cloth has two sides
+    const low = Math.max(.1 * H, list.reduce((least, q) => Math.min(least, q[1]), H) - .5), rows = 30, cols = 56;
+    // the shade on a grid over the head; whatever lies on the head takes it from there
+    const grid = new Float32Array((rows + 1) * cols);
+    if (low < H * .99) for (let i = 0; i <= rows; i++) for (let j = 0; j < cols; j++) {
+      const y = low + (H * .995 - low) * i / rows, phi = j / cols * Math.PI * 2;
+      this.surface(y, phi, 0, a);
+      n.copy(this.normalAt(y, phi));
+      let sum = 0;
+      for (const [x, h, z, w] of list) {
+        const dx = x - a.x, dy = h - a.y, dz = z - a.z, facing = dx * n.x + dy * n.y + dz * n.z;
+        if (facing <= 0) continue;
+        const far = dx * dx + dy * dy + dz * dz + .0012, d = Math.sqrt(far), sky = Math.max(0, (.80 * dy + .60 * dz) / d); // most of the light comes from above and in front
+        sum += w * facing * (.25 + 1.5 * sky * sky) / (Math.PI * far * d);
+      }
+      grid[i * cols + j] = .62 * (1 - Math.exp(-4 * sum)) * THREE.MathUtils.smoothstep(y, low, low + .2);
+    }
+    const shadeAt = (x, y, z) => {
+      if (y <= low) return 0;
+      const v = Math.min(rows - .001, (y - low) / (H * .995 - low) * rows), u = (Math.atan2(x, z) / (Math.PI * 2) + 1) % 1 * cols, i = Math.floor(v), j = Math.floor(u), k = (j + 1) % cols, s = u - j, t = v - i;
+      return (grid[i * cols + j] * (1 - s) + grid[i * cols + k] * s) * (1 - t) + (grid[(i + 1) * cols + j] * (1 - s) + grid[(i + 1) * cols + k] * s) * t;
+    };
+    const tint = deeper(this.base, .5), most = Math.max(tint.r, tint.g, tint.b), warm = ['r', 'g', 'b'].map((q) => .25 - .25 * tint[q] / most); // a shade keeps the colour of what it lies on
+    const paint = (mesh) => {
+      const { position: at, color } = mesh.geometry.attributes;
+      if (!at) return;
+      const list = color ?? new THREE.BufferAttribute(new Float32Array(at.count * 3).fill(1), 3);
+      let any = false;
+      for (let i = 0; i < at.count; i++) {
+        const k = shadeAt(at.getX(i), at.getY(i), at.getZ(i));
+        if (k < .004) continue;
+        any = true;
+        list.setXYZ(i, list.getX(i) * (1 - k) * (1 - k * warm[0]), list.getY(i) * (1 - k) * (1 - k * warm[1]), list.getZ(i) * (1 - k) * (1 - k * warm[2]));
+      }
+      if (!any) return;
+      list.needsUpdate = true;
+      if (color) return;
+      mesh.geometry.setAttribute('color', list);
+      mesh.material.vertexColors = true;
+      mesh.material.needsUpdate = true;
+    };
+    paint(this.body);
+    for (const group of [this.marks, this.stitching]) group.traverse((mesh) => { if (mesh.isMesh) paint(mesh); });
+  }
+  /** The thread of this figure: a tone of its own cloth, lighter on dark cloth and deeper on light cloth, so it is seen but does not shout */
+  threadColor(cloth = this.base) {
+    const light = .2126 * cloth.r + .7152 * cloth.g + .0722 * cloth.b, [far] = THREAD[this.opts.stitch] ?? THREAD.soft;
+    if (this.opts.stitch === 'bold') return cloth.clone().lerp(new THREE.Color('#fff3df'), far);
+    return light > .55 ? cloth.clone().lerp(new THREE.Color('#a8744f'), far * 1.6) : cloth.clone().lerp(new THREE.Color('#ffe9cf'), far);
+  }
+  threadSize() {
+    return (THREAD[this.opts.stitch] ?? THREAD.soft)[1];
   }
   yarn(geometry, color) {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .9, bumpMap: yarnRelief(), bumpScale: .16 }));
@@ -1479,7 +1563,7 @@ export class Companion {
     this.clearGroup(this.stitching);
     if (!base) return;
     const { H } = this.shape, V = THREE.Vector3, on = (y, phi, off, out) => this.surface(y, phi, off, out);
-    const piping = [], stitches = new Thread(), bright = new Thread(.0112);
+    const piping = [], stitches = new Thread(this.threadSize()), mending = new Thread(this.threadSize());
     const seam = (angle, from, to) => {
       const at = (t, offset = 0, height = .005) => this.surface(t * H, angle(t) + offset, height);
       piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 34 }, (_, i) => at(from + (to - from) * i / 33))), 60, .0085, 8));
@@ -1520,11 +1604,11 @@ export class Companion {
     this.stitching.add(patchMesh);
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2, [x, y] = round(a), middle = place(x, y, 0).clone();
-      bright.add(place(x * 1.14, y * 1.14, .004).clone(), place(x * .83, y * .83, .014).clone(), place(x, y, 1).clone().sub(middle), .0125);
+      mending.add(place(x * 1.14, y * 1.14, .004).clone(), place(x * .83, y * .83, .014).clone(), place(x, y, 1).clone().sub(middle), .0125);
     }
     const dark = joined(piping), rope = new THREE.Mesh(dark, new THREE.MeshStandardMaterial({ color: deeper(base, .78), roughness: .9 }));
     rope.receiveShadow = true;
-    this.stitching.add(rope, this.yarn(stitches.done(), this.threadColor()), this.yarn(bright.done(), new THREE.Color('#fff6e6')));
+    this.stitching.add(rope, this.yarn(stitches.done(), this.threadColor()), this.yarn(mending.done(), this.opts.stitch === 'bold' ? new THREE.Color('#fff6e6') : accent.clone().lerp(new THREE.Color('#fff3df'), .35)));
     if (this.kind) return;
     // the little label sewn into the seam at its side
     const t = .185, phi = -clothSeamAngle(t), out = this.normalAt(t * H, phi).clone().setY(.05).normalize();
@@ -1560,15 +1644,18 @@ export class Companion {
     const cut = item?.cut;
     const outerwear = cut === 'varsity' || cut === 'rain';
     const sy = (this.shape.arm || 0.45) * H;
-    // pink pads on the palms and under the feet; a cloth doll has yarn stitched between its fingers and toes
-    const sewn = this.opts.material === 'sewn', padCol = this.base.clone().lerp(new THREE.Color('#ffb6b0'), sewn ? .58 : .68), yarnCol = this.base.clone().offsetHSL(0, .05, 0).multiplyScalar(.36);
+    // pink pads on the palms and under the feet; a cloth doll has mittens and feet sewn from its own cloth
+    const sewn = this.opts.material === 'sewn', padCol = this.base.clone().lerp(new THREE.Color('#ffb6b0'), sewn ? .58 : .68);
     const knit = MITTENS.has(this.opts.material);
+    const paws = this.chosenColor('pawColor'); // hands and bare feet of another colour, with pads that suit it
+    if (paws) padCol.copy(paws).lerp(new THREE.Color('#ffb6b0'), sewn ? .58 : .68);
     const over = (own) => { // the points carry their colour as a multiple of the material's
       const part = (c) => new THREE.Color(c.r / Math.max(.02, own.r), c.g / Math.max(.02, own.g), c.b / Math.max(.02, own.b));
-      return { pads: part(padCol), thread: sewn ? part(yarnCol) : null, mesh: this.opts.material === 'fur' ? .7 : 1, knit };
+      return { pads: part(padCol), sewn: sewn ? { thread: part(this.threadColor(own)), seam: part(deeper(own, .78)), r: this.threadSize() * .74 } : null, mesh: this.opts.material === 'fur' ? .7 : 1, knit };
     };
     const armMat = withFeel(withRim(this.limbMat.clone(), sewn ? .53 : 1.05, 0.3), this.limbMat.userData.feel); // the same lit edge as the body, so the arms belong to it
     armMat.vertexColors = true;
+    if (paws) armMat.color.copy(paws);
     this.arms = [-1, 1].map((side) => {
       const pv = new THREE.Group();
       // ensure the arm clears any wider lower curve (e.g. peanut/pear) so it's always visible in idle
@@ -1577,7 +1664,7 @@ export class Companion {
       const scarf = this.opts.neck === 'scarf' ? .045 : 0;
       const sleeveClearance = outerwear ? .050 : cut === 'knit' ? .067 : cut === 'camp' ? .022 : 0;
       pv.position.set(side * (shoulderR - .05 + scarf + sleeveClearance), sy + (outerwear ? .012 : 0), this.shape.armZ || .06);
-      const m = new THREE.Mesh(handGeo(side, over(this.limbMat.color)), armMat);
+      const m = new THREE.Mesh(handGeo(side, over(armMat.color)), armMat);
       m.position.set(side * 0.065, -0.14, 0.03);
       m.rotation.set(-0.14, 0, side * 0.38, 'XZY'); // hugs the body a little, as in the concept; y turns the hand round the arm
       m.castShadow = true;
@@ -1591,7 +1678,7 @@ export class Companion {
     const socks = !!this.markDark;
     const footMat = withFeel(withRim(socks ? this.accentMat.clone() : this.limbMat.clone(), 1.2, 0.5), this.limbMat.userData.feel);
     footMat.vertexColors = true;
-    footMat.color = socks ? this.markCol.clone() : this.opts.material === 'wood' ? bareWood(this.base) : (this.flavour ?? this.base).clone().offsetHSL(0, 0.06, -0.045);
+    footMat.color = paws ? paws.clone() : socks ? this.markCol.clone() : this.opts.material === 'wood' ? bareWood(this.base) : (this.flavour ?? this.base).clone().offsetHSL(0, 0.06, -0.045);
     const footwear = this.opts.footwear;
     // Keep the companion nestled snugly into every shoe (no floating gap between body and cuffs).
     this.standingHeight = { slippers: .072, 'bunny-slippers': .072, shearling: .112, varsity: .086, rain: .086, sandals: .088 }[footwear] ?? SHOES.find((q) => q.id === footwear)?.high ?? .048;
@@ -1993,7 +2080,7 @@ export class Companion {
     this.clearGroup(this.earGroup);
     const { H } = this.shape;
     // the inner ear is only a little pinker and lighter than the fur, matte, so it reads soft rather than striped
-    const clay = ['clay', 'gummy', 'wood'].includes(this.opts.material), pink = this.opts.material === 'wood' ? bareWood(this.base) : this.flavour ? this.flavour.clone().lerp(new THREE.Color('#fff4e4'), .30) : this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55);
+    const clay = ['clay', 'gummy', 'wood'].includes(this.opts.material), dyed = this.chosenColor('earColor'), pink = dyed ? dyed.clone().lerp(new THREE.Color('#ffb3a6'), .55) : this.opts.material === 'wood' ? bareWood(this.base) : this.flavour ? this.flavour.clone().lerp(new THREE.Color('#fff4e4'), .30) : this.base.clone().lerp(new THREE.Color('#ffb3a6'), 0.55);
     const innerMat = clay ? Object.assign(this.bareSkin(.8, .2), { color: pink }) : new THREE.MeshPhysicalMaterial({ color: pink, roughness: 0.85, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffd2c2') });
     const sewn = this.opts.material === 'sewn', knit = this.opts.material === 'crochet', cloth = sewn || knit;
     if (cloth) withFeel(withRim(Object.assign(innerMat, { bumpMap: this.earMat.bumpMap, bumpScale: sewn ? .12 : .009, roughness: .97, sheen: .20 }), .5), sewn ? 'weave' : 'knit');
@@ -2032,7 +2119,7 @@ export class Companion {
         const [hit] = ray.intersectObjects(ear);
         return hit ? hit.point.clone() : null;
       };
-      const thread = new Thread(.0100);
+      const thread = new Thread(this.threadSize() * .93);
       let long = 0;
       for (let a = 0; a < 48; a++) long += Math.hypot(far[(a + 1) % 48] - far[a], far[a] * tau / 48);
       // as many stitches along the long sides as along the short ones
@@ -2062,6 +2149,22 @@ export class Companion {
     for (const side of [-1, 1]) {
       const pv = new THREE.Group();
       let baseZ = 0;
+      const added = earShape(this, type, side); // fox, puppy, elephant, fins, leaves: parts.ts
+      if (added) {
+        pv.position.set(...added.at);
+        const outer = new THREE.Mesh(cloth ? blend(added.outer) : added.outer, this.earMat);
+        outer.castShadow = true;
+        pv.add(outer);
+        if (added.inner) {
+          const rib = added.soft ? innerMat : this.bareSkin(.8, .2); // the veins of a leaf and the rays of a fin
+          if (!added.soft) rib.color = type === 'leaf' ? deeper(this.earMat.color, .62) : pink.clone();
+          pv.add(new THREE.Mesh(added.soft || cloth ? blend(added.inner) : added.inner, rib));
+        }
+        pv.userData.baseZ = pv.rotation.z = added.turn;
+        this.earGroup.add(pv);
+        this.ears.push({ pv, side, type });
+        continue;
+      }
       if (type === 'bear') {
         // plump and round, with a soft hollow in front
         const y = 0.87 * H;
@@ -2177,7 +2280,7 @@ export class Companion {
    * `side` (a tall hat) first moves the ears out to the hat's wall: how high above its edge, and how far they lean out.
    */
   earHoles(crowns, color, side = null) {
-    if (!this.ears?.length || this.opts.ears === 'lop') return;
+    if (!this.ears?.length || LOW_EARS.has(this.opts.ears)) return;
     const cuff = withRim(this.clothMaterial(null, color, { roughness: .9, bumpScale: .2 }), .3);
     const ray = new THREE.Raycaster();
     this.root.updateWorldMatrix(true, true);
@@ -2217,16 +2320,18 @@ export class Companion {
       if (type === 'bear') return [Math.sqrt(Math.max(.002, .19 ** 2 - (t - .1) ** 2)), .55];
       if (type === 'mouse') return [Math.sqrt(Math.max(.002, .27 ** 2 - (t - .2) ** 2)), .34];
       if (type === 'cat') return [Math.max(.05, .175 - .30 * Math.max(0, t - .05)), .48];
+      if (type === 'fox') return [Math.max(.03, .235 * (1 - Math.max(0, t) / .52) ** .7), .28];
+      if (type === 'leaf') return [.13 * Math.sin(Math.PI * THREE.MathUtils.clamp((t + .02) / .46, .05, .95) ** .85) ** .8, .5];
       if (type === 'antenna') return [.042, 1];
       const k = THREE.MathUtils.clamp((t + .025) / .73, 0, 1);
       return [.145 * (.72 + .38 * Math.sin(Math.min(1, k * 1.15) * Math.PI * .85)), .52];
     };
     for (const e of this.ears) {
       if (side) {
-        const lean = side.lean * (type === 'cat' ? .85 : 1);
+        const lean = side.lean * (type === 'cat' || type === 'fox' ? .85 : 1);
         const wall = hit(new THREE.Vector3(e.side * 2, side.y, side.z || 0), new THREE.Vector3(-e.side, 0, 0));
         if (!wall) continue;
-        const root = { bear: .03, cat: .09, mouse: .05, antenna: .06 }[type] ?? .13;
+        const root = { bear: .03, cat: .09, mouse: .05, antenna: .06, fox: .07, leaf: .07 }[type] ?? .13;
         const axis = new THREE.Vector3(e.side * Math.sin(lean), Math.cos(lean), 0);
         e.pv.position.copy(wall).addScaledVector(axis, -root);
         e.pv.userData.baseZ = -e.side * lean;
@@ -2258,7 +2363,7 @@ export class Companion {
   }
   /** Something small on top of the head (a cap, a crown) sits between the ears: they stand a little further apart to make room. */
   spreadEars(radius) {
-    if (!['bunny', 'cat', 'antenna', 'mouse'].includes(this.opts.ears)) return;
+    if (!['bunny', 'cat', 'antenna', 'mouse', 'fox', 'leaf'].includes(this.opts.ears)) return;
     for (const e of this.ears) {
       const x = Math.max(Math.abs(e.pv.position.x), radius + ({ antenna: .05, cat: .13, mouse: .17 }[this.opts.ears] ?? .105));
       const y = this.headTopAt(x);
@@ -2332,8 +2437,12 @@ export class Companion {
   // ---------- clothes (wardrobe.ts): a shirt wraps the body, a cap sits on the head ----------
   /** A colour the wearer picked for the hat or the neck piece, else the piece's own */
   pickedColor(key, own) {
+    return this.chosenColor(key) ?? new THREE.Color(own);
+  }
+  /** The colour somebody chose; null if nobody did */
+  chosenColor(key) {
     const hex = this.opts[key];
-    return new THREE.Color(/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : own);
+    return /^#[0-9a-f]{6}$/i.test(hex || '') ? new THREE.Color(hex) : null;
   }
   capItem() {
     const h = this.opts.head;
@@ -2869,8 +2978,12 @@ export class Companion {
     const { head, face, neck } = this.opts;
     const browTop = this.faceY + 0.27;
     this.buildShirt();
-    const capItem = this.capItem();
-    if (capItem) buildBallCap(this, KIT, capItem, this.capColor(capItem), this.capIsBig(capItem));
+    const shirt = this.acc.children.length, capItem = this.capItem();
+    if (capItem) {
+      const big = this.capIsBig(capItem);
+      if (!big) this.spreadEars(capFit(this, false).r0 - .03);
+      buildBallCap(this, KIT, capItem, this.capColor(capItem), big);
+    }
 
     if (capItem) {
       // drawn above
@@ -2987,6 +3100,7 @@ export class Companion {
       this.buildHeadset(head === 'earmuffs');
     }
 
+    this.headwear = this.acc.children.slice(shirt);
     // what is worn round the neck lies over the shirt, not in it
     const layer = { knit: .045, camp: .030, varsity: .045, rain: .042, dungarees: .034 }[resolveWear(this.opts.shirt)?.cut] ?? (resolveWear(this.opts.shirt) ? .024 : 0);
     const bulk = { knit: .075, camp: .07, varsity: .10, rain: .09 }[resolveWear(this.opts.shirt)?.cut] ?? (layer && .085); // the shirt's thickness lower down, on the back and sides
@@ -3528,18 +3642,19 @@ export class Companion {
       mouthTall.value = h * 0.9 + 0.028;
       [-1, 1].forEach((side, i) => {
         this.surface(ey - 0.17, fy + side * (0.46 / this.radiusAt(ey - 0.17)), 0, FACE);
-        cheeks.value[i].set(FACE.x, FACE.y, FACE.z, 0.14 + p.happy * 0.18);
+        cheeks.value[i].set(FACE.x, FACE.y, FACE.z, this.opts.cheeks === 'blush' ? 0.14 + p.happy * 0.18 : 0);
       });
     }
 
-    const soft = { bunny: 1, lop: 1.25, antenna: 1.35, cat: .55, mouse: .6 }[this.opts.ears] ?? .4; // long ears swing more than small round ones
+    const soft = { bunny: 1, lop: 1.25, antenna: 1.35, cat: .55, mouse: .6, fox: .55, leaf: .7, puppy: 1, elephant: .8 }[this.opts.ears] ?? .4; // long ears swing more than small round ones
     for (const e of this.ears) {
       const droop = (e.side > 0 ? p.earDroop : 0) + p.sleep * .38;
-      const lop = e.type === 'lop' ? -1 : 1;
+      const lop = ['lop', 'puppy', 'elephant'].includes(e.type) ? -1 : 1;
       e.pv.rotation.x = trail.back * soft * lop - p.earPerk * 0.35 * lop + droop * 0.5 - p.earFold * (lop > 0 ? 1.25 : 0.5); // fold: both swept back, for turning over
       e.pv.rotation.z = trail.side * soft + e.pv.userData.baseZ + e.side * (droop * 0.6 - p.earPerk * 0.12 * lop) + (e.side > 0 ? p.earTwitch : -p.earTwitch * 0.4) * 0.25;
     }
     for (const move of this.quick) move(t, trail);
+    if (this.grown) for (const move of this.grown.moves) move();
     for (const g of this.loose.children) {
       const { kind, y, turn, move } = g.userData.sway;
       if (move) { // a part that knows by itself how it moves (outfits.ts)

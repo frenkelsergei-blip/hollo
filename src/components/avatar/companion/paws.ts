@@ -36,11 +36,14 @@ const finger = (x: number, y: number, z: number, a: P, b: P, r0: number, r1: num
 /** A soft paw pad: where the ray from the middle leaves the form, and its half sizes across and along */
 interface Pad { from: P; to: P; wide: number; long: number; lift: number }
 
+/** thread, seam: the colours of the stitches and of the line they hold together. r: how thick the thread is */
+export interface Sewn { thread: THREE.Color; seam: THREE.Color; r: number }
+
 export interface PawLook {
   /** The colour of the pads as a multiple of the material's own colour; null leaves them out */
   pads?: THREE.Color | null;
-  /** Yarn stitched between the fingers of a cloth doll, as a multiple of the material's own colour */
-  thread?: THREE.Color | null;
+  /** Of a cloth doll: a plain stuffed mitten and foot, cut from the cloth of the body and sewn together like it. The colours are multiples of the material's own */
+  sewn?: Sewn | null;
   /** 1 = in full; less where fur hides the lines of a coarser one */
   mesh?: number;
   /** Crocheted: a plain mitten and a plain foot, worked in rounds with this many stitches */
@@ -55,7 +58,7 @@ class Skin {
   color: number[] = [];
   index: number[] = [];
   bare: number[] = [];
-  /** What each point belongs to: the skin, a pad or the yarn */
+  /** What each point belongs to: the skin, a pad, the yarn or a seam */
   part: number[] = [];
 
   /** dense: how often the cloth of the pads repeats, across and along */
@@ -72,6 +75,27 @@ class Skin {
         this.uv[(i * (cols + 1) + j) * 2 + 1] = long / STITCH[1] / FINE / KNIT_PART[1];
       }
     }
+  }
+
+  /** Cloth with threads as thick as those of the body: so many of them round it and along it */
+  cloth(rows: number, cols: number, around: number, along: number): void {
+    for (let i = 0; i < (rows + 1) * (cols + 1); i++) {
+      this.uv[i * 2] *= around / WEAVE[0];
+      this.uv[i * 2 + 1] *= along / WEAVE[1];
+    }
+  }
+  /** A seam with slanted stitches over it. on(t, x): the place at t along it, x to one side */
+  seam(on: (t: number, x: number) => THREE.Vector3, r: number, wide: number, every: number): void {
+    const line = Array.from({ length: 22 }, (_, i) => on(i / 21, 0));
+    this.yarn(line, 0.0052, WHITE, SEAM, 44);
+    const long = line.reduce((sum, p, i) => sum + (i ? p.distanceTo(line[i - 1]) : 0), 0), n = Math.round(long / every), lean = 0.011 / long;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      this.yarn([on(t - lean, -wide), this.lifted(on(t, 0), r * 1.3), on(t + lean, wide)], r, WHITE);
+    }
+  }
+  lifted(p: THREE.Vector3, high: number): THREE.Vector3 {
+    return p.addScaledVector(this.facing(p.x, p.y, p.z), high);
   }
 
   /** Which way the form faces at a point */
@@ -140,13 +164,13 @@ class Skin {
     this.weave(first, rows, cols);
   }
   /** A stitch of yarn that lies on the form along points */
-  yarn(points: THREE.Vector3[], r: number, tint: THREE.Color): void {
-    const curve = new THREE.CatmullRomCurve3(points), rows = steps(9, 4), cols = 6, first = this.bare.length, frames = curve.computeFrenetFrames(rows, false), p = new THREE.Vector3(), n = new THREE.Vector3();
+  yarn(points: THREE.Vector3[], r: number, tint: THREE.Color, part = YARN, long = 9): void {
+    const curve = new THREE.CatmullRomCurve3(points), rows = steps(long, 4), cols = 6, first = this.bare.length, frames = curve.computeFrenetFrames(rows, false), p = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
       const a = (j / cols) * Math.PI * 2, thick = r * Math.sqrt(Math.max(0.02, 1 - (Math.abs(i / rows - 0.5) * 2) ** 6));
       n.copy(frames.normals[i]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[i], Math.sin(a));
       curve.getPointAt(i / rows, p).addScaledVector(n, thick);
-      this.add(p, n, i / rows, j / cols, [tint.r, tint.g, tint.b], 1, YARN);
+      this.add(p, n, i / rows, j / cols, [tint.r, tint.g, tint.b], 1, part);
     }
     this.weave(first, rows, cols);
   }
@@ -166,19 +190,24 @@ class Skin {
 
 /** Working out the skin takes time, and every figure of one finish has the same hands and feet: each is made once, and then only coloured. */
 const made = new Map<string, THREE.BufferGeometry>();
-function cut(what: string, side: number, { pads = null, thread = null, mesh = 1, knit = false }: PawLook, make: (side: number, look: PawLook) => THREE.BufferGeometry): THREE.BufferGeometry {
-  const key = [what, side, mesh, !!pads, !!thread, knit, fineness()].join();
+function cut(what: string, side: number, { pads = null, sewn = null, mesh = 1, knit = false }: PawLook, make: (side: number, look: PawLook) => THREE.BufferGeometry): THREE.BufferGeometry {
+  const key = [what, side, mesh, !!pads, sewn?.r, knit, fineness()].join();
   let pattern = made.get(key);
-  if (!pattern) made.set(key, (pattern = make(side, { pads: pads && WHITE, thread: thread && WHITE, mesh, knit })));
+  if (!pattern) made.set(key, (pattern = make(side, { pads: pads && WHITE, sewn, mesh, knit })));
   const g = pattern.clone(), { color } = g.attributes, part = pattern.userData.part as Uint8Array;
   g.userData = { bare: pattern.userData.bare };
   for (let i = 0; i < part.length; i++) {
-    const tint = part[i] === PAD ? pads : part[i] === YARN ? thread : null;
+    const tint = part[i] === PAD ? pads : part[i] === YARN ? sewn?.thread : part[i] === SEAM ? sewn?.seam : null;
     if (tint) color.setXYZ(i, color.getX(i) * tint.r, color.getY(i) * tint.g, color.getZ(i) * tint.b);
   }
   return g;
 }
-const WHITE = new THREE.Color(1, 1, 1), PAD = 1, YARN = 2;
+const WHITE = new THREE.Color(1, 1, 1), PAD = 1, YARN = 2, SEAM = 3;
+/** How many threads the cloth of a small part has across its picture and along it (wovenCloth in companion.ts) */
+const WEAVE = [3.6 * 16, 2.4 * 16];
+
+/** How often the cloth repeats on a pad of a doll, across and along, for each unit of length */
+const CUT = [0.58, 0.87];
 
 /** The fur steps back round the pads */
 function clearing(skin: Skin, pads: Pad[]): (p: THREE.Vector3) => number {
@@ -191,8 +220,8 @@ function clearing(skin: Skin, pads: Pad[]): (p: THREE.Vector3) => number {
  * The thumb looks forward and the palm to the body, as arms hang; a raised arm turns so the palm looks ahead.
  */
 export const handGeo = (side: number, look: PawLook = {}): THREE.BufferGeometry => cut('hand', side, look, makeHand);
-function makeHand(side: number, { pads = null, thread = null, mesh = 1, knit = false }: PawLook): THREE.BufferGeometry {
-  const fine = fineness(), lobes = knit ? 0 : smoothstep(fine, 0.2, 0.45);
+function makeHand(side: number, { pads = null, sewn = null, mesh = 1, knit = false }: PawLook): THREE.BufferGeometry {
+  const fine = fineness(), lobes = knit || sewn ? 0 : smoothstep(fine, 0.2, 0.45);
   const form: Form = (x, y, z) => {
     // the arm, a little flat, widening to a soft wrist
     let d = finger(x, y, z / 0.84, [0, 0.114, 0], [0, -0.07, 0], 0.066, 0.069);
@@ -201,10 +230,10 @@ function makeHand(side: number, { pads = null, thread = null, mesh = 1, knit = f
     for (let i = -1; i <= 1; i++) d = melt(d, egg(x, y, z, [side * 0.002, -0.158 - (i ? 0 : 0.008), 0.002 + i * 0.045], [0.04, 0.042, 0.03]), lerp(0.06, 0.026, lobes));
     return melt(d, finger(x, y, z, [side * 0.008, -0.08, 0.055], [side * 0.012, -0.108, 0.113], 0.032, 0.0295), 0.03);
   };
-  const skin = new Skin(form, knit), rows = steps(Math.round(34 * mesh), 11), cols = steps(Math.round(36 * mesh), 11), low = -0.112, high = 0.118;
+  const skin = new Skin(form, knit, sewn ? CUT : undefined), rows = steps(Math.round(34 * mesh), 11), cols = steps(Math.round(36 * mesh), 11), low = -0.112, high = 0.118;
   const palm: Pad[] = pads && fine > 0.3 ? [
     { from: [0, -0.098, 0.002], to: [-side, -0.06, 0], wide: 0.043, long: 0.032, lift: 0.011 },
-    ...[-1, 0, 1].map((i): Pad => ({ from: [0, -0.158, 0.002 + i * 0.045], to: [-side, -0.12, i * 0.08], wide: 0.0145, long: 0.0165, lift: 0.009 })),
+    ...(sewn ? [] : [-1, 0, 1]).map((i): Pad => ({ from: [0, -0.158, 0.002 + i * 0.045], to: [-side, -0.12, i * 0.08], wide: 0.0145, long: 0.0165, lift: 0.009 })),
   ] : [];
   const open = clearing(skin, palm), from = new THREE.Vector3(), dir = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3();
   for (let i = 0; i <= rows; i++) {
@@ -224,8 +253,13 @@ function makeHand(side: number, { pads = null, thread = null, mesh = 1, knit = f
   }
   skin.weave(0, rows, cols);
   skin.rounds(rows, cols, 6);
+  if (sewn) skin.cloth(rows, cols, 16, 13);
   if (pads) for (const k of palm) skin.pad(k, pads);
-  if (thread && fine > 0.3) for (const z of [0.0245, -0.0205]) skin.yarn([[0.012, -0.21], [0.05, -0.19], [0.085, -0.15]].map(([x, y]) => skin.touch(new THREE.Vector3(0, -0.1, z * 0.8), new THREE.Vector3(side * x, y + 0.1, z * 0.2).normalize(), 0.3).clone()), 0.0052, thread);
+  // down the front of the arm, round the tip of the hand and up its back, where the two halves meet
+  if (sewn && fine > 0.3) skin.seam((t, x) => {
+    const a = (t - 0.5) * 2, turn = clamp(a / 0.62, -1, 1) * Math.PI / 2, up = Math.max(0, Math.abs(a) - 0.62) / 0.38;
+    return skin.touch(from.set(0, -0.112 + 0.16 * up, 0), dir.set(x / 0.075, -Math.cos(turn), -Math.sin(turn)).normalize(), 0.3).clone();
+  }, sewn.r, 0.019, 0.045);
   return skin.finish();
 }
 
@@ -253,18 +287,18 @@ export const FOOT_UP = 0.073;
 
 /** A bare foot, its toes towards +z. It stands on the floor at y = -FOOT_UP */
 export const footGeo = (side: number, look: PawLook = {}): THREE.BufferGeometry => cut('foot', side, look, makeFoot);
-function makeFoot(side: number, { pads = null, thread = null, mesh = 1, knit = false }: PawLook): THREE.BufferGeometry {
-  const fine = fineness(), lobes = knit ? 0 : smoothstep(fine, 0.2, 0.45), toes: P[] = [[-0.094, 0.066, 0.132], [0.002, 0.07, 0.158], [0.096, 0.066, 0.13]];
+function makeFoot(side: number, { pads = null, sewn = null, mesh = 1, knit = false }: PawLook): THREE.BufferGeometry {
+  const fine = fineness(), lobes = knit || sewn ? 0 : smoothstep(fine, 0.2, 0.45), toes: P[] = [[-0.094, 0.066, 0.132], [0.002, 0.07, 0.158], [0.096, 0.066, 0.13]];
   const form: Form = (x, y, z) => {
     let d = egg(x, y, z, [0, 0.078, -0.052], [0.128, 0.088, 0.142]); // the heel
     d = melt(d, egg(x, y, z, [side * 0.004, 0.072, 0.058], [0.158, 0.082, 0.124]), 0.07);
     for (const [i, at] of toes.entries()) d = melt(d, egg(x, y, z, at, i === 1 ? [0.054, 0.062, 0.058] : [0.052, 0.058, 0.056]), lerp(0.08, 0.03, lobes));
     return -melt(-d, y - 0.006, 0.05); // a flat sole with a soft edge
   };
-  const skin = new Skin(form, knit), rows = steps(Math.round(30 * mesh), 9), cols = steps(Math.round(46 * mesh), 15), from = new THREE.Vector3(0, 0.066, 0.01), dir = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3();
+  const skin = new Skin(form, knit, sewn ? CUT : undefined), rows = steps(Math.round(30 * mesh), 9), cols = steps(Math.round(46 * mesh), 15), from = new THREE.Vector3(0, 0.066, 0.01), dir = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3();
   const sole: Pad[] = pads && fine > 0.3 ? [
     { from: [0, 0.05, 0.03], to: [0, -1, 0], wide: 0.078, long: 0.056, lift: 0.0075 },
-    ...toes.map(([x, , z]): Pad => ({ from: [x * 0.98, 0.05, z - 0.008], to: [0, -1, 0], wide: 0.0265, long: 0.029, lift: 0.0065 })),
+    ...(sewn ? [] : toes).map(([x, , z]): Pad => ({ from: [x * 0.98, 0.05, z - 0.008], to: [0, -1, 0], wide: 0.0265, long: 0.029, lift: 0.0065 })),
   ] : [];
   const open = clearing(skin, sole);
   for (let i = 0; i <= rows; i++) {
@@ -283,8 +317,14 @@ function makeFoot(side: number, { pads = null, thread = null, mesh = 1, knit = f
   }
   skin.weave(0, rows, cols);
   skin.rounds(rows, cols, 11);
+  if (sewn) skin.cloth(rows, cols, 32, 12);
   if (pads) for (const k of sole) skin.pad(k, pads);
-  if (thread && fine > 0.3) for (const x of [0.049, -0.047]) skin.yarn([[-0.02, 0.2], [0.05, 0.2], [0.115, 0.155]].map(([y, z]) => skin.touch(new THREE.Vector3(x * 0.92, 0.05, 0.02), new THREE.Vector3(x * 0.1, y, z).normalize(), 0.4).clone()), 0.0062, thread);
+  if (sewn && fine > 0.3) {
+    // the sole is sewn on all the way round, and two long stitches make the toes
+    const on = (turn: number, high: number) => skin.touch(from.set(0, 0.066, 0.01), dir.set(Math.sin(turn), high, Math.cos(turn)).normalize(), 0.4).clone();
+    skin.seam((t, x) => on((t - 0.5) * 5.6, -0.06 + x / 0.15), sewn.r, 0.021, 0.052);
+    for (const turn of [-0.27, 0.27]) skin.yarn([0.20, 0.36, 0.52, 0.70].map((high, i) => skin.lifted(on(turn * (1 - 0.18 * i), high), sewn.r * 0.5)), sewn.r * 1.1, WHITE, YARN, 14);
+  }
   return skin.finish().translate(0, -FOOT_UP, 0);
 }
 

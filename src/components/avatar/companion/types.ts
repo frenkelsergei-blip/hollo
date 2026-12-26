@@ -35,6 +35,8 @@ export interface CompanionLook {
   headColor?: string;
   /** A cap's size: small and perched on top, or big over the whole top of the head */
   capFit?: 'small' | 'big';
+  /** How much the thread on a sewn figure shows */
+  stitch?: 'quiet' | 'soft' | 'bold';
   /** Glasses' frame shape: round, oval, square, cat-eye, heart or aviator */
   faceStyle?: string;
   /** Glasses' frame colour, when you changed it */
@@ -43,6 +45,27 @@ export interface CompanionLook {
   shirtText?: string;
   /** Where your words go: under the print on the front, or across the back */
   shirtTextAt?: 'front' | 'back';
+  /** How it is built beyond its body: the words are in traits.ts, and absent is the first of each row */
+  hair?: string;
+  horns?: string;
+  tail?: string;
+  nose?: string;
+  teeth?: string;
+  cheeks?: string;
+  lids?: string;
+  brows?: string;
+  /** Colours of single parts, when you chose them; absent: one that suits the body. pawColor: hands and bare feet; markColor: the markings */
+  hairColor?: string;
+  /** The tips of the hair, as if dipped in paint */
+  tipColor?: string;
+  /** Bands and bows in the hair */
+  tieColor?: string;
+  hornColor?: string;
+  tailColor?: string;
+  pawColor?: string;
+  earColor?: string;
+  noseColor?: string;
+  markColor?: string;
   /** How dark or light spots and stripes are: "0" (ash) to "100" (palest cream); unset = the marking's own shade */
   markShade?: string;
 }

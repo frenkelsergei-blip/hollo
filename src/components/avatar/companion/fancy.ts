@@ -6,6 +6,7 @@
  * the saucer hovers, the octopus holds on. The rows are in extras.ts; the tools T are those of hats.ts.
  */
 import * as THREE from 'three';
+import { LOW_EARS, standing } from './traits';
 import { sphereGeo, torusGeo, tubeGeo } from './geo';
 import { joined, tinted } from './trims';
 import { spine } from './outfits';
@@ -15,7 +16,7 @@ import { GLINT, INK, eye, star3 } from './shoes';
 const TAU = Math.PI * 2, V3 = THREE.Vector3, M4 = THREE.Matrix4, Col = THREE.Color, { clamp, lerp, smoothstep } = THREE.MathUtils;
 const line = (pts, closed = false) => new THREE.CatmullRomCurve3(pts.map((p) => (p.isVector3 ? p : new V3(...p))), closed), run = (c) => clamp(c.drive.ahead / 2.2, 0, 1), move4 = (x, y, z) => new M4().makeTranslation(x, y, z);
 /** Free of ears in the middle of the head? Then a hat may be wider. */
-const bare = (c) => c.opts.ears === 'none' || c.opts.ears === 'lop';
+const bare = (c) => LOW_EARS.has(c.opts.ears);
 /** A small face for whoever sits on the head, looking along z: eyes at ±x, rosy cheeks, a smile */
 const face = (g, { x = .05, y = 0, z = .1, r = .03, turn = .3, blush = '#ff9f94', cheek = 1.9, mouth = true }) => {
   const e = [-1, 1].map((s) => eye(new M4().makeRotationY(s * turn).setPosition(s * x, y, z), r)); g.add(new THREE.Mesh(joined(e.map((q) => q[0])), INK()), new THREE.Mesh(joined(e.map((q) => q[1])), GLINT()));
@@ -67,7 +68,7 @@ export const FANCY = {
 
   /** A flying saucer that hovers over the head. Its lamps run round, and at night its ray shines down */
   ufo(c, color, { live, sweep, withRim, lamp, H }) {
-    const lift = { bunny: .60, antenna: .74, cat: .32, mouse: .34, bear: .26 }[c.opts.ears] ?? .17, home = new V3(0, H + lift + .10, 0), metal = withRim(new THREE.MeshPhysicalMaterial({ color: '#e8edf6', metalness: .55, roughness: .25, clearcoat: .6 }), .35), paint = withRim(gloss(color, { roughness: .3 }), .35), st = { z: 0, x: 0 }, W = .46;
+    const lift = Math.max({ bunny: .60, antenna: .74, cat: .32, mouse: .34, bear: .26, fox: .36, leaf: .38 }[c.opts.ears] ?? .17, standing(c.opts)), home = new V3(0, H + lift + .10, 0), metal = withRim(new THREE.MeshPhysicalMaterial({ color: '#e8edf6', metalness: .55, roughness: .25, clearcoat: .6 }), .35), paint = withRim(gloss(color, { roughness: .3 }), .35), st = { z: 0, x: 0 }, W = .46;
     const plate = sweep((u, v, out) => { const a = -u * TAU, k = v * 2 - 1, th = k * Math.PI / 2, r = W * Math.cos(th) ** .55, y = k > 0 ? .10 * Math.sin(th) ** 1.2 : -.085 * Math.abs(Math.sin(th)) ** 1.3; return out.set(r * Math.sin(a), y, r * Math.cos(a)); }, 90, 36, true);
     const g = live(new M4().setPosition(home), plate, metal, (o, t, f) => { st.z += (-.16 * run(c) - st.z) * .06; st.x += (clamp(f.side * 3, -.12, .12) - st.x) * .08; o.position.set(home.x + st.x + .02 * Math.sin(t * .9), home.y + .028 * Math.sin(t * 1.7), home.z + st.z); o.rotation.set(.05 * Math.sin(t * 1.1) + .20 * run(c), 0, .06 * Math.sin(t * .8) - st.x * 1.4); }); g.userData.keep = true; const put = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; g.add(m); return m; };
     put(torusGeo(W - .012, .030, 12, 80).rotateX(Math.PI / 2), paint); put(torusGeo(.190, .020, 10, 60).rotateX(Math.PI / 2).translate(0, .094, 0), paint); put(torusGeo(.17, .018, 10, 50).rotateX(Math.PI / 2).translate(0, -.080, 0), paint);
