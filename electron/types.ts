@@ -516,6 +516,8 @@ export interface CompanionLook {
   headColor?: string;
   /** A cap's size: small and perched on top, or big over the whole top of the head */
   capFit?: 'small' | 'big';
+  /** How much the thread on a sewn figure shows */
+  stitch?: 'quiet' | 'soft' | 'bold';
   /** Glasses' frame shape: round, oval, square, cat-eye, heart or aviator */
   faceStyle?: string;
   /** Glasses' frame colour, when you changed it */

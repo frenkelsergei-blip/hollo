@@ -11,6 +11,7 @@ import type { CompanionLook, UserCharacter } from '../../types/hollo';
 import {
   CLOTH_COLORS,
   COMPANION_OPTIONS,
+  STITCHES,
   COMPANION_PRESETS,
   FOOTWEAR_COLORS,
   FOOTWEAR_DEFAULT_COLORS,
@@ -444,6 +445,24 @@ export const CompanionPicker: React.FC<Props> = ({ look, onChange, onMake, parts
                   }}
                   swatch={g.swatch ? (id) => (g.key === 'iris' ? IRIS_SWATCH[id] : id) : undefined}
                 />
+              )}
+
+              {g.key === 'material' && look.material === 'sewn' && (
+                <div className="st-char-sub">
+                  <div className="st-char-sub__head">
+                    <div>
+                      <strong className="st-char-sub__title">Stitching</strong>
+                      <span className="st-char-sub__hint">Quiet blends into the cloth, Soft shows a little, Bold white stands out.</span>
+                    </div>
+                  </div>
+                  <div className="st-char-seg st-char-seg--compact" role="radiogroup" aria-label="Stitching">
+                    {STITCHES.map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={(look.stitch || 'soft') === id} className="st-char-seg__btn" onClick={() => set({ stitch: id })}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
 
               {g.key === 'markings' && /^(spots|stripes)/.test(look.markings || '') && (
