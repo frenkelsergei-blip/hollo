@@ -4,8 +4,8 @@
  *
  *   npm run build:characters -- <folder>        default: dist-characters/
  *
- * src/components/avatar/companion/ is the one place the characters are made. Hollo and Hollo Kids import it
- * directly; everything else takes this copy. Never edit the copy: change the source and run this again.
+ * The characters are made in hollo-engine, and src/components/avatar/companion/ is the app's copy of their source
+ * (scripts/engine.mjs). The Hollo games take them from the engine and not from here. Never edit the output.
  * The page that uses it maps 'three' and 'three/examples/jsm/' to three's own files (an import map).
  */
 import fs from 'node:fs';

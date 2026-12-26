@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/crochet.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The crocheted doll (amigurumi). It is worked in rounds from the feet to the top of the head, as a real one is:
  * every round has as many stitches as fit round the body there, so they are all the same size and close to a ring

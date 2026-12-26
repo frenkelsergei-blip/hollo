@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/creatures.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS on the Companion's own rig, like companion.ts
 /**
  * The creatures that live in the magnet world. They are Hollo's family: the same body, eyes, mouth, arms and

@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/jackets.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * The three garments that are cut and sewn like real ones: the raincoat with a hood, the college jacket and the beach shirt.

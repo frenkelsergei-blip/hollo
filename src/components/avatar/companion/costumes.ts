@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/costumes.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Whole costumes, in the family of the dinosaur and the bee (outfits.ts): a shirt that turns its wearer into something.

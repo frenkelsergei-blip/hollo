@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/creature-kinds.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS on the Companion's own rig, like companion.ts
 /**
  * What makes each creature of the magnet world what it is: its name and home, its shape and colours, and the

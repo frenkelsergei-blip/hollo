@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/geo.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The round shapes the companion is built from, at a chosen fineness. A figure seen close up is built in
  * full; one of many, far away, is built from far fewer triangles (`new Companion({ detail: 'low' })`).

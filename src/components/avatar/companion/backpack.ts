@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/backpack.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS on the Companion's own rig, like moreWear.ts
 /**
  * The backpack: a soft round bag that hugs the back, with a lid that folds over it, leather straps with buckles, a pocket

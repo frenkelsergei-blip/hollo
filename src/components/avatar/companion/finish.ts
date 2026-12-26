@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/finish.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The feel of a surface up close: the short pile of plush, the thumb-marks in clay, the grain of wood. They are worked out in
  * the figure's own space from one little block of soft bumps, so nothing is stretched at the top or the bottom

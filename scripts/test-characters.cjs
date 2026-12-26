@@ -82,3 +82,10 @@ test('a character keeps its glasses, cap size, footwear colour and own words on 
   assert.strictEqual(c.look.shirtTextAt, 'back');
   assert.strictEqual(c.look.shirtText, 'Hey there, Pip!', 'kept to 16 letters, spaces and punctuation allowed');
 });
+
+// The characters are made in hollo-engine. A change made only here is said aloud, but does not fail: whoever sends one from outside can't reach the engine.
+test('the characters are as they came from the engine', async (t) => {
+  const { changedHere, warning } = await import('./engine.mjs');
+  const list = changedHere();
+  if (list.length) t.diagnostic(warning(list));
+});
