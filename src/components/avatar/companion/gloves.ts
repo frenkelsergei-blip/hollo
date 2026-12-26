@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/gloves.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Gloves, one pair per row of GLOVES in extras.ts. A glove is the hand's own form, a little thicker (gloveGeo in paws.ts), with a cuff

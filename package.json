@@ -14,6 +14,7 @@
     "vad:assets": "node scripts/copy-vad-assets.mjs",
     "build": "npm run build:electron && npm run build:renderer",
     "build:dist": "npm run build:electron && npm run vad:assets && vite build --mode dist",
+    "engine": "node scripts/engine.mjs",
     "build:characters": "node scripts/build-characters.mjs",
     "build:site": "vite build --config site/vite.config.ts && node site/build-docs.mjs docs",
     "start": "npm run build && electron .",

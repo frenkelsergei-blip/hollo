@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/held.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Things a character carries about in its hand, by day and by night. No weapons, ever.

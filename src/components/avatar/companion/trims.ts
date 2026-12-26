@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/trims.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Small finery that many things to wear share: fluffy wool made of many soft ends, puffy stars, hearts and
  * drops, and round stones. Each is one geometry, and what has several colours keeps them in its points, so

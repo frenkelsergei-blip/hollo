@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/companion.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS, typed through ./index.ts
 /**
  * Hollo's companion: a soft 3D creature built in code (Three.js), so every part can be animated and customized.

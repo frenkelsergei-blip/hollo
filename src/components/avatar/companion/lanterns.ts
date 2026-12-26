@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/lanterns.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The lanterns of the family: brass, moon, fireflies, paper and fanous. Hollo holds one when night comes (stage.ts),
  * and in the game a character can carry one about (held.ts).
