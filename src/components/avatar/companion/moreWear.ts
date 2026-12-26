@@ -12,6 +12,7 @@ import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { fluffBall, fluffRoll, joined, pillow, starShape, stones, tinted } from './trims';
 import { Thread } from './patches';
 import { buildBackpack } from './backpack';
+import { buildTilePack } from './gifts';
 import { hats } from './hats';
 
 const TAU = Math.PI * 2;
@@ -862,6 +863,7 @@ export const NECKS = {
     c.acc.add(button);
   },
   backpack: buildBackpack,
+  'tile-pack': buildTilePack,
 
   /** A collar with a round golden bell */
   bell(c, { sweep, layer, strap }) {

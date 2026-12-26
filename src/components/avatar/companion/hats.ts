@@ -12,6 +12,7 @@ import { joined, tinted } from './trims';
 import { blossom, butterfly, spine } from './outfits';
 import { gloss, taper } from './costumes';
 import { FANCY } from './fancy';
+import { rainbowHat } from './gifts';
 import { HERO, hoodKit } from './heroes';
 import { GLINT, INK, eye, star3 } from './shoes';
 
@@ -33,6 +34,7 @@ export const hats = Object.fromEntries(HATS_NEW.map(({ id, color }) => [id, (c, 
 }]));
 
 const HAT = {
+  'rainbow-hat': rainbowHat,
   /** A band with two stars on springs. They bob at every step and shine at night. */
   boppers(c, color, { add, live, felt, lamp, H, withRim }) {
     const pts = []; for (let i = 0; i <= 24; i++) { const k = i / 12 - 1, s = Math.sign(k), y = lerp(H, .70 * H, Math.abs(k) ** 1.7); pts.push(Math.abs(k) < .04 ? new V3(0, H + .012, .02) : c.surface(y, s * Math.PI / 2, .012).setZ(.02)); }
@@ -132,14 +134,30 @@ const HAT = {
     dome.material.side = THREE.DoubleSide; c.earHoles([dome], new THREE.Color('#fafbff')); dome.material.side = THREE.FrontSide;
   },
 
-  /** A horn of mother-of-pearl that shines at night, with a curly forelock and small flowers round it */
+  /** A horn of mother-of-pearl wound with gold that shines at night, in a mane that lies on the head: a fringe combed to one side, and tufts down the back. Small flowers grow at its foot. */
   unicorn(c, color, { add, live, withRim, lamp, sweep, H }) {
-    const v0 = .905 * H, m = new M4(), o3 = new THREE.Object3D(); c.surface(v0, 0, -.015, o3.position); o3.rotation.x = .42; o3.scale.setScalar(1.38); o3.updateMatrix(); m.copy(o3.matrix);
-    const tall = .40, horn = sweep((u, v, out) => { const a = u * TAU, r = .058 * (1 - v) ** .86 + .004, w = 1 + .16 * Math.abs(Math.sin((a + v * TAU * 3.4) * .5)) ** .7 - .08; return out.set(r * w * Math.sin(a), v * tall, r * w * Math.cos(a)); }, 60, 90, true, (u, v) => new THREE.Color('#fff4e2').lerp(new THREE.Color('#ffcfe4'), smoothstep(v, .3, 1)));
-    const pearl = withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9fce', roughness: .20, clearcoat: 1, clearcoatRoughness: .08, sheen: .5, sheenColor: '#cfe4ff' }), .6); lamp(pearl, .45, .03); live(m, horn, pearl, (o, t, f) => { o.quaternion.copy(o.userData.sway.rest); });
-    // three curls that hang to one side, in soft shades
-    [[-.030, 1.0, 0], [-.010, .88, .5], [.026, .74, 1]].forEach(([x, k, mix], i) => { const hue = color.clone().lerp(new THREE.Color('#c9b3f5'), mix * .8), s = x < 0 ? -1 : 1, pts = [[x, .02, -.02], [x + s * .04, .050, .035], [x + s * .100 * k, .020, .062], [x + s * .150 * k, -.055 * k, .055], [x + s * .165 * k, -.120 * k, .060], [x + s * .135 * k, -.150 * k, .085], [x + s * .110 * k, -.120 * k, .098]]; live(new M4().makeScale(1.5, 1.5, 1.4).setPosition(o3.position), taper(pts, .040, .013, 40, 12), withRim(new THREE.MeshPhysicalMaterial({ color: hue, roughness: .5, sheen: .9, sheenColor: '#ffffff', clearcoat: .15 }), .6), (o, t, f) => o.rotation.set(-f.back * 2.2 + .02 * Math.sin(t * 1.5 + i), 0, f.side * 3)); });
-    const spots = []; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .3; spots.push(blossom(i % 2 ? .036 : .044, ['#ffffff', '#ffd9e8', '#e3d6ff'][i % 3], '#ffcf5a').applyMatrix4(m.clone().multiply(new M4().makeRotationY(a)).multiply(new M4().makeRotationX(-.75)).multiply(new M4().makeTranslation(0, .030, .070)))); } add(joined(spots), withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, side: THREE.DoubleSide }), .3));
+    const v0 = .930 * H, o3 = new THREE.Object3D(); c.surface(v0, 0, -.030, o3.position); o3.rotation.x = .30; o3.updateMatrix(); const m = o3.matrix.clone();
+    // the horn: a cord wound round a cone, with gold in the groove, a little wider at its foot
+    const tall = .50, turns = 4.5, groove = (u, v) => Math.abs(Math.sin((u - v ** .85 * turns) * Math.PI)), ivory = new THREE.Color('#fff6e8'), rose = new THREE.Color('#ffd3e6'), gold = new THREE.Color('#e9b35c');
+    const horn = sweep((u, v, out) => { const a = u * TAU, r = (.082 * (1 - v) ** .90 + .016 * (1 - smoothstep(v, 0, .12)) + .005 * (1 - v ** 8)) * (.84 + .16 * groove(u, v) ** .55); return out.set(r * Math.sin(a), v * tall, r * Math.cos(a)); }, 64, 130, true, (u, v) => ivory.clone().lerp(rose, smoothstep(v, .25, 1)).lerp(gold, .75 * (1 - smoothstep(groove(u, v), .08, .42))));
+    const pearl = withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, emissive: '#ff9fce', roughness: .26, clearcoat: .8, clearcoatRoughness: .12, sheen: .4, sheenColor: '#cfe4ff' }), .4); lamp(pearl, .45, .02); add(horn.applyMatrix4(m), pearl);
+    // one lock of hair on the head: from (height, angle) over a middle to its end, w wide, flat underneath, thin where it ends
+    const lilac = new THREE.Color('#a88cf0'), cream = new THREE.Color('#fff1e4'), N = new V3(), T = new V3(), S = new V3(), P = new V3(), Q = new V3();
+    const lock = ([y0, a0], [y1, a1], [y2, a2], w, high, hue) => {
+      const at = (t, out) => { const k = 1 - t, y = Math.min(.996, k * k * y0 + 2 * k * t * y1 + t * t * y2) * H, a = k * k * a0 + 2 * k * t * a1 + t * t * a2; return c.surface(y, a, .004 + .020 * t ** 4, out); };
+      return sweep((u, v, out) => {
+        const t = clamp(v, .002, .998); at(t, P); at(Math.min(1, t + .01), Q); T.copy(Q).sub(at(Math.max(0, t - .01), out)).normalize(); N.copy(P).setY(P.y - (H - .55)).normalize(); S.crossVectors(T, N).normalize(); N.crossVectors(S, T).normalize();
+        const a = u * TAU, full = Math.sin(Math.PI * Math.min(1, .16 + .84 * t)) ** .75, up = Math.sin(a), strands = 1 + .07 * Math.cos(a * 9);
+        return out.copy(P).addScaledVector(S, Math.cos(a) * w * full * strands).addScaledVector(N, (up > 0 ? up * high * strands : up * .012) * full);
+      }, 40, 30, true, (u, v) => hue.clone().multiplyScalar(.86 + .14 * Math.cos(u * TAU * 9)).lerp(cream, .30 * v ** 3));
+    };
+    const tone = (k) => color.clone().lerp(lilac, k), fringe = [
+      lock([.985, -.55], [.965, -.62], [.800, -.50], .050, .040, tone(.95)), lock([.990, -.25], [.935, -.45], [.775, -.30], .056, .046, tone(.65)),
+      lock([.990, .85], [.955, .85], [.790, .72], .052, .040, tone(.85)), lock([.992, .55], [.930, .72], [.770, .57], .062, .048, tone(.45)), lock([.992, .10], [.900, .42], [.785, .32], .066, .054, tone(.10)),
+    ], back = []; for (let i = 0; i < 6; i++) { const y = .985 - .075 * i, s = i % 2 ? 1 : -1; back.push(lock([y, Math.PI + s * .02], [y - .05, Math.PI + s * .20], [y - .21, Math.PI + s * .10], .074, .056, tone(i / 5))); }
+    add(joined([...fringe, ...back]), withRim(new THREE.MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: .62, sheen: .7, sheenColor: '#ffffff' }), .4));
+    // flowers at its foot, more of them on the side the fringe leaves free
+    const spots = [[-1.25, .050, '#ffffff'], [-.55, .040, '#ffd9e8'], [1.35, .036, '#e3d6ff'], [-2.1, .036, '#e3d6ff'], [2.2, .040, '#ffffff']].map(([a, r, k]) => blossom(r, k, '#ffcf5a').applyMatrix4(m.clone().multiply(new M4().makeRotationY(a)).multiply(new M4().makeTranslation(0, .052, .098)).multiply(new M4().makeRotationX(-.35)))); add(joined(spots), withRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6, side: THREE.DoubleSide }), .3));
     const light = lamp(new THREE.MeshStandardMaterial({ color: '#fff0b8', emissive: '#ffd86a', roughness: .4 }), 1.6, .3).m, tip = new V3(0, tall, 0).applyMatrix4(m); for (let i = 0; i < 4; i++) live(new M4(), star3(.015, .005), light, (o, t, f) => { const n = t * .5 + i / 4, k = n % 1, a = i * 2 + Math.floor(n) * 2.4; o.position.set(tip.x + Math.sin(a + k * 2) * .11 * k ** .5, tip.y - .05 + .10 * k, tip.z + Math.cos(a + k * 2) * .11 * k ** .5 - f.cape * .6 * k); o.rotation.set(0, a + k * 4, k * 3); o.scale.setScalar(Math.sin(Math.PI * k) + .001); }, false);
     const g = live(new M4().setPosition(tip), null, null, () => {}); c.beacon ??= { color: '#ffb6dc', from: g };
   },

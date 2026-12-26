@@ -4,6 +4,8 @@
  * Newer shoes, gloves and hats: only what they are called and how rare they are, so a settings page can list them without drawing.
  * How they are built: shoes.ts, gloves.ts, hats.ts. lvl: 1 = everybody has it, 6 = hardly anybody (a game's matter; Hollo offers them all).
  */
+/** What hangs on the back: one thing at a time, and no wings beside it. */
+export const ON_BACK: readonly string[] = ['cape', 'backpack', 'tile-pack'];
 export type Extra = { id: string; name: string; lvl: number; color: string };
 
 export const SHOES: ReadonlyArray<Extra & { high: number }> = [
@@ -25,6 +27,7 @@ export const SHOES: ReadonlyArray<Extra & { high: number }> = [
   { id: 'crystal', name: 'Crystal shoes', lvl: 4, color: '#a9d8ff', high: 0.09 },
   { id: 'cloudshoes', name: 'Cloud shoes', lvl: 5, color: '#ffffff', high: 0.128 },
   { id: 'rockets', name: 'Rocket boots', lvl: 5, color: '#f4f6fb', high: 0.112 },
+  { id: 'wing-boots', name: 'Rain boots with wings', lvl: 5, color: '#e5322d', high: 0.086 }, // a gift (gifts.ts)
 ];
 
 export const GLOVES: ReadonlyArray<Extra> = [
@@ -72,4 +75,5 @@ export const HATS_NEW: ReadonlyArray<Extra> = [
   { id: 'volcano', name: 'Volcano hat', lvl: 4, color: '#9a6a50' },
   { id: 'jelly', name: 'Jellyfish hat', lvl: 5, color: '#6fa8f5' },
   { id: 'ufo', name: 'Flying saucer', lvl: 6, color: '#8a6fe0' },
+  { id: 'rainbow-hat', name: 'Rainbow pompom hat', lvl: 4, color: '#8a4fdc' }, // a gift (gifts.ts); the colour is that of the cuff
 ];

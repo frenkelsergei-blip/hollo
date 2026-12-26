@@ -11,6 +11,7 @@
  * same cloth is one mesh with the colours in its points, so a garment costs a few draw calls and looks the same on a phone.
  */
 import * as THREE from 'three';
+import { ON_BACK } from './extras';
 import { capsuleGeo, sphereGeo, torusGeo, tubeGeo } from './geo';
 import { stitches } from './moreWear';
 import { joined, pillow, starShape, tinted } from './trims';
@@ -154,7 +155,7 @@ export function buildJacket(c, kit, item, color) {
   };
   const text = String(c.opts.shirtText || '').trim().slice(0, 16), behind = c.opts.shirtTextAt === 'back';
   /** With something on the back the hood lies flat, and under a scarf there is no collar to see */
-  const load = ['cape', 'backpack'].includes(c.opts.neck) || !!c.opts.wings, wrapped = ['scarf', 'bandana'].includes(c.opts.neck);
+  const load = ON_BACK.includes(c.opts.neck) || !!c.opts.wings, wrapped = ['scarf', 'bandana'].includes(c.opts.neck);
 
   const roll = SEW[item.cut]({ look: T0, c, kit, item, color, main, own, low, neck, room, size, widest, on, at, frame, sheet, put, path, tube, sew, band, patch, letter, sleeve, words, text, behind, load, wrapped, sweep });
 
