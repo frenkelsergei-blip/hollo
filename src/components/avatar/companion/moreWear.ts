@@ -213,7 +213,7 @@ export function buildBow({ sweep, withRim }, color, tails = false) {
 }
 
 /** Short threads in an even row along `path(u, out)`, as one mesh's geometry */
-export function stitches(path, count, r) {
+export function stitches(path, count, r, around = 7, rings = 5) {
   const list = [], here = new V3(), next = new V3(), one = new THREE.Object3D(), up = new V3(0, 1, 0);
   for (let i = 0; i < count; i++) {
     path(i / count, here);
@@ -222,7 +222,7 @@ export function stitches(path, count, r) {
     one.position.copy(here).lerp(next, 0.5);
     one.quaternion.setFromUnitVectors(up, next.sub(here).normalize());
     one.updateMatrix();
-    list.push(sphereGeo(1, 7, 5).scale(r, long * 0.56, r).applyMatrix4(one.matrix));
+    list.push(sphereGeo(1, around, rings).scale(r, long * 0.56, r).applyMatrix4(one.matrix));
   }
   const g = mergeGeometries(list);
   for (const s of list) s.dispose();
