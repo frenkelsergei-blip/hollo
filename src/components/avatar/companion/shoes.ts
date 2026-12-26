@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/shoes.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Shoes with something of their own: an animal's face, wheels that turn, a sole that flashes at every step. The rows are in extras.ts.

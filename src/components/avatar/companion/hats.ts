@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/hats.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Hats with something that happens on them: a propeller that turns, a rabbit that looks out, a cloud that rains. The rows are in extras.ts.

@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/patches.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Pieces laid on the body, and the thread that holds them: felt sewn on a cloth doll, clay pressed on a clay
  * one, a panel moulded on a vinyl toy. A piece follows the body it lies on, stands up a little from it and has a soft edge, so a spot or a star

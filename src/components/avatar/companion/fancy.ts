@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/fancy.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Hats for dressing up, and small friends who sit on the head. Each does something: the volcano erupts at every jump,

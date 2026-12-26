@@ -1,9 +1,11 @@
+// Home: hollo-engine, characters/wardrobe.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Clothes for the companion: the shirts and caps that come with Hollo, the ones you made (loaded from
  * <app home>/characters/wardrobe via the bridge), and the painter that prints their logos, words and
  * numbers onto the cloth. The 3D figure (companion.ts) asks resolveWear() for an item by id.
  */
-import type { PrintLayer, WardrobeItem } from '../../../../electron/engine/characterData';
+import type { PrintLayer, WardrobeItem } from './types';
 import { ART, OUTFITS } from './outfits';
 
 export type { PrintLayer, WardrobeItem };
