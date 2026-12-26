@@ -6,6 +6,7 @@
  * `live()` makes a part that moves by itself; `f` is what swings behind the body (trail in companion.ts), c.drive.ahead how fast it runs.
  */
 import * as THREE from 'three';
+import { LOW_EARS, standing } from './traits';
 import { HATS_NEW } from './extras';
 import { capsuleGeo, sphereGeo, torusGeo, tubeGeo } from './geo';
 import { joined, tinted } from './trims';
@@ -39,7 +40,7 @@ const HAT = {
   boppers(c, color, { add, live, felt, lamp, H, withRim }) {
     const pts = []; for (let i = 0; i <= 24; i++) { const k = i / 12 - 1, s = Math.sign(k), y = lerp(H, .70 * H, Math.abs(k) ** 1.7); pts.push(Math.abs(k) < .04 ? new V3(0, H + .012, .02) : c.surface(y, s * Math.PI / 2, .012).setZ(.02)); }
     add(tubeGeo(line(pts), 80, .021, 10), felt(color, { bumpScale: .4 })); add(joined([pts[0], pts[24]].map((p) => sphereGeo(.036, 18, 12).scale(.7, 1, 1).translate(p.x, p.y, p.z))), felt(color.clone().multiplyScalar(.8)));
-    const star = lamp(withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd23e', emissive: '#ffb21f', roughness: .35, clearcoat: .5 }), .4), 1.0, .10).m, x0 = c.opts.ears === 'none' || c.opts.ears === 'lop' ? .16 : .09, wire = gloss('#fff3dc', { roughness: .4 });
+    const star = lamp(withRim(new THREE.MeshPhysicalMaterial({ color: '#ffd23e', emissive: '#ffb21f', roughness: .35, clearcoat: .5 }), .4), 1.0, .10).m, x0 = LOW_EARS.has(c.opts.ears) ? .16 : .09, wire = gloss('#fff3dc', { roughness: .4 });
     for (const s of [-1, 1]) {
       const root = new V3(s * x0, Math.min(H, c.headTopAt(x0)) + .020, .035), coil = line(Array.from({ length: 65 }, (_, i) => { const k = i / 64, a = k * TAU * 7; return [Math.cos(a) * .017, k * .21, Math.sin(a) * .017]; }));
       const st = { x: 0, v: 0, z: 0, w: 0, t: 0 }, g = live(new M4().makeRotationZ(-s * .20).setPosition(root), tubeGeo(coil, 150, .0052, 6), wire, (o, t, f) => { const dt = clamp(t - st.t, 0, .05); st.t = t; const bx = -f.back * 7 + .05 * Math.sin(t * 2.1 + s), bz = f.side * 6 + .04 * Math.sin(t * 1.7 + s * 2); st.v += ((bx - st.x) * 160 - st.v * 5) * dt; st.x += st.v * dt; st.w += ((bz - st.z) * 160 - st.w * 5) * dt; st.z += st.w * dt; o.rotation.set(-clamp(st.x, -.8, .8), 0, -s * .20 + clamp(st.z, -.7, .7)); o.scale.y = 1 + clamp(f.bob * .2 + st.v * .02, -.2, .25); });
@@ -65,7 +66,7 @@ const HAT = {
     const y0 = Math.max(c.faceY + .27, .69 * H), wall = cap(y0, .085, .042, .66), knit = { bumpMap: textileMap('sweater-knit'), bumpScale: .36, sheen: .5 }, wool = felt(color, knit), pale = color.clone().lerp(new THREE.Color('#f7ffd8'), .60);
     const crown = add(sweep((u, v, out) => { const a = u * TAU, [r, y] = wall(v); return out.set(r * Math.sin(a), y, r * Math.cos(a)); }, 110, 34, true), wool);
     const edge = add(sweep((u, v, out) => { const a = u * TAU, t = v * TAU, [r] = wall(0), q = r + .006 + .028 * Math.cos(t) * (1 + .10 * Math.cos(a * 46)); return out.set(q * Math.sin(a), y0 + .006 + .036 * Math.sin(t), q * Math.cos(a)); }, 200, 12, true), felt(pale, knit));
-    const x = c.opts.ears === 'none' || c.opts.ears === 'lop' ? .20 : .125, v = .66;
+    const x = LOW_EARS.has(c.opts.ears) ? .20 : .125, v = .66;
     for (const s of [-1, 1]) { const [r, y] = wall(v), at = new V3(s * x, y + .030, Math.sqrt(Math.max(.01, r * r - x * x)) - .012), [ink, lit] = eye(new M4().makeTranslation(0, .006, .094), .068), g = live(new M4().setPosition(at), sphereGeo(.110, 30, 22), wool, (o, t, f) => { const k = (t * .23) % 1; o.scale.set(1, k > .97 ? .62 : 1 + clamp(-f.back * 1.6, -.12, .12), 1); const look = Math.sin(t * .6) * (Math.sin(t * .23) > 0 ? .22 : 0); o.rotation.set(-.10, look + s * .10, 0); }); g.add(new THREE.Mesh(sphereGeo(.083, 24, 16).scale(1, 1, .5).translate(0, .003, .063), felt(pale, { bumpScale: .1 })), new THREE.Mesh(ink, INK()), new THREE.Mesh(lit, GLINT())); }
     add(tubeGeo(line(Array.from({ length: 15 }, (_, i) => { const k = i / 7 - 1; return new V3().setFromMatrixPosition(on(wall, k * .44, .235 + .085 * k * k, .004)); })), 44, .0095, 8), felt(color.clone().multiplyScalar(.42)));
     add(joined([-1, 1].map((s) => sphereGeo(.036, 18, 10).scale(1.2, .85, .25).applyMatrix4(on(wall, s * .60, .28, .002)))), felt('#ff9f94'), false);
@@ -178,7 +179,7 @@ const HAT = {
 
   /** A small cloud that comes along over the head. By day it rains now and then; at night its drops are stars */
   cloud(c, color, { live, withRim, lamp, H }) {
-    const lift = { bunny: .62, antenna: .50, cat: .34, mouse: .34, bear: .26 }[c.opts.ears] ?? .20, home = new V3(0, H + lift + .10, -.02), puffs = [[0, .02, 0, .150], [-.150, -.015, .010, .112], [.150, -.012, .005, .118], [-.070, .085, -.020, .115], [.080, .095, -.025, .105], [-.240, -.045, 0, .070], [.245, -.045, 0, .074], [0, -.02, .070, .120], [-.10, -.030, .055, .095], [.11, -.030, .055, .095]];
+    const lift = Math.max({ bunny: .62, antenna: .50, cat: .34, mouse: .34, bear: .26, fox: .38, leaf: .40 }[c.opts.ears] ?? .20, standing(c.opts)), home = new V3(0, H + lift + .10, -.02), puffs = [[0, .02, 0, .150], [-.150, -.015, .010, .112], [.150, -.012, .005, .118], [-.070, .085, -.020, .115], [.080, .095, -.025, .105], [-.240, -.045, 0, .070], [.245, -.045, 0, .074], [0, -.02, .070, .120], [-.10, -.030, .055, .095], [.11, -.030, .055, .095]];
     const body = joined(puffs.map(([x, y, z, r]) => sphereGeo(r, 26, 18).translate(x, y, z))), p = body.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < -.065) p.setY(i, -.065 + (p.getY(i) + .065) * .30); body.computeVertexNormals();
     const soft = withRim(new THREE.MeshPhysicalMaterial({ color, roughness: .9, sheen: 1, sheenColor: '#d8ecff', emissive: '#9db4ff' }), .5); lamp(soft, .30, 0);
     const st = { x: 0, z: 0, t: 0 }, g = live(new M4().setPosition(home), body, soft, (o, t, f) => { const dt = clamp(t - st.t, 0, .1); st.t = t; const k = 1 - Math.exp(-dt * 3); st.z += (-.26 * run(c) - st.z) * k; st.x += (f.side * 3 - st.x) * k; o.position.set(home.x + st.x + .015 * Math.sin(t * .7), home.y + .022 * Math.sin(t * 1.5) - .05 * run(c), home.z + st.z); o.rotation.set(-.10 * run(c), 0, .04 * Math.sin(t * .9)); });
