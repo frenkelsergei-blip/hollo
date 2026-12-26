@@ -137,6 +137,7 @@ export const COMPANION_OPTIONS = {
     ['pearls', 'Beads'],
     ['cape', 'Cape'],
     ['backpack', 'Backpack'],
+    ['tile-pack', 'Backpack of magnetic tiles'],
     ['bell', 'Bell collar'],
     ['garland', 'Flower garland'],
   ],

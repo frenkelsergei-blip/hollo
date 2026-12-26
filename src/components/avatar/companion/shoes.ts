@@ -55,6 +55,15 @@ export function buildShoes(c, kit, id, side) {
   return foot;
 }
 
+/** A small white wing on the outside of a shoe: it beats while one runs, and spreads in the air. */
+function wingOn({ c, L, side, live, withRim }, size = 1, v = .50, lean = 0) {
+  // feathers in three rows, from long and white to short and golden
+  const feather = (l, w) => { const g = sphereGeo(1, 14, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = (p.getY(i) + 1) / 2; p.setXYZ(i, p.getX(i) * w * (.55 + .6 * y), y * l, p.getZ(i) * .0085 - .20 * l * y * y); } g.computeVertexNormals(); return g; };
+  const rowOf = (n, l0, l1, w, a0, a1, z, k) => Array.from({ length: n }, (_, i) => { const q = i / (n - 1); return tinted(feather(lerp(l0, l1, q) * 1.45, w * 1.4).rotateZ(-lerp(a0, a1, q)).translate(0, 0, z * 1.3 + i * .002), k); });
+  const wing = joined([...rowOf(5, .175, .090, .0215, 1.30, .15, 0, '#ffffff'), ...rowOf(4, .110, .065, .020, 1.20, .25, .011, '#fff4dc'), ...rowOf(3, .062, .045, .018, 1.05, .35, .021, '#ffd98a'), tinted(sphereGeo(.017, 12, 8).translate(.004, .004, .022), '#f0b93c')]), white = withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .6, sheen: .5, side: THREE.DoubleSide }), .5);
+  for (const e of [side]) { const m = L.at(e * .235, v, .006), at = new V3().setFromMatrixPosition(m), base = new M4().makeBasis(new V3(0, 0, -1), new V3(0, 1, 0), new V3(e, 0, 0)).scale(new V3(size, size, size)); const g = live(new M4().setPosition(at), wing, white, (o, t, f) => { const go = clamp(c.drive.ahead / 2.2, 0, 1), air = Math.abs(c.drive.up) > .15 ? 1 : 0, w = (o.userData.w = lerp(o.userData.w ?? 0, Math.max(go, air), .15)); o.rotation.set(0, -e * (.72 + .30 * w + Math.sin(t * lerp(2, 22, w)) * lerp(.06, .34, w)), -e * lean); }); g.children[0].matrixAutoUpdate = false; g.children[0].matrix.copy(base); }
+}
+
 const SHOE = {
   /** A duck's head on each foot: it nods, and its beak opens at every step */
   ducks({ color, dark, add, live, felt, skin, sole, roll, eyes, lift, side }) {
@@ -142,11 +151,15 @@ const SHOE = {
     const lineOn = (list, r = .0062) => add(tubeGeo(line(list.map(([u, v]) => new V3().setFromMatrixPosition(L.at(u, v, .001)))), 44, r, 8), gold);
     lineOn(Array.from({ length: 21 }, (_, i) => { const x = i / 10 - 1; return [x * .160, .26 + .13 * x * x]; })); for (const e of [-1, 1]) lineOn(Array.from({ length: 13 }, (_, i) => { const k = i / 12; return [e * (.20 + .22 * k), .20 + .46 * k + .10 * Math.sin(k * Math.PI)]; }), .005);
     add(star3(.032, .008).applyMatrix4(L.at(0, .29, .002)), gold); laces(L, add, felt('#f0b93c'), 3, .44, .72);
-    // feathers in three rows, from long and white to short and golden
-    const feather = (l, w) => { const g = sphereGeo(1, 14, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = (p.getY(i) + 1) / 2; p.setXYZ(i, p.getX(i) * w * (.55 + .6 * y), y * l, p.getZ(i) * .0085 - .20 * l * y * y); } g.computeVertexNormals(); return g; };
-    const rowOf = (n, l0, l1, w, a0, a1, z, k) => Array.from({ length: n }, (_, i) => { const q = i / (n - 1); return tinted(feather(lerp(l0, l1, q) * 1.45, w * 1.4).rotateZ(-lerp(a0, a1, q)).translate(0, 0, z * 1.3 + i * .002), k); });
-    const wing = joined([...rowOf(5, .175, .090, .0215, 1.30, .15, 0, '#ffffff'), ...rowOf(4, .110, .065, .020, 1.20, .25, .011, '#fff4dc'), ...rowOf(3, .062, .045, .018, 1.05, .35, .021, '#ffd98a'), tinted(sphereGeo(.017, 12, 8).translate(.004, .004, .022), '#f0b93c')]), white = withRim(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .6, sheen: .5, side: THREE.DoubleSide }), .5);
-    for (const e of [side]) { const m = L.at(e * .235, .50, .006), at = new V3().setFromMatrixPosition(m), base = new M4().makeBasis(new V3(0, 0, -1), new V3(0, 1, 0), new V3(e, 0, 0)); const g = live(new M4().setPosition(at), wing, white, (o, t, f) => { const go = clamp(c.drive.ahead / 2.2, 0, 1), air = Math.abs(c.drive.up) > .15 ? 1 : 0, w = (o.userData.w = lerp(o.userData.w ?? 0, Math.max(go, air), .15)); o.rotation.set(0, -e * (.72 + .30 * w + Math.sin(t * lerp(2, 22, w)) * lerp(.06, .34, w)), 0); }); g.children[0].matrixAutoUpdate = false; g.children[0].matrix.copy(base); }
+    wingOn({ c, L, side, live, withRim });
+  },
+
+  /** Shiny rain boots on a yellow sole, with the same wings, larger */
+  'wing-boots'({ c, color, dark, add, live, skin, sole, roll, withRim, side }) {
+    const L = last({ bulge: 1.17, toe: .20, mid: .118, front: .080, end: .320, flare: .10 }), rubber = withRim(gloss(color, { roughness: .24, clearcoat: .9 }), .35), sun = gloss('#ffc52e', { roughness: .42, clearcoat: .4 });
+    sole(L, sun, .008, .030, 1.03); roll(L, .320, .015, .004, withRim(gloss(dark(1).lerp(new THREE.Color('#ffffff'), .14), { roughness: .26 }), .3)); skin(L, rubber);
+    add(joined(Array.from({ length: 13 }, (_, i) => { const a = (i - 6) * .30, p = L.edge(a, 1.055, .024, new V3()); return sphereGeo(1, 10, 8).scale(.013, .014, .013).translate(p.x, p.y, p.z); })), sun);
+    wingOn({ c, L, side, live, withRim }, 1.45, .30, .75); // low and leaning out, or the body would hide it
   },
 
   /** Thick boots of a space suit: rolls round the ankle, straps, and a sole that glows */

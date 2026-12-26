@@ -1363,7 +1363,7 @@ export class Companion {
     if (!look) return;
     if (this.opts.material === 'wood') look = { ...look, belly: bareWood(this.base), cream: bareWood(this.base) };
     const { H } = this.shape, mk = this.opts.markings, kind = mk.replace(/-light$/, ''), thickly = ['gummy', 'wood'].includes(this.opts.material), knit = this.opts.material === 'crochet', sewn = this.opts.material === 'sewn', clay = this.opts.material === 'clay';
-    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0108), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
+    const on = (y, phi, off, out) => this.surface(y, phi, off, out), thread = new Thread(.0088), pieces = new Map(), edge = sewn ? 'felt' : clay ? 'clay' : knit ? 'knit' : 'moulded', { faceY } = this, tau = Math.PI * 2;
     // a crocheted piece is worked in rows, or in rounds from its middle: so many stitches round it, and r from its middle to its edge
     const rows = (phi, y) => [phi * this.radiusAt(tummy.y) / STITCH[0] / FINE / KNIT_PART[0], y / STITCH[1] / FINE / KNIT_PART[1]], rounds = (count, r) => (phi, y, u, s) => [u * count / KNIT_PART[0], (s * r / STITCH[1] / FINE + .05) / KNIT_PART[1]];
     // under a shirt every piece lies thin and close to the body, or it would show through the cloth
@@ -1466,8 +1466,10 @@ export class Companion {
     // light thread on dark felt, dark thread on light felt
     if (yarn) this.marks.add(this.yarn(yarn, .2126 * first.r + .7152 * first.g + .0722 * first.b > .42 && mk !== 'twotone' ? deeper(this.base, .52) : this.threadColor()));
   }
-  threadColor() {
-    return this.base.clone().lerp(new THREE.Color('#fff3df'), .82);
+  /** The thread of this figure: a tone of its own cloth, lighter on dark cloth and deeper on light cloth, so it is seen but does not shout */
+  threadColor(cloth = this.base) {
+    const light = .2126 * cloth.r + .7152 * cloth.g + .0722 * cloth.b;
+    return light > .55 ? cloth.clone().lerp(new THREE.Color('#a8744f'), .50) : cloth.clone().lerp(new THREE.Color('#ffe9cf'), .30);
   }
   yarn(geometry, color) {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: .9, bumpMap: yarnRelief(), bumpScale: .16 }));
@@ -1479,7 +1481,7 @@ export class Companion {
     this.clearGroup(this.stitching);
     if (!base) return;
     const { H } = this.shape, V = THREE.Vector3, on = (y, phi, off, out) => this.surface(y, phi, off, out);
-    const piping = [], stitches = new Thread(), bright = new Thread(.0112);
+    const piping = [], stitches = new Thread(.0088), mending = new Thread(.0090);
     const seam = (angle, from, to) => {
       const at = (t, offset = 0, height = .005) => this.surface(t * H, angle(t) + offset, height);
       piping.push(tubeGeo(new THREE.CatmullRomCurve3(Array.from({ length: 34 }, (_, i) => at(from + (to - from) * i / 33))), 60, .0085, 8));
@@ -1520,11 +1522,11 @@ export class Companion {
     this.stitching.add(patchMesh);
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2, [x, y] = round(a), middle = place(x, y, 0).clone();
-      bright.add(place(x * 1.14, y * 1.14, .004).clone(), place(x * .83, y * .83, .014).clone(), place(x, y, 1).clone().sub(middle), .0125);
+      mending.add(place(x * 1.14, y * 1.14, .004).clone(), place(x * .83, y * .83, .014).clone(), place(x, y, 1).clone().sub(middle), .0125);
     }
     const dark = joined(piping), rope = new THREE.Mesh(dark, new THREE.MeshStandardMaterial({ color: deeper(base, .78), roughness: .9 }));
     rope.receiveShadow = true;
-    this.stitching.add(rope, this.yarn(stitches.done(), this.threadColor()), this.yarn(bright.done(), new THREE.Color('#fff6e6')));
+    this.stitching.add(rope, this.yarn(stitches.done(), this.threadColor()), this.yarn(mending.done(), accent.clone().lerp(new THREE.Color('#fff3df'), .35)));
     if (this.kind) return;
     // the little label sewn into the seam at its side
     const t = .185, phi = -clothSeamAngle(t), out = this.normalAt(t * H, phi).clone().setY(.05).normalize();
@@ -2032,7 +2034,7 @@ export class Companion {
         const [hit] = ray.intersectObjects(ear);
         return hit ? hit.point.clone() : null;
       };
-      const thread = new Thread(.0100);
+      const thread = new Thread(.0082);
       let long = 0;
       for (let a = 0; a < 48; a++) long += Math.hypot(far[(a + 1) % 48] - far[a], far[a] * tau / 48);
       // as many stitches along the long sides as along the short ones
@@ -2870,7 +2872,11 @@ export class Companion {
     const browTop = this.faceY + 0.27;
     this.buildShirt();
     const capItem = this.capItem();
-    if (capItem) buildBallCap(this, KIT, capItem, this.capColor(capItem), this.capIsBig(capItem));
+    if (capItem) {
+      const big = this.capIsBig(capItem);
+      if (!big) this.spreadEars(capFit(this, false).r0 - .03);
+      buildBallCap(this, KIT, capItem, this.capColor(capItem), big);
+    }
 
     if (capItem) {
       // drawn above
