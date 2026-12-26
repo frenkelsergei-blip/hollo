@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/moreWear.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS on the Companion's own rig, like companion.ts
 /**
  * More things to wear, each fitted to the body it is put on: hats (beret, sprout, hard hat, cowboy hat,

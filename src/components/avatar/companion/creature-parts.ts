@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/creature-parts.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS on the Companion's own rig, like companion.ts
 /**
  * The few shapes the creatures of the world are made of. Every part is one smooth closed form that grows out

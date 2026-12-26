@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/moves.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Things a character can do, for any app that has one on screen: wave, cheer, dance, sit, yawn and more.
  * Each move only says what changes from standing, on the character's own parameters (Companion.p) plus the

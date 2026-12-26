@@ -1,8 +1,10 @@
+// Home: hollo-engine, characters/looks.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The companion's look: which body, colours and accessories. Stored in Settings → Appearance
  * (appearance.companion) and shared by the renderer and the settings picker.
  */
-import type { CompanionLook } from '../../../types/hollo';
+import type { CompanionLook } from './types';
 import { GLOVES, HATS_NEW, SHOES } from './extras';
 import { HELD } from './held';
 import { BUILTIN_WEAR, resolveWear } from './wardrobe';

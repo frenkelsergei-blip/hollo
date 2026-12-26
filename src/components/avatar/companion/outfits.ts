@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/outfits.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Clothes from the game's own world: tees with pictures of it, a dinosaur hoodie, a bee's jumper, an explorer's vest,

@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/creature-rares.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck — plain JS on the Companion's own rig, like creature-kinds.ts
 /**
  * The rare ones: friends that show up only now and then. Same family, same soft forms and finishes as

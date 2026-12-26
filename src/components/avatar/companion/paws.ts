@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/paws.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * The hands and feet of the family: soft mittens with a thumb and three round fingers, and plump paws with
  * three toes. Each is one closed form, melted together from a few round ones, so nothing looks stuck on.

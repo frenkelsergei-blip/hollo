@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/heroes.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 // @ts-nocheck: plain JS like the rest of the wardrobe's builders
 /**
  * Hoods with holes for the eyes: Hollo's own heroes and whole-head costumes. The wearer's own eyes look out, so every mood still shows.

@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/fur.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Real plush fur for the 'fur' finish, made of two things that need each other:
  *  - shells: thin layers of strands that grow from the skin. They make the soft pelt you look down on.

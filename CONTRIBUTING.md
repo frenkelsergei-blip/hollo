@@ -81,6 +81,10 @@ characters are the exception: a change to them is made under
 [LICENSE-CHARACTERS.md](LICENSE-CHARACTERS.md), and by sending one you let the Hollo authors use it, change
 it and license it in Hollo and in their other products.
 
+The characters themselves (`src/components/avatar/companion`, every file whose first line says so) are made in
+the private engine that the Hollo games share, and copied here with `npm run engine`. Send a change to them as
+usual; a maintainer brings it into the engine.
+
 ## Plugins: built-in and from the community
 
 There are two kinds of plugins, and they are added in different places:

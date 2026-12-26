@@ -40,6 +40,7 @@ export type OrbStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'delega
 
 export type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
 import type { HelpAction, HelpTurn } from '../../electron/engine/helpCenter';
+import type { CompanionLook } from '../components/avatar/companion/types';
 import type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem } from '../../electron/engine/characterData';
 import type { CharacterLibrary } from '../../electron/engine/characters';
 export type { PartsCatalog, PrintLayer, UserCharacter, WardrobeItem, CharacterLibrary };
@@ -560,50 +561,8 @@ export interface AppearanceSettings {
   weather?: 'moments' | 'always' | 'still' | 'off';
 }
 
-/** Hollo's soft 3D companion: body shape, colours and accessories (see Settings → Appearance → Avatar). */
-export interface CompanionLook {
-  /** Ready-made character this started from, if any */
-  preset?: string;
-  shape: string;
-  color: string;
-  ears: string;
-  material: string;
-  markings: string;
-  iris: string;
-  head: string;
-  face: string;
-  neck: string;
-  /** A shirt: one that comes with Hollo ("hollo-tee") or one of yours ("w:<id>"); "none" or absent for none */
-  shirt?: string;
-  footwear?: string;
-  /** Footwear colour, when you changed it */
-  footwearColor?: string;
-  /** Gloves, and their colour when you changed it */
-  gloves?: string;
-  glovesColor?: string;
-  capeColor?: string;
-  /** The neck piece's colour, when you changed it */
-  neckColor?: string;
-  lantern?: string;
-  /** What it carries in its hand by day and by night (held.ts); "none" or absent for nothing */
-  held?: string;
-  /** The shirt's colour, when you changed it */
-  shirtColor?: string;
-  /** The hat's or cap's colour, when you changed it */
-  headColor?: string;
-  /** A cap's size: small and perched on top, or big over the whole top of the head */
-  capFit?: 'small' | 'big';
-  /** Glasses' frame shape: round, oval, square, cat-eye, heart or aviator */
-  faceStyle?: string;
-  /** Glasses' frame colour, when you changed it */
-  faceColor?: string;
-  /** Your own words printed on the shirt (up to 16 letters) */
-  shirtText?: string;
-  /** Where your words go: under the print on the front, or across the back */
-  shirtTextAt?: 'front' | 'back';
-  /** How dark or light spots and stripes are: "0" (ash) to "100" (palest cream); unset = the marking's own shade */
-  markShade?: string;
-}
+/** Hollo's soft 3D companion: body shape, colours and accessories (see Settings → Appearance → Avatar). It comes with the characters. */
+export type { CompanionLook };
 
 /** Use Hollo from the phone: a small web server on this computer, paired with a PIN. */
 export interface RemoteAccessSettings {

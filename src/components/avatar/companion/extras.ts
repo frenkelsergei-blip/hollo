@@ -1,3 +1,5 @@
+// Home: hollo-engine, characters/extras.ts. Change it there; the app and the games bring it over.
+// (c) 2026 The Hollo authors. All rights reserved: see LICENSE-CHARACTERS.md in Hollo.
 /**
  * Newer shoes, gloves and hats: only what they are called and how rare they are, so a settings page can list them without drawing.
  * How they are built: shoes.ts, gloves.ts, hats.ts. lvl: 1 = everybody has it, 6 = hardly anybody (a game's matter; Hollo offers them all).
