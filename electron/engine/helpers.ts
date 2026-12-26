@@ -9,6 +9,7 @@
  */
 import type { CompanionLook, Helper, HelperReport, Watch } from '../types';
 import { isAssistantName } from './assistantNames';
+import { modelJson } from './modelJson';
 
 /** The characters a helper can wear (the companion presets, without Hollo itself) */
 export const HELPER_LOOKS = ['Zip', 'Moss', 'Pixel', 'Plum', 'Nori', 'Professor'] as const;
@@ -89,7 +90,7 @@ export const HELPER_PLAN_SYSTEM = [
 ].join('\n');
 
 export function parseHelperPlan(text: string): HelperPlan | null {
-  const json = firstJson(text);
+  const json = modelJson(text);
   const role = typeof json?.role === 'string' ? json.role.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
   return role ? { role } : null;
 }
@@ -246,19 +247,6 @@ export function briefFacts(helpers: Helper[], now = Date.now(), hours = 26): str
     else if (x.reportStyle === 'brief' && x.notes[0] && x.notes[0].at >= since) out.push(`${x.name} (${x.role}) noted: ${x.notes[0].text}`);
   }
   return out.slice(0, 5);
-}
-
-function firstJson(text: string): Record<string, unknown> | null {
-  const clean = text.replace(/```(?:json)?/gi, '');
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(clean.slice(start, end + 1));
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

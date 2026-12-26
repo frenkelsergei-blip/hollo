@@ -71,7 +71,7 @@ export const remindersConnector: HolloConnector = {
           if ('error' in found) return { ok: false, summary: found.error };
           unlessReply = found;
         }
-        const r = createReminder(params, String(params.conversationId ?? '').trim() || undefined, { unlessReply });
+        const r = createReminder(params, String(params.conversationId ?? '').trim() || undefined, { unlessReply, private: params.private === true });
         if ('error' in r) return { ok: false, summary: r.error };
         return { ok: true, summary: setText(r), data: { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' } };
       }

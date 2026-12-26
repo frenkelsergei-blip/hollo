@@ -5,6 +5,7 @@ import { importanceScore } from '../../electron/engine/suggestions';
 import { cleanCalendarState, HOLIDAYS, holloEntries } from '../../electron/engine/calendar';
 import { dayOfHoliday, holidaysBetween } from '../../electron/engine/holidays';
 import { pendingInbox } from '../components/PrivateInboxCard';
+import { localStamp } from '../../electron/engine/inboxOffer';
 
 /**
  * Suggestions Hollo brings up by itself during the day (v3 Companion, concept 10/13): someone waiting
@@ -16,6 +17,8 @@ import { pendingInbox } from '../components/PrivateInboxCard';
 export type NudgeAction =
   | { label: string; kind: 'ask'; prompt: string; primary?: boolean }
   | { label: string; kind: 'inbox'; id: string; action: 'calendar' | 'remind' | 'both' | 'open' | 'dismiss'; primary?: boolean; done?: string }
+  /** Sets a reminder right here, `minutesBefore` the event at `at` (local "YYYY-MM-DD HH:mm") */
+  | { label: string; kind: 'remind'; text: string; at: string; minutesBefore: number; primary?: boolean }
   | { label: string; kind: 'brief'; primary?: boolean }
   | { label: string; kind: 'dismiss' };
 
@@ -135,9 +138,9 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       chip: he ? `להוסיף ליומן: ${clip(item.event.title, 34)}` : `Add to calendar: ${clip(item.event.title, 34)}`,
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
-        { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
-        { label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox', id: item.id, action: 'calendar', done: he ? 'נוסף ליומן' : 'Added to the calendar' },
-        { label: he ? 'שניהם' : 'Both', kind: 'inbox', id: item.id, action: 'both', done: he ? 'נוספו תזכורת ואירוע' : 'Reminder and event added' },
+        // An event with a day: the calendar and its reminder in one tap first, a reminder alone beside it
+        { label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox', id: item.id, action: 'both', primary: true, done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' },
+        { label: he ? 'רק תזכורת' : 'Just remind me', kind: 'inbox', id: item.id, action: 'remind', done: he ? 'נוספה תזכורת' : 'Reminder added' },
         { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
@@ -154,7 +157,7 @@ function fromInbox(item: InboxItem, now = Date.now()): Nudge | null {
       chipSub: [when, he ? `מהקבוצה ${item.chatName}` : `from ${item.chatName}`].filter(Boolean).join(' · '),
       actions: [
         { label: he ? 'הזכר לי' : 'Remind me', kind: 'inbox', id: item.id, action: 'remind', primary: true, done: he ? 'נוספה תזכורת' : 'Reminder added' },
-        ...(item.due ? [{ label: he ? 'הוסף ליומן' : 'Add to calendar', kind: 'inbox' as const, id: item.id, action: 'calendar' as const, done: he ? 'נוסף ליומן' : 'Added to the calendar' }] : []),
+        ...(item.due ? [{ label: he ? 'ליומן + תזכורת' : 'Calendar + reminder', kind: 'inbox' as const, id: item.id, action: 'both' as const, done: he ? 'נוספו אירוע ותזכורת' : 'Event and reminder added' }] : []),
         { label: he ? 'פתח את הצ׳אט' : 'Open the chat', kind: 'inbox', id: item.id, action: 'open' },
         { label: he ? 'לא צריך' : 'No need', kind: 'inbox', id: item.id, action: 'dismiss' },
       ],
@@ -287,8 +290,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
       chip: heE ? `תזכורת ל${clip(e.title, 30)}` : `Remind me about ${clip(e.title, 30)}`,
       chipSub: [heE ? `היום ב-${e.time}` : `today at ${e.time}`, e.location].filter(Boolean).join(' · '),
       actions: [
-        { label: heE ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
-          prompt: heE ? `תזכיר לי חצי שעה לפני ${e.title} (היום ב-${e.time}).` : `Remind me half an hour before ${e.title} (today at ${e.time}).` },
+        { label: heE ? 'הזכר לי' : 'Remind me', kind: 'remind', primary: true, text: e.title, at: localStamp(at), minutesBefore: 30 },
         { label: heE ? 'לא צריך' : 'No need', kind: 'dismiss' },
       ],
     });
@@ -306,8 +308,7 @@ export function buildNudges(state: HolloAppState, sports: SportsNext[] = [], now
       chip: clip(g.title, 36),
       chipSub: [g.league, `${dayWord(at, he)} · ${clock(at)}`].filter(Boolean).join(' · '),
       actions: [
-        { label: he ? 'הזכר לי' : 'Remind me', kind: 'ask', primary: true,
-          prompt: he ? `תזכיר לי חצי שעה לפני המשחק ${g.title} (${dayWord(at, true)} ב-${clock(at)}).` : `Remind me half an hour before ${g.title} (${dayWord(at, false)} at ${clock(at)}).` },
+        { label: he ? 'הזכר לי' : 'Remind me', kind: 'remind', primary: true, text: g.title, at: localStamp(at), minutesBefore: 30 },
         { label: he ? 'תן לי תצוגה מקדימה' : 'Preview the game', kind: 'ask', prompt: he ? `תן לי תצוגה מקדימה קצרה למשחק ${g.title}.` : `Give me a short preview of ${g.title}.` },
         { label: he ? 'לא עכשיו' : 'Not now', kind: 'dismiss' },
       ],

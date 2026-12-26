@@ -10,6 +10,7 @@ import { executeConnectorAction } from '../connectors/registry';
 import { quickComplete } from './modelRouter';
 import { myDay } from '../extensions';
 import { assistantNameOf } from './persona';
+import { modelJson } from './modelJson';
 
 export interface Recommendation {
   title: string;
@@ -130,8 +131,7 @@ async function gather(): Promise<{ context: string; links: Array<{ title: string
 function parse(raw: string | null, links: Array<{ title: string; url: string }>): Recommendation[] {
   if (!raw) return [];
   try {
-    const json = raw.match(/\{[\s\S]*\}/)?.[0];
-    const parsed = json ? (JSON.parse(json) as { items?: Recommendation[] }) : { items: [] };
+    const parsed = modelJson<{ items?: Recommendation[] }>(raw) || { items: [] };
     const allowed = new Set(links.map((l) => l.url));
     return (parsed.items || [])
       .filter((r) => r && r.title && r.why)

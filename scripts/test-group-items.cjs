@@ -22,6 +22,9 @@ test('the list of what to bring, in its three usual shapes', () => {
   assert.deepEqual(bringList('*נא להגיע עם* כובע, מים ונעליים סגורות. תודה'), ['כובע', 'מים', 'נעליים סגורות']);
   assert.deepEqual(bringList('Please bring: a hat, water'), ['a hat', 'water']);
   assert.deepEqual(bringList('היה טיול מקסים, תודה לכולם'), []);
+  assert.deepEqual(bringList('המסיבה בוטלה, לא צריך להביא כלום'), []);
+  assert.deepEqual(bringList('אין צורך להביא אוכל'), []);
+  assert.deepEqual(bringList('לא לשכוח להביא כובע'), ['כובע']);
 });
 
 test('nothing the message does not say gets in, and a list cut short is completed', () => {
@@ -83,4 +86,16 @@ test('the day in the title is left to the card, and the detail is the line that 
   assert.equal(withoutDay('תזכורת ליום רביעי'), 'תזכורת ליום רביעי');
   assert.match(lineAbout(LETTER, '2026-12-16', new Date(2026, 11, 13).getTime()), /^ביום רביעי, 16\/12, נצא לטיול/);
   assert.equal(lineAbout(LETTER, '2026-12-18', new Date(2026, 11, 13).getTime()), '');
+});
+
+test('the same message posted in two groups: one card, also with no day', () => {
+  const text = 'מחפשים מתנדבים לסדר את חצר הגן, מי שיכול לכתוב פה';
+  const a = card({ id: 'a1', title: 'מתנדבים לסידור החצר', due: undefined, sourceText: `+AbC=: ${text}`, at: 1000 });
+  const b = card({ id: 'b1', title: 'סידור חצר הגן', due: undefined, chatId: 'b', chatName: 'כדורגל ילדים', sourceText: `דנה:  ${text}`, at: 1000 + 18_000 });
+  assert.deepEqual(mergeCards([], [a, b]).add.length, 1);
+  // Already dealt with in the first group: the second group's copy doesn't come back
+  assert.deepEqual(mergeCards([{ ...a, status: 'dismissed' }], [b]).add, []);
+  // A different message, or the same words a week later, stays its own card
+  assert.equal(mergeCards([a], [{ ...b, sourceText: 'דנה: משהו אחר לגמרי בגן היום' }]).add.length, 1);
+  assert.equal(mergeCards([a], [{ ...b, at: a.at + 7 * 86400_000 }]).add.length, 1);
 });

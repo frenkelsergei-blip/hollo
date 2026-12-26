@@ -8,6 +8,7 @@
  * found here, by matching names and aliases, so pages stay right on every sync without a model.
  * Pure, so it is tested.
  */
+import { modelJson } from './modelJson';
 
 export type EntityKind = 'person' | 'place' | 'organization' | 'product' | 'thing';
 
@@ -36,15 +37,7 @@ export const ENTITY_SYSTEM = [
 /** The model's answer, cleaned: valid kinds, no duplicates, no one-letter or generic names. */
 export function parseEntities(raw: string | null | undefined): WikiEntity[] {
   if (!raw) return [];
-  let list: unknown = null;
-  const json = raw.match(/\{[\s\S]*\}/)?.[0];
-  if (json) {
-    try {
-      list = (JSON.parse(json) as { entities?: unknown }).entities;
-    } catch {
-      list = null;
-    }
-  }
+  let list: unknown = modelJson<{ entities?: unknown }>(raw)?.entities ?? null;
   // The compact form (far fewer tokens, so a local model answers in seconds): name | kind | aliases | about
   if (!Array.isArray(list)) {
     list = raw

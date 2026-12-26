@@ -1,5 +1,6 @@
 import type { DndState } from './engine/dnd';
 import type { MailInboxState } from './engine/mailTriage';
+import type { DecisionGateSettings } from './engine/decisionGate';
 /** The app's look: warm paper by day, deep ink at night (the companion's Ember / Lantern palettes sit on top). */
 export type HolloTheme = 'studio';
 
@@ -899,13 +900,19 @@ export interface PrivacySettings {
   mailInbox?: boolean;
   /** People whose mail always matters (names or addresses) */
   mailVips?: string[];
+  /** Reminders from group cards also go to the computer's to-do app (Apple Reminders / Outlook tasks) as a copy. Hollo keeps its own either way. Off by default */
+  copyRemindersToTasks?: boolean;
   /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
   hiddenSources?: string[];
+  /** Group scans: a small local decision model flags the messages the chat model then checks (off unless set) */
+  decisionGate?: DecisionGateSettings;
+  /** Your own verdicts on the cards Hollo finds in groups, kept on this computer to train a model of your own (off by default; no setting in the app) */
+  cardLabels?: boolean;
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
 export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
-export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources'>;
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources' | 'copyRemindersToTasks'>;
 
 export interface PrivateChatInfo {
   /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */
@@ -1023,6 +1030,8 @@ export interface Reminder {
   pluginName?: string;
   /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
   timer?: { minutes: number };
+  /** Set in a private chat: it comes back in that chat and as a notification on this computer, never on Telegram */
+  private?: boolean;
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */
@@ -1220,6 +1229,8 @@ export interface HolloAppState {
   helpers?: Helper[];
   /** Today's morning brief (written early by a local model, spoken the first time you talk) */
   dailyBrief?: DailyBrief;
+  /** News the morning brief already told (item key → day first told), so a later brief does not repeat it */
+  briefTold?: Record<string, string>;
   /** Tonight's evening summary (engine/evening.ts) */
   eveningSummary?: DailyBrief;
   /** The smart inbox's mail (engine/mailTriage.ts) */

@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { CalendarPlus, Check, ChevronRight, ExternalLink, Inbox, Lock, Megaphone, MessageCircle, Send, Settings2, Sparkles, Tag, Users, X } from 'lucide-react';
+import React, { useCallback, useRef, useState } from 'react';
+import { CalendarPlus, Check, ChevronRight, ExternalLink, Inbox, Loader2, Lock, Megaphone, MessageCircle, Send, Settings2, Sparkles, Tag, Users, X } from 'lucide-react';
 import { InboxItem, InboxKind, HolloAppState } from '../types/hollo';
 import { assistantNameOf } from '../utils/assistantName';
 import { chatOpenUrl } from '../../electron/engine/replyRules';
@@ -112,28 +112,46 @@ export function inboxEventWhen(e?: InboxItem['event']): string {
 }
 
 export type InboxAct = 'dismiss' | 'calendar' | 'remind' | 'both';
+/** remindAt: when to remind; label: your verdict on a card Hollo found (kept only when privacy.cardLabels is on) */
+export type InboxActOpts = { remindAt?: string; label?: 'wrong' | 'not_needed' };
 
 /** The real inbox actions (IPC): dismiss, or a reminder and/or a calendar event for something from a group. */
 export function useInboxActions() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [note, setNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const act = useCallback(async (item: InboxItem, action: InboxAct, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string } | undefined> => {
+  // What was just added: the card leaves the list, so this says it went in (for a few seconds)
+  const [done, setDone] = useState<string | null>(null);
+  const doneTimer = useRef<number | null>(null);
+  const running = useRef(new Set<string>());
+  const act = useCallback(async (item: InboxItem, action: InboxAct, opts?: InboxActOpts): Promise<{ ok: boolean; summary: string } | undefined> => {
+    // One tap acts once: more taps while it is still adding do nothing
+    if (running.current.has(item.id)) return undefined;
+    running.current.add(item.id);
     setBusyId(item.id);
     setNote(null);
     try {
       const res = await window.hollo?.inboxAction(item.id, action, opts);
-      if (res && !res.ok) setNote({ id: item.id, text: res.summary, ok: false });
-      else setHidden((h) => new Set(h).add(item.id));
+      if (!res) setNote({ id: item.id, text: 'That didn’t work. Try again.', ok: false });
+      else if (!res.ok) setNote({ id: item.id, text: res.summary, ok: false });
+      else {
+        setHidden((h) => new Set(h).add(item.id));
+        if (action === 'remind' || action === 'calendar' || action === 'both') {
+          setDone(res.summary);
+          if (doneTimer.current) window.clearTimeout(doneTimer.current);
+          doneTimer.current = window.setTimeout(() => setDone(null), 8000);
+        }
+      }
       return res;
     } catch (err) {
       setNote({ id: item.id, text: (err as Error)?.message || 'Something went wrong', ok: false });
       return undefined;
     } finally {
+      running.current.delete(item.id);
       setBusyId(null);
     }
   }, []);
-  return { busyId, note, hidden, act };
+  return { busyId, note, hidden, act, done };
 }
 
 /** "now", "12m", "3h", "3d": one short relative time */
@@ -300,7 +318,7 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
   onOpenSettings,
   onOpenAll,
 }) => {
-  const { busyId, note, hidden, act } = useInboxActions();
+  const { busyId, note, hidden, act, done } = useInboxActions();
   const [sourceFilter, setSourceFilter] = useState<InboxSourceFilter>('all');
   const enabled = inboxEnabled(state);
   const allUnfiltered = pendingInbox(state, hidden);
@@ -399,12 +417,12 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
               <button
                 type="button"
                 disabled={busyId === item.id}
-                onClick={() => void act(item, 'calendar')}
-                title="Add to your calendar"
+                onClick={() => void act(item, 'both')}
+                title="Add to your calendar, with a reminder"
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-40"
                 style={{ background: 'var(--accent-primary)', color: 'var(--accent-on)' }}
               >
-                <CalendarPlus className="w-3.5 h-3.5" /> Add to calendar
+                {busyId === item.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />} Calendar + reminder
               </button>
             )}
             {item.link && (
@@ -446,6 +464,11 @@ const InboxFull: React.FC<{ state: HolloAppState; bare?: boolean; limit: number;
 
   const body = (
     <div className="flex flex-col gap-3">
+      {done && (
+        <div role="status" dir="auto" className="flex items-start gap-1.5 text-[12px] font-medium" style={{ color: 'var(--accent-primary)' }}>
+          <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /> <span>{done}</span>
+        </div>
+      )}
       {(waCount > 0 || tgCount > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5" style={{ borderBottom: '1px solid var(--rule, var(--border-subtle))' }}>
           <div className="dash-chips" style={{ marginBottom: 0 }}>

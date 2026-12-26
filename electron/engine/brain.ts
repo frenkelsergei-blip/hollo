@@ -27,6 +27,7 @@ import { describePageChange, linkTargets, pageExists, repairLinks, wikiLink } fr
 import type { BrainStepStatus } from '../types';
 import { BRAIN_SCHEMA, ENTITY_SYSTEM, entityHub, entityMentions, entityPage, mergeEntities, parseEntities, PageLike, WikiEntity, withoutOwnPages, leadingName } from './wikiEntities';
 import { featureMode, permissionMode } from './capabilities';
+import { modelJson } from './modelJson';
 
 const CATEGORY_LABEL: Record<MemoryCategory, string> = {
   identity: 'Who I am',
@@ -617,9 +618,7 @@ const INTERESTS_SYSTEM = [
 /** The facts in a model's JSON reply ({"facts":[…]}); none when it isn't usable. */
 function parseFacts(raw: string | null | undefined): NewFact[] {
   try {
-    const json = raw?.match(/\{[\s\S]*\}/)?.[0];
-    const parsed = json ? (JSON.parse(json) as { facts?: NewFact[] }) : { facts: [] };
-    return (parsed.facts || []).filter((f) => f && f.title && f.content);
+    return (modelJson<{ facts?: NewFact[] }>(raw)?.facts || []).filter((f) => f && f.title && f.content);
   } catch {
     return [];
   }
@@ -1021,12 +1020,7 @@ export async function scanProjects(
 
     let digest: ProjectDigest = {};
     const raw = await quickLocalComplete(store.getState(), PROJECT_SYSTEM, material, 45000);
-    try {
-      const json = raw?.match(/\{[\s\S]*\}/)?.[0];
-      if (json) digest = JSON.parse(json) as ProjectDigest;
-    } catch {
-      digest = {};
-    }
+    digest = modelJson<ProjectDigest>(raw) || {};
     // The local model didn't answer (e.g. LM Studio is off): keep the page that is already there
     // instead of overwriting it with "status unknown", and leave the stamp so the next scan retries.
     const modelAnswered = Boolean(digest.summary);
@@ -1373,7 +1367,7 @@ export async function generatePortrait(): Promise<{ text: string; gaps: string[]
     return null;
   }
   try {
-    const parsed = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}') as { portrait?: string; gaps?: string[] };
+    const parsed = modelJson<{ portrait?: string; gaps?: string[] }>(raw) || {};
     if (!parsed.portrait) {
       noteBrainStep('portrait', false, "The model's reply had no portrait in it; it will try again tomorrow.");
       return null;
