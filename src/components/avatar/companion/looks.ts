@@ -7,9 +7,11 @@
 import type { CompanionLook } from './types';
 import { GLOVES, HATS_NEW, SHOES } from './extras';
 import { HELD } from './held';
+import { COMPANION_PEOPLE } from './people';
+import { COMPANION_MORE, COMPANION_PARTS, knows, PART_COLORS, PART_KEYS, PLAIN_PARTS, type PartKey } from './traits';
 import { BUILTIN_WEAR, resolveWear } from './wardrobe';
 
-type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'footwearColor' | 'lantern' | 'held' | 'capeColor' | 'neckColor' | 'gloves' | 'glovesColor';
+type Extra = 'preset' | 'shirt' | 'shirtColor' | 'headColor' | 'capFit' | 'stitch' | 'faceStyle' | 'faceColor' | 'shirtText' | 'shirtTextAt' | 'markShade' | 'footwear' | 'footwearColor' | 'lantern' | 'held' | 'capeColor' | 'neckColor' | 'gloves' | 'glovesColor' | PartKey | (typeof PART_COLORS)[number];
 type BaseLook = Required<Omit<CompanionLook, Extra>>;
 export const COMPANION_PRESETS: Record<string, BaseLook> = {
   Hollo: { shape: 'egg', color: '#f8886c', ears: 'bunny', material: 'plush', markings: 'belly', iris: 'ink', head: 'none', face: 'none', neck: 'none' },
@@ -22,6 +24,9 @@ export const COMPANION_PRESETS: Record<string, BaseLook> = {
 };
 
 export const DEFAULT_COMPANION: CompanionLook = { preset: 'Hollo', ...COMPANION_PRESETS.Hollo };
+
+/** How much the thread on a sewn figure shows: in the tone of its cloth, softly, or thick and light. Without a choice it is 'soft' */
+export const STITCHES = [['quiet', 'Quiet'], ['soft', 'Soft'], ['bold', 'Bold white']] as const;
 
 export const COMPANION_OPTIONS = {
   shape: [
@@ -137,6 +142,7 @@ export const COMPANION_OPTIONS = {
     ['pearls', 'Beads'],
     ['cape', 'Cape'],
     ['backpack', 'Backpack'],
+    ['tile-pack', 'Backpack of magnetic tiles'],
     ['bell', 'Bell collar'],
     ['garland', 'Flower garland'],
   ],
@@ -235,20 +241,22 @@ const LEGACY_PRESET_COLORS: Record<string, string[]> = { Hollo: ['#cc6b52', '#ee
 /** Fill in anything missing and drop values the renderer doesn't know. */
 export function normalizeCompanion(input?: Partial<CompanionLook> | null): CompanionLook {
   if (input?.preset === 'Orion') input = { ...input, preset: 'Hollo' }; // the first preset's old name
-  const base = (input?.preset && COMPANION_PRESETS[input.preset]) || COMPANION_PRESETS.Hollo;
-  const out: CompanionLook = { preset: input?.preset && COMPANION_PRESETS[input.preset] ? input.preset : undefined, ...base };
+  const from = input?.preset ?? '', ready = [COMPANION_PRESETS, COMPANION_PEOPLE].find((l) => Object.hasOwn(l, from))?.[from]; // own names only: 'constructor' is no character
+  const out: CompanionLook = { preset: ready ? from : undefined, ...(ready ?? COMPANION_PRESETS.Hollo) };
   for (const key of Object.keys(COMPANION_OPTIONS) as Array<keyof typeof COMPANION_OPTIONS>) {
     const v = input?.[key];
     if (typeof v !== 'string') continue;
     // your own shirts and caps ("w:<id>") are kept even before they have loaded
     const yours = (key === 'shirt' || key === 'head') && /^w:[a-z0-9][a-z0-9-]{1,40}$/.test(v);
-    if (yours || (key === 'color' ? /^#[0-9a-f]{6}$/i.test(v) : (COMPANION_OPTIONS[key] as ReadonlyArray<readonly [string, string]>).some(([id]) => id === v))) out[key] = v;
+    if (yours || (key === 'color' ? /^#[0-9a-f]{6}$/i.test(v) : (COMPANION_OPTIONS[key] as ReadonlyArray<readonly [string, string]>).some(([id]) => id === v) || (key in COMPANION_MORE && knows(COMPANION_MORE[key as keyof typeof COMPANION_MORE], v)))) out[key] = v;
   }
+  for (const key of PART_KEYS) if (knows(COMPANION_PARTS[key], input?.[key])) out[key] = input![key];
   // the old "Big cap" choice is the baseball cap, worn big
   if (input?.head === 'baseball-big') {
     out.head = 'baseball';
     out.capFit = 'big';
   }
+  if (STITCHES.some(([id]) => id === input?.stitch)) out.stitch = input!.stitch;
   if (input?.capFit === 'small' || input?.capFit === 'big') out.capFit = input.capFit;
   if (typeof input?.faceStyle === 'string' && FRAME_STYLES.some(([id]) => id === input!.faceStyle)) out.faceStyle = input.faceStyle;
   if (typeof input?.shirtText === 'string') {
@@ -258,7 +266,7 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
   if (input?.shirtTextAt === 'front' || input?.shirtTextAt === 'back') out.shirtTextAt = input.shirtTextAt;
   const shade = Number.parseFloat(String(input?.markShade ?? ''));
   if (Number.isFinite(shade) && /^(spots|stripes)/.test(out.markings || '')) out.markShade = String(Math.round(Math.min(100, Math.max(0, shade))));
-  for (const key of ['shirtColor', 'headColor', 'faceColor', 'capeColor', 'neckColor', 'footwearColor', 'glovesColor'] as const) {
+  for (const key of ['shirtColor', 'headColor', 'faceColor', 'capeColor', 'neckColor', 'footwearColor', 'glovesColor', ...PART_COLORS] as const) {
     const v = input?.[key];
     if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[key] = v;
   }
@@ -271,7 +279,8 @@ export function normalizeCompanion(input?: Partial<CompanionLook> | null): Compa
 
 /** The preset this look matches exactly, if any. */
 export function matchingPreset(look: CompanionLook): string | undefined {
-  return Object.entries(COMPANION_PRESETS).find(([, p]) => (Object.keys(p) as Array<keyof typeof p>).every((k) => p[k] === look[k]))?.[0];
+  const same = (p: Partial<CompanionLook>) => (Object.keys(p) as Array<keyof CompanionLook>).every((k) => k === 'preset' || p[k] === look[k]) && PART_KEYS.every((k) => (p[k] ?? PLAIN_PARTS[k]) === (look[k] ?? PLAIN_PARTS[k])) && PART_COLORS.every((k) => (p[k] ?? '') === (look[k] ?? ''));
+  return Object.entries<Partial<CompanionLook>>({ ...COMPANION_PRESETS, ...COMPANION_PEOPLE }).find(([, p]) => same(p))?.[0];
 }
 
 /** What a look is wearing that can be coloured: the shirt and/or the cap */

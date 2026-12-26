@@ -71,12 +71,13 @@ test('saved to and read back from the characters folder; broken files are skippe
 test('a character keeps its glasses, cap size, footwear colour and own words on the shirt', () => {
   const c = data.cleanCharacter({
     name: 'Pip',
-    look: { shape: 'egg', color: '#5b8ec9', face: 'glasses', faceStyle: 'cat', faceColor: '#e0483c', capFit: 'big', shirt: 'hollo-tee', footwear: 'rain', footwearColor: '#e8b630', shirtText: '  Hey there, Pip!\n too long for a shirt', shirtTextAt: 'back', markings: 'spots', markShade: '15' },
+    look: { shape: 'egg', color: '#5b8ec9', face: 'glasses', faceStyle: 'cat', faceColor: '#e0483c', capFit: 'big', stitch: 'quiet', shirt: 'hollo-tee', footwear: 'rain', footwearColor: '#e8b630', shirtText: '  Hey there, Pip!\n too long for a shirt', shirtTextAt: 'back', markings: 'spots', markShade: '15' },
   });
   assert.strictEqual(c.look.markShade, '15', 'the shade of spots is kept');
   assert.strictEqual(c.look.faceStyle, 'cat');
   assert.strictEqual(c.look.faceColor, '#e0483c');
   assert.strictEqual(c.look.capFit, 'big');
+  assert.strictEqual(c.look.stitch, 'quiet');
   assert.strictEqual(c.look.footwear, 'rain');
   assert.strictEqual(c.look.footwearColor, '#e8b630');
   assert.strictEqual(c.look.shirtTextAt, 'back');

@@ -124,6 +124,8 @@ interface Coat {
   inner: FurInner | null;
   /** Which way the fur is combed where there is no face to comb it away from */
   comb: THREE.Vector3;
+  /** Or a point it is combed away from: a mane */
+  from: THREE.Vector3 | null;
   /** A foot: no locks under it, they would go through the floor */
   sole: boolean;
 }
@@ -141,7 +143,7 @@ const HEAD = (coat: Coat) => `
   }
   vec3 combAt(vec3 p) { return normalize(p - uFurNose + vec3(0.0, 0.0001, 0.0)) + vec3(0.0, -0.35, 0.0); }` : `uniform vec3 uFurComb;
   float furAt(vec3 p) { return 1.0; }
-  vec3 combAt(vec3 p) { return uFurComb; }`}
+  vec3 combAt(vec3 p) { return ${coat.from ? 'normalize(p - uFurComb) + vec3(0.0, -0.25, 0.0)' : 'uFurComb'}; }`}
   vec3 combed(vec3 p, vec3 n) {
     vec3 c = combAt(p) + 0.42 * vec3(sin(p.y * 7.0 + p.z * 4.0), sin(p.x * 8.0 + p.z * 5.0), cos(p.y * 6.0 + p.x * 5.0));
     return c - n * dot(n, c);
@@ -167,10 +169,10 @@ export interface FurBits {
 }
 export const furOf = new WeakMap<THREE.Material, FurBits>();
 
-function uniforms(shader: { uniforms: Shader['uniforms'] }, { length, scale, face, inner, comb }: Coat) {
+function uniforms(shader: { uniforms: Shader['uniforms'] }, { length, scale, face, inner, comb, from }: Coat) {
   shader.uniforms.uFurLen = { value: length };
   shader.uniforms.uFurScale = { value: scale };
-  shader.uniforms.uFurComb = { value: comb };
+  shader.uniforms.uFurComb = { value: from ?? comb };
   if (inner) {
     shader.uniforms.uFurInner = { value: new THREE.Vector4(inner.x, inner.y, inner.w, inner.h) };
     shader.uniforms.uFurInnerColor = { value: inner.color };
@@ -184,7 +186,7 @@ function uniforms(shader: { uniforms: Shader['uniforms'] }, { length, scale, fac
     shader.uniforms.uFurNose = face.nose;
   }
 }
-const kind = (coat: Coat) => `${coat.face ? 1 : 0}${coat.inner ? 1 : 0}`;
+const kind = (coat: Coat) => `${coat.face ? 1 : 0}${coat.inner ? 1 : 0}${coat.from ? 1 : ''}`;
 
 /** The light at the edges is softer on dark fur: there every strand would shine like a wire */
 const softRim = (shader: Shader) => {
@@ -403,11 +405,11 @@ function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Grows fur on a mesh. The mesh keeps its material; the fur is its children and goes with it. */
-export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers = 16, tufts = 300, face = null, inner = null, comb = [0, -1, 0], sole = false, behind = true, covered = null, toBody = null }: {
-  length?: number; tuft?: number; layers?: number; tufts?: number; face?: FurFace | null; inner?: FurInner | null; comb?: [number, number, number]; sole?: boolean; behind?: boolean;
+export function growFur(mesh: THREE.Mesh, { length = 0.05, tuft = 0.08, layers = 16, tufts = 300, face = null, inner = null, comb = [0, -1, 0], from = null, sole = false, behind = true, covered = null, toBody = null }: {
+  length?: number; tuft?: number; layers?: number; tufts?: number; face?: FurFace | null; inner?: FurInner | null; comb?: [number, number, number]; from?: THREE.Vector3 | null; sole?: boolean; behind?: boolean;
   covered?: Covered | null; toBody?: THREE.Matrix4 | null;
 } = {}): THREE.Mesh[] {
-  const coat: Coat = { length, tuft, scale: mesh.scale.clone(), face, inner, comb: new THREE.Vector3(...comb), sole };
+  const coat: Coat = { length, tuft, scale: mesh.scale.clone(), face, inner, comb: new THREE.Vector3(...comb), from, sole };
   const material = mesh.material as THREE.MeshPhysicalMaterial;
   const same = () => Object.assign(material.clone(), { onBeforeCompile: material.onBeforeCompile, customProgramCacheKey: material.customProgramCacheKey });
   const { position, normal } = mesh.geometry.attributes, bare = mesh.geometry.userData.bare as Float32Array | undefined, free = new Float32Array(position.count).fill(1);

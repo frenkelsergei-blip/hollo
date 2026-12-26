@@ -17,14 +17,17 @@ const { smoothstep, clamp, lerp } = THREE.MathUtils;
 const V3 = THREE.Vector3;
 /** The opening at the back: half its width (an angle), and its height */
 const GAP = 0.45, ARCH = 0.2;
+/** How wide the head is where the edge of a small cap lies */
+const SMALL = 0.38;
 
 /** Where a cap sits on this head: the height and radius of its edge, and how high it stands */
 export function capFit(c, big) {
   const { H } = c.shape;
-  // on a wide head it is worn a little higher, so it stays about one size
-  const y0 = big ? Math.max(c.faceY + 0.3, 0.7 * H) : Math.max(c.faceY + 0.34, c.headTopAt(0.53));
-  const r0 = c.radiusAt(y0) + 0.03;
-  return { y0, r0, top: y0 + Math.max(H + 0.07 - y0, r0 * (big ? 0.74 : 0.86)), reach: 0.17 + 0.36 * r0 };
+  // the big one covers the head down to the brow, the small one is perched on top, between the ears.
+  // fine: how much smaller than on a big cap the parts are that are sewn on
+  const y0 = big ? Math.max(c.faceY + 0.3, 0.7 * H) : Math.max(c.faceY + 0.34, c.headTopAt(SMALL));
+  const r0 = c.radiusAt(y0) + (big ? 0.03 : 0.022);
+  return { y0, r0, top: y0 + (big ? Math.max(H + 0.13 - y0, r0 * 0.88) : Math.max(H + 0.13 - y0, r0 * 1.02)), reach: big ? 0.17 + 0.36 * r0 : 0.29, fine: Math.min(1, r0 / 0.57) };
 }
 
 /** Where an angle falls in its panel: 0 in the middle, a seam at -.5 and .5. One panel looks straight ahead, so a sign on it is not cut by a seam. */
@@ -33,19 +36,19 @@ const inPanel = (phi) => THREE.MathUtils.euclideanModulo(phi / PANEL + 0.5, 1) -
 const behind = (phi) => Math.abs(THREE.MathUtils.euclideanModulo(phi, TAU) - Math.PI);
 
 function pattern(c, big) {
-  const fit = capFit(c, big), { y0, top, r0, reach } = fit;
+  const fit = capFit(c, big), { y0, top, r0, reach, fine } = fit, lift = big ? 0.03 : 0.022;
   /** The edge: a little higher over the brow, lower at the nape */
-  const edge = (phi) => y0 + (Math.cos(phi) > 0 ? 0.03 : 0.05) * Math.cos(phi);
-  const hem = (phi) => c.radiusAt(edge(phi)) + 0.03;
-  const ey = (front) => lerp(1, 0.9, front);
+  const edge = (phi) => y0 + (Math.cos(phi) > 0 ? 0.03 : 0.05) * fine * Math.cos(phi);
+  const hem = (phi) => c.radiusAt(edge(phi)) + lift;
+  const ey = (front) => lerp(1, 0.94, front);
   /** A point of the crown: up from 0 at the edge to 1 at the button */
   const crown = (phi, up, out, off = 0) => {
     const front = 0.5 + 0.5 * Math.cos(phi), th = up * Math.PI / 2, b = edge(phi);
     const y = b + (top - b) * Math.sin(th) ** ey(front);
     // the front panels stand up, the back ones lean in
-    let r = hem(phi) * Math.cos(th) ** lerp(0.78, 0.6, front);
+    let r = hem(phi) * Math.cos(th) ** lerp(0.92, 0.76, front); // near 1 the top is round, far below it flat
     const across = inPanel(phi), from = (0.5 - Math.abs(across)) * PANEL * r;
-    off += 0.017 * Math.cos(Math.PI * across) * Math.sin(Math.PI * Math.min(1, up * 1.1 + 0.05)) - 0.0085 * Math.exp(-((from / 0.0125) ** 2)) * smoothstep(1 - up, 0, 0.12);
+    off += 0.017 * fine * Math.cos(Math.PI * across) * Math.sin(Math.PI * Math.min(1, up * 1.1 + 0.05)) - 0.0085 * fine * Math.exp(-((from / 0.0125) ** 2)) * smoothstep(1 - up, 0, 0.12);
     if (y < c.shape.H) r = Math.max(r, c.radiusAt(y) + 0.026);
     r += off * Math.cos(th * 0.9);
     return out.set(r * Math.sin(phi), y + off * Math.sin(th * 0.9), r * Math.cos(phi));
@@ -80,10 +83,10 @@ function pattern(c, big) {
 }
 
 export function buildBallCap(c, { sweep, withRim, textileMap }, item, color, big) {
-  const cut = pattern(c, big), { r0, top, edge, hem, crown, start, side, peak } = cut;
+  const cut = pattern(c, big), { r0, top, fine: small, edge, hem, crown, start, side, peak } = cut;
   const main = new THREE.Color(color), light = main.getHSL({}).l, cream = new THREE.Color('#fff4e2');
   const front = item.front && contrast(item.front, color) >= 1.6 ? item.front : color;
-  const thread = light > 0.72 ? main.clone().lerp(new THREE.Color('#8a6448'), 0.45) : main.clone().lerp(cream, 0.6);
+  const thread = light > 0.72 ? main.clone().lerp(new THREE.Color('#8a6448'), 0.45) : main.clone().lerp(cream, 0.45);
   const trim = item.trim ? new THREE.Color(item.trim) : light > 0.72 ? main.clone().lerp(new THREE.Color('#b98d68'), 0.45) : cream.clone();
   const fine = fineness(), parts = [], sewing = [];
   const add = (geometry, material) => {
@@ -123,7 +126,7 @@ export function buildBallCap(c, { sweep, withRim, textileMap }, item, color, big
     return (1 - 0.26 * Math.exp(-((from / 0.014) ** 2)) * smoothstep(r, 0.02, 0.1)) * (0.8 + 0.2 * smoothstep(up, 0, 0.28)) * (p.z > 0 ? 1 - 0.2 * (1 - smoothstep(up, 0, 0.16)) * smoothstep(Math.cos(phi), 0.3, 0.8) : 1);
   });
   woven(shell, TAU * r0, top - cut.y0 + 0.3);
-  c.earHoles([Object.assign(new THREE.Mesh(shell), { matrixWorld: worldOf(c) })], main.clone().offsetHSL(0, 0, light > 0.3 ? -0.08 : 0.06), { y: cut.y0 + 0.36 * (top - cut.y0), lean: 0.55 });
+  if (big) c.earHoles([Object.assign(new THREE.Mesh(shell), { matrixWorld: worldOf(c) })], main.clone().offsetHSL(0, 0, light > 0.3 ? -0.08 : 0.06), { y: cut.y0 + 0.36 * (top - cut.y0), lean: 0.55 });
   parts.push(shell);
   // the edge is bound with a tape, all the way round and over the arch
   const bound = Array.from({ length: 120 }, (_, i) => [(i / 120) * TAU, 0]).filter(([phi]) => behind(phi) > GAP * 1.02);
@@ -159,7 +162,7 @@ export function buildBallCap(c, { sweep, withRim, textileMap }, item, color, big
   })), 96, 0.0125, 8), trim));
 
   // ---- the button and the eyelets
-  parts.push(tinted(sphereGeo(0.042, 20, 12).scale(1, 0.52, 1).translate(0, crown(0, 1, new V3()).y + 0.004, 0), trim));
+  parts.push(tinted(sphereGeo(0.042 * small, 20, 12).scale(1, 0.52, 1).translate(0, crown(0, 1, new V3()).y + 0.004, 0), trim));
   if (fine > 0.5) {
     const turn = new THREE.Object3D(), out = new V3();
     for (let i = 0; i < 6; i++) {
@@ -169,13 +172,13 @@ export function buildBallCap(c, { sweep, withRim, textileMap }, item, color, big
       turn.lookAt(out.add(turn.position));
       turn.updateMatrix();
       if (i === 0) continue; // the front carries the sign
-      parts.push(tinted(torusGeo(0.0185, 0.0068, 7, 22).applyMatrix4(turn.matrix), trim), tinted(new THREE.CircleGeometry(0.0165, 14).applyMatrix4(turn.matrix), main.clone().multiplyScalar(0.3)));
+      parts.push(tinted(torusGeo(0.0185 * small, 0.0068 * small, 7, 22).applyMatrix4(turn.matrix), trim), tinted(new THREE.CircleGeometry(0.0165 * small, 14).applyMatrix4(turn.matrix), main.clone().multiplyScalar(0.3)));
     }
   }
 
   // ---- the strap across the opening, and its buckle
   const belt = (d, k, out, off = 0) => {
-    const phi = Math.PI + d, b = edge(phi) + 0.010 + 0.060 * k, r = Math.max(c.radiusAt(b), c.radiusAt(b - 0.05)) + 0.022 - 0.016 * smoothstep(Math.abs(d), GAP - 0.04, GAP + 0.05) + off; // its ends go in behind the cloth
+    const phi = Math.PI + d, b = edge(phi) + (0.010 + 0.060 * k) * small, r = Math.max(c.radiusAt(b), c.radiusAt(b - 0.05)) + 0.022 - 0.016 * smoothstep(Math.abs(d), GAP - 0.04, GAP + 0.05) + off; // its ends go in behind the cloth
     return out.set(r * Math.sin(phi), b, r * Math.cos(phi));
   };
   const strap = plain(fine > 0.9 ? 28 : 14, 10, (u, v, out) => {
@@ -200,7 +203,7 @@ export function buildBallCap(c, { sweep, withRim, textileMap }, item, color, big
     for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
       run(Array.from({ length: 15 }, (_, k) => {
         const up = lerp(0.05, 0.86, k / 14), r = Math.hypot(crown((i + 0.5) * PANEL, up, p0).x, p0.z);
-        return crown((i + 0.5) * PANEL + (s * 0.021) / Math.max(0.05, r), up, new V3(), 0.0025);
+        return crown((i + 0.5) * PANEL + (s * 0.021 * small) / Math.max(0.05, r), up, new V3(), 0.0025);
       }), front !== color && ((i === 0 && s < 0) || (i === 5 && s > 0)) ? main : thread);
     }
     for (const w of [0.24, 0.40, 0.56, 0.72, 0.87]) run(Array.from({ length: 33 }, (_, k) => peak(Math.sin(((k / 32) - 0.5) * Math.PI) * 0.94, w, new V3(), thick / 2 + 0.0015)));
@@ -261,7 +264,7 @@ function signOn(c, cut, item, front, color, withRim) {
   tex.userData.owned = true; // its hat clears it away
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const box = printBox(item.print), k = box ? Math.min(1.7, (tall * 0.68) / Math.max(0.01, box.top - box.bottom), (wide * 0.74) / Math.max(0.01, box.right - box.left)) : 1;
+  const box = printBox(item.print), k = box ? Math.min(1.7, (tall * 0.52) / Math.max(0.01, box.top - box.bottom), (wide * 0.60) / Math.max(0.01, box.right - box.left)) : 1;
   // on a front panel of another colour the sign takes the colour of the cap
   const print = front === color ? item.print : item.print.map((l) => (l.type === 'logo' && l.color ? { ...l, color } : l));
   const paint = () => {

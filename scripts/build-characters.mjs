@@ -17,7 +17,7 @@ import { transform } from 'esbuild';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const from = path.join(root, 'src/components/avatar/companion');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist-characters'));
-const FILES = ['backpack', 'ballcap', 'companion', 'costumes', 'creature-kinds', 'creature-parts', 'creature-rares', 'creatures', 'crochet', 'extras', 'fancy', 'finish', 'fur', 'geo', 'gloves', 'hats', 'held', 'heroes', 'jackets', 'lanterns', 'looks', 'moreWear', 'moves', 'outfits', 'patches', 'paws', 'shoes', 'trims', 'wardrobe'];
+const FILES = ['backpack', 'ballcap', 'companion', 'costumes', 'creature-kinds', 'creature-parts', 'creature-rares', 'creatures', 'crochet', 'extras', 'fancy', 'finish', 'forms', 'fur', 'geo', 'gifts', 'gloves', 'hair', 'hats', 'held', 'heroes', 'jackets', 'lanterns', 'looks', 'moreWear', 'moves', 'outfits', 'parts', 'patches', 'patterns', 'paws', 'people', 'shoes', 'traits', 'trims', 'wardrobe'];
 
 let commit = '';
 try {
