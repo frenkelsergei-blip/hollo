@@ -60,10 +60,35 @@ export function suggestRemindAt(item: OfferItem, now = Date.now()): number {
     const evening = at(today, 0, EVENING_HOUR);
     return evening > soon ? evening : at(today, 1, MORNING_HOUR);
   }
+  return remindAtForEvent(day, item.event?.time, now);
+}
+
+/** The same rule for any event on a day (and maybe a time): the evening before, else an hour before or that morning */
+export function remindAtForEvent(day: string, time: string | undefined, now = Date.now()): number {
+  const soon = now + 5 * 60_000;
+  const at = (d: Date, plusDays: number, hour: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + plusDays, hour).getTime();
   const d = new Date(`${day}T00:00`);
-  const start = item.event?.time ? parseStamp(`${day} ${item.event.time.padStart(5, '0')}`) : null;
+  const start = time ? parseStamp(`${day} ${time.padStart(5, '0')}`) : null;
   const options = [at(d, -1, EVENING_HOUR), ...(start !== null ? [start - HOUR] : [at(d, 0, MORNING_HOUR)])];
   return options.find((t) => t > soon) ?? Math.ceil((now + HOUR) / 60_000) * 60_000;
+}
+
+/**
+ * An event just added to a calendar from chat ("put it in the calendar"), read back from the tool call:
+ * its title, day and time. Null when it isn't a calendar add or has no usable day.
+ */
+export function addedEvent(connector: string, action: string, params: Record<string, unknown>): { title: string; date: string; time?: string } | null {
+  // Hollo's own calendars and those that extensions bring use the same name for it; Google has its own
+  const adds = action === 'add_event' || (connector === 'google_workspace' && action === 'create_event');
+  if (!adds) return null;
+  const title = String(params.title ?? '').trim();
+  if (!title) return null;
+  // "start": "2026-12-23 17:15" / "2026-12-23T17:15" / "2026-12-23"; or date + time (some extensions)
+  const start = String(params.start ?? '').trim();
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?/.exec(start || String(params.date ?? '').trim());
+  if (!m) return null;
+  const time = params.allDay === true ? undefined : (m[2] || (/^\d{1,2}:\d{2}$/.test(String(params.time ?? '').trim()) ? String(params.time).trim() : undefined));
+  return { title, date: m[1], ...(time ? { time: time.padStart(5, '0') } : {}) };
 }
 
 /** The event to add, or null when the message gave no day */
@@ -85,4 +110,34 @@ export function offerNotes(item: OfferItem, sourceLabel: string): string {
  */
 export function shouldAlertAccessLost(o: { status: string; hadChats: boolean; alertedAt?: number; notify: boolean; quiet: boolean }): boolean {
   return o.status === 'needs_access' && o.hadChats && !o.alertedAt && o.notify && !o.quiet;
+}
+
+// Words that say nothing about which event it is
+const GENERIC = new Set(['להביא', 'עדכון', 'ילדים', 'הילדים', 'ילד', 'ילדה', 'שינוי', 'מועד', 'יום', 'היום', 'מחר', 'פעילות',
+  'הגן', 'בגן', 'לגן', 'גן', 'של', 'על', 'את', 'עם', 'לכל', 'כל', 'או', 'גם', 'אל', 'כי', 'זה',
+  'the', 'and', 'for', 'with', 'bring', 'update', 'kids', 'children', 'day', 'today', 'tomorrow', 'activity']);
+const PREFIX = /^[ובהלמכש]/;
+
+/** The words that name an event: before "להביא:" / "Bring:", without one-letter Hebrew prefixes */
+function eventWords(title: string): Set<string> {
+  const head = title.split(/\.?\s*(?:להביא|bring)\s*:/i)[0];
+  const out = new Set<string>();
+  for (const raw of head.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
+    if (GENERIC.has(raw)) continue;
+    const bare = raw.length >= 4 && PREFIX.test(raw) ? raw.slice(1) : raw;
+    if (bare.length < 3 || GENERIC.has(bare)) continue;
+    out.add(bare);
+  }
+  return out;
+}
+
+/**
+ * Two titles on the same day that are likely the same event: they share a word that names it
+ * ("ביקור בחווה החקלאית" and "שינוי מועד הפעילות בחווה" share "חווה"). Used so a second message about
+ * something already on the calendar, or already reminded, does not add it again.
+ */
+export function likelySameEvent(a: string, b: string): boolean {
+  const wa = eventWords(a);
+  for (const w of eventWords(b)) if (wa.has(w)) return true;
+  return false;
 }

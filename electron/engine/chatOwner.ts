@@ -1,6 +1,6 @@
 /**
- * Who a group chat is about, from what you told Hollo to remember ("גן רימון is Or's kindergarten,
- * גן אלה is Yam's"). Used when something from that group goes on a shared calendar, so it is put
+ * Who a group chat is about, from what you told Hollo to remember ("גן חצב is Noa's kindergarten,
+ * גן ורד is Tom's"). Used when something from that group goes on a shared calendar, so it is put
  * on the right person.
  *
  * A memory sentence counts when it shares a distinctive word with the chat's name (not "גן", "group",

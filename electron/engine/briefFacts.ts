@@ -125,3 +125,39 @@ export function selectBriefCodingJobs(
   }
   return out;
 }
+
+/**
+ * News the brief already told you (a match result, a headline) is not told again on a later morning.
+ * Keys are the item's words, lowercased; the record keeps the day each was first told, for a week.
+ */
+export type BriefTold = Record<string, string>;
+
+export function briefToldKey(s: string): string {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+/** Items not told on an earlier day (a brief rewritten the same day may still tell them). */
+export function dropAlreadyTold<T>(items: T[], told: BriefTold | undefined, today: string, text: (i: T) => string = (i) => String(i)): T[] {
+  if (!told) return items;
+  return items.filter((i) => {
+    const k = briefToldKey(text(i));
+    const day = k ? told[k] : undefined;
+    return !day || day === today;
+  });
+}
+
+/** Adds today's told items, and forgets what was told more than `keepDays` ago. */
+export function rememberTold(told: BriefTold | undefined, items: string[], today: string, keepDays = 7): BriefTold {
+  const cutoff = localYmd(new Date(new Date(`${today}T12:00:00`).getTime() - keepDays * 86_400_000));
+  const out: BriefTold = {};
+  for (const [k, day] of Object.entries(told || {})) if (day >= cutoff) out[k] = day;
+  for (const i of items) {
+    const k = briefToldKey(i);
+    if (k && !out[k]) out[k] = today;
+  }
+  return out;
+}

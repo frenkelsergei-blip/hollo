@@ -139,3 +139,18 @@ test('a timer is kept like a reminder: it survives a restart, can be cancelled, 
   assert.match(due[0].text, /^Timer: Pasta \(10 min\)/);
   assert.match(state.conversations.find((c) => c.id === 'conv-a').messages.at(-1).content, /^Time’s up ⏲/);
 });
+
+test('the same reminder asked twice (a second tap, a retry) is the one already set', () => {
+  state = fresh();
+  runner.startReminders({ onChange: () => undefined, onDue: () => undefined });
+  const at = new Date(Date.now() + 3 * 3600_000);
+  const stamp = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const a = runner.createReminder({ text: 'Real Ávila vs Real Madrid', at: stamp, minutesBefore: 30 }, 'conv-a');
+  const b = runner.createReminder({ text: 'Real Ávila vs Real Madrid', at: stamp, minutesBefore: 30 }, 'conv-a');
+  assert.equal(b.id, a.id);
+  assert.equal(state.reminders.filter((r) => r.status === 'scheduled').length, 1);
+  // A different time is a different reminder
+  const c = runner.createReminder({ text: 'Real Ávila vs Real Madrid', at: stamp, minutesBefore: 60 }, 'conv-a');
+  assert.notEqual(c.id, a.id);
+  runner.stopReminders();
+});

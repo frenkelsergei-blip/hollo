@@ -150,7 +150,7 @@ import { askHelper, createHelper, giveCodeTask, setHelpersChanged, startHelperCo
 import { notifyOwner } from './engine/telegramChat';
 import { deliver, setDelivery } from './engine/deliver';
 import { sourceMetaFor } from './engine/inboxSources';
-import { localStamp, offerEvent, offerNotes, type OfferAction, parseStamp, suggestRemindAt } from './engine/inboxOffer';
+import { addedEvent, likelySameEvent, localStamp, offerEvent, offerNotes, type OfferAction, parseStamp, remindAtForEvent, suggestRemindAt } from './engine/inboxOffer';
 import { followYouTubeChannel, unfollowSource, type FeedItem } from './connectors/builtin/feeds';
 import { parseUnfollowIntent, type FollowPlatform } from './engine/unfollowIntent';
 import { automationTimeText, parseAutomationCadence } from './engine/automationSchedule';
@@ -171,6 +171,7 @@ import { keepsAnyLoaded, releaseLoaded } from './engine/lmStudioResident';
 import { feedWakeAudio, resetWakeWord, startWakeWord, stopWakeWord, wakePhrases } from './voice/wakeWord';
 import { addEvent, appCalendarList, calendarView, deleteEvent, removeAppCalendar, setAppCalendar, setCalendarBroadcaster, updateCalendarSettings, updateEvent } from './calendarHub';
 import { cleanCapabilities, featureMode, migrateHiddenNavigation, type CapabilitySettings } from './engine/capabilities';
+import { recordCardLabel } from './engine/cardLabels';
 import { addPluginSuggestion, applyCommand, allKinds, cleanKindSpecs, cleanPluginSuggestion, cleanPrefs, cleanStats, judge, parseSuggestionCommand, suggestionGroups } from './engine/suggestions';
 import {
   buildAgentToolInstructions,
@@ -656,10 +657,10 @@ async function remoteStatusNow() {
  * Where "Add to calendar" puts an event: an extension's calendar, else Google Calendar when it is
  * connected. Null when there is none (the button is hidden then).
  */
-function calendarTarget(): { name: string; add: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; chat?: string }) => Promise<{ ok: boolean; summary: string }> } | null {
+function calendarTarget(): { name: string; add: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; chat?: string }) => Promise<{ ok: boolean; summary: string; who?: string; ownerUnknown?: boolean }> } | null {
   const state = getStore().getState();
   const ext = extensions().find((x) => x.addCalendarEvent && x.connectors?.some((c) => state.connectorEnabled[c.id]));
-  if (ext) return { name: ext.connectors?.find((c) => state.connectorEnabled[c.id])?.name || 'your calendar', add: ext.addCalendarEvent! };
+  if (ext) return { name: ext.plugins?.[0]?.name || ext.connectors?.find((c) => state.connectorEnabled[c.id])?.name || 'your calendar', add: ext.addCalendarEvent! };
   if (state.connectorEnabled.google_workspace) {
     return {
       name: 'Google Calendar',
@@ -674,16 +675,75 @@ function calendarTarget(): { name: string; add: (ev: { title: string; date?: str
   return null;
 }
 
+/** "2026-12-23" → "23.12" */
+function dayMonth(date: string): string {
+  const [, mo, d] = date.split('-');
+  return `${Number(d)}.${Number(mo)}`;
+}
+
+/** "Added to Family calendar on 23.12 at 17:15, for Noa", in the language of what was added */
+function calendarAddedText(a: { where: string; date: string; time?: string; who?: string }, he: boolean): string {
+  const day = dayMonth(a.date);
+  return he
+    ? `נוסף ליומן (${a.where}) ב-${day}${a.time ? ` ב-${a.time}` : ''}${a.who ? `, על שם ${a.who}` : ''}`
+    : `Added to ${a.where} on ${day}${a.time ? ` at ${a.time}` : ''}${a.who ? `, for ${a.who}` : ''}`;
+}
+
 /**
- * You said yes to what Hollo offered for a group item: a reminder, a calendar event, or both. They go in
- * your connected calendar and the computer's to-do app (Apple Reminders on a Mac), which reach the phone
- * on their own even when this computer is off. What worked is kept on the item, so trying again adds only the rest.
+ * After an event went on a calendar from chat, a reminder for it is offered right there (one tap), at
+ * the same time a group card would pick: the evening before, else an hour before or that morning.
  */
+function reminderOfferFor(acts: Array<{ connector: string; action: string; params: Record<string, unknown> }>, records: Array<{ status: string } | undefined>): PendingAction | null {
+  for (const [i, a] of acts.entries()) {
+    if (records[i]?.status !== 'ok') continue;
+    const ev = addedEvent(a.connector, a.action, a.params || {});
+    if (!ev) continue;
+    const at = remindAtForEvent(ev.date, ev.time);
+    const start = ev.time ? parseStamp(`${ev.date} ${ev.time}`) : null;
+    // An event about to start (or over) needs no reminder offered
+    if (at <= Date.now() + 5 * 60_000 || (start !== null && at >= start)) continue;
+    const act = { connector: 'reminders', action: 'remind_at', params: { text: ev.title, at: localStamp(at) } };
+    return { id: `act-remind-offer-${crypto.randomUUID()}`, ...act, ...describeAction(act), status: 'pending' };
+  }
+  return null;
+}
+
+/**
+ * The chat that hears about what a card added: the open one unless it is private, else the latest.
+ * A card is not part of a private conversation, so its reminder is an ordinary one (Telegram too).
+ */
+function chatForNotes() {
+  const d = getStore().getState();
+  const open = d.conversations.find((c) => c.id === d.activeConversationId && !c.private);
+  return open || [...d.conversations].filter((c) => !c.private).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
+/**
+ * You said yes to what Hollo offered for a group item: a reminder, a calendar event, or both. The event goes
+ * in your connected calendar. The reminder is always Hollo's own (Reminders & Routines: a notification here,
+ * a card in chat, Telegram when connected); a copy in the computer's to-do app (Apple Reminders on a Mac)
+ * is added only when you turned that on. What worked is kept on the item, so trying again adds only the rest.
+ */
+const offersRunning = new Map<string, Promise<{ ok: boolean; summary: string }>>();
 async function offerAction(item: InboxItem, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
+  // A second tap while the first is still adding (a family calendar can take a second) gets the same
+  // answer instead of adding it again
+  const running = offersRunning.get(item.id);
+  if (running) return running;
+  const p = offerActionOnce(item.id, action, opts).finally(() => offersRunning.delete(item.id));
+  offersRunning.set(item.id, p);
+  return p;
+}
+
+async function offerActionOnce(itemId: string, action: OfferAction, opts?: { remindAt?: string }): Promise<{ ok: boolean; summary: string }> {
+  // Read fresh: an earlier tap may have added part of it already
+  const item = getStore().getState().inbox.items.find((i) => i.id === itemId);
+  if (!item) return { ok: false, summary: 'That item is gone' };
   const he = /[\u0590-\u05FF]/.test(item.title);
   const notes = offerNotes(item, sourceMetaFor(item.source).label);
   const said: string[] = [];
   const problems: string[] = [];
+  let reminderCard: ChatMessage['reminder'];
   const mark = (what: 'reminder' | 'calendar') => getStore().updateState((d) => {
     const it = d.inbox.items.find((i) => i.id === item.id);
     if (it) it.added = { ...it.added, [what]: true };
@@ -693,46 +753,85 @@ async function offerAction(item: InboxItem, action: OfferAction, opts?: { remind
     const ev = offerEvent(item);
     if (!ev) return { ok: false, summary: he ? 'אין בהודעה תאריך, אז אין מה להוסיף ליומן' : 'The message gave no day, so there is nothing to put on the calendar' };
     if (isPast(ev.date, ev.time)) return { ok: false, summary: he ? 'זה כבר עבר' : 'That already happened' };
+    // Already there from an earlier message about it (a change of time, what to bring): say so, don't add it twice
+    const onCal = await calendarView(ev.date, ev.date).then((v) => v.entries.find((e) => e.date === ev.date && likelySameEvent(e.title, ev.title))).catch(() => undefined);
+    if (onCal) {
+      said.push(he ? `כבר ביומן ב-${dayMonth(ev.date)}: "${onCal.title}"${onCal.who ? ` (${onCal.who})` : ''}. לא הוספתי שוב.` : `Already on the calendar on ${dayMonth(ev.date)}: "${onCal.title}"${onCal.who ? ` (${onCal.who})` : ''}. Not added again.`);
+      mark('calendar');
+    }
     const addToComputer = () => executeConnectorAction('mac_system', 'add_event', { title: ev.title, start: ev.time ? `${ev.date} ${ev.time.padStart(5, '0')}` : ev.date, allDay: !ev.time, notes });
     // The calendar you connected (a family app, Google) comes first and alone, since it usually syncs to
     // the phone already and a second copy would show twice. The computer's own is for when there is none,
     // or when it didn't answer.
     const own = calendarTarget();
-    const first = own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes, chat: item.chatName }) : await addToComputer();
-    const r = first.ok || !own ? first : await addToComputer();
-    if (r.ok) {
-      said.push(r.summary);
+    const first: { ok: boolean; summary: string; who?: string; ownerUnknown?: boolean } = onCal ? { ok: true, summary: '' } : own ? await own.add({ title: ev.title, date: ev.date, time: ev.time, allDay: !ev.time, note: notes, chat: item.chatName }) : await addToComputer();
+    const r = onCal || first.ok || !own ? first : await addToComputer();
+    if (onCal) { /* said above */ } else if (r.ok) {
+      const where = r === first && own ? own.name : (he ? 'היומן של המחשב' : 'the computer\'s calendar');
+      said.push(calendarAddedText({ where, date: ev.date, time: ev.time, who: r === first ? first.who : undefined }, he));
+      // A group Hollo doesn't know the person of: the event went on you, and this says how to change that
+      if (r === first && first.ownerUnknown) said.push(he
+        ? `לא ידעתי של מי הקבוצה "${item.chatName}", אז האירוע נרשם עליך. אם היא של מישהו אחר במשפחה, תכתוב לי של מי (למשל "${item.chatName} זה של נועה"), ומעכשיו האירועים ממנה יירשמו עליו.`
+        : `I don't know whose group "${item.chatName}" is, so it went on you. If it's someone else's in the family, tell me whose (like "${item.chatName} is Noa's") and the next ones go on them.`);
       mark('calendar');
     } else problems.push(first.summary);
   }
 
   if (action !== 'calendar' && !item.added?.reminder) {
     const asked = opts?.remindAt === undefined ? suggestRemindAt(item) : parseStamp(opts.remindAt);
-    if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
+    // A reminder already waiting for the same event, from an earlier card about it, is enough
+    const ev = offerEvent(item);
+    const waiting = ev && asked !== null && (getStore().getState().reminders || []).find((r) => r.status === 'scheduled' && !r.timer
+      && Math.abs(new Date(r.at).getTime() - asked) < 36 * 3600_000 && likelySameEvent(r.text, item.title));
+    if (waiting) {
+      // The newer message may say what to bring: that goes into the reminder you already have
+      const bring = item.title.match(/(?:להביא|bring)\s*:\s*(.+)$/i)?.[1]?.trim();
+      let text = waiting.text;
+      if (bring && !waiting.text.includes(bring)) {
+        text = `${waiting.text.split(/\.?\s*(?:להביא|bring)\s*:/i)[0].trim()}. ${he ? 'להביא' : 'Bring'}: ${bring}`;
+        getStore().updateState((d) => {
+          const r = (d.reminders || []).find((x) => x.id === waiting.id);
+          if (r) r.text = text;
+        });
+      }
+      const now = { ...waiting, text };
+      said.push(text !== waiting.text
+        ? (he ? `כבר קבעת תזכורת לזה, אז לא קבעתי עוד אחת. הוספתי לה מה להביא. ${reminderSetText(now)}` : `You already have a reminder for it, so no second one; I added what to bring. ${reminderSetText(now)}`)
+        : (he ? `כבר קבעת תזכורת לזה, אז לא קבעתי עוד אחת. ${reminderSetText(now)}` : `You already have a reminder for it, so no second one. ${reminderSetText(now)}`));
+      reminderCard = { id: waiting.id, text, at: waiting.at, eventAt: waiting.eventAt, status: 'set' };
+      mark('reminder');
+    } else if (asked === null || asked <= Date.now()) problems.push(he ? 'השעה של התזכורת כבר עברה. בחר שעה אחרת.' : 'That reminder time has passed. Pick another one.');
     else {
-      const r = await executeConnectorAction('mac_system', 'create_reminder', { title: item.title, due: localStamp(asked), notes });
-      if (r.ok) {
-        said.push(r.summary);
+      const kept = createReminder({ text: item.title, at: localStamp(asked) }, chatForNotes()?.id);
+      if ('error' in kept) problems.push(kept.error);
+      else {
+        reminderCard = { id: kept.id, text: kept.text, at: kept.at, eventAt: kept.eventAt, status: 'set' };
+        said.push(reminderSetText(kept));
         mark('reminder');
-      } else {
-        // The computer's to-do app said no: keep it in Hollo, and say it won't reach the phone by itself
-        const kept = createReminder({ text: item.title, at: localStamp(asked) });
-        if ('error' in kept) problems.push(r.summary, kept.error);
-        else {
-          said.push(he ? `התזכורת נשמרה ב-Hollo ותופיע רק במחשב הזה (${r.summary})` : `Saved in Hollo, so it only alerts on this computer (${r.summary})`);
-          mark('reminder');
+        // The to-do app copy is extra: when it fails, the reminder in Hollo still stands
+        if (getStore().getState().privacy.copyRemindersToTasks) {
+          const r = await executeConnectorAction('mac_system', 'create_reminder', { title: item.title, due: localStamp(asked), notes });
+          said.push(r.ok ? r.summary : (he ? `לא הצלחתי להוסיף עותק לתזכורות של המחשב (${r.summary})` : `No copy in the computer's to-do app (${r.summary})`));
         }
       }
     }
   }
 
   const ok = problems.length === 0;
-  if (ok) {
-    getStore().updateState((d) => {
-      const it = d.inbox.items.find((i) => i.id === item.id);
-      if (it) it.status = 'done';
-    });
-  }
+  // What was added is said in the chat too, so it is still there after the card goes away
+  const lines = [...said, ...problems];
+  const chat = chatForNotes();
+  getStore().updateState((d) => {
+    const it = d.inbox.items.find((i) => i.id === item.id);
+    if (it && ok) it.status = 'done';
+    const conv = chat && d.conversations.find((c) => c.id === chat.id);
+    if (conv && lines.length) {
+      const now = Date.now();
+      const head = he ? `מ${item.chatName}: ${item.title}` : `From ${item.chatName}: ${item.title}`;
+      conv.messages.push({ id: `msg-offer-${crypto.randomUUID()}`, role: 'assistant', timestamp: now, content: [head, ...lines.map((l) => `• ${l}`)].join('\n'), ...(reminderCard ? { reminder: reminderCard } : {}) });
+      conv.updatedAt = now;
+    }
+  });
   broadcastState();
   return { ok, summary: [...said, ...problems].join(' · ') || (he ? 'כבר נוסף' : 'Already added') };
 }
@@ -1372,7 +1471,30 @@ function registerIpcHandlers(): void {
     return getStore().getState().inbox;
   });
   // Your tap on an inbox card: dismiss it, or put the event on your calendar
-  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => {
+  // "Remind me" on a suggestion card (tonight's game, what's next on the calendar): set here, not by
+  // sending words to the model, so it is the same every time; what was set is said in the chat with its card
+  handleIpc('orion:remindAt', async (_e, input: { text?: string; at?: string; minutesBefore?: number }) => {
+    const text = String(input?.text || '').trim();
+    const chat = chatForNotes();
+    const r = createReminder({ text, at: input?.at, ...(Number(input?.minutesBefore) > 0 ? { minutesBefore: Number(input?.minutesBefore) } : {}) }, chat?.id);
+    if ('error' in r) return { ok: false, summary: r.error };
+    const line = reminderSetText(r);
+    getStore().updateState((d) => {
+      const conv = chat && d.conversations.find((c) => c.id === chat.id);
+      if (!conv) return;
+      // Asked twice: the card is already in the chat
+      if (conv.messages.some((m) => m.reminder?.id === r.id)) return;
+      const now = Date.now();
+      conv.messages.push({ id: `msg-remind-${crypto.randomUUID()}`, role: 'assistant', timestamp: now, content: line, reminder: { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, status: 'set' } });
+      conv.updatedAt = now;
+    });
+    broadcastState();
+    return { ok: true, summary: line };
+  });
+
+  /** Cards whose reminder or calendar event is being added right now */
+  const inboxActing = new Set<string>();
+  handleIpc('orion:inboxAction', async (_e, id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string; label?: 'wrong' | 'not_needed' }) => {
     const item = getStore().getState().inbox.items.find((i) => i.id === id);
     if (!item) return { ok: false, summary: 'Not found' };
     if (action === 'open') {
@@ -1413,7 +1535,21 @@ function registerIpcHandlers(): void {
         return { ok: false, summary: `Could not open ${appName}: ${(err as Error).message}` };
       }
     }
-    if (action === 'calendar' || action === 'remind' || action === 'both') return offerAction(item, action, opts);
+    const labelsOn = getStore().getState().privacy.cardLabels;
+    // Adding to the calendar always brings a reminder with it
+    if (action === 'calendar' || action === 'remind' || action === 'both') {
+      // A second tap while the first is still adding (the calendar takes a second): once is enough
+      if (inboxActing.has(id)) return { ok: true, summary: 'Already being added' };
+      inboxActing.add(id);
+      try {
+        const res = await offerAction(getStore().getState().inbox.items.find((i) => i.id === id) || item, action === 'calendar' ? 'both' : action, opts);
+        if (res.ok) recordCardLabel(app.getPath('userData'), labelsOn, item, 'accept', { action });
+        return res;
+      } finally {
+        inboxActing.delete(id);
+      }
+    }
+    if (opts?.label === 'wrong' || opts?.label === 'not_needed') recordCardLabel(app.getPath('userData'), labelsOn, item, opts.label);
     getStore().updateState((d) => {
       const it = d.inbox.items.find((i) => i.id === id);
       if (it) it.status = 'dismissed';
@@ -2485,13 +2621,14 @@ function registerIpcHandlers(): void {
 
       // "Remind me half an hour before the game tomorrow at 22:00": read here, not by the model (it once
       // tried a 1379-minute Mac timer, subtracted the 30 minutes twice, or said "done" without setting it)
-      const reminderIntent = !isPrivate && !payload.forceDelegate && store.getState().connectorEnabled.reminders !== false
+      // In a private chat too: it is read here, on this computer, and the reminder stays off Telegram
+      const reminderIntent = !payload.forceDelegate && store.getState().connectorEnabled.reminders !== false
         ? parseReminderIntent(userMsg.content, new Date()) : null;
       if (reminderIntent) {
         const he = detectSpeechLang(userMsg.content) === 'he' || /[\u0590-\u05FF]/.test(userMsg.content);
         const params = reminderIntent.eventAt
-          ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id }
-          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}) };
+          ? { text: reminderIntent.text, at: reminderIntent.eventAt, minutesBefore: Math.round((reminderIntent.eventAt - reminderIntent.at) / 60000), conversationId: conv.id, ...(isPrivate ? { private: true } : {}) }
+          : { text: reminderIntent.text, at: reminderIntent.at, conversationId: conv.id, ...(reminderIntent.repeat ? { repeat: reminderIntent.repeat } : {}), ...(isPrivate ? { private: true } : {}) };
         let content: string;
         let pendingActions: PendingAction[] | undefined;
         let reminder: ChatMessage['reminder'];
@@ -2501,11 +2638,11 @@ function registerIpcHandlers(): void {
           pendingActions = [{ id: `act-reminder-${Date.now()}`, ...act, ...describeAction(act), status: 'pending' }];
           content = he ? 'לקבוע את התזכורת?' : 'Set this reminder?';
         } else {
-          const r = createReminder(params, conv.id);
+          const r = createReminder(params, conv.id, { private: isPrivate });
           if ('error' in r) {
             content = r.error;
           } else {
-            content = reminderSetText(r);
+            content = reminderSetText(r) + (isPrivate ? (he ? '\n(שיחה פרטית: ההתראה תגיע רק במחשב הזה, לא ב-Telegram)' : '\n(Private chat: the alert comes on this computer only, not on Telegram)') : '');
             reminder = { id: r.id, text: r.text, at: r.at, eventAt: r.eventAt, ...(r.repeat ? { repeat: r.repeat } : {}), status: 'set' };
           }
         }
@@ -2913,7 +3050,7 @@ function registerIpcHandlers(): void {
       }
 
       const toolInstructions = buildAgentToolInstructions(store.getState());
-      const combinedContext = [toolInstructions, ...contextBlocks].filter(Boolean).join('\n\n');
+      const combinedContext = contextBlocks.filter(Boolean).join('\n\n');
 
       // Live streaming of the reply to the windows (tool-call tags and <think> blocks hidden)
       const streamId = typeof payload.requestId === 'string' && /^reply-[a-z0-9-]{1,80}$/i.test(payload.requestId)
@@ -2945,6 +3082,7 @@ function registerIpcHandlers(): void {
         overrideProvider: payload.overrideProvider,
         overrideModelName: payload.overrideModelName,
         reasoningEffort: payload.reasoningEffort,
+        stableSystemContext: toolInstructions,
         extraSystemContext: combinedContext,
         voiceMode: payload.voiceMode,
         lowLatency: payload.liveCall === true && payload.voiceMode === true,
@@ -2968,6 +3106,14 @@ function registerIpcHandlers(): void {
         isPrivate ? actions.filter((a) => privateSafe.includes(a.connector)) : actions
       );
       const allowedActions = preparedActions;
+      // A private chat drops actions it can't take; with nothing else said, the reply would be empty
+      const droppedPrivate = isPrivate ? actions.filter((a) => !privateSafe.includes(a.connector)) : [];
+      if (droppedPrivate.length && !finalReplyText.trim()) {
+        const he = /[\u0590-\u05FF]/.test(userMsg.content);
+        finalReplyText = he
+          ? 'זו שיחה פרטית, ובה אני לא מבצע את הפעולה הזו. אפשר לבקש אותה בשיחה רגילה.'
+          : "This is a private chat, so I don't take that action here. Ask in a regular chat.";
+      }
       if (actionNotes.length) finalReplyText = [finalReplyText, ...actionNotes].filter(Boolean).join('\n\n');
       // Where the request came from and what the model had read decide which writes need your OK
       const fromPhone = Boolean(e?.remote);
@@ -3004,8 +3150,10 @@ function registerIpcHandlers(): void {
         finalReplyText = detectSpeechLang(userMsg.content) === 'he' ? 'זה מוכן — לאשר?' : 'Ready when you are — shall I go ahead?';
       }
 
+      let firstRound: ExecutedActionRecord[] = [];
       if (autoActions.length > 0) {
         const executed = await runParsedActions(autoActions);
+        firstRound = executed;
         noteReminder(executed);
         for (const rec of executed) {
           toolTrace.push({
@@ -3085,7 +3233,7 @@ function registerIpcHandlers(): void {
                 [],
                 store.getState(),
                 {
-                  extraSystemContext: canAct ? toolInstructions : undefined,
+                  stableSystemContext: canAct ? toolInstructions : undefined,
                   overrideModelId: payload.overrideModelId,
                   overrideProvider: payload.overrideProvider,
                   overrideModelName: payload.overrideModelName,
@@ -3131,6 +3279,15 @@ function registerIpcHandlers(): void {
           }
         } else if (!finalReplyText) {
           finalReplyText = executed.map((r) => `${r.status === 'ok' ? 'Done:' : 'Error:'} ${r.summary}`).join('\n');
+        }
+      }
+
+      // Put on the calendar from chat, with no reminder asked for: offer one, one tap away
+      if (!reminderSet && !pendingActions.some((a) => a.connector === 'reminders')) {
+        const offer = reminderOfferFor(autoActions, firstRound);
+        if (offer) {
+          pendingActions.push(offer);
+          finalReplyText = [finalReplyText, detectSpeechLang(userMsg.content) === 'he' ? 'לקבוע גם תזכורת?' : 'Want a reminder for it too?'].filter(Boolean).join('\n\n');
         }
       }
 
@@ -3286,6 +3443,15 @@ function registerIpcHandlers(): void {
         store.updateState(() => {
           const { msg } = find();
           if (msg) msg.reminder = set;
+        });
+        broadcastState();
+      }
+      // An approved calendar add offers its reminder next to it, as when it went in without asking
+      const offer = rec?.status === 'ok' ? reminderOfferFor([act], [rec]) : null;
+      if (offer) {
+        store.updateState(() => {
+          const { msg } = find();
+          if (msg && !msg.reminder && !msg.pendingActions?.some((a) => a.connector === 'reminders')) msg.pendingActions = [...(msg.pendingActions || []), offer];
         });
         broadcastState();
       }
@@ -3938,7 +4104,7 @@ app.whenReady().then(async () => {
         title: reminder.pluginName || (reminder.lang === 'he' ? 'תזכורת' : 'Reminder'),
         from: assistantNameOf(getStore().getState()),
         body: text.replace(/^[^:]+: /, '').slice(0, 220),
-        telegram: `⏰ ${text}`,
+        telegram: reminder.private ? null : `⏰ ${text}`,
         open: 'home',
         notice: { title: `⏰ ${reminder.text}`, body: text },
       });

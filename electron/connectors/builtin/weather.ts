@@ -1,4 +1,5 @@
 import { HolloConnector } from '../types';
+import { getStore } from '../../store';
 
 const WMO_CODES: Record<number, string> = {
   0: 'Clear sky',
@@ -200,6 +201,14 @@ async function tryIpGeolocation(): Promise<ResolvedLocation | null> {
   return null;
 }
 
+function profileCity(): string {
+  try {
+    return String(getStore().getState().profile?.city || '').trim();
+  } catch {
+    return '';
+  }
+}
+
 async function resolveLocation(cityQuery?: string): Promise<ResolvedLocation> {
   const raw = (cityQuery || '').trim().replace(/[?,!]+$/g, '').trim();
 
@@ -273,7 +282,9 @@ export const weatherConnector: HolloConnector = {
     }
 
     try {
-      const city = String(params.city || config.defaultCity || '').trim();
+      // no city asked: the connector's default city, then your profile city, and only then a guess from
+      // the internet address (in Israel that is usually Tel Aviv, wherever you are)
+      const city = String(params.city || config.defaultCity || profileCity() || '').trim();
       const units = String(config.units || 'celsius') === 'fahrenheit' ? 'fahrenheit' : 'celsius';
       const unitSym = units === 'fahrenheit' ? '°F' : '°C';
       const loc = await resolveLocation(city);
