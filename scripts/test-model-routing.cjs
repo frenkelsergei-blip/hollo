@@ -1267,7 +1267,7 @@ test('a lead-in like "let me check…" is never the whole answer after a tool ra
   assert.equal(looksLikePreamble('You have 3 events today: dentist at 10, school meeting at 6 pm and the game at 8.'), false);
 
   const read = /^(get|list|read)/i;
-  const events = [{ connectorId: 'bayitos', action: 'get_events', status: 'ok', summary: '3 events', data: [1, 2, 3] }];
+  const events = [{ connectorId: 'family-calendar', action: 'get_events', status: 'ok', summary: '3 events', data: [1, 2, 3] }];
   // The extension's data was already in the prompt: a real answer can stand, a lead-in cannot
   const inPrompt = { readAction: read, dataAlreadyInPrompt: () => true };
   assert.equal(needsToolFollowup(events, 'בוא אבדוק מה יש לך היום…', inPrompt), true);

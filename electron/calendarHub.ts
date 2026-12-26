@@ -121,22 +121,31 @@ async function readAccount(state: HolloAppState, id: string, from: number, to: n
   return entries;
 }
 
-async function readApp(state: HolloAppState, appId: string, refresh: boolean): Promise<CalendarEntry[]> {
+async function readApp(state: HolloAppState, appId: string, fromIso: string, toIso: string, refresh: boolean): Promise<CalendarEntry[]> {
   const x = extensions().find((e) => e.id === appId);
-  const day = x?.myDay ? await x.myDay(state, refresh).catch(() => null) : null;
-  return (day?.events || []).filter((e) => e.date).map((e, i) => {
+  // The whole calendar for the days asked, when the app can give it; else its own week ahead
+  const events = x?.calendarEvents
+    ? await x.calendarEvents(state, fromIso, toIso, refresh)
+    : ((x?.myDay ? await x.myDay(state, refresh).catch(() => null) : null)?.events || []);
+  return events.filter((e): e is typeof e & { date: string } => Boolean(e.date)).map((e, i) => {
     const t = String(e.time || '').trim();
     const isTimed = /^\d{1,2}:\d{2}/.test(t);
     return {
       id: `app:${appId}:${e.date}-${i}`,
       calendarId: `app:${appId}`,
       title: e.title,
-      date: e.date!,
+      date: e.date,
       allDay: !isTimed,
       editable: false,
       ...(isTimed ? { time: t } : {}),
+      ...(e.who ? { who: e.who } : {}),
     };
   });
+}
+
+/** Apps that only know their coming week (no calendarEvents): the Calendar says so */
+function weekOnlyApps(state: HolloAppState): boolean {
+  return calendarNow(state).calendars.some((c) => c.kind === 'app' && c.shown && !extensions().find((e) => e.id === c.id.slice(4))?.calendarEvents);
 }
 
 export interface CalendarView {
@@ -161,7 +170,7 @@ export async function calendarView(fromIso: string, toIso: string, refresh = fal
   const lists = await Promise.all(cal.calendars.filter((c) => c.shown).map(async (c): Promise<CalendarEntry[]> => {
     try {
       if (c.kind === 'account') return await readAccount(state, c.id, from, to, refresh);
-      if (c.kind === 'app') return (await readApp(state, c.id.slice(4), refresh)).filter((e) => e.date >= fromIso && e.date <= toIso);
+      if (c.kind === 'app') return (await readApp(state, c.id.slice(4), fromIso, toIso, refresh)).filter((e) => e.date >= fromIso && e.date <= toIso);
     } catch (err) {
       problems[c.id] = err instanceof Error ? err.message.slice(0, 200) : String(err);
     }
@@ -176,7 +185,7 @@ export async function calendarView(fromIso: string, toIso: string, refresh = fal
     holidays,
     problems,
     writable: writableAccounts(state),
-    appDays: 7,
+    appDays: weekOnlyApps(state) ? 7 : 0,
   };
 }
 

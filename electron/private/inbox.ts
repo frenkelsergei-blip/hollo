@@ -10,7 +10,9 @@
  */
 import { inboxMayRead } from '../engine/inboxAccess';
 import { holloNotification } from '../notify';
-import { Notification } from 'electron';
+import { Notification, app } from 'electron';
+import { appendFileSync } from 'fs';
+import { join } from 'path';
 import { getStore } from '../store';
 import { InboxItem, HolloAppState, PrivateChatInfo } from '../types';
 import { quickLocalComplete } from '../engine/modelRouter';
@@ -27,7 +29,10 @@ import { obviouslyNoReply, readablePreview, waitingSince } from '../engine/reply
 import { cleanInboxText, extractDealUrl } from '../engine/inboxFormat';
 import { canOffer, shouldAlertAccessLost } from '../engine/inboxOffer';
 import { GROUP_SCAN_VERSION, missedReminders, reminderIn, rewindCursors } from '../engine/groupCues';
+import { Check, EarlierMention, GATE_DEFAULTS, alreadyOver, spontaneousInvite, GateScore, asksToBring, checkPrompt, gateDate, shadowLine, itemsFromChecks, pickForCheck, scoreMessages } from '../engine/decisionGate';
+import { cancelledBy, cancelLine, cancelTitle, dropNegated, isCancel, notForYou, related } from '../engine/groupSense';
 import { bringDay, bringList, isVague, lineAbout, withoutDay, dropInventedDates, excerptFrom, mergeCards, shareBring, titleWithBring } from '../engine/groupItems';
+import { modelJson } from '../engine/modelJson';
 import { cleanLine, openingWords, strayAlphabet } from '../engine/scriptGuard';
 import { listInboxProviders, sourceMetaFor } from '../engine/inboxSources';
 
@@ -118,18 +123,6 @@ async function askLocal(state: HolloAppState, system: string, user: string, time
   return quickLocalComplete(state, system, user, timeoutMs, temperature);
 }
 
-function parseJson<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(raw.slice(start, end + 1)) as T;
-  } catch {
-    return null;
-  }
-}
-
 // ---------- Reply reminders ----------
 
 /** The last messages of a chat, or null when they can't be read */
@@ -154,7 +147,8 @@ async function needsReply(state: HolloAppState, msgs: WaMessage[] | null): Promi
     state,
     'You look at the end of a private chat. Decide if the other person is waiting for a reply from "Me" (a question, a request, something that expects an answer, or a message that would be rude to leave unanswered). Messages like "thanks", "ok", "👍", "good night", or forwarded links usually do not need a reply. Answer with exactly one word: YES or NO.',
     formatForModel(msgs),
-    60000
+    60000,
+    0
   );
   if (!raw) return null;
   return /\bYES\b/i.test(raw) ? true : /\bNO\b/i.test(raw) ? false : null;
@@ -243,7 +237,74 @@ function portions(msgs: WaMessage[]): WaMessage[][] {
 const SOURCE_MAX = MESSAGE_MAX;
 const bringLine = (things: string[]) => (things.length ? `${/[\u0590-\u05FF]/.test(things.join('')) ? 'להביא' : 'Bring'}: ${things.join(', ')}` : '');
 
-async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number } | null> {
+type GroupItem = NonNullable<Extracted['items']>[number] & { src?: WaMessage };
+
+/**
+ * The decision gate's way of reading a batch (engine/decisionGate.ts): null when the decision server
+ * doesn't answer (read the usual way), 'unavailable' when the chat model doesn't (try again next scan).
+ */
+async function gatedRead(state: HolloAppState, chat: PrivateChatInfo, msgs: WaMessage[], since: number, today: Date): Promise<{ items: GroupItem[]; scores: GateScore[] } | null | 'unavailable'> {
+  const gate = state.privacy.decisionGate!;
+  // The few messages before this batch, so a short "we start at 11" has something to refer to
+  const earlier = (await readMessages(chat.id, { sinceMs: since - 2 * DAY, limit: 150, fromSince: true }).catch(() => [] as WaMessage[]))
+    .filter((m) => m.at <= since && m.text.trim())
+    .slice(-6);
+  // Cards Hollo already made for this group, oldest first (a later letter often names no day: it is in the first one)
+  const cards = state.inbox.items.filter((i) => i.chatId === chat.id && i.kind !== 'reply_nudge').sort((a, b) => a.createdAt - b.createdAt);
+  const scores = await scoreMessages(gate, chat.name, earlier, msgs);
+  if (!scores) return null;
+  const marked = pickForCheck(chat.name, msgs, scores, gate.threshold ?? GATE_DEFAULTS.threshold);
+  const out: GroupItem[] = [];
+  let at = 0;
+  for (const part of portions(msgs)) {
+    const flags = marked.slice(at, at + part.length);
+    const context = [...earlier, ...msgs.slice(0, at)].slice(-8);
+    at += part.length;
+    if (!flags.some(Boolean)) continue;
+    const user = [
+      context.length ? `Earlier messages in this group (context only, already read, do not list them):\n${formatForModel(context, false, 300)}\n\nNEW messages:` : '',
+      part.map((m, k) => formatForModel([m], true, MESSAGE_MAX).replace(/^#1 /, `#${k + 1}${flags[k] ? ' CHECK' : ''} `)).join('\n'),
+    ].filter(Boolean).join('\n');
+    const system = checkPrompt(SOURCE_NAME[chat.source], chat.name, calendarTable(today));
+    let raw = await askLocal(state, system, user, 120000, 0);
+    if (raw === null) return 'unavailable'; // local model unavailable — try again next scan, from the same point
+    let parsed = modelJson<{ checks?: Check[] }>(raw) || { checks: [] };
+    // No answer for a marked message: ask once more, like the usual scan does for a batch that looks important
+    if (itemsFromChecks(parsed.checks, part, flags).missing.length) {
+      const again = await askLocal(state, system, user, 120000, 0.7);
+      const next = again === null ? null : modelJson<{ checks?: Check[] }>(again);
+      if (next && itemsFromChecks(next.checks, part, flags).missing.length < itemsFromChecks(parsed.checks, part, flags).missing.length) {
+        parsed = next;
+        raw = again;
+      }
+    }
+    if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] gated check output:', raw);
+    for (const c of itemsFromChecks(parsed.checks, part, flags).items) {
+      const src = part[c.msg - 1];
+      // A message that names no day: the day from an earlier message or card about the same thing, or none
+      const before: EarlierMention[] = [
+        ...cards.map((i) => ({ text: `${i.title}\n${i.sourceText || ''}`, date: i.event?.date || i.due })),
+        ...[...earlier, ...msgs].filter((m) => m.at < src.at).map((m) => ({ text: m.text, at: m.at })),
+      ];
+      const date = gateDate(c.date, src.text, src.at, before);
+      // One person going somewhere now, "whoever wants can join": not a task. Or it is already over
+      if (spontaneousInvite(src.text, src.at) || alreadyOver(date, c.time)) continue;
+      out.push({ type: c.type, title: c.title, date, time: c.time, said: c.said, bring: asksToBring(part[c.msg - 1].text) ? c.bring : [], detail: c.detail, msg: c.msg, src: part[c.msg - 1] });
+    }
+  }
+  return { items: out, scores };
+}
+
+/** The trial's side-by-side log, in Hollo's own data folder on this computer */
+function logShadow(line: string): void {
+  try {
+    appendFileSync(join(app.getPath('userData'), 'decision-gate-trial.jsonl'), line + '\n', { mode: 0o600 });
+  } catch (err) {
+    console.warn('[inbox] decision gate log:', err);
+  }
+}
+
+async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: number): Promise<{ items: InboxItem[]; cursor: number; cancelled?: string[] } | null> {
   const read = await readMessages(chat.id, { sinceMs: since, limit: 150, fromSince: true });
   const theirs = read.filter((m) => !m.fromMe);
   if (theirs.length === 0) return { items: [], cursor: read.length ? read[read.length - 1].at : since };
@@ -260,7 +321,9 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       '- any reminder about a day, even a short one in the middle of small talk that does not say what happens that day ("רק מזכירה לגבי יום חמישי"): give it as a "note" with that day',
       'Ignore greetings, thanks, chit-chat, photos and anything already over. But a message that mixes small talk with a reminder or a request still counts: take the reminder out of it.',
       'READ EVERY MESSAGE TO ITS LAST LINE. Long letters from a teacher are mostly about what the children learn (songs, stories, topics): ignore that part. What matters is often at the end: a trip or an event, and a list of what to bring, wear, pay or sign. A topic, season or story the children will learn about, with nothing for the parent to do, is NOT an item.',
-      '- "bring": EVERY thing the message asks to bring, wear or prepare, one per entry, short, in the words of the message (e.g. ["כובע","בקבוק מים","בגדים להחלפה"]). [] when there is none. Never leave out a thing from the list, and never add one that is not written.',
+      '- "bring": EVERY thing the message asks to bring, wear or prepare, one per entry, short, in the words of the message (e.g. ["כובע","בקבוק מים","בגדים להחלפה"]). [] when there is none. Never leave out a thing from the list, and never add one that is not written. What the message says is NOT needed or must stay at home does not go in.',
+      '- What one family does or asks for itself is NOT an item, also when it names a day: their own trip, a sick child, something lost, a recommendation, something for sale.',
+      '- A later message CANCELS something: give ONE item only, with "בוטל" in the title, the day it was planned for, "msg" of the cancelling message, and "bring": [].',
       'GROUPING & CONTEXT (critical):',
       '- If several requests belong to the SAME event or announcement (for example: bringing wine, bringing vegetables, and signing up what each family brings for one party/picnic), MERGE them into ONE item instead of separate items!',
       '- NEVER write a bare context-free title like "להביא יין" or "להביא ירקות". ALWAYS include what event, occasion, or topic it belongs to (e.g. "מסיבת חנוכה בגן: להביא יין וירקות ולרשום מה כל משפחה מביאה").',
@@ -279,24 +342,47 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   );
   type Found = NonNullable<Extracted['items']>[number] & { src?: WaMessage; things?: string[] };
   const found: Found[] = [];
-  for (const part of portions(msgs)) {
-    let raw = await ask(part, 0);
-    // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
-    const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
-      part.map((m) => m.text).join(' ')
-    );
-    if (looksImportant && (parseJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask(part, 0.7);
-    if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
-    const parsed = parseJson<Extracted>(raw);
-    if (!parsed) return null; // local model unavailable — try again next scan, from the same point
-    const here: Found[] = (parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }));
+  const withBring = (here: Found[]) => {
     for (const src of new Set(here.map((f) => f.src))) {
       if (!src) continue;
       const same = here.filter((f) => f.src === src);
       const days = same.map((f) => ({ bring: f.bring, date: eventDay({ said: String(f.said || ''), text: same.length === 1 ? src.text : undefined, modelDate: String(f.date || ''), sentAt: src.at })?.date }));
       shareBring(days, src.text, bringDay(src.text, src.at)).forEach((list, i) => { same[i].things = list; });
     }
-    found.push(...here);
+    return here;
+  };
+  // The usual way: Hollo's group prompt on each portion. Null when the local model doesn't answer
+  const usual = async (): Promise<Found[] | null> => {
+    const out: Found[] = [];
+    for (const part of portions(msgs)) {
+      let raw = await ask(part, 0);
+      // Small models sometimes answer "nothing" on a batch that clearly has a date or a request — ask once more
+      const looksImportant = /\d{1,2}:\d{2}|יום (?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|מחר|תזכורת|להביא|לשלם|ש"ח|₪|נא |deadline|tomorrow|remind/i.test(
+        part.map((m) => m.text).join(' ')
+      );
+      if (looksImportant && (modelJson<Extracted>(raw)?.items?.length ?? 0) === 0) raw = await ask(part, 0.7);
+      if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] group model output:', raw);
+      if (raw === null) return null; // local model unavailable — try again next scan, from the same point
+      // An answer that can't be read, twice: go on (the safety net below still catches a plain reminder).
+      // Stopping here would read the same message again every few minutes and never reach the next ones
+      const parsed = modelJson<Extracted>(raw) || { items: [] };
+      out.push(...withBring((parsed.items || []).map((it) => ({ ...it, src: part.length === 1 ? part[0] : Number.isInteger(it.msg) ? part[it.msg! - 1] : undefined }))));
+    }
+    return out;
+  };
+  // Decision gate (off by default): a small decision model flags the messages that may need you, the chat
+  // model checks only those. No answer from the decision server: read the usual way
+  const gate = state.privacy.decisionGate;
+  const gated = gate?.enabled ? await gatedRead(state, chat, msgs, since, today) : null;
+  if (gated === 'unavailable') return null;
+  if (gated) {
+    found.push(...withBring(gated.items));
+    // Side by side, for the trial: what the usual scan would have made of the same messages (no cards from it)
+    if (gate!.shadow !== false) logShadow(shadowLine(chat.name, msgs, gated.scores, found, await usual(), Date.now(), gate!.logScores === true));
+  } else {
+    const got = await usual();
+    if (!got) return null;
+    found.push(...got);
   }
   const now = Date.now();
   // A message read again (after an upgrade): its new card takes the place of the old one, unless you already dealt with that
@@ -304,12 +390,30 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   const handled = before.filter((i) => i.status !== 'new' || i.added?.reminder || i.added?.calendar);
   const seen = new Set(handled.map((i) => `${i.chatId}|${i.title}|${i.event?.date || ''}`));
   const items: InboxItem[] = [];
+  // A plan that a later message in this batch cancels: one card, "בוטל", on the plan's day
+  const cancels = cancelledBy(msgs);
+  const planCards = new Set(found.filter((f) => f.src && cancels.has(f.src)).map((f) => cancels.get(f.src!)));
+  const cancelled: string[] = [];
+  const todayIso = localIso(new Date());
   for (const it of found) {
     const src = it.src;
-    const named = String(it.title || '').trim().slice(0, 140);
+    // An ad, one parent's offer to bring or drive, a thank-you for what was already done: not a task
+    if (src && notForYou(src.text, src.at)) continue;
+    // The cancelling message's own card, when the plan it cancels has one (that one becomes the card)
+    if (src && planCards.has(src)) continue;
+    const cancelBy = src ? cancels.get(src) : undefined;
+    const isCancelMsg = Boolean(src && !cancelBy && isCancel(src.text));
+    // What a cancelling message cancels: a plan in this batch, else a card from an earlier scan
+    const plan = isCancelMsg ? [...cancels].find(([, c]) => c === src)?.[0] : undefined;
+    const oldPlan = isCancelMsg && !plan
+      ? before.find((o) => !isCancel(o.title) && (o.event?.date || o.due || '') >= todayIso && related(src!.text, `${o.title}\n${o.sourceText || ''}`))
+      : undefined;
+    const rawName = String(it.title || '').trim().slice(0, 140);
+    const named = cancelBy ? cancelTitle(rawName, cancelBy.text) : isCancelMsg && !isCancel(rawName) ? cancelTitle(rawName || oldPlan?.title || '', src!.text) : rawName;
     if (!named) continue;
     const all = src?.text ?? msgs.map((m) => m.text).join('\n');
-    const bring = (it.things || []).filter((thing) => !strayAlphabet(thing, all));
+    // Nothing to bring for what was cancelled, and never what the message says is not needed
+    const bring = cancelBy || isCancelMsg ? [] : dropNegated((it.things || []).filter((thing) => !strayAlphabet(thing, all)), all);
     const sentAt = src?.at ?? msgs[msgs.length - 1].at;
     // Words in an alphabet the message doesn't use: the model's slip, so the message names it instead
     const named1 = strayAlphabet(named, all) ? (src ? reminderIn(src.text, sentAt)?.title || openingWords(src.text) : '') : named;
@@ -323,7 +427,11 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const day = eventDay({ said, text: src?.text, modelDate: String(it.date || ''), sentAt });
     // No quoted day: the words around the reminder count, not another "today" elsewhere in the message
     const cued = src && !(said && resolveDay(said, sentAt)) ? reminderIn(src.text, sentAt)?.date : undefined;
-    const date = cued || day?.date;
+    // A cancellation that names no day is about the plan's day
+    const planDay = plan ? eventDay({ said, text: plan.text, modelDate: String(it.date || ''), sentAt: plan.at })?.date : oldPlan ? oldPlan.event?.date || oldPlan.due : undefined;
+    const ownDay = src && isCancelMsg ? cued || (resolveDay(src.text, sentAt) ? day?.date : undefined) : undefined;
+    const date = isCancelMsg && planDay ? ownDay || planDay : cued || day?.date;
+    if (oldPlan && !handled.includes(oldPlan) && !cancelled.includes(oldPlan.id)) cancelled.push(oldPlan.id);
     if (process.env.ORION_DEBUG_INBOX) console.log('[inbox] date', { title, said, msg: it.msg, model: it.date, sent: new Date(sentAt).toString(), date, how: day?.how });
     // In a long letter: no day in the message's words and nothing to bring is the week's topic, not a task
     if (src && src.text.length > LONG_MESSAGE && !bring.length && !(said && resolveDay(said, sentAt)) && !cued) continue;
@@ -345,7 +453,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
     const sourceText = (contextLines.length ? contextLines.join('\n\n') : src?.text?.trim() || '').slice(0, SOURCE_MAX) || undefined;
     // The message's own line about that day, when it has one: a small model gets weekdays and wishes wrong
     const quoted = src && date ? lineAbout(src.text, date, sentAt) : '';
-    const said1 = cleanInboxText(quoted || (own ? '' : cleanLine(dropInventedDates(String(it.detail || '').trim(), src?.text || ''), all)));
+    const said1 = cancelBy ? cleanInboxText(cancelBy.text.trim()) : cleanInboxText(quoted || (own ? '' : cleanLine(dropInventedDates(String(it.detail || '').trim(), src?.text || ''), all)));
     const cleanedDetail = [bringLine(bring), said1].filter(Boolean).join('\n').slice(0, 900) || undefined;
     items.push({
       id: `grp-${chat.id}-${now}-${items.length}`,
@@ -367,7 +475,28 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
   }
   // A plain reminder with a day that the model passed over: keep it, in the message's own words
   const covered = [...handled, ...items].map((i) => i.event?.date || i.due).filter((d): d is string => Boolean(d));
-  for (const m of missedReminders(msgs, covered, localIso(new Date()))) {
+  // A plan and its cancellation that the model passed over (Qwen often answers nothing): one card, in code
+  for (const [plan, by] of cancels) {
+    const day = eventDay({ text: plan.text, sentAt: plan.at })?.date;
+    if (!day || day < todayIso || items.some((i) => (i.event?.date || i.due) === day && isCancel(i.title))) continue;
+    items.push({
+      id: `grp-${chat.id}-${now}-${items.length}`,
+      source: chat.source,
+      kind: 'group_note',
+      chatId: chat.id,
+      chatName: chat.name,
+      title: cleanInboxText(cancelLine(by.text)) || cancelTitle('', by.text),
+      detail: cleanInboxText(by.text.trim()).slice(0, 900) || undefined,
+      sender: by.sender || undefined,
+      sourceText: `${plan.text.trim()}\n\n${by.text.trim()}`.slice(0, SOURCE_MAX),
+      at: by.at,
+      due: day,
+      status: 'new',
+      createdAt: now,
+    });
+  }
+  const plain = msgs.filter((m) => !notForYou(m.text, m.at) && !cancels.has(m));
+  for (const m of missedReminders(plain, covered, localIso(new Date()))) {
     const text = m.msg.text.trim();
     const bring = bringList(text);
     const title = titleWithBring(cleanInboxText(m.title) || m.title, bring);
@@ -388,7 +517,7 @@ async function scanGroup(state: HolloAppState, chat: PrivateChatInfo, since: num
       createdAt: now,
     });
   }
-  return { items, cursor };
+  return { items, cursor, cancelled };
 }
 
 // ---------- Channels: picks by your interests ----------
@@ -453,7 +582,7 @@ async function scanPicks(
     120000,
     0
   );
-  const parsed = parseJson<Picked>(raw);
+  const parsed = modelJson<Picked>(raw);
   if (!parsed) return null;
   const now = Date.now();
   const items: InboxItem[] = [];
@@ -608,6 +737,8 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   }
 
   const cursors: Record<string, number> = {};
+  // Cards a later message cancelled (and you had not acted on): their "בוטל" card takes their place
+  const cancelledCards: string[] = [];
   for (const gid of store.getState().privacy.watchedGroups) {
     const chat = byId.get(gid);
     if (!chat) continue;
@@ -618,6 +749,7 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
       if (!res) continue;
       cursors[gid] = res.cursor;
       added.push(...res.items);
+      cancelledCards.push(...(res.cancelled || []));
     } catch (err) {
       console.warn('[inbox] group scan failed:', (err as Error).message);
     }
@@ -643,7 +775,9 @@ async function scanInner(opts: { notify: boolean }): Promise<void> {
   }
 
   // Two groups about the same trip, or "don't forget Thursday" next to the full message: one card
-  const { add, remove } = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
+  const merged = mergeCards(store.getState().inbox.items, added, (i) => i.status !== 'new' || Boolean(i.added));
+  const add = merged.add;
+  const remove = [...merged.remove, ...cancelledCards];
   if (added.length > 0 || Object.keys(cursors).length > 0) {
     store.updateState((d) => {
       // Pruned here too: you may have stopped following a group while this was reading it

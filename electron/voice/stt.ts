@@ -1,7 +1,7 @@
 import { extensions } from '../extensions';
 import { app } from 'electron';
 import fs from 'fs';
-import { pickAzure, speakingLanguage, type SttPrior } from '../engine/sttPrior';
+import { fixHebrewSoundAlikes, pickAzure, speakingLanguage, type SttPrior } from '../engine/sttPrior';
 import path from 'path';
 import { HolloAppState } from '../types';
 import { localWhisperInstalled, transcribeLocal, type LocalSttResult } from './localWhisper';
@@ -33,7 +33,7 @@ interface AzureDetailed {
 function normalizeAssistantName(text: string): string {
   // Fixes extensions bring (another name for the assistant, a product name heard as two words)
   for (const ext of extensions()) for (const [from, to] of ext.sttFixes || []) text = text.replace(from, to);
-  return text
+  return fixHebrewSoundAlikes(text)
     .replace(/^(הולו|הלו|חולו)(?=[\s,.!?]|$)[,]?/u, 'הולו,')
     .replace(/^(Hollo|Holo)(?=[\s,.!?]|$)[,]?/i, 'Hollo,');
 }

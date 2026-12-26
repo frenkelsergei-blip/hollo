@@ -21,6 +21,7 @@ import { canUseModel, hasLocalModelEndpoint, isLocalProvider, isOllamaCloudTag }
 
 export { weakAnswerReason } from './weakAnswer';
 import { weakAnswerReason } from './weakAnswer';
+import { modelJson } from './modelJson';
 
 const ALL_PROVIDERS: ProviderId[] = ['ollama', 'lmstudio', 'openrouter', 'claude', 'codex', 'gemini'];
 
@@ -304,6 +305,9 @@ export async function routeAndExecute(
     overrideModelName?: string;
     reasoningEffort?: ReasoningEffort;
     extraSystemContext?: string;
+    /** Instructions that are the same from one message to the next (the tool list): placed before
+     *  anything that changes, so a local server can reuse what it already read of the prompt */
+    stableSystemContext?: string;
     /** Dedicated activity instructions with context supplied by that activity. */
     activityInstructions?: string;
     /** Prefer quicker conversational turns over extended model reasoning. */
@@ -361,20 +365,29 @@ export async function routeAndExecute(
 
   const systemPrompt = options?.activityInstructions || [
     buildPersonaPrompt(state, { voiceMode: Boolean(options?.voiceMode) }),
-    `Current local date & time: ${nowStr} (${localZoneText()}).`,
     [
       'Capabilities & grounding:',
       '- Hollo gives you live tools: web search, live weather, your calendar when one is connected, computer telemetry, memory, and connected MCP servers.',
-      '- If Live Tool Context below already contains the data you need, answer from it directly.',
-      '- If the user needs live external information (news, scores, prices, current events) and it is NOT below, request it with [[ORION_ACTION:{"connector":"web_search","action":"search","params":{"query":"<short search query>"}}]].',
+      '- If the Live Tool Context that comes with the message already contains the data you need, answer from it directly.',
+      '- If the user needs live external information (news, scores, prices, current events) and it is NOT there, request it with [[ORION_ACTION:{"connector":"web_search","action":"search","params":{"query":"<short search query>"}}]].',
       '- Never fabricate live data or use placeholders like [Temperature]. If a lookup failed, say so.',
-      '- Only report calendar or family data when a snapshot of it is provided below; if it says STANDBY / LOCAL DEMO CACHE, say that it is not live.',
+      '- Only report calendar or family data when a snapshot of it is provided with the message; if it says STANDBY / LOCAL DEMO CACHE, say that it is not live.',
     ].join('\n'),
     connectedSourcesNote(state.connectorEnabled || {}, {
       messages: [state.privacy?.whatsappEnabled && 'WhatsApp', state.privacy?.telegramEnabled && 'Telegram'].filter((x): x is string => Boolean(x)),
       mcp: (state.mcpServers || []).filter((m) => m.enabled).map((m) => m.name),
     }),
     pinnedMemories ? `Persistent Memory:\n${pinnedMemories}` : '',
+    options?.stableSystemContext || '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  // What changes from one message to the next (the clock, what memory recalled, live data) goes with
+  // the message, not in the instructions: a local server keeps what it read of the instructions only
+  // while they stay the same, and the clock changes every minute (Dec 2026, Qwen 3.5 9B in LM Studio:
+  // an 8,000-token prompt took 9-12 s to read again after the minute changed, 0.3 s with the clock here)
+  const turnContext = options?.activityInstructions ? '' : [
+    `Current local date & time: ${nowStr} (${localZoneText()}).`,
     recalledText ? `Relevant things you know about the user (from memory — use naturally, don't recite):\n${recalledText}` : '',
     options?.extraSystemContext ? `Live Tool Context:\n${options.extraSystemContext}` : '',
   ]
@@ -384,7 +397,7 @@ export async function routeAndExecute(
   const messages: ProviderMessage[] = [
     { role: 'system', content: systemPrompt },
     ...history.slice(-10),
-    { role: 'user', content: prompt },
+    { role: 'user', content: turnContext ? `[From Hollo, not written by the user]\n${turnContext}\n\n[The user's message]\n${prompt}` : prompt },
   ];
 
   const byId = new Map(state.models.map((m) => [m.id, m]));
@@ -817,9 +830,8 @@ export async function planWebSearch(
     : await quickLocalComplete(state, system, message);
   if (!raw) return null;
   try {
-    const json = raw.match(/\{[\s\S]*\}/)?.[0];
-    if (!json) return null;
-    const parsed = JSON.parse(json) as { queries?: unknown; recencyDays?: unknown };
+    const parsed = modelJson<{ queries?: unknown; recencyDays?: unknown }>(raw);
+    if (!parsed) return null;
     const queries = Array.isArray(parsed.queries)
       ? parsed.queries
           .map((q) => String(q).replace(/<\|?[^<>\s]{1,32}\|?>/g, '').replace(/\s+/g, ' ').trim())

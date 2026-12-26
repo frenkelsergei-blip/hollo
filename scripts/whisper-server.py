@@ -3,7 +3,9 @@ Hollo local speech recognition: Whisper on the Mac's GPU (MLX), free and private
 
 - Hebrew: ivrit-ai's Hebrew-tuned Whisper large-v3-turbo (far better Hebrew than generic models)
 - English (and language detection): OpenAI Whisper large-v3-turbo
-Both stay loaded (see _get_model), so a short question transcribes in about a second.
+Both stay loaded (see _get_model), so a short question transcribes in about a second. After
+--idle-minutes without voice (default 10, 0 = never) they are unloaded to give the memory back
+(about 3.8 GB) and loaded again on the next request, which then takes a couple of seconds longer.
 
 Run by Hollo (electron/voice/localWhisper.ts):
   ~/.hollo/whisper/.venv/bin/python scripts/whisper-server.py --port 8765 --models ~/.hollo/whisper/models
@@ -12,13 +14,14 @@ API (localhost only):
   POST /transcribe?lang=auto|he|en[&prior=he|en]   body: 16 kHz mono 16-bit WAV  -> {"ok", "text", "lang", "ms"}
 """
 import argparse
+import gc
 import io
 import json
 import sys
 import time
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Lock
+from threading import Lock, Thread
 from urllib.parse import parse_qs, urlparse
 
 import mlx.core as mx
@@ -59,6 +62,32 @@ HALLUCINATIONS = {
 LOCK = Lock()  # one GPU job at a time
 
 
+# --- idle unload ---
+class IdleUnloader:
+    """Unloads the models after `idle_s` seconds without a request; the next request loads them again."""
+
+    def __init__(self, idle_s, unload, clock=time.monotonic):
+        self.idle_s = idle_s
+        self.unload = unload
+        self.clock = clock
+        self.last = clock()
+        self.loaded = True
+
+    def used(self):
+        """Call after a request: models are in memory again and the idle time starts over."""
+        self.last = self.clock()
+        self.loaded = True
+
+    def tick(self):
+        """Call now and then (under the GPU lock). True when it unloaded the models just now."""
+        if self.idle_s <= 0 or not self.loaded or self.clock() - self.last < self.idle_s:
+            return False
+        self.unload()
+        self.loaded = False
+        return True
+# --- end idle unload ---
+
+
 def read_wav(data: bytes) -> np.ndarray:
     with wave.open(io.BytesIO(data)) as w:
         if w.getsampwidth() != 2:
@@ -75,13 +104,24 @@ def read_wav(data: bytes) -> np.ndarray:
 
 
 class Engine:
-    def __init__(self, models_dir: str):
+    def __init__(self, models_dir: str, preload: bool = True):
         self.general = f"{models_dir}/turbo"
         self.hebrew = f"{models_dir}/ivrit-turbo"
+        if not preload:
+            return  # loaded by the first request (about a second longer)
         # Load both now so the first question is fast
         silence = np.zeros(16000, dtype=np.float32)
         for path in (self.general, self.hebrew):
             transcribe(silence, path_or_hf_repo=path, language="he", verbose=None)
+
+    @staticmethod
+    def unload():
+        """Give the models' memory back; _get_model loads them again when a request needs them."""
+        _MODELS.clear()
+        gc.collect()
+        clear = getattr(mx, "clear_cache", None) or getattr(getattr(mx, "metal", None), "clear_cache", None)
+        if clear:
+            clear()
 
     def detect(self, audio: np.ndarray) -> float:
         """How sure Whisper is that this is English rather than Hebrew (0..1)."""
@@ -148,7 +188,7 @@ class Engine:
         return out
 
 
-def make_handler(engine: Engine):
+def make_handler(engine: Engine, idle: "IdleUnloader | None" = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # quiet
             pass
@@ -179,7 +219,12 @@ def make_handler(engine: Engine):
             try:
                 audio = read_wav(self.rfile.read(n))
                 with LOCK:
+                    reloaded = idle is not None and not idle.loaded
                     out = engine.run(audio, lang, prior if prior in ("he", "en") else "")
+                    if idle is not None:
+                        idle.used()
+                if reloaded:
+                    out["reloaded"] = True
                 self.send(200, out)
             except Exception as e:  # noqa: BLE001
                 self.send(500, {"ok": False, "error": str(e)[:300]})
@@ -192,17 +237,31 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--models", required=True)
     ap.add_argument("--test", nargs="*", help="transcribe these WAV files and exit")
+    ap.add_argument("--idle-minutes", type=float, default=10, help="unload the models after this long without voice (0 = never)")
     args = ap.parse_args()
     t0 = time.time()
-    engine = Engine(args.models)
-    print(f"[whisper] models loaded in {time.time() - t0:.1f}s", flush=True)
+    # With the idle unload on, don't load at start either: memory stays free until voice is used
+    preload = args.test is not None or args.idle_minutes <= 0
+    engine = Engine(args.models, preload)
+    print(f"[whisper] models {'loaded' if preload else 'load on first use'} in {time.time() - t0:.1f}s", flush=True)
     if args.test is not None:
         for f in args.test:
             with open(f, "rb") as fh:
                 audio = read_wav(fh.read())
             print(f, json.dumps(engine.run(audio, "auto"), ensure_ascii=False), flush=True)
         return
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(engine))
+    idle = IdleUnloader(args.idle_minutes * 60, engine.unload)
+    idle.loaded = preload
+
+    def watch():
+        while True:
+            time.sleep(30)
+            with LOCK:
+                if idle.tick():
+                    print("[whisper] idle: models unloaded", flush=True)
+
+    Thread(target=watch, daemon=True).start()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(engine, idle))
     print(f"[whisper] ready on 127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 

@@ -949,13 +949,17 @@ export interface PrivacySettings {
   mailInbox?: boolean;
   /** People whose mail always matters (names or addresses) */
   mailVips?: string[];
+  /** Reminders from group cards also go to the computer's to-do app (Apple Reminders / Outlook tasks) as a copy. Hollo keeps its own either way. Off by default */
+  copyRemindersToTasks?: boolean;
   /** Source ids hidden from Inbox → For you (like Calendar layers, e.g. ['x', 'automations']) */
   hiddenSources?: string[];
+  /** Your own verdicts on the cards Hollo finds in groups, kept on this computer to train a model of your own (off by default; no setting in the app) */
+  cardLabels?: boolean;
 }
 
 /** 'off' = not tracked (the default); 'never' = Off: never read */
 export type PrivateChatMode = 'off' | 'never' | 'reply' | 'dates' | 'deals';
-export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources'>;
+export type MessagePreferences = Pick<PrivacySettings, 'replyNudgeHours' | 'pickInterests' | 'notify' | 'quietFrom' | 'quietTo' | 'replyReminders' | 'replyPaused' | 'mailInbox' | 'hiddenSources' | 'copyRemindersToTasks'>;
 
 export interface PrivateChatInfo {
   /** WhatsApp ids as WhatsApp has them; Telegram ids start with "tg:" */
@@ -1073,6 +1077,8 @@ export interface Reminder {
   pluginName?: string;
   /** A countdown ("timer for 10 minutes"): kept like a reminder, so it survives a restart and can be listed and cancelled */
   timer?: { minutes: number };
+  /** Set in a private chat: it comes back in that chat and as a notification on this computer, never on Telegram */
+  private?: boolean;
 }
 
 /** One thing Hollo did that changed something (engine/actionLog.ts) */
@@ -1484,7 +1490,8 @@ export interface HolloBridge {
   packageRemove: (number: string) => Promise<TrackedPackage[]>;
   openFullDiskAccess?: () => Promise<void>;
   openAutomationSettings?: () => Promise<void>;
-  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => Promise<{ ok: boolean; summary: string }>;
+  remindAt?: (input: { text: string; at: string; minutesBefore?: number }) => Promise<{ ok: boolean; summary: string }>;
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string; label?: 'wrong' | 'not_needed' }) => Promise<{ ok: boolean; summary: string }>;
   remoteStatus: () => Promise<RemoteAccessStatus>;
   updateRemote: (patch: Partial<RemoteAccessSettings>) => Promise<RemoteAccessStatus>;
   rotateRemotePin: () => Promise<RemoteAccessStatus>;

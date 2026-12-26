@@ -25,7 +25,8 @@ export interface DayAgenda {
   source: string;
   /** false when the source can't be reached and this is cached data */
   live: boolean;
-  events: Array<{ date?: string; time?: string; title: string }>;
+  /** `who`: the people it is for, when not everyone (a family calendar: "Noa") */
+  events: Array<{ date?: string; time?: string; title: string; who?: string }>;
   /** Open tasks only */
   tasks: Array<{ title: string }>;
   /** Said to the model with the data (e.g. "completion is not reported") */
@@ -93,8 +94,16 @@ export interface HolloExtension {
   myDay?: (state: HolloAppState, refresh: boolean) => Promise<DayAgenda | null>;
   /** A live context block for a chat turn when the classifier suggested one of its connectors */
   chatContext?: (state: HolloAppState, suggested: string[], userLabel: string) => Promise<{ block: string; trace?: ToolTraceEntry } | null>;
-  /** Put an event on its calendar ("Add to calendar" on a message) */
-  addCalendarEvent?: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; /** the group it came from, to put it on the right person */ chat?: string }) => Promise<ConnectorActionResult>;
+  /**
+   * Everything on its calendar between two days (YYYY-MM-DD, inclusive), for the Calendar screen: the
+   * whole calendar, not only "mine" (`who` says whom an event is for). Without it, the Calendar shows myDay.
+   */
+  calendarEvents?: (state: HolloAppState, fromIso: string, toIso: string, refresh: boolean) => Promise<Array<{ date: string; time?: string; title: string; who?: string }>>;
+  /**
+   * Put an event on its calendar ("Add to calendar" on a message). `who`: whom it went on; `ownerUnknown`:
+   * it came from a group whose person is not known, so it went on the default one
+   */
+  addCalendarEvent?: (ev: { title: string; date?: string; time?: string; allDay?: boolean; note?: string; /** the group it came from, to put it on the right person */ chat?: string }) => Promise<ConnectorActionResult & { who?: string; ownerUnknown?: boolean }>;
   /** Dashboard widget data by widget type */
   widgetData?: Record<string, (state: HolloAppState, config: Record<string, unknown>) => unknown>;
   /** Multi-agent missions: run a goal across several agents */
