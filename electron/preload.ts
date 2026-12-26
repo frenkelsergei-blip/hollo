@@ -113,7 +113,8 @@ const holloApi = {
   packageRemove: (number: string) => ipcRenderer.invoke('orion:packageRemove', number),
   openFullDiskAccess: () => ipcRenderer.invoke('orion:openFullDiskAccess'),
   openAutomationSettings: () => ipcRenderer.invoke('orion:openAutomationSettings'),
-  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string }) => ipcRenderer.invoke('orion:inboxAction', id, action, opts),
+  remindAt: (input: { text: string; at: string; minutesBefore?: number }): Promise<{ ok: boolean; summary: string }> => ipcRenderer.invoke('orion:remindAt', input),
+  inboxAction: (id: string, action: 'dismiss' | 'calendar' | 'remind' | 'both' | 'open', opts?: { remindAt?: string; label?: 'wrong' | 'not_needed' }) => ipcRenderer.invoke('orion:inboxAction', id, action, opts),
   personaPreview: (question: string, personaPatch?: Partial<PersonaSettings>, voiceMode?: boolean) =>
     ipcRenderer.invoke('orion:personaPreview', question, personaPatch, voiceMode),
   openFolder: (which: 'data' | 'brain' | 'projects') => ipcRenderer.invoke('orion:openFolder', which),

@@ -17,7 +17,7 @@ import { getWidgetData } from './widgetData';
 import { cachedRecommendations, userWritesHebrew } from './recommendations';
 import { morningSportsHighlights } from '../connectors/builtin/sports';
 import { searchGoogleNewsRss } from '../connectors/builtin/webSearch';
-import { selectBriefCodingJobs, selectBriefGroupItems, selectBriefMeetingActions, splitBriefMatches } from './briefFacts';
+import { dropAlreadyTold, rememberTold, selectBriefCodingJobs, selectBriefGroupItems, selectBriefMeetingActions, splitBriefMatches } from './briefFacts';
 import { BUILTIN_PLUGINS, pluginActive } from './plugins';
 import { listMeetings } from './meetings';
 
@@ -50,7 +50,7 @@ export function markBriefSpoken(): void {
 }
 
 /** Everything the brief can mention, as plain facts. Includes private message metadata → local model only. */
-async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] }; links: Array<{ title: string; url: string }> }> {
+async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; en: string[] }; links: Array<{ title: string; url: string }>; told: string[] }> {
   const state = getStore().getState();
   const today = localDay();
   const tomorrow = localDay(new Date(Date.now() + 86400000));
@@ -58,12 +58,18 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   const he: string[] = [];
   const en: string[] = [];
   const links: Array<{ title: string; url: string }> = [];
+  // News (results, headlines, picks) goes into one brief only: what an earlier morning told is left out.
+  // Your day, reminders, who waits for you and upcoming games are not news, and stay.
+  const told: string[] = [];
+  const notToldYet = <T,>(list: T[], text: (i: T) => string = (i) => String(i)): T[] => dropAlreadyTold(list, state.briefTold, today, text);
 
   // Suggestions take a model call (often a minute with a cold local model): the brief uses the
   // ones already computed and never waits for them
   const recs = cachedRecommendations();
-  const [weather, day, sportsRes, newsRes, recentSports, aiNews] = await Promise.all([
-    state.connectorEnabled.weather !== false ? executeConnectorAction('weather', 'get_weather', {}).catch(() => null) : null,
+  const [weather, day, sportsRes, newsRes, recentSportsAll, aiNewsAll] = await Promise.all([
+    // your city from your profile; without it the weather connector guesses from the internet address,
+    // which in Israel is usually Tel Aviv
+    state.connectorEnabled.weather !== false ? executeConnectorAction('weather', 'get_weather', { city: state.profile?.city?.trim() || undefined }).catch(() => null) : null,
     myDay(state, true),
     getWidgetData('sports_next', {}).catch(() => null),
     getWidgetData('news', {}).catch(() => null),
@@ -72,6 +78,8 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   ]);
 
   if (weather?.ok) facts.push(`Weather: ${weather.summary}`);
+  const recentSports = notToldYet(recentSportsAll);
+  const aiNews = notToldYet(aiNewsAll, (a) => a.title);
 
   const fresh = getStore().getState();
   if (day) {
@@ -94,7 +102,7 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   const items = (fresh.inbox?.items || []).filter((i) => isRelevant(i));
   const waiting = items.filter((i) => i.kind === 'reply_nudge');
   const groupDates = items.filter((i) => i.kind === 'group_event' || i.kind === 'group_note');
-  const picks = items.filter((i) => i.kind === 'pick');
+  const picks = notToldYet(items.filter((i) => i.kind === 'pick'), (i) => i.title);
   if (waiting.length) {
     facts.push(`Waiting for his reply: ${waiting.slice(0, 5).map((i) => i.chatName).join(', ')}`);
     he.push(`מחכים לתשובה ממך: ${waiting.slice(0, 3).map((i) => i.chatName).join(', ')}.`);
@@ -104,7 +112,10 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   if (mail.length) facts.push(`Emails that need him (sender: what is needed): ${mail.slice(0, 4).map((m) => `${m.from}: ${m.why || m.subject}`).join('; ')}`);
   const timelyGroupNotes = selectBriefGroupItems(groupDates);
   if (timelyGroupNotes.length) facts.push(`From his groups (strictly respect the day/date label): ${timelyGroupNotes.join('; ')}`);
-  if (picks.length) facts.push(`Deals/news picked for him: ${picks.slice(0, 3).map((i) => i.title).join('; ')}`);
+  if (picks.length) {
+    facts.push(`Deals/news picked for him: ${picks.slice(0, 3).map((i) => i.title).join('; ')}`);
+    told.push(...picks.slice(0, 3).map((i) => i.title));
+  }
 
   const pk = (fresh.packages || []).filter((p) => !p.delivered && p.lastEventAt > Date.now() - 36 * 3600_000);
   if (pk.length) facts.push(`Package updates: ${pk.slice(0, 3).map((p) => `${p.label || p.number}: ${p.status}`).join('; ')}`);
@@ -145,18 +156,21 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   }
 
   if (recentSports.length) {
-    facts.push(`Recent sports results (last 36h): ${recentSports.join('; ')}`);
+    facts.push(`Recent sports results (last 36h, not told before): ${recentSports.join('; ')}`);
+    told.push(...recentSports);
     he.push(`תוצאות ספורט אחרונות: ${recentSports[0]}.`);
     en.push(`Recent sports: ${recentSports[0]}.`);
   }
 
-  const headlines = ((newsRes?.ok ? newsRes.data : []) as Array<{ title: string; url?: string }>) || [];
+  const headlines = notToldYet(((newsRes?.ok ? newsRes.data : []) as Array<{ title: string; url?: string }>) || [], (h) => h.title);
   if (headlines.length) {
     facts.push(`Top headlines: ${headlines.slice(0, 3).map((h) => h.title).join(' | ')}`);
+    told.push(...headlines.slice(0, 3).map((h) => h.title));
     for (const h of headlines.slice(0, 2)) if (h.url) links.push({ title: h.title, url: h.url });
   }
   if (aiNews.length) {
     facts.push(`AI & tech news: ${aiNews.slice(0, 3).map((a) => a.title).join(' | ')}`);
+    told.push(...aiNews.slice(0, 3).map((a) => a.title));
     for (const a of aiNews.slice(0, 3)) if (a.url) links.push({ title: a.title, url: a.url });
   }
   // What your helpers found (Zip, Moss…): Hollo passes it on in the brief
@@ -164,7 +178,7 @@ async function gatherFacts(): Promise<{ facts: string[]; plain: { he: string[]; 
   if (fromHelpers.length) facts.push(`From his helpers (say the helper's name): ${fromHelpers.join('; ')}`);
   if (recs?.items?.length) facts.push(`Suggestions for him today: ${recs.items.slice(0, 2).map((r) => `${r.title} — ${r.why}`).join('; ')}`);
 
-  return { facts, plain: { he, en }, links: links.slice(0, 5) };
+  return { facts, plain: { he, en }, links: links.slice(0, 5), told };
 }
 
 let inflight: Promise<DailyBrief> | null = null;
@@ -178,7 +192,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
     const state = getStore().getState();
     const he = userWritesHebrew();
     const name = (he ? state.persona?.addressAsHe?.trim() : '') || userNameOf(state);
-    const { facts, plain, links } = await gatherFacts();
+    const { facts, plain, links, told } = await gatherFacts();
     const greeting = he ? (name ? `בוקר טוב ${name}.` : 'בוקר טוב.') : name ? `Good morning, ${name}.` : 'Good morning.';
     let text = '';
     try {
@@ -193,7 +207,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
             `You are ${assistantNameOf(state)}, ${userLabel(state)}'s personal assistant, speaking his morning brief out loud. Language: ${he ? 'Hebrew (address him in masculine)' : 'English'}.`,
             `Start with "${greeting}" Then, in natural spoken sentences (no lists, no markdown, no emoji), 80–140 words:`,
             'the weather in one short line; what is HIS today (calendar, tasks); who is waiting for his reply or LinkedIn job alerts if any; recent sports results or upcoming team match if any; one or two AI or top news headlines worth knowing; end with one helpful suggestion or question.',
-            'Use only the facts below. Skip anything that is empty. Never mention other family members’ routines. No action tags.',
+            'Use only the facts below. Skip anything that is empty. Every news item below is new to him: do not bring up results or news from earlier days that are not listed. Never mention other family members’ routines. No action tags.',
             'DATE ACCURACY (strict): Never say a tomorrow game, event, or task happens today. Only items explicitly marked TODAY happen today; for anything marked TOMORROW, always say "tomorrow" (or the weekday).',
             `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.`,
             'FACTS:',
@@ -210,6 +224,7 @@ export function getTodayBrief(force = false): Promise<DailyBrief> {
     const brief: DailyBrief = { date: localDay(), text, at: Date.now(), lang: he ? 'he' : 'en', ...(links.length ? { links } : {}) };
     getStore().updateState((d) => {
       d.dailyBrief = { ...brief, spokenAt: d.dailyBrief?.date === brief.date ? d.dailyBrief.spokenAt : undefined };
+      d.briefTold = rememberTold(d.briefTold, told, brief.date);
     });
     return getStore().getState().dailyBrief as DailyBrief;
   })().finally(() => {

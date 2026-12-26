@@ -1,4 +1,4 @@
-import { BEST_LOCAL, bestLocalChatModel, rankLocalChatModels } from './localPick';
+import { BEST_LOCAL, KNOWN_FAMILY_SCORE, bestLocalChatModel, localChatScore, rankLocalChatModels } from './localPick';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -10,6 +10,8 @@ import { hasLocalModelEndpoint } from './modelMode';
 import { repairMixedScript } from './speechText';
 import { DEFAULT_FREE_OPENROUTER_MODEL, isFreeOpenRouterModel } from './openrouterFree';
 import { recordModelCall } from './usageLog';
+import { collectToolCalls, declareActions, toolCallsToTags, type ToolCall } from './localTools';
+import { readModelObject } from './modelJson';
 import { keepLoaded } from './lmStudioResident';
 
 const execFileAsync = promisify(execFile);
@@ -80,23 +82,53 @@ function pickLmStudioModel(requested: string, available: string[]): string {
 /** Models LM Studio just refused to load (not enough memory next to the loaded one): skipped for a while */
 const lmsLoadFailedUntil = new Map<string, number>();
 const LMS_LOAD_COOLDOWN_MS = 30 * 60_000;
-const LMS_LOAD_REFUSED = /failed to load model|insufficient system resources|not enough memory/i;
+/** Not loaded for lack of memory, or loaded and then refusing the prompt for the same reason ("prefill memory guard") */
+const LMS_LOAD_REFUSED = /failed to load model|insufficient system resources|not enough memory|memory guard|out of memory/i;
 
 /** For tests and after the user frees memory */
 export function clearLmStudioLoadFailures(): void {
   lmsLoadFailedUntil.clear();
 }
 
-/** Which models LM Studio has in memory now (its REST API), or null when it cannot say */
-async function loadedLmStudioModels(baseUrl: string): Promise<Set<string> | null> {
+interface LmStudioModel {
+  id: string;
+  state?: string;
+  capabilities?: string[];
+}
+
+/** What LM Studio says about its models (its REST API), or null when it cannot say */
+async function lmStudioModels(baseUrl: string): Promise<LmStudioModel[] | null> {
   try {
     const res = await fetchJsonWithTimeout(`${baseUrl}/api/v0/models`, { redirect: 'error' }, 1500);
     if (!res.ok) return null;
-    const data = (await res.json()) as { data?: Array<{ id: string; state?: string }> };
-    return new Set((data.data || []).filter((m) => m.state === 'loaded').map((m) => m.id));
+    return ((await res.json()) as { data?: LmStudioModel[] }).data || [];
   } catch {
     return null;
   }
+}
+
+/** Which models LM Studio has in memory now, or null when it cannot say */
+async function loadedLmStudioModels(baseUrl: string): Promise<Set<string> | null> {
+  const models = await lmStudioModels(baseUrl);
+  return models && new Set(models.filter((m) => m.state === 'loaded').map((m) => m.id));
+}
+
+/** Waits before asking a loaded model again after it refused a prompt for memory: about a minute in all */
+let MEMORY_RETRY_WAITS_MS = [10_000, 20_000, 30_000];
+/** For tests: shorter waits */
+export function setMemoryRetryWaits(ms: number[]): void {
+  MEMORY_RETRY_WAITS_MS = ms;
+}
+
+/**
+ * What to do when LM Studio has no memory for a prompt. A loaded model: ask it again after a wait, a few
+ * times (memory is often tight only for a moment). A model that could not load: switch only to one that
+ * is already in memory, so nothing is loaded at its full context. Nothing left: give up for this time.
+ */
+export function onMemoryRefusal(model: string, loaded: Set<string> | null, tries: number, next?: string): { retryAfterMs?: number; switchTo?: string } {
+  if (loaded?.has(model)) return tries < MEMORY_RETRY_WAITS_MS.length ? { retryAfterMs: MEMORY_RETRY_WAITS_MS[tries] } : {};
+  if (next && next !== model && loaded?.has(next)) return { switchTo: next };
+  return {};
 }
 
 /**
@@ -112,7 +144,8 @@ export async function pickBestLmStudioModel(baseUrl: string, available: string[]
   const inMemory = loaded === undefined ? await loadedLmStudioModels(baseUrl) : loaded;
   if (inMemory && inMemory.size > 0) {
     // Prefer an already-loaded non-coder/non-vision chat model first to avoid slow swaps or memory guardrails
-    const loadedGeneral = usable.find((m) => inMemory.has(m) && !/coder|code|-vl\b|-vl-|vision|llava|ocr/i.test(m));
+    // ...from a family Hollo knows: a test model or a retrained copy someone loaded is not a reason to use it
+    const loadedGeneral = usable.find((m) => inMemory.has(m) && localChatScore(m) < KNOWN_FAMILY_SCORE && !/coder|code|-vl\b|-vl-|vision|llava|ocr/i.test(m));
     if (loadedGeneral) return loadedGeneral;
     if (refused.length) {
       const loadedAny = usable.find((m) => inMemory.has(m));
@@ -132,23 +165,6 @@ export function stripThinking(text: string): string {
     .trim();
   // gpt-oss sometimes writes a Latin letter inside a Hebrew word ("לfוקס")
   return repairMixedScript(out);
-}
-
-/** The first JSON object at `start`, or null (strings and nested braces are respected) */
-function jsonObjectAt(text: string, start: number): { json: string; end: number } | null {
-  if (text[start] !== '{') return null;
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (ch === '\\') i++;
-      else if (ch === '"') inString = false;
-    } else if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}' && --depth === 0) return { json: text.slice(start, i + 1), end: i + 1 };
-  }
-  return null;
 }
 
 /**
@@ -173,7 +189,7 @@ export function harmonyToActions(text: string): string {
     const channel = m[1].toLowerCase();
     const recipient = /\bto=([^\s<]+)/.exec(m[2] || '')?.[1] || '';
     const named = /\baction=([\w.:-]+)/.exec(m[2] || '')?.[1] || '';
-    const body = jsonObjectAt(text, cursor);
+    const body = readModelObject(text, cursor);
     if (recipient && body) {
       let call: { connector?: unknown; action?: unknown; params?: unknown } | null = null;
       try {
@@ -645,6 +661,7 @@ export async function readStreamText(res: Response, format: 'sse' | 'ndjson', pi
   const decoder = new TextDecoder();
   let buffer = '';
   let full = '';
+  let refusal = '';
   const handleLine = (rawLine: string) => {
     let line = rawLine.trim();
     if (!line) return;
@@ -656,6 +673,8 @@ export async function readStreamText(res: Response, format: 'sse' | 'ndjson', pi
     try {
       const json = JSON.parse(line);
       if (meter) absorbUsage(meter, json);
+      // LM Studio answers 200 and then says in the stream that it refused
+      if (json?.error) refusal = String(json.error.message || json.error);
       const piece = pick(json);
       if (piece) {
         full += piece;
@@ -687,6 +706,7 @@ export async function readStreamText(res: Response, format: 'sse' | 'ndjson', pi
     lines.forEach(handleLine);
   }
   if (buffer) handleLine(buffer);
+  if (refusal && !full) throw new Error(refusal.slice(0, 240));
   return full;
 }
 
@@ -843,63 +863,75 @@ async function invokeModelInner(
     }
     const best = model.modelName === BEST_LOCAL;
     let chosenModel = best ? await pickBestLmStudioModel(live.baseUrl, live.models) : pickLmStudioModel(model.modelName, live.models);
-    const ask = (name: string) => fetchJsonWithTimeout(
-      `${live.baseUrl}/v1/chat/completions`,
-      {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: name,
-          messages,
-          temperature: options?.temperature ?? 0.7,
-          stream: streaming,
-          ...(streaming ? { stream_options: { include_usage: true } } : {}),
-          // Gemma 4 / Qwen 3.5 are thinking models: without this they can spend the whole budget
-          // "thinking" and return an empty answer. Only allow thinking for high-effort tasks.
-          ...(reasoningEffort === 'high' ? {} : { reasoning_effort: 'none' }),
-        }),
-      },
-      90000
-    );
-    // Load it to stay (not just for this request), so the next one does not wait for it to load.
-    // Not enough memory for the best one: the next one down the list, as below
-    let kept = await keepLoaded(live.baseUrl, chosenModel);
-    while (best && kept === 'refused') {
-      lmsLoadFailedUntil.set(chosenModel, Date.now() + LMS_LOAD_COOLDOWN_MS);
-      const next = await pickBestLmStudioModel(live.baseUrl, live.models);
-      if (next === chosenModel) break;
-      console.warn(`[lmstudio] ${chosenModel} could not be loaded; using ${next} for ${LMS_LOAD_COOLDOWN_MS / 60_000} min`);
-      chosenModel = next;
-      kept = await keepLoaded(live.baseUrl, chosenModel);
-    }
-    let res = await ask(chosenModel);
-    if (!res.ok) {
-      let body = await res.text().catch(() => '');
-      // LM Studio would not load it (another model takes the memory): skip it for a while and
-      // answer with a model that is already loaded, instead of failing every message
-      if (best && LMS_LOAD_REFUSED.test(body)) {
-        lmsLoadFailedUntil.set(chosenModel, Date.now() + LMS_LOAD_COOLDOWN_MS);
-        const next = await pickBestLmStudioModel(live.baseUrl, live.models);
-        if (next !== chosenModel) {
-          console.warn(`[lmstudio] ${chosenModel} could not be loaded; using ${next} for ${LMS_LOAD_COOLDOWN_MS / 60_000} min`);
-          chosenModel = next;
-          res = await ask(chosenModel);
-          if (!res.ok) body = await res.text().catch(() => '');
-        }
+    const declared = declareActions(messages);
+    const answer = async (name: string): Promise<string> => {
+      // A model that can call functions is asked that way; the others write Hollo's action tags
+      const asFunction = declared && (await lmStudioModels(live.baseUrl))?.find((m) => m.id === name)?.capabilities?.includes('tool_use') ? declared : null;
+      const res = await fetchJsonWithTimeout(
+        `${live.baseUrl}/v1/chat/completions`,
+        {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: name,
+            messages: asFunction?.messages ?? messages,
+            ...(asFunction ? { tools: asFunction.tools } : {}),
+            temperature: options?.temperature ?? 0.7,
+            stream: streaming,
+            ...(streaming ? { stream_options: { include_usage: true } } : {}),
+            // Gemma 4 / Qwen 3.5 are thinking models: without this they can spend the whole budget
+            // "thinking" and return an empty answer. Only allow thinking for high-effort tasks.
+            ...(reasoningEffort === 'high' ? {} : { reasoning_effort: 'none' }),
+          }),
+        },
+        90000
+      );
+      if (!res.ok) throw new Error(`LM Studio HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 240)}`);
+      const calls: ToolCall[] = [];
+      let text: string;
+      if (onDelta) {
+        text = await readStreamText(res, 'sse', (j) => {
+          collectToolCalls(calls, j?.choices?.[0]?.delta?.tool_calls);
+          return j?.choices?.[0]?.delta?.content;
+        }, onDelta, meter);
+      } else {
+        const data = absorbUsage(meter, await res.json()) as { choices?: Array<{ message?: { content?: string; tool_calls?: ToolCall[] } }> };
+        const message = data.choices?.[0]?.message;
+        calls.push(...(message?.tool_calls || []));
+        text = message?.content || '';
       }
-      if (!res.ok) throw new Error(`LM Studio HTTP ${res.status}: ${body.slice(0, 140)}`);
-    }
-    if (onDelta) {
-      const text = await readStreamText(res, 'sse', (j) => j?.choices?.[0]?.delta?.content, onDelta, meter);
-      return { text: stripThinking(text), modelUsed: chosenModel, latencyMs: Date.now() - started };
-    }
-    const data = absorbUsage(meter, await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return {
-      text: stripThinking(data.choices?.[0]?.message?.content || ''),
-      modelUsed: chosenModel,
-      latencyMs: Date.now() - started,
+      return [stripThinking(text), toolCallsToTags(calls)].filter(Boolean).join('\n');
     };
+    // Load it to stay (not just for this request), so the next one does not wait for it to load.
+    // LM Studio refusing it for memory is handled below, the same as when a request loads it
+    await keepLoaded(live.baseUrl, chosenModel);
+    // Not enough memory. A model that is loaded and refused one prompt (memory is tight for a moment,
+    // e.g. another local model is starting): wait and ask it again, don't swap it out. One that could
+    // not load: another model only if it is already in memory, never one loaded now at its full context.
+    const refused = new Set<string>();
+    let tries = 0;
+    for (;;) {
+      try {
+        return { text: await answer(chosenModel), modelUsed: chosenModel, latencyMs: Date.now() - started };
+      } catch (err) {
+        if (!best || !LMS_LOAD_REFUSED.test(err instanceof Error ? err.message : '')) throw err;
+        refused.add(chosenModel);
+        const loaded = await loadedLmStudioModels(live.baseUrl);
+        const next = loaded?.has(chosenModel) ? undefined : await pickBestLmStudioModel(live.baseUrl, live.models, loaded);
+        const plan = onMemoryRefusal(chosenModel, loaded, tries, next && !refused.has(next) ? next : undefined);
+        if (plan.retryAfterMs !== undefined) {
+          tries++;
+          console.warn(`[lmstudio] ${chosenModel} has no memory for this prompt now; asking again in ${plan.retryAfterMs / 1000} s`);
+          await new Promise((r) => setTimeout(r, plan.retryAfterMs));
+          continue;
+        }
+        if (!plan.switchTo) throw err;
+        lmsLoadFailedUntil.set(chosenModel, Date.now() + LMS_LOAD_COOLDOWN_MS);
+        console.warn(`[lmstudio] ${chosenModel} could not load; using ${plan.switchTo}, already in memory, for ${LMS_LOAD_COOLDOWN_MS / 60_000} min`);
+        chosenModel = plan.switchTo;
+      }
+    }
   }
 
   if (model.provider === 'openrouter') {

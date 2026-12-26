@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, CalendarClock, CalendarPlus, Check, Clock, EyeOff, Info, ListFilter, MessageCircle, MoreHorizontal, Newspaper, Puzzle, Settings2, Sparkles, Sun, Tag, ThumbsUp, Trophy } from 'lucide-react';
+import { AlertCircle, Ban, CalendarClock, CalendarPlus, Check, Clock, EyeOff, Info, ListFilter, Loader2, MessageCircle, MoreHorizontal, Newspaper, Puzzle, Settings2, Sparkles, Sun, Tag, ThumbsUp, Trophy } from 'lucide-react';
 import { HolloMark } from '../HolloMark';
 import { stamp } from '../../utils/stamp';
 import { playTodayBrief } from '../../utils/brief';
@@ -33,6 +33,13 @@ export interface ShownNudge { nudge: Nudge; at: number }
  * middle of one, Hollo doesn't break in with unrelated things: no new cards, and chips only for
  * suggestions that are about what you are talking about.
  */
+/** A result that didn't work starts with this (shown with a warning mark, not a tick) */
+export const FAILED = '\u26a0 ';
+/** Still adding, done, or didn't work: what the mark beside a card's answer is */
+export function resultState(result: string): 'busy' | 'ok' | 'error' {
+  return result.startsWith(FAILED) ? 'error' : result.endsWith('…') ? 'busy' : 'ok';
+}
+
 export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: string) => void, talk = '') {
   // Settings → Features → Suggestions in chat off is the same as level Off
   const legacy = state.persona?.proactive;
@@ -112,13 +119,19 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     });
   }, []);
 
+  const running = useRef(new Set<string>());
+  const acted = useRef(new Map<string, Nudge>());
   const close = useCallback((n: Nudge, result?: string) => {
     setLog((cur) => {
       const next = { ...cur, closed: { ...cur.closed, [n.key]: Date.now() } };
       writeLog(next);
       return next;
     });
-    if (result) setDone((d) => ({ ...d, [n.key]: result }));
+    if (result) {
+      // Kept, so the answer stays on screen after what it was about is no longer pending
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: result }));
+    }
     if (n.pluginSuggestionId) save({ doneIds: [n.pluginSuggestionId] });
   }, [save]);
 
@@ -126,10 +139,31 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
     if (a.kind === 'ask') { close(n, a.label); learnFrom(n, 'acted'); onAsk(a.prompt); return; }
     if (a.kind === 'brief') { close(n, a.label); learnFrom(n, 'acted'); void playTodayBrief(); return; }
     if (a.kind === 'dismiss') { close(n); learnFrom(n, 'skipped'); return; }
-    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null);
+    // One tap is enough: more while the first is still adding would add it again
+    if (running.current.has(n.key)) return;
+    running.current.add(n.key);
+    const heL = /[\u0590-\u05FF]/.test(a.label);
+    const failed = heL ? 'לא הצליח. נסה שוב.' : 'That didn’t work. Try again.';
+    if (a.kind === 'remind') {
+      // Set right here (not by asking the model in words): the same every time, in any chat
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: heL ? 'מוסיף…' : 'Adding…' }));
+      const res = await window.hollo?.remindAt?.({ text: a.text, at: a.at, minutesBefore: a.minutesBefore }).catch(() => null).finally(() => running.current.delete(n.key));
+      learnFrom(n, 'acted');
+      close(n, !res ? `${FAILED}${failed}` : res.ok ? res.summary : `${FAILED}${res.summary}`);
+      return;
+    }
+    // Something on screen at once: adding to a family calendar can take a few seconds
+    const adds = a.action === 'remind' || a.action === 'calendar' || a.action === 'both';
+    if (adds) {
+      acted.current.set(n.key, n);
+      setDone((d) => ({ ...d, [n.key]: heL ? 'מוסיף…' : 'Adding…' }));
+    }
+    const res = await window.hollo?.inboxAction(a.id, a.action).catch(() => null).finally(() => running.current.delete(n.key));
     if (a.action === 'open') { learnFrom(n, 'acted'); return; }
     learnFrom(n, a.action === 'dismiss' ? 'skipped' : 'acted');
-    close(n, res && !res.ok ? res.summary : a.action === 'dismiss' ? undefined : res?.summary || a.done || a.label);
+    // Short here when it worked: the details are written in the chat under it
+    close(n, !res ? `${FAILED}${failed}` : !res.ok ? `${FAILED}${res.summary}` : a.action === 'dismiss' ? undefined : a.done || res.summary || a.label);
   }, [close, onAsk, learnFrom]);
 
   /** One choice in the "…" menu: becomes a rule you can undo, and Hollo says it back in one line */
@@ -169,7 +203,7 @@ export function useNudges(state: HolloAppState, quiet: boolean, onAsk: (prompt: 
   const setLevel = useCallback((l: SuggestLevel) => save({ prefs: { ...prefsRef.current, level: l } }), [save]);
 
   const now = Date.now();
-  const shown: ShownNudge[] = all
+  const shown: ShownNudge[] = [...all, ...[...acted.current.values()].filter((n) => done[n.key] && !all.some((x) => x.key === n.key))]
     .filter((n) => log.shown[n.key] && now - log.shown[n.key] < 12 * 3600_000 && (!log.closed[n.key] || done[n.key]))
     .map((n) => ({ nudge: n, at: log.shown[n.key] }))
     .sort((a, b) => a.at - b.at);
@@ -327,7 +361,11 @@ function compact(actions: NudgeAction[]): NudgeAction[] {
   if (actions.length <= 2) return actions;
   const main = actions.find((a) => 'primary' in a && a.primary) ?? actions[0];
   const no = actions.find((a) => a.kind === 'dismiss' || (a.kind === 'inbox' && a.action === 'dismiss'));
-  return no && no !== main ? [main, no] : [main, ...actions.filter((a) => a !== main).slice(0, 1)];
+  // Calendar + reminder, or a reminder alone: both choices stay in sight, not behind a tap
+  const adds = (a: NudgeAction) => a.kind === 'inbox' && (a.action === 'remind' || a.action === 'both' || a.action === 'calendar');
+  const other = adds(main) ? actions.find((a) => a !== main && adds(a)) : undefined;
+  const keep = [main, ...(other ? [other] : [])];
+  return no && no !== main ? [...keep, no] : [...keep, ...actions.filter((a) => !keep.includes(a)).slice(0, 1)];
 }
 
 /** One suggestion in the chat: Hollo's line, a small card, and buttons that do it right here. */
@@ -360,7 +398,9 @@ export const NudgeLine: React.FC<{ item: ShownNudge; result?: string; old?: bool
             {n.card?.sub && <span dir="auto">{n.card.sub}</span>}
             {open && !result && n.details && <p className="cmp-nudge__details" dir="auto">{n.details}</p>}
             {result ? (
-              <em className="cmp-nudge__done"><Check size={15} strokeWidth={2} /> {result}</em>
+              <em className="cmp-nudge__done" data-state={resultState(result)} role="status">
+                {resultState(result) === 'busy' ? <Loader2 size={15} strokeWidth={2} className="animate-spin" /> : resultState(result) === 'error' ? <AlertCircle size={15} strokeWidth={2} /> : <Check size={15} strokeWidth={2} />} {result.replace(FAILED, '')}
+              </em>
             ) : (
               <div className="cmp-nudge__actions">
                 {(open ? n.actions : shown).map((a) => (

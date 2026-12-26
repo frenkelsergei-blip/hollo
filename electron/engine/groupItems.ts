@@ -10,7 +10,10 @@ const squeeze = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 // ---------- What to bring ----------
 
-const BRING = /(?:^|[^\p{L}])(?:(?:נא|אנא|יש|חשוב|צריך|מבקשים|לא לשכוח|אל תשכחו)\s+)?(?:להביא|תביאו|הביאו|להצטייד ב?|(?:להגיע|לבוא|לשלוח[^\n.:]{0,30}?)\s+עם|(?:רשימת\s+)?(?:ה)?ציוד(?:\s+(?:נדרש|הנדרש|לטיול|אישי))?\s*[:：]|(?:please\s+)?bring|what to bring)(?=[^\p{L}]|$)/iu;
+// "להביא לידיעתכם" is "to let you know", not a list to bring
+const BRING = /(?:^|[^\p{L}])(?:(?:נא|אנא|יש|חשוב|צריך|מבקשים|לא לשכוח|אל תשכחו)\s+)?(?:להביא(?!\s+לידיעת)|תביאו|הביאו|להצטייד ב?|(?:להגיע|לבוא|לשלוח[^\n.:]{0,30}?)\s+עם|(?:רשימת\s+)?(?:ה)?ציוד(?:\s+(?:נדרש|הנדרש|לטיול|אישי))?\s*[:：]|(?:please\s+)?bring|what to bring)(?=[^\p{L}]|$)/iu;
+/** "אין צורך להביא…", "לא להביא…": the words right before it turn it around ("לא לשכוח להביא" is part of BRING) */
+const NOT_NEEDED = /(?:^|[^\p{L}])(?:ו?לא|אין צורך|אל|בלי|no need to|don['’]?t|not)\s*$/iu;
 const SIGN_OFF = /^\s*(?:תודה|בברכה|נתראה|שבוע טוב|שבת שלום|באהבה|thank|best|see you)/i;
 const BULLET = /^\s*(?:[-–—•·*▪◦●✓✔☑️]|\d{1,2}[.)]|\p{Extended_Pictographic})\s*/u;
 
@@ -21,7 +24,7 @@ export function bringList(text: string): string[] {
   const lines = text.split(/\n/);
   for (let i = 0; i < lines.length; i++) {
     const m = BRING.exec(lines[i]);
-    if (!m) continue;
+    if (!m || NOT_NEEDED.test(lines[i].slice(0, m.index + 1))) continue;
     const rest = lines[i].slice(m.index + m[0].length).replace(/^[\s*:：-]+/, '');
     const listed: string[] = [];
     const opens = /[:：]\s*\*?\s*$/.test(lines[i]);
@@ -108,7 +111,7 @@ export function withoutDay(title: string): string {
 
 // ---------- One card for one thing ----------
 
-export interface GroupCard { id: string; kind: string; chatId: string; chatName: string; title: string; detail?: string; bring?: string[]; due?: string; event?: { date?: string }; status: string; at: number }
+export interface GroupCard { id: string; kind: string; chatId: string; chatName: string; title: string; detail?: string; bring?: string[]; due?: string; event?: { date?: string }; status: string; at: number; sourceText?: string }
 
 const GENERIC = new Set(('תזכורת תזכורות זכרון זיכרון זכירה תזכיר מזכירה מזכירים מזכיר להזכיר הזכרה לגבי בנוגע הערה הודעה חשוב חשובה כללית יום ביום ליום ראשון שני שלישי רביעי חמישי שישי שבת בשבת הקרוב הקרובה הזה השבוע מחר היום לא לשכוח אל תשכחו נא לציין צוין צוינו פרטים ללא עם על של את גן בגן הגן הורים הורי להורים שימו לב '
   + 'reminder about remember dont forget important note on this next the monday tuesday wednesday thursday friday saturday sunday today tomorrow').split(' '));
@@ -130,8 +133,18 @@ export function relatedChats(a: Pick<GroupCard, 'chatId' | 'chatName'>, b: Pick<
 
 const dayOf = (c: GroupCard) => c.event?.date || c.due || '';
 
-/** Same day, and the same thing: nearly the same words, or one of them only says "don't forget Thursday" */
+/** The message itself, without who sent it ("+abc=: text" / "דנה: text"), spaces evened out */
+const body = (c: GroupCard) => (c.sourceText || '').replace(/^[^:\n]{1,120}:\s*/, '').replace(/\s+/g, ' ').trim();
+
+/** One message posted (or forwarded) in two groups, within two days: one card */
+export function sameMessage(a: GroupCard, b: GroupCard): boolean {
+  const x = body(a);
+  return x.length >= 12 && x === body(b) && Math.abs(a.at - b.at) < 2 * 86400_000;
+}
+
+/** Same day, and the same thing: nearly the same words, or one of them only says "don't forget Thursday". Or the same message */
 export function sameThing(a: GroupCard, b: GroupCard): boolean {
+  if (sameMessage(a, b)) return true;
   if (!dayOf(a) || dayOf(a) !== dayOf(b)) return false;
   if (relatedChats(a, b) && (isVague(a) || isVague(b))) return Math.abs(a.at - b.at) < 3 * 86400_000;
   const [x, y] = [meaning(a.title), meaning(b.title)];

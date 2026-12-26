@@ -79,3 +79,16 @@ export function pickAzure<R extends RecognizerResult>(he: R, en: R, prior: SttPr
   return (en.confidence || 0) >= (he.confidence || 0) ? en : he;
 }
 
+
+/**
+ * Hebrew letters that sound the same (ח/כ) give a right-sounding but misspelled word: "מכר" for
+ * "מחר" (tomorrow). Fixed only where the sentence is about time, weather or plans, since "מכר" is
+ * also a word (an acquaintance, sold).
+ */
+const TIME_CONTEXT = /(מזג|אוויר|גשם|חם|קר|תחזית|תזכ[יו]ר|בבוקר|בערב|בצהריים|בלילה|בשעה|ב-?\d|יום|שבוע|פגיש|משחק|אירוע|ביומן|היום|אתמול|מתי|תקבע|לקבוע)/u;
+export function fixHebrewSoundAlikes(text: string): string {
+  if (!/(^|[^א-ת])[ובלמש]?מכר($|[^א-ת])/u.test(text) || !TIME_CONTEXT.test(text)) return text;
+  // "sold": someone sold something ("הוא מכר את...", "מכר לו את...")
+  if (/(הוא|היא|אבא|אמא|השכן)\s+מכר|מכר\s+(את|לי|לו|לה|להם)(?![א-ת])/u.test(text)) return text;
+  return text.replace(/(^|[^א-ת])([ובלמש]?)מכר(?=$|[^א-ת])/gu, '$1$2מחר');
+}
