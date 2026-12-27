@@ -13,6 +13,7 @@ import { sphereGeo, torusGeo, tubeGeo } from './geo';
 import { fluffRoll, heartShape, joined, pillow, tinted } from './trims';
 import { blossom, picture, spine } from './outfits';
 import { gloss, soft } from './costumes';
+import { SPORT_GLOVE } from './sport';
 import { FIRE, fire, taper } from './costumes';
 import { GLINT, INK, boltGeo, eye, star3 } from './shoes';
 
@@ -22,7 +23,7 @@ const col = (k) => new THREE.Color(k);
 export function buildGloves(c, kit, id, side, hand) {
   const { sweep, withRim, textileMap } = kit, row = GLOVES.find((q) => q.id === id), glove = new THREE.Group(), still = new THREE.Group();
   glove.userData.glove = true; glove.add(still); hand.add(glove);
-  { const g = hand.geometry, y = g.attributes.position, bare = (g.userData.bare = Float32Array.from(g.userData.bare)); for (let i = 0; i < bare.length; i++) if (y.getY(i) < WRIST + .035) bare[i] = 1; } // no fur under a glove
+  if (id !== 'wristbands') { const g = hand.geometry, y = g.attributes.position, bare = (g.userData.bare = Float32Array.from(g.userData.bare)); for (let i = 0; i < bare.length; i++) if (y.getY(i) < WRIST + .035) bare[i] = 1; } // no fur under a glove
   const color = col(/^#[0-9a-f]{6}$/i.test(c.opts.glovesColor || '') ? c.opts.glovesColor : id === 'mittens' && onRed(c.base) ? '#3f86c9' : row.color), dark = (k) => color.clone().multiplyScalar(k), pale = (k, to = '#fff6e8') => color.clone().lerp(col(to), k);
   const add = (geo, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.userData.noShadow = !shadow; m.receiveShadow = true; still.add(m); return m; };
   const live = (m, geo, mat, move, shadow = false) => { const g = new THREE.Group(), mesh = new THREE.Mesh(geo, mat); m.decompose(g.position, g.quaternion, g.scale); mesh.castShadow = shadow; mesh.userData.noShadow = !shadow; g.add(mesh); glove.add(g); const rest = g.quaternion.clone(), pos = g.position.clone(); c.quick.push((t, f) => move(g, t, f, rest, pos)); return g; };
@@ -33,7 +34,7 @@ export function buildGloves(c, kit, id, side, hand) {
   /** Something round the wrist: r thick, off from the arm, at height y */
   const cuffAt = (y, r, off, tall = 1, wave = null) => (a, q, out) => { const w = wave ? wave(a) : 1, R = .066 + off + r * Math.cos(q) * w; return out.set(R * Math.cos(a), y + r * tall * Math.sin(q), R / .84 * Math.sin(a)); };
   const cuff = (y, r, off, mat, tall, wave, n = 48) => add(sweep((u, v, out) => cuffAt(y, r, off, tall, wave)(u * TAU, v * TAU, out), n, 12, true), mat);
-  GLOVE[id]({ c, side, color, dark, pale, add, live, cloth, felt, lamp, body, at, cuff, cuffAt, sweep, withRim, textileMap, glove });
+  (GLOVE[id] || SPORT_GLOVE[id])({ soft, star3, c, side, color, dark, pale, add, live, cloth, felt, lamp, body, at, cuff, cuffAt, sweep, withRim, textileMap, glove });
 }
 
 /** The tips of the three fingers and the thumb: where, and which way they point */

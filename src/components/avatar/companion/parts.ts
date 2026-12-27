@@ -99,7 +99,7 @@ export function growParts(c, { withRim }) {
   c.furParts = []; // what fur grows on besides the body: [mesh, how]
   // hair and horns, as far as the hat leaves room for them
   const room = c.cover?.head ?? roomUnder(l.head), k = new Clay(stuff());
-  if (has('hair') && (room === 'all' || HANGS.has(l.hair))) {
+  if (has('hair') && !(l.hair === 'mane' && l.head === 'keeper-mask') && !(l.hair === 'plumes' && ['hockey-helmet', 'keeper-mask'].includes(l.head)) && (room === 'all' || HANGS.has(l.hair))) {
     const fire = l.hair === 'flame', a = colour('hairColor', fire ? new C('#ff4a1c') : new C(S.hair)), wool = new Clay(fire ? embers(c, withRim) : hairStuff(c, withRim));
     if (l.hair === 'mane' && furry) {
       const m = keep(new THREE.Mesh(furMane(c, a, c.chosenColor('tipColor')), stuff())); m.castShadow = m.receiveShadow = true; c.pivot.add(m);
@@ -193,11 +193,11 @@ function face(c, { l, has, keep, moves, colour, stuff, smoothly, furry, body }) 
     const list = { buck: [-0.024, 0.024], fangs: [-0.066, 0.066], one: [0.03] }[l.teeth], M = c.mouth, along = (M.n - 18) / 2, N = new V(); // n and 18: how the outline of the mouth is made, in pose()
     const all = list.map((x) => ({ x, m: keep(new Clay(smoothly(0.25)).add(l.teeth === 'fangs' ? new THREE.ConeGeometry(0.02, 0.055, 12).rotateX(PI).translate(0, -0.0225, 0) : slab(shape([[-0.021, 0.006], [0.021, 0.006], [0.018, -0.044], [-0.018, -0.044]]), 0.008, 0.005), '#fffdf4').into(c.pivot)) }));
     moves.push(() => {
-      const mouth = fy + c.p.facePitch - 0.24;
+      const mouth = fy + c.face.pitch - 0.24;
       for (const { x, m } of all) {
         let best = 0, far = 9;
         for (let i = 0; i < along; i++) { const d = Math.abs(M.local[(i + 1) * 2] - c.p.mouthShift - x); if (d < far) { far = d; best = i; } }
-        const y = mouth + M.local[(best + 1) * 2 + 1] - 0.004, phi = c.p.faceYaw + M.local[(best + 1) * 2] / c.radiusAt(y);
+        const y = mouth + M.local[(best + 1) * 2 + 1] - 0.004, phi = c.face.yaw + M.local[(best + 1) * 2] / c.radiusAt(y);
         c.surface(y, phi, 0.014 + up * 0.5, m.position);
         m.quaternion.setFromUnitVectors(Z, c.normalAt(y, phi, N));
       }

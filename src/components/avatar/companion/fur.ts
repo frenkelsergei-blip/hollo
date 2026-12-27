@@ -329,13 +329,15 @@ function growTufts(mesh: THREE.Mesh, coat: Coat, count: number, aFur: Float32Arr
       const { width, height, data } = marks, x = Math.min(width - 1, Math.floor(mixed(uv, 0) * width)), y = Math.min(height - 1, Math.floor((1 - mixed(uv, 1)) * height)), k = (y * width + x) * 4;
       tint.multiply(dot.setRGB(data[k] / 255, data[k + 1] / 255, data[k + 2] / 255, THREE.SRGBColorSpace));
     }
+    if (inner) tint.multiply(own); // the whole colour stands on the lock: a pure blue has no red that could be raised to the pink inside
     if (inner && p[2] > 0) {
       const d = Math.hypot((p[0] - inner.x) / inner.w, (p[1] - inner.y) / inner.h), k = 1 - THREE.MathUtils.smoothstep(d, 0.55, 1);
-      tint.lerp(new THREE.Color(inner.color.r / own.r, inner.color.g / own.g, inner.color.b / own.b), k);
+      tint.lerp(inner.color, k);
     }
     colors.push(tint.r, tint.g, tint.b);
     sizes.push(free * (0.72 + 0.5 * rnd()), 0.8 + 0.5 * rnd(), Math.floor(rnd() * 4), rnd() * 2 - 1);
   }
+  if (inner) soft.color.set('#ffffff');
   const g = new THREE.InstancedBufferGeometry();
   // a card of three steps, so it can bend; x = -1 to 1 across, y = 0 to 1 along
   g.setAttribute('aCard', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap((i) => [-1, i / 3, 1, i / 3]), 2));

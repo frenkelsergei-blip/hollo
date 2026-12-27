@@ -33,7 +33,8 @@ const PATTERNS = {
   /** Dark shoulders and arms. In front the dark runs down to a point on the chest, under the mouth, and the tummy stays light */
   panda(S, [b, m]) {
     const chin = S.eye - 0.44, low = (a) => lerp(chin - 0.17, chin - 0.36, Math.min(1, Math.abs(a) / 1.15)), high = (a) => lerp(chin, S.eye - 0.2, Math.min(1, Math.max(0, Math.abs(a) - 0.25) / 0.75) ** 1.5); S.around(low, high, m);
-    for (const s of [-1, 1]) S.stamp((s * 0.262) / S.r(S.eye), S.eye - 0.005, (x) => { x.rotate(s * -0.6); x.fillStyle = m; x.beginPath(); x.ellipse(0, -0.02, 0.165, 0.225, 0, 0, TAU); x.fill(); });
+    // round the eyes: the two mirror each other, and droop outwards, away from the nose
+    for (const s of [-1, 1]) S.stamp((s * 0.268) / S.r(S.eye), S.eye - 0.03, (x) => { x.rotate(s * 0.62); x.fillStyle = m; x.beginPath(); x.ellipse(0, -0.012, 0.166, 0.232, 0, 0, TAU); x.fill(); });
   },
   stars(S, [b, m]) { S.spread(40).forEach(([p, y], i) => { if (!S.face(p, y)) S.stamp(p, y, (x) => { x.rotate(noise(i) * 2); x.fillStyle = m; S.path(x, star(0.06 + 0.055 * noise(i + 8), 0.52)); x.lineJoin = 'round'; x.lineWidth = 0.02; x.strokeStyle = m; x.stroke(); x.fill(); }); }); },
   hearts(S, [b, m]) { S.spread(38).forEach(([p, y], i) => { if (!S.face(p, y)) S.stamp(p, y, (x) => { x.rotate((noise(i) - 0.5) * 0.9); x.fillStyle = m; S.path(x, heart(0.07 + 0.045 * noise(i + 8))); x.fill(); }); }); },
@@ -66,8 +67,12 @@ const PATTERNS = {
     const light = S.mix(b, '#fff2dc', 0.66); S.belly(light, 1.12); const step = 0.085; for (let j = 0; j < 9; j++) { const y = S.low + 0.34 - j * step; for (let i = -7; i <= 7; i++) { const p = ((i + (j % 2) * 0.5) * 0.115) / S.r(Math.max(0.1, y)); if (y > 0.08 && S.tummy(p, y) < 0.98) S.stamp(p, y, (x) => { x.strokeStyle = m; x.lineCap = 'round'; x.lineWidth = 0.017; x.beginPath(); x.arc(0, 0.02, 0.04, PI * 1.12, PI * 1.88); x.stroke(); }); } }
     for (const s of [-1, 1]) S.stamp((s * 0.2) / S.r(S.eye), S.eye - 0.02, (x) => { x.fillStyle = light; x.beginPath(); x.ellipse(0, 0, 0.29, 0.31, s * 0.32, 0, TAU); x.fill(); }); S.stamp(0, S.eye - 0.26, (x) => { x.fillStyle = light; x.beginPath(); x.ellipse(0, 0.03, 0.17, 0.12, 0, 0, TAU); x.fill(); });
   },
-  /** A light face and tummy in one, dark all round: a penguin */
-  penguin(S, [b, m]) { S.belly(m, 1.22); for (const s of [-1, 1]) S.stamp((s * 0.2) / S.r(S.eye), S.eye - 0.04, (x) => { x.fillStyle = m; x.beginPath(); x.ellipse(0, 0, 0.25, 0.27, s * 0.5, 0, TAU); x.fill(); }); S.stamp(0, S.eye - 0.3, (x) => { x.fillStyle = m; x.beginPath(); x.ellipse(0, 0, 0.36, 0.2, 0, 0, TAU); x.fill(); }); },
+  /** A light face and tummy in one piece, dark all round: a penguin. The face is wide enough for the cheeks to lie on it */
+  penguin(S, [b, m]) {
+    const low = S.low - S.lowR * 1.06, w = [[low, 0], [low + 0.02, 0.19], [low + 0.09, 0.37], [S.low, 0.52], [lerp(S.low, S.eye, 0.4), 0.50], [S.eye - 0.34, 0.47], [S.eye - 0.19, 0.565], [S.eye - 0.06, 0.52], [S.eye + 0.02, 0.44]], half = [];
+    for (let i = 0; i < w.length - 1; i++) { const [p, q, r, e] = [w[Math.max(0, i - 1)], w[i], w[i + 1], w[Math.min(w.length - 1, i + 2)]], cubic = (k, A, B, D, E) => 0.5 * (2 * B + (D - A) * k + (2 * A - 5 * B + 4 * D - E) * k * k + (3 * B - A - 3 * D + E) * k ** 3); for (let k = 0; k <= 1; k += 0.1) half.push([lerp(q[0], r[0], k), Math.max(0, cubic(k, p[1], q[1], r[1], e[1]))]); }
+    S.front(half, m); for (const s of [-1, 1]) S.stamp((s * 0.215) / S.r(S.eye), S.eye - 0.03, (x) => { x.rotate(s * 0.35); x.fillStyle = m; x.beginPath(); x.ellipse(0, 0, 0.262, 0.285, 0, 0, TAU); x.fill(); });
+  },
   /** Small scales in rows, each with a lighter edge */
   scales(S, [b, m]) { const step = 0.105; for (let j = 0; j * step < S.H * 0.98; j++) { const y = S.H * 0.985 - j * step, n = Math.max(5, Math.round((TAU * S.r(y)) / 0.15)); for (let i = 0; i < n; i++) { let p = ((i + (j % 2) * 0.5) / n) * TAU; if (p > PI) p -= TAU; if (S.face(p, y, 0.02) || S.tummy(p, y) < 1.02) continue; S.stamp(p, y, (x) => { x.strokeStyle = m; x.lineCap = 'round'; x.lineWidth = 0.016; x.beginPath(); x.arc(0, 0.045, 0.07, PI * 1.1, PI * 1.9); x.stroke(); }); } } S.belly(S.mix(b, '#fff4e2', 0.62)); },
 };
@@ -94,6 +99,8 @@ export function drawPattern(c, id, x, W, Hh, [under, over], dyed = false) {
     band(from, to, col, wave = 0, n = 5, turn = 0) { x.fillStyle = col; x.beginPath(); for (let i = 0; i <= 96; i++) x.lineTo((i / 96) * W, up((to + wave * Math.sin((i / 96) * TAU * n + turn)) * H)); for (let i = 96; i >= 0; i--) x.lineTo((i / 96) * W, up((from + wave * Math.sin((i / 96) * TAU * n + turn)) * H)); x.fill(); },
     /** Everything between two heights that change on the way round: low(a) and high(a), in metres, a = 0 in front */
     around(low, high, col) { x.fillStyle = col; x.beginPath(); const N = 160, a = (i) => { const q = (i / N) * TAU; return q > PI ? q - TAU : q; }; for (let i = 0; i <= N; i++) x.lineTo((i / N) * W, up(high(a(i)))); for (let i = N; i >= 0; i--) x.lineTo((i / N) * W, up(low(a(i)))); x.closePath(); x.fill(); },
+    /** A piece in front, the same on both sides: [height, how far it reaches to each side] in metres, from below upwards */
+    front(half, col) { x.fillStyle = col; for (const o of [0, W]) { x.beginPath(); half.forEach(([y, w]) => x.lineTo(o + (w / c.radiusAt(y) / TAU) * W, up(y))); [...half].reverse().forEach(([y, w]) => x.lineTo(o - (w / c.radiusAt(y) / TAU) * W, up(y))); x.closePath(); x.fill(); } },
     /** The tummy: its middle, how big it is, and how far a place is from its middle (1 at its edge) */
     low, lowR, tummy: (p, y) => Math.hypot((p * c.radiusAt(y)) / (lowR * 1.32), (y - low) / lowR),
     belly(col, k = 1) { this.stamp(0, low, (q) => { const g = q.createRadialGradient(0, 0, lowR * 0.72 * k, 0, 0, lowR * 1.02 * k); const e = new C(col), css = (a) => `rgba(${[e.r, e.g, e.b].map((v) => Math.round(255 * new C(v, 0, 0).convertLinearToSRGB().r)).join()},${a})`; g.addColorStop(0, css(1)); g.addColorStop(1, css(0)); q.scale(1.32, 1); q.fillStyle = g; q.beginPath(); q.arc(0, 0, lowR * 1.05 * k, 0, TAU); q.fill(); }); },

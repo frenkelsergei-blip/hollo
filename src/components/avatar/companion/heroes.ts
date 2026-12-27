@@ -39,6 +39,7 @@ export function hoodKit(c, kit, T) {
       spot.push([x, y, inside]); return c.surface(Math.min(H, fy + y), x / R, off(x / R, y), out);
     }, cols, rows, true, tone ? (u, v) => { const [x, y] = flat(u, v); return tone(x, y, x / R); } : null);
     const q = g.index.array, keep = []; for (let i = 0; i < q.length; i += 3) { const l = [spot[q[i]], spot[q[i + 1]], spot[q[i + 2]]]; if (l.some((p) => p[2])) continue; const x = (l[0][0] + l[1][0] + l[2][0]) / 3, y = (l[0][1] + l[1][1] + l[2][1]) / 3; if (holes.some((h) => { const dx = x - h.x, dy = y - h.y; return Math.hypot(dx, dy) < h.R(Math.atan2(dy, dx)) - 1e-4; }) && l.every((p) => Math.abs(p[0]) < 1.4)) continue; keep.push(q[i], q[i + 2], q[i + 1]); } g.setIndex(keep); { const n = g.attributes.normal.array; for (let i = 0; i < n.length; i++) n[i] = -n[i]; }
+    if (holes.length) c.framed = holes.length > 1 ? [.05, .025] : [.09, .04];
     const m = T.add(g, mat), rim = (h, r = thick, more = .002, n = 80) => tubeGeo(line(Array.from({ length: n }, (_, i) => { const a = i / n * TAU, d = h.R(a), x = h.x + Math.cos(a) * d, y = h.y + Math.sin(a) * d; return c.surface(fy + y, x / R, off(x / R, y) + more); }), true), 110, r, 9, true);
     const hem = (r = thick, more = 0) => tubeGeo(line(Array.from({ length: 90 }, (_, i) => { const phi = (i / 90 * 2 - 1) * Math.PI, y = low(phi * R, phi); return c.surface(fy + y, phi, off(phi, y) + more); }), true), 180, r, 9, true);
     if (edge) T.add(joined([hem(), ...holes.map((h) => rim(h))]), edge); return { m, rim, hem };
