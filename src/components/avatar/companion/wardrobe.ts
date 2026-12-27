@@ -7,6 +7,7 @@
  */
 import type { PrintLayer, WardrobeItem } from './types';
 import { ART, OUTFITS } from './outfits';
+import { SPORT_WEAR } from './sport';
 
 export type { PrintLayer, WardrobeItem };
 
@@ -15,6 +16,8 @@ type DisplayWear = WardrobeItem & {
   cut?: 'knit' | 'camp' | 'varsity' | 'rain' | 'dungarees';
   /** How rare it is, 1 to 6; its parts that stand out from the cloth; a print that shines at night (outfits.ts) */
   lvl?: number; more?: string; glow?: boolean;
+  /** A kit for sport: how the shirt is cut and what is worn under it (sport.ts) */
+  sport?: { tank?: boolean; polo?: boolean; pattern?: string; shorts: { color?: string; cut: 'short' | 'long' | 'beach' | 'split' | 'skirt' | 'padded' } };
   /** A cap's front panel, when it has a colour of its own */
   front?: string;
 };
@@ -186,7 +189,54 @@ export const BUILTIN_WEAR: DisplayWear[] = [
     print: [{ type: 'stripe', value: '#e8604c,#f5a03c,#f8d04e,#7dbb6a,#5a9fd4,#8a72c4', size: 0.055, rotate: 0 }],
     source: 'builtin',
   },
+  // simple ones for everybody, in any colour (Hollo Studio)
+  { id: 'plain-tee', name: 'Plain tee', slot: 'shirt', style: 'tee', color: '#ff7d6b', trim: '#fff6ea', source: 'builtin' },
+  {
+    id: 'heart-tee',
+    name: 'Heart tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#ffc4d8',
+    trim: '#ff4f86',
+    print: [{ type: 'logo', value: 'path:M24 42C10 32 4 25 4 16A10 10 0 0 1 24 12A10 10 0 0 1 44 16C44 25 38 32 24 42Z', y: 0.02, size: 0.3, color: '#ff4f86' }],
+    source: 'builtin',
+  },
+  {
+    id: 'star-tee',
+    name: 'Star tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#3558c9',
+    trim: '#ffd23e',
+    print: [
+      { type: 'logo', value: 'mark:star', y: 0.03, size: 0.28, color: '#ffd23e' },
+      { type: 'logo', value: 'mark:star', x: -0.17, y: 0.15, size: 0.08, color: '#fff6ea' },
+      { type: 'logo', value: 'mark:star', x: 0.17, y: -0.12, size: 0.08, color: '#fff6ea' },
+    ],
+    source: 'builtin',
+  },
+  {
+    id: 'smile-tee',
+    name: 'Smile tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#ffd23e',
+    trim: '#ff8a1f',
+    print: [{ type: 'logo', value: 'path:M12 15A4 5 0 0 1 20 15A4 5 0 0 1 12 15Z M28 15A4 5 0 0 1 36 15A4 5 0 0 1 28 15Z M8 26C14 42 34 42 40 26L35 26C31 35 17 35 13 26Z', y: 0.02, size: 0.3, color: '#3b2a4a' }],
+    source: 'builtin',
+  },
+  {
+    id: 'team-tee',
+    name: 'Two colour tee',
+    slot: 'shirt',
+    style: 'tee',
+    color: '#2fc4b2',
+    trim: '#fff6ea',
+    print: [{ type: 'stripe', value: '#fff6ea,#ff8a3c,#fff6ea', size: 0.06, rotate: 0 }],
+    source: 'builtin',
+  },
   ...(OUTFITS as unknown as DisplayWear[]),
+  ...(SPORT_WEAR as unknown as DisplayWear[]),
   {
     id: 'hollo-cap',
     name: 'Baseball cap',

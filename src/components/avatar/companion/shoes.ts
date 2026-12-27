@@ -11,6 +11,7 @@ import { footGeo } from './paws';
 import { sphereGeo, torusGeo, tubeGeo } from './geo';
 import { joined, tinted } from './trims';
 import { blossom, spine } from './outfits';
+import { SPORT_SHOE } from './sport';
 import { FIRE, fire, gloss, soft, taper } from './costumes';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, M4 = THREE.Matrix4, { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -50,8 +51,8 @@ export function buildShoes(c, kit, id, side) {
   const eyes = (list, r) => { const e = list.map((m) => eye(m, r)); add(joined(e.map((q) => q[0])), INK()); add(joined(e.map((q) => q[1])), GLINT(), false); };
   /** How far the foot is off the floor */
   const lift = () => Math.max(0, foot.position.y);
-  SHOE[id]({ c, side, color, dark, foot, add, live, felt, lamp, skin, sole, roll, eyes, lift, sweep, withRim, textileMap });
-  if (id !== 'claws') c.ankle((mat, scale, at) => { const m = add(sphereGeo(1, 24, 16), mat); m.scale.set(...scale); m.position.set(...at); }, -.055);
+  (SHOE[id] || SPORT_SHOE[id])({ last, laces, star3, boltGeo, c, side, color, dark, foot, add, live, felt, lamp, skin, sole, roll, eyes, lift, sweep, withRim, textileMap });
+  if (id !== 'claws') c.ankle((mat, scale, at) => { const m = add(sphereGeo(1, 24, 16), mat); m.scale.set(...scale); m.position.set(...at); if (id === 'ice-skates' || id === 'keeper-pads') { m.scale.y = .125; m.position.y = .255; } /* it ends in the boot, over the blade */ }, -.055);
   return foot;
 }
 

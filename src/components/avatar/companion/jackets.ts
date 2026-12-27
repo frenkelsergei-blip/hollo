@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { ON_BACK } from './extras';
+import { underMane } from './hair';
 import { capsuleGeo, sphereGeo, torusGeo, tubeGeo } from './geo';
 import { stitches } from './moreWear';
 import { joined, pillow, starShape, tinted } from './trims';
@@ -40,7 +41,7 @@ export function buildJacket(c, kit, item, color) {
   const { sweep, withRim, textileMap } = kit, { H } = c.shape, cut = CUT[item.cut], main = new THREE.Color(color), own = !!c.opts.shirtColor && color !== item.color;
   const low = cut.low * H, drop = cut.back - cut.front;
   /** The line of the neck: low under the chin, climbing over the shoulders to the back */
-  const neck = (phi) => c.faceY - cut.front - drop * (.5 - .5 * Math.cos(phi)) ** .85;
+  const mane = underMane(c, c.faceY - cut.front, low), neck = (phi) => c.faceY - cut.front - drop * (.5 - .5 * Math.cos(phi)) ** .85 - mane(phi);
   const room = neck(0) - low, size = clamp(room / .50, .56, 1.08); // on a short body everything on the front is smaller
   let widest = 0;
   for (let i = 0; i < 24; i++) widest = Math.max(widest, c.radiusAt(lerp(low, neck(Math.PI), i / 23)));

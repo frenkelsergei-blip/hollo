@@ -248,7 +248,7 @@ const HAIR = {
       for (let i = 0; i < n; i++) {
         const a = ((i + (row % 2) * 0.5 + 0.22 * odd(b.i)) / n) * TAU, chin = smooth(-Math.cos(a), 0.2, 0.9), l = (1 + 0.14 * odd(b.i + 3)) * lerp(1, 0.4, chin); if (hidden && Math.cos(a) > 0) { b.i++; continue; }
         const way = new THREE.CatmullRomCurve3([[0, -0.015], [0.3, lift], [0.66, lift + 0.05], [1, row === 3 ? 0.14 : 0.035 + 0.02 * row]].map(([k, off]) => new V(a + (0.05 * Math.sin(k * 4.5 + i * 1.7) + 0.05 * odd(b.i + 8)) * k, off, ring.edge(a) + t0 * lerp(1, 0.5, chin) + (t1 - t0) * l * k))), q = new V(); b.i++;
-        b.k.add(tress((u, p, nn) => { way.getPoint(u, q); ring.at(q.x, q.z, q.y, p, nn); }, leaf(w, 0.42, 0.6, 1.6), b.paint({ dye }), { ...b.cut, nu: 13, nv: 16, thick: b.cut.thick * 1.15 }));
+        b.k.add(tress((u, p, nn) => { way.getPoint(u, q); ring.at(q.x, q.z, q.y, p, nn); overCloth(b.c, p); }, leaf(w, 0.42, 0.6, 1.6), b.paint({ dye }), { ...b.cut, nu: 13, nv: 16, thick: b.cut.thick * 1.15 }));
       }
     });
     if (!hidden) { const m = b.map, h = m.s(b.c.faceY + 0.44); for (const [a, w, l] of [[-0.3, 0.075, 0.13], [0.27, 0.075, 0.11], [-0.1, 0.085, 0.2], [0.09, 0.08, 0.23]]) b.laid([[a * 0.4, h * 0.5, 0.12], [a * 0.8, h * 0.85, 0.19], [a * 1.1, h + l, 0.05]], leaf(w, 0.42, 0.6), { dye: gold, nu: 12 }); }
@@ -299,6 +299,14 @@ function around(c) {
   };
 }
 
+/** Out of the body by as much as a shirt stands off it there, so that a mane lies on the cloth */
+const overCloth = (c, p) => { if (!c.clothOver) return; const phi = Math.atan2(p.x, p.z), s = 1 + (c.clothOver(p.y, phi) * lerp(0.25, 1, Math.max(0, Math.cos(phi)))) / Math.max(0.1, Math.hypot(p.x, p.z)); p.x *= s; p.z *= s; };
+/** A mane goes round under the chin, so the neck of whatever is worn lies below its fur there. y: where that neck would be in front. Returns how much lower it hangs at the angle phi. */
+export function underMane(c, y, low) {
+  if (c.opts.hair !== 'mane' || c.opts.head === 'keeper-mask' || c.kind) return () => 0;
+  const d = clamp(y - around(c).at(PI, 0.78, 0, new V()).y, 0, Math.max(0, y - low - 0.12)); return (phi) => d * Math.max(0, Math.cos(phi)) ** 1.2;
+}
+
 /** Tails of hair: a tuft at the end of a lion's, and a horse's. colors: { hair, tip } */
 export function hairTail(c, clay, kind, hair, tip) {
   const a = new C(hair), { l } = a.getHSL({}), b = new Comb(c, clay, { root: deep(a, lerp(0.66, 0.9, smooth(l, 0.55, 0.85))), mid: a, tip: tip ? new C(tip) : bright(a, 0.1), from: tip ? 0.55 : 0.45, soft: tip ? 0.16 : 0.5 }, a);
@@ -308,9 +316,10 @@ export function hairTail(c, clay, kind, hair, tip) {
 
 /** The mane of a furry figure: a soft collar round the face, light at the face and dark behind it, that fur grows on (fur.ts) */
 export function furMane(c, hair, tip) {
+  const press = c.opts.head === 'hockey-helmet' ? (a) => smooth(Math.cos(a), 0.1, 0.5) : () => 0; // a hard hat holds down what is under it
   const ring = around(c), mid = new C(hair), light = tip ? new C(tip) : mid.clone().lerp(new C('#ffd58a'), 0.5), dark = deep(mid, 0.5), n = some(72, 40), m = some(16, 9), q = new C(), size = (a) => lerp(0.92, 0.3, smooth(-Math.cos(a), 0.0, 0.85)) * (1 + 0.05 * Math.sin(a * 5 + 1));
-  const g = skin((u, v, o) => { const a = u * TAU; ring.at(a, ring.edge(a) + 0.02 + size(a) * v, lerp(0.13, 0.05, smooth(-Math.cos(a), 0.1, 0.9)) * Math.sin(PI * v ** 0.8) ** 0.7 - 0.015, o); }, n, m), col = [];
-  const bare = new Float32Array((n + 1) * (m + 1)); for (let i = 0; i < bare.length; i++) bare[i] = 0.62 * smooth(-Math.cos((Math.floor(i / (m + 1)) / n) * TAU), 0.05, 0.8); g.userData.bare = bare; // short under the chin, so that the feet are seen
+  const g = skin((u, v, o) => { const a = u * TAU, k = press(a); ring.at(a, ring.edge(a) + 0.02 + size(a) * v, lerp(0.13, 0.05, smooth(-Math.cos(a), 0.1, 0.9)) * Math.sin(PI * v ** 0.8) ** 0.7 * (1 - k) - 0.015 - 0.03 * k, o); if (k < 0.5) overCloth(c, o); }, n, m), col = [];
+  const bare = new Float32Array((n + 1) * (m + 1)); for (let i = 0; i < bare.length; i++) { const a = (Math.floor(i / (m + 1)) / n) * TAU; bare[i] = Math.max(press(a), 0.62 * smooth(-Math.cos(a), 0.05, 0.8)); } g.userData.bare = bare; // short under the chin, so that the feet are seen
   for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const v = j / m + 0.05 * Math.sin(i * 1.9); q.copy(light).lerp(mid, smooth(v, 0.02, 0.34)).lerp(dark, smooth(v, 0.42, 0.95)); col.push(q.r, q.g, q.b); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return whole(g);
 }

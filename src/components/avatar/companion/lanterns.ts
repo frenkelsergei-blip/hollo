@@ -129,6 +129,7 @@ export function buildLantern() {
     x.fillStyle = gr; x.fillRect(0, 0, 4, 64);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.userData.owned = 'view';
     return t;
   })();
   const glass = new THREE.MeshPhysicalMaterial({ color: '#e2a85c', emissive: '#ed9635', emissiveMap: glassTex, emissiveIntensity: .47, roughness: .22, clearcoat: .75, transparent: true, opacity: .49, depthWrite: false });
@@ -170,7 +171,8 @@ export function buildLantern() {
   wick.position.y = -.273;
   const burner = new THREE.Mesh(new THREE.CylinderGeometry(.036, .047, .011, 30), brass);
   burner.position.y = -.287;
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,122,26,0.42)', 'rgba(255,84,14,0.16)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  const haloGlow = glowTexture('rgba(255,122,26,0.42)', 'rgba(255,84,14,0.16)'); haloGlow.userData.owned = 'view';
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloGlow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   halo.scale.setScalar(0.55);
   halo.position.y = -0.225;
   // the flame's light: warm, short reach, so it lights the hand and floor more than the face
@@ -263,7 +265,7 @@ export function buildLantern() {
   bottomGlass.position.y = -.357;
   fireflies.add(jarBail, lid, jar, bottomGlass);
   const bugMaterial = new THREE.MeshBasicMaterial({ color: '#fff3ba', toneMapped: false });
-  const bugGlow = glowTexture('rgba(255,215,107,.85)', 'rgba(255,183,49,.24)');
+  const bugGlow = glowTexture('rgba(255,215,107,.85)', 'rgba(255,183,49,.24)'); bugGlow.userData.owned = 'view';
   const bugs = [new THREE.Vector3(-.052, -.218, .038), new THREE.Vector3(.052, -.252, .049), new THREE.Vector3(-.013, -.304, .069)]
     .map((origin) => {
       const bug = new THREE.Group();

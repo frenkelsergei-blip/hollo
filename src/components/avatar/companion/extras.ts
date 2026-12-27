@@ -28,6 +28,13 @@ export const SHOES: ReadonlyArray<Extra & { high: number }> = [
   { id: 'cloudshoes', name: 'Cloud shoes', lvl: 5, color: '#ffffff', high: 0.128 },
   { id: 'rockets', name: 'Rocket boots', lvl: 5, color: '#f4f6fb', high: 0.112 },
   { id: 'wing-boots', name: 'Rain boots with wings', lvl: 5, color: '#e5322d', high: 0.086 }, // a gift (gifts.ts)
+  // for sport (sport.ts)
+  { id: 'football-boots', name: 'Football boots', lvl: 2, color: '#1f8fe8', high: 0.092 },
+  { id: 'high-tops', name: 'Basketball shoes', lvl: 2, color: '#6f42e0', high: 0.100 },
+  { id: 'tennis-shoes', name: 'Tennis shoes', lvl: 2, color: '#17996b', high: 0.090 },
+  { id: 'running-shoes', name: 'Running shoes', lvl: 2, color: '#ff3f86', high: 0.110 },
+  { id: 'ice-skates', name: 'Ice skates', lvl: 2, color: '#26304f', high: 0.150 },
+  { id: 'keeper-pads', name: 'Ice hockey goalkeeper pads', lvl: 2, color: '#e5343f', high: 0.150 },
 ];
 
 export const GLOVES: ReadonlyArray<Extra> = [
@@ -44,6 +51,10 @@ export const GLOVES: ReadonlyArray<Extra> = [
   { id: 'suckers', name: 'Octopus gloves', lvl: 4, color: '#a678e0' },
   { id: 'wing-gloves', name: 'Feather gloves', lvl: 4, color: '#3f9ed0' },
   { id: 'lava-gloves', name: 'Lava gloves', lvl: 5, color: '#4a3d46' },
+  { id: 'wristbands', name: 'Wristbands', lvl: 2, color: '#e5343f' }, // sport.ts
+  { id: 'keeper-gloves', name: 'Goalkeeper gloves', lvl: 2, color: '#ff8a1f' }, // sport.ts
+  { id: 'hockey-gloves', name: 'Ice hockey gloves', lvl: 2, color: '#26304f' }, // sport.ts
+  { id: 'hockey-keeper-gloves', name: 'Ice hockey goalkeeper gloves', lvl: 2, color: '#e5343f' }, // sport.ts
 ];
 
 export const HATS_NEW: ReadonlyArray<Extra> = [
@@ -76,4 +87,8 @@ export const HATS_NEW: ReadonlyArray<Extra> = [
   { id: 'jelly', name: 'Jellyfish hat', lvl: 5, color: '#6fa8f5' },
   { id: 'ufo', name: 'Flying saucer', lvl: 6, color: '#8a6fe0' },
   { id: 'rainbow-hat', name: 'Rainbow pompom hat', lvl: 4, color: '#8a4fdc' }, // a gift (gifts.ts); the colour is that of the cuff
+  { id: 'sweatband', name: 'Sweatband', lvl: 2, color: '#e5343f' }, // sport.ts
+  { id: 'sun-visor', name: 'Sun visor', lvl: 2, color: '#fffaf0' }, // sport.ts
+  { id: 'hockey-helmet', name: 'Ice hockey helmet', lvl: 2, color: '#e5343f' }, // sport.ts
+  { id: 'keeper-mask', name: 'Ice hockey goalkeeper mask', lvl: 2, color: '#e5343f' }, // sport.ts
 ];

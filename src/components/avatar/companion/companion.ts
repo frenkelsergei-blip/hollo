@@ -22,8 +22,10 @@ import { dressMore } from './outfits';
 import { GLOVES, SHOES } from './extras';
 import { buildShoes } from './shoes';
 import { buildGloves } from './gloves';
+import { PATTERN, armHole, beside, buildShorts, hemOf, poloCollar, tankEdges } from './sport';
 import { buildHeld, HOLDS } from './held';
 import { label, labelPrint, piece, rounded, sign, Thread, yarnRelief } from './patches';
+import { underMane } from './hair';
 import { earShape, growParts, suits } from './parts';
 import { drawPattern, eyePicture, isPattern, patternColors } from './patterns';
 import { LOW_EARS, PART_COLORS, PLAIN_PARTS } from './traits';
@@ -75,7 +77,7 @@ export function withRim<M extends THREE.Material>(m: M, scale = 1, floor = 0): M
         outgoingLight += uRimColor * rimF * uRim * uRimScale;
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `rim${scale}_${floor}`;
+  m.customProgramCacheKey = () => 'rim'; // scale and floor are uniforms: one paint serves them all
   m.userData.rim = true;
   return m;
 }
@@ -88,16 +90,32 @@ const FACE = new THREE.Vector3();
 const clothSeamAngle = (t) => 1.18 + .16 * Math.sin(Math.PI * t) - .48 * t ** 3;
 
 // ---------- textures ----------
+/** Kept in the memory of the page, not on the graphics card: a figure drawn from afar asks such a picture for its mean colour (creatures.ts), and on the card every asking waited for all that the card still had to do. */
 function canvas(size) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
-  return [c, c.getContext('2d')];
+  return [c, c.getContext('2d', { willReadFrequently: true })];
 }
+/**
+ * An arm is short, and it stays as it was made. PALM: where the palm is in the frame of the hand mesh. ARM: how long the arm is from the shoulder to the
+ * palm, MOST: how much longer it may get. GLIDE, BACK: how far the shoulder with its sleeve may slide round the body to the front and to the back, in radians.
+ */
+const PALM = [-.045, -.115], ARM = .30, MOST = 1.08, GLIDE = .98, BACK = .3, DOWN = new THREE.Vector3(0, -1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 /** A one-off CanvasTexture owned by a rebuilt part; clearGroup() disposes it and shrinks its canvas to 0×0 to free iOS Safari backing memory. */
 function ownedCanvasTexture(cv) {
   const t = new THREE.CanvasTexture(cv);
   t.userData.owned = true;
   return t;
+}
+/** Lets go of the pictures that only this material wears. Those that many figures share are never marked as owned and stay. owned 'view': the texture is its own, the canvas under it is shared. */
+function freeOwned(m, seen = new Set()) {
+  for (const tex of [m.map, m.alphaMap, m.emissiveMap, m.bumpMap]) {
+    if (!tex?.userData?.owned || seen.has(tex)) continue;
+    seen.add(tex);
+    const img = tex.image, whole = tex.userData.owned === true;
+    tex.dispose();
+    if (whole && img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) img.width = img.height = 0;
+  }
 }
 /** Reliefs that all figures share */
 let reliefs;
@@ -595,7 +613,9 @@ function makePatch(n, material, shades = null) {
   m.frustumCulled = false;
   return { mesh: m, n, local: new Float32Array((n + 1) * 2) };
 }
-const PATCH_RING = .62, CLAY_CHEEK = [-.006, .017, .015];
+/** Markings that belong to the eyes: the face hardly moves over them, and the body turns instead (see framed) */
+const ROUND_EYES = ['panda', 'penguin', 'feathers', 'mask', 'patch'], EYE_ROOM = [.03, .02];
+const PATCH_RING = .62, CLAY_CHEEK = [-.006, .010, .011];
 
 /** The first and the last column of a lathe are the same line, and each end is one point: one light for both */
 export function joinSides(g, rows) {
@@ -735,9 +755,9 @@ export const DEFAULTS = { shape: 'egg', color: '#f8886c', ears: 'bunny', materia
  */
 export function joinParts(group) {
   group.updateMatrixWorld(true);
-  const home = group.matrixWorld.clone().invert(), byMaterial = new Map(), seen = new Set();
+  const home = group.matrixWorld.clone().invert(), byMaterial = new Map(), seen = new Set(), slides = group.children.filter((n) => n.userData.slides); // these stay by themselves
   group.traverse((n) => {
-    if (n.isMesh && n !== group && !Array.isArray(n.material)) (byMaterial.get(n.material) || byMaterial.set(n.material, []).get(n.material)).push(n);
+    if (n.isMesh && n !== group && !n.userData.slides && !Array.isArray(n.material)) (byMaterial.get(n.material) || byMaterial.set(n.material, []).get(n.material)).push(n);
   });
   const joined = [];
   for (const [material, meshes] of byMaterial) {
@@ -760,7 +780,7 @@ export function joinParts(group) {
   }
   for (const g of seen) g.dispose();
   group.clear();
-  group.add(...joined);
+  group.add(...joined, ...slides);
 }
 
 /** Light to the colour of a screen, looked up: a picture has very many points */
@@ -977,21 +997,29 @@ export class Companion {
       for (const m of mats) {
         if (!m || shared.has(m) || seenMat.has(m)) continue;
         seenMat.add(m);
-        for (const tex of [m.map, m.alphaMap, m.emissiveMap]) {
-          if (tex && tex.userData && tex.userData.owned && !seenTex.has(tex)) {
-            seenTex.add(tex);
-            const img = tex.image;
-            tex.dispose();
-            if (img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
-              img.width = 0;
-              img.height = 0;
-            }
-          }
-        }
+        freeOwned(m, seenTex);
         m.dispose();
       }
     });
     group.clear();
+  }
+
+  /** Gives back all it holds on the graphics card, for a figure that will not come again. Whatever it shares with others stays theirs. */
+  dispose() {
+    const seen = new Set();
+    this.root.removeFromParent();
+    this.root.traverse((n) => {
+      if (!n.isMesh && !n.isSprite) return;
+      if (n.isMesh) n.geometry.dispose(); // all sprites share one shape
+      if (n.isInstancedMesh) n.dispose();
+      for (const m of [n.material].flat()) if (m && !seen.has(m)) {
+        seen.add(m);
+        freeOwned(m, seen);
+        m.dispose();
+      }
+    });
+    if (!this.kind) this.markMap?.dispose(); // creatures of one kind share their picture
+    this.markMap = null;
   }
 
   configure(next) {
@@ -1005,6 +1033,8 @@ export class Companion {
         if (HOOKS.shader && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) m.onBeforeCompile = plainHook;
       }
     });
+    // three draws the back of things into the map of the shadows. The belly of a figure is so close to the ground that its shadow is lost there, and a round light hole stays under it; its front side is far enough away
+    this.bodyMat.shadowSide = THREE.DoubleSide;
     setDetail('high');
   }
   dress(next) {
@@ -1245,9 +1275,13 @@ export class Companion {
     this.blooming = false; // flowers in its steps, and a light it wears: { color, from } (outfits.ts, costumes.ts)
     this.beacon = null;
     this.clothOver = null; // (y, phi) => how far a shirt stands off the body there
+    this.framed = null; // [to the side, up and down]: how far the face may move in what goes round it. The rest is done by the whole body: see pose()
+    this.strapOn = []; // what shoes hang on the body: it is put on after the clothes
     this.buildLimbs();
     this.buildEars();
     this.buildAccessories();
+    for (const put of this.strapOn) put(KIT);
+    if (!this.kind && ROUND_EYES.includes(this.opts.markings)) this.framed = EYE_ROOM;
     this.takeInHand();
     this.grown?.drop();
     this.grown = this.kind ? null : growParts(this, KIT);
@@ -2472,16 +2506,18 @@ export class Companion {
     const color = /^#[0-9a-f]{6}$/i.test(this.opts.shirtColor || '') ? this.opts.shirtColor : item.color;
     if (item.cut === 'dungarees') return buildDungarees(this, KIT, item, color);
     if (['camp', 'varsity', 'rain'].includes(item.cut)) return buildJacket(this, KIT, item, color);
-    const trim = item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
+    const sport = item.sport, trim = sport ? beside(item.trim, color) : item.trim || new THREE.Color(color).offsetHSL(0, 0, inkFor(color) === '#fff8ee' ? 0.12 : -0.1).getStyle();
     const tee = !knit;
     // a tee is low under the face and climbs over the shoulders to the back of the neck
     const rise = tee ? .15 : 0;
     const yTop = this.faceY - (knit ? .265 : .34 - rise);
-    const yBot = Math.max((knit && !elf ? .145 : .12) * H, knit ? .14 : .17);
+    const yBot = sport ? hemOf(H, yTop - .21) : Math.max((knit && !elf ? .145 : .12) * H, knit ? .14 : .17);
     const span = yTop - yBot;
     if (span < 0.2) return;
+    const tank = sport?.tank;
     const vee = Math.min(0.1, span * 0.16);
-    const neckAt = (phi) => rise * Math.max(0, .5 + .5 * Math.cos(phi)) ** .8 + (jersey ? vee * Math.max(0, 1.03 - Math.hypot(phi, .04) / .55) : .06 * Math.max(0, Math.cos(phi)) ** 2);
+    const mane = underMane(this, yTop - (knit ? .120 : rise + .06), yBot); // how much lower the neck hangs under a lion's mane
+    const neckAt = (phi) => mane(phi) + rise * Math.max(0, .5 + .5 * Math.cos(phi)) ** (tank ? 2.4 : .8) + (jersey ? vee * Math.max(0, 1.03 - Math.hypot(phi, .04) / .55) : .06 * Math.max(0, Math.cos(phi)) ** 2);
     // the widest the body gets under the shirt: the hem hangs from there instead of hugging the tummy
     const belly = tee ? Math.max(...Array.from({ length: 24 }, (_, i) => this.radiusAt(yBot + (span - rise) * i / 23))) : 0;
     const teePoint = (y, phi, out, extra = 0) => {
@@ -2497,7 +2533,7 @@ export class Companion {
     const sweaterPoint = (u, v, out, extra = 0) => {
       const phi = (u - .25) * tau;
       const front = Math.max(0, Math.cos(phi));
-      const y = THREE.MathUtils.lerp(yBot, yTop - (elf ? .183 * front ** 2.7 : .189 * front ** 2.1), v);
+      const y = THREE.MathUtils.lerp(yBot, yTop - (elf ? .183 * front ** 2.7 : .189 * front ** 2.1) - mane(phi), v);
       const fuller = .016 * Math.sin(Math.PI * v) + .013 * Math.cos(phi * 5 + v * 4) * Math.sin(Math.PI * v);
       const ease = elf ? .047 - .019 * v : .053;
       const ribs = elf ? .004 * Math.cos(phi * 32 + .28 * Math.sin(v * tau)) * Math.sin(Math.PI * v) : 0;
@@ -2587,6 +2623,7 @@ export class Companion {
         }
         x.globalAlpha = 1;
       }
+      if (sport?.pattern) PATTERN[sport.pattern](x, { W, H: Hc, px: sx, py: sy, up: (k) => py(yBot + .03 + (span - .30) * k), color, trim });
       if (!tee) {
         // a soft rib at the hem
         x.fillStyle = new THREE.Color(color).offsetHSL(0, 0, -0.05).getStyle();
@@ -2598,10 +2635,16 @@ export class Companion {
         for (const cx of [W * 0.5, 0, W]) for (const [at, wide] of [[0, .10], [-.085, .016], [.085, .016]]) x.fillRect(cx + (at - wide / 2) * sx, 0, wide * sx, Hc);
       }
       // your own words, on any shirt: under the print on the front, or across the shoulders on the back
-      const words = String(this.opts.shirtText || '').trim().slice(0, 16);
+      let words = String(this.opts.shirtText || '').trim().slice(0, 16);
       const onBack = this.opts.shirtTextAt === 'back';
       let frontLayers = (item.print || []).filter((l) => l.type !== 'stripe');
       let backLayers = item.back || [];
+      if (sport && /^\d{1,2}$/.test(words)) { // the number of a player stands on both sides, also on a kit that comes without one
+        const own = (l) => (l.type === 'number' ? { ...l, value: words } : l), big = (size) => ({ type: 'number', value: words, size, font: 'block' });
+        frontLayers = frontLayers.map(own);
+        backLayers = backLayers.some((l) => l.type === 'number') ? backLayers.map(own) : [big(.3)];
+        words = '';
+      }
       if (words) {
         const base = { type: 'text', value: words, font: jersey ? 'block' : 'rounded', mine: true };
         if (onBack) {
@@ -2622,7 +2665,8 @@ export class Companion {
         }
       }
       const front = fit(frontLayers, W * .25,
-        elf ? span * .39 : jersey ? rise + vee + .035 : rise + .06 + (tee ? .025 : .03));
+        elf ? span * .39 : mane(0) + (mane(0) > .01 || this.opts.head === 'keeper-mask' ? .055 : 0) + (jersey ? rise + vee + .035 : rise + .06 + (tee ? .025 : .03)));
+      if (this.opts.head === 'keeper-mask' && front.at.sy < .75 * sy) front.layers = null; // too little cloth shows under the mask: the number on the back has to do
       // stripes are the cloth's own pattern: drawn at full size, under the print, placed from where
       // the print ended up (a sash under the word stays under it on a short body too)
       const stripes = (item.print || []).filter((l) => l.type === 'stripe');
@@ -2644,14 +2688,14 @@ export class Companion {
         sheenColor: new THREE.Color(color).lerp(new THREE.Color('#dfd6ae'), .18),
       });
     }
-    const teeCloth = jersey ? { bumpMap: textileMap('mesh'), bumpScale: .55, roughness: .62, sheen: .5 } : { bumpMap: textileMap('cotton'), bumpScale: .42, roughness: .92, sheen: .6 };
+    const teeCloth = jersey || sport ? { bumpMap: textileMap('mesh'), bumpScale: .55, roughness: .62, sheen: .5 } : { bumpMap: textileMap('cotton'), bumpScale: .42, roughness: .92, sheen: .6 };
     const mat = this.clothMaterial(tex, color, knit ? knitDetail : teeCloth);
     if (item.glow) this.glowPrint(geo, printed);
     if (elf || tee) withRim(mat, .30);
     const shirt = new THREE.Mesh(geo, mat);
     shirt.receiveShadow = true;
     this.acc.add(shirt);
-    const flat = (phi) => Math.atan2(Math.sin(phi), Math.cos(phi)), neck = knit ? (phi) => yTop - .189 * Math.max(0, Math.cos(phi)) ** 2.1 : (phi) => yTop - neckAt(flat(phi));
+    const flat = (phi) => Math.atan2(Math.sin(phi), Math.cos(phi)), neck = knit ? (phi) => yTop - .189 * Math.max(0, Math.cos(phi)) ** 2.1 - mane(phi) : (phi) => yTop - neckAt(flat(phi));
     const on = knit ? (y, phi, off, out) => sweaterPoint(phi / tau + .25, (y - yBot) / (neck(phi) - yBot), out, off) : (y, phi, off, out) => teePoint(y, flat(phi), out, off);
     // how far the cloth stands off the body there, with the roll of its neck; nothing above it
     const spot = new THREE.Vector3(), roll = knit ? .085 : .045;
@@ -2666,7 +2710,8 @@ export class Companion {
       return;
     }
 
-    this.buildTeeDetails({ jersey, color, trim: jersey || item.trim ? trim : null, mat, teePoint, neckAt, yTop, yBot, span });
+    if (sport) buildShorts(this, KIT, item, color, trim, yBot, belly);
+    this.buildTeeDetails({ sport, jersey, color, trim: jersey || item.trim ? trim : null, mat, teePoint, neckAt, yTop, yBot, span });
   }
   /** A second, very thin layer over the shirt, with the parts of its print that shine in the dark */
   glowPrint(geo, printed) {
@@ -2687,11 +2732,11 @@ export class Companion {
     this.glows.push({ m, k: 1, day: 0, beat: 1 });
   }
   /** What makes a tee a tee: a ribbed collar, a turned hem with two rows of stitches, and short sleeves that move with the arms */
-  buildTeeDetails({ jersey, color, trim, mat, teePoint, neckAt, yTop, yBot, span }) {
+  buildTeeDetails({ sport, jersey, color, trim, mat, teePoint, neckAt, yTop, yBot, span }) {
     const tau = Math.PI * 2;
     const main = new THREE.Color(color), dark = inkFor(color) === '#fff8ee';
     const rib = withRim(this.clothMaterial(null, trim || main.clone().offsetHSL(0, 0, dark ? .045 : -.035), { bumpScale: .12, roughness: .9 }), .3);
-    const thread = this.clothMaterial(null, trim && !jersey ? trim : main.clone().lerp(new THREE.Color(dark ? '#fff3df' : '#7a5b50'), dark ? .55 : .30), { bumpScale: 0 });
+    const thread = this.clothMaterial(null, trim && !jersey && !sport ? trim : main.clone().lerp(new THREE.Color(dark ? '#fff3df' : '#7a5b50'), (dark ? .55 : .30) * (sport ? .5 : 1)), { bumpScale: 0 });
     const add = (geometry, material) => {
       const m = new THREE.Mesh(geometry, material);
       m.castShadow = true;
@@ -2713,6 +2758,9 @@ export class Companion {
     add(mergeGeometries(seams), thread);
     for (const g of seams) g.dispose();
 
+    const onCloth = (y, phi, out, off = 0) => teePoint(y, phi, out, off);
+    if (sport?.polo) poloCollar(this, KIT, rib, this.clothMaterial(null, '#fffaf0', { bumpScale: 0 }), onCloth, (phi) => yTop - neckAt(phi));
+    if (sport?.tank) return tankEdges(this, KIT, withRim(this.clothMaterial(null, '#ffffff', { vertexColors: true, bumpScale: .12, roughness: .9 }), .3), onCloth, armHole((this.shape.arm || .45) * this.shape.H, yTop - neckAt(Math.PI / 2)), rib.color, this.base);
     for (const arm of this.arms || []) {
       const limb = arm.pv.children[0];
       if (!limb) continue;
@@ -2863,6 +2911,7 @@ export class Companion {
   }
   /** A glasses' arm: along the side of the head, always just off the fur, then down behind where an ear would be and into it. */
   buildTemple(x, y, side, frame, r, off = LENS_OFF) {
+    if (this.opts.head === 'keeper-mask') return; // under the mask
     const re = this.radiusAt(this.faceY), from = Math.abs(x) / re, to = Math.PI / 2 + 0.2;
     const pts = [];
     for (let i = 0; i <= 14; i++) {
@@ -2971,6 +3020,7 @@ export class Companion {
 
   buildAccessories() {
     this.clearGroup(this.acc);
+    this.holes = null;
     this.clearGroup(this.loose);
     this.clearGroup(this.faceAcc);
     this.glasses = null;
@@ -3441,10 +3491,122 @@ export class Companion {
   /**
    * Lays a hand on a place of the body, or in front of it. phi: where round the body, 0 in front; y: the height in
    * body heights, or 'mouth' or 'cheek'; up: a little higher, or lower; off: how far from the body; k: how much of
-   * the way, 0 to 1. The palm lies on the body, or with `meet` it looks at the other hand. The short arm slides
-   * round the body as far as it needs to.
+   * the way, 0 to 1. The palm lies on the body, or with `meet` it looks at the other hand. The arm stays in its sleeve, which
+   * slides round the body as far as it needs to.
    */
-  touch({ pv, side, hand }, { phi, y, up = 0, off = .04, k = 1, meet = false }, mouthY, faceYaw) {
+  touch(arm, { phi, y, up = 0, off = .04, k = 1, meet = false }, mouthY, faceYaw) {
+    if (!arm.hand) return;
+    const face = y === 'mouth' || y === 'cheek', { H } = this.shape, { side } = arm, turn = phi + (face ? faceYaw : 0), T = this.touching ??= Array.from({ length: 4 }, () => new THREE.Vector3()), [to, facing, zero, way] = T;
+    const high = (face ? mouthY + (y === 'cheek' ? .09 : 0) : y * H) + up;
+    this.surface(high, turn, off, to);
+    if (meet) facing.set(-side, .1, 0); else facing.copy(this.normalAt(high, turn, zero)).negate();
+    way.set(-side * Math.cos(turn), .35, side * Math.sin(turn) * .6); // along the body, towards the middle and a little up
+    this.handTo(arm, to, facing, k, way);
+  }
+  /** Where a hand is now, in the frame of the body: the middle of its palm, and how it is turned. */
+  handNow(arm) {
+    const { pv, hand, side } = arm;
+    pv.updateMatrix();
+    hand.updateMatrix();
+    arm.palm ??= new THREE.Vector3();
+    arm.turn ??= new THREE.Quaternion();
+    arm.palm.set(side * PALM[0], PALM[1], 0).applyMatrix4(hand.matrix).applyMatrix4(pv.matrix);
+    arm.turn.copy(pv.quaternion).multiply(hand.quaternion);
+    arm.soft = 0;
+  }
+  /**
+   * Leads a hand to a place in the frame of the body, k of the way: on a bow round the body, never through it. facing: where the
+   * palm looks. way: where the fingers point; without it, on from the shoulder. The arm follows in turnArms().
+   */
+  handTo(arm, to, facing, k, way = null) {
+    if (!arm.hand || !(k > .001)) return;
+    if (!arm.soft) this.handNow(arm);
+    const { side, pv, palm, turn } = arm, L = this.leading ??= { y: new THREE.Vector3(), x: new THREE.Vector3(), z: new THREE.Vector3(), m: new THREE.Matrix4(), q: new THREE.Quaternion() }, { x, y, z, m, q } = L;
+    if (way) y.copy(way).normalize(); else y.copy(to).sub(pv.position).normalize();
+    x.copy(facing).addScaledVector(y, -facing.dot(y));
+    if (x.lengthSq() < .01) x.set(-side, 0, 0).addScaledVector(y, side * y.x);
+    x.normalize().multiplyScalar(-side);
+    y.negate();
+    z.crossVectors(x, y);
+    turn.slerp(q.setFromRotationMatrix(m.makeBasis(x, y, z)), k);
+    const a0 = Math.atan2(palm.x, palm.z), a1 = Math.atan2(to.x, to.z), out = side * Math.PI / 2, near = (a) => Math.atan2(Math.sin(a - out), Math.cos(a - out)), a = out + THREE.MathUtils.lerp(near(a0), near(a1), k);
+    const r = THREE.MathUtils.lerp(Math.hypot(palm.x, palm.z), Math.hypot(to.x, to.z), k), h = THREE.MathUtils.lerp(palm.y, to.y, k);
+    palm.set(Math.sin(a) * r, h, Math.cos(a) * r);
+    arm.soft = Math.max(arm.soft, k);
+  }
+  /** Where the shoulder is while the palm wants to be there: it slides round the body only as far as it has to. e: how much of it counts. */
+  shoulder(arm, to, out, e = 1) {
+    const { clamp, lerp } = THREE.MathUtils, { pv, side } = arm, home = pv.userData.home ??= pv.position.clone(), side90 = side * Math.PI / 2;
+    const front = -side * Math.atan2(Math.sin(Math.atan2(to.x, to.z) - side90), Math.cos(Math.atan2(to.x, to.z) - side90)), most = clamp(front, -BACK, GLIDE), least = clamp(front * .72, -BACK, GLIDE);
+    const inset = this.reach(home.y, side90) - Math.abs(home.x), y = home.y + (this.holes ? -.02 : clamp((to.y - home.y) * .25, -.07, .07)) * e; // out of the middle of the opening, where a shirt has no sleeves
+    for (let i = 0; i <= 6; i++) {
+      const w = lerp(least, most, i / 6) * e, a = side90 - side * w, r = this.reach(y, a) - inset;
+      out.set(Math.sin(a) * r, y, Math.cos(a) * r + home.z * Math.cos(w));
+      arm.slid = -side * w;
+      if (out.distanceTo(to) <= ARM * MOST) break;
+    }
+    return out;
+  }
+  /** From the shoulder to the hand: arm.from, arm.way and arm.far. to is moved to where the palm can really be. */
+  aimArm(arm, to, e = 1) {
+    const at = this.shoulder(arm, to, arm.from ??= new THREE.Vector3(), e), d = (arm.way ??= new THREE.Vector3()).copy(to).sub(at), n = this.outward ??= new THREE.Vector3();
+    arm.far = Math.min(d.length() || .01, ARM * MOST);
+    d.normalize();
+    n.set(at.x, 0, at.z).normalize();
+    const out = d.dot(n);
+    if (out < .2) d.addScaledVector(n, (.2 - out) * e).normalize(); // along the body, not into it
+    return to.copy(at).addScaledVector(d, arm.far);
+  }
+  /** The nearest place to `to` where this palm can really be; to is moved there. In the frame of the body. */
+  within(arm, to) {
+    const L = this.trying ??= new THREE.Vector3();
+    for (let i = 0; i < 3; i++) {
+      L.copy(this.aimArm(arm, this.besideFace(arm, to)));
+      if (this.besideFace(arm, L).equals(to)) break; // what is over the head and out of reach must not bring the paw before the face either
+      to.copy(L);
+    }
+    return to;
+  }
+  /** A paw that reaches for something never lies over the face: at that height it stays beside the cheek, on its own side. */
+  besideFace(arm, to) {
+    const { smoothstep } = THREE.MathUtils, { my, fy } = this.lead, k = smoothstep(to.y, my - .1, my + .03) * (1 - smoothstep(to.y, this.faceY + .24, this.faceY + .42)), a = Math.atan2(to.x, to.z), u = arm.side * Math.atan2(Math.sin(a - fy), Math.cos(a - fy)), least = u + Math.max(0, 1.02 - u) * k;
+    if (u >= least) return to;
+    const r = Math.hypot(to.x, to.z), b = fy + arm.side * least;
+    to.x = Math.sin(b) * r;
+    to.z = Math.cos(b) * r;
+    return to;
+  }
+  /** An arm as it was made, as long and as thick as ever: it turns to where the hand was led, and its shoulder slides round the body. */
+  turnArm(arm) {
+    const { pv, hand, side, soft, palm, turn } = arm, T = this.turning ??= { a: new THREE.Vector3(), o: new THREE.Vector3(), q: new THREE.Quaternion(), h: new THREE.Quaternion(), i: new THREE.Matrix4() }, { a, o, q, h, i } = T, e = Math.min(1, soft * 1.5);
+    this.aimArm(arm, palm, e * e * (3 - 2 * e));
+    hand.updateMatrix();
+    i.copy(hand.matrix).invert();
+    o.set(0, 0, 0).applyMatrix4(i);
+    a.set(side * PALM[0], PALM[1], 0).sub(o).normalize().applyQuaternion(turn); // which way the arm points now
+    pv.position.copy(arm.from);
+    pv.quaternion.setFromUnitVectors(a, arm.way).multiply(turn).multiply(h.copy(hand.quaternion).invert());
+    pv.scale.setScalar(THREE.MathUtils.clamp(arm.far / ARM, .94, MOST));
+  }
+  /** The arms go where their hands were led. The last thing of a picture. */
+  turnArms() {
+    for (const arm of this.arms) {
+      if (arm.soft && !this.kind) this.turnArm(arm); else arm.slid = 0;
+      const hole = this.holes?.[arm.side < 0 ? 0 : 1];
+      if (hole) { // a shirt without sleeves: its opening goes with the shoulder
+        const wide = arm.slid ? hole.userData.slide(arm.slid) : 1;
+        hole.rotation.y = arm.slid;
+        hole.scale.set(wide, 1, wide);
+      }
+      if (!arm.soft || !this.kind) continue;
+      // a creature of one piece: its arm only turns there
+      const { pv, palm, soft } = arm, d = (arm.way ??= new THREE.Vector3()).copy(palm).sub(pv.position), far = d.length() || .01;
+      pv.quaternion.slerp((this.turned ??= new THREE.Quaternion()).setFromUnitVectors(DOWN, d.divideScalar(far)), soft);
+      pv.scale.y = THREE.MathUtils.lerp(1, THREE.MathUtils.clamp(far / ARM, .94, MOST), soft);
+    }
+  }
+  /** The same for a creature that is made of one piece: its short arm slides round the body. */
+  slide({ pv, side, hand }, { phi, y, up = 0, off = .04, k = 1, meet = false }, mouthY, faceYaw) {
     if (!hand) return;
     const face = y === 'mouth' || y === 'cheek', { H } = this.shape, turn = phi + (face ? faceYaw : 0);
     const high = (face ? mouthY + (y === 'cheek' ? .09 : 0) : y * H) + up, T = this.touching ??= Array.from({ length: 8 }, () => new THREE.Vector3()), [to, from, way, palm, rest, facing, across, zero] = T;
@@ -3519,6 +3681,28 @@ export class Companion {
     this.holdT = t;
     it.tick?.({ t, dt: dt > 0 && dt < .25 ? dt : 0, dark: this.dark, wet: this.wet, ahead: this.drive.ahead, up: this.drive.up, trail: f });
   }
+  /**
+   * Hands that go up, and hands that lie somewhere. A raised arm (armUp, raiseL, raiseR) goes up in a bow beside the
+   * body, out of its own sleeve.
+   */
+  leadArms() {
+    const p = this.p, { my, fy } = this.lead, V = this.lifting ??= [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], [to, facing, way] = V;
+    this.arms.forEach((arm, i) => {
+      const { pv, side } = arm, at = this.hands[i] ?? (i && p.chin > .01 ? { phi: .16, y: 'mouth', up: -.115, off: .035, k: p.chin } : null), lift = Math.max(p.armUp, (side < 0 ? p.raiseL : p.raiseR) || 0), a = side * pv.rotation.z, high = THREE.MathUtils.smoothstep(a, .7, 1.7);
+      if (arm.hand && !this.kind && !(i && this.thing && this.grasp > .02) && (lift > .01 || high > .01)) {
+        const swing = pv.rotation.x, long = ARM * Math.min(MOST, 1 + .16 * high + .3 * lift), up = Math.min(a, 2.72);
+        way.set(side * Math.sin(up), -Math.cos(up), 0);
+        to.set(0, 0, 0).addScaledVector(way, long);
+        way.x *= 1 - .75 * high; // the bow: out at first, and then up
+        way.normalize();
+        to.applyAxisAngle(ACROSS, swing).add(pv.position);
+        way.applyAxisAngle(ACROSS, swing);
+        facing.set(-side * .45, 0, 1).applyAxisAngle(ACROSS, swing);
+        this.handTo(arm, to, facing, Math.max(high, lift), way);
+      }
+      if (at && at.k > .001) this[this.kind ? 'slide' : 'touch'](arm, at, my, fy);
+    });
+  }
   turnHands() {
     for (const { pv, side, hand } of this.arms) {
       if (!hand) continue;
@@ -3535,14 +3719,15 @@ export class Companion {
     const gummy = this.opts.material === 'gummy'; // it quivers after each step and each landing, and its top comes a moment after its feet
     const sq = p.squash * breathe * (gummy ? 1 + trail.jelly : 1);
     this.pivot.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
-    this.pivot.rotation.set(p.lean + (gummy ? trail.back * .30 : 0), 0, p.tilt + (gummy ? trail.side * .45 : 0));
+    // a helmet does not slide over the head: in one, whoever looks aside or up turns with it, and the eyes stay in its opening
+    const { framed } = this, still = (v, room) => (framed ? room * Math.tanh(v / room) : v), fy = still(p.faceYaw, framed?.[0]), fp = still(p.facePitch, framed?.[1]);
+    this.face = { yaw: fy, pitch: fp };
+    this.pivot.rotation.set(p.lean - (p.facePitch - fp) * .8 + (gummy ? trail.back * .30 : 0), p.faceYaw - fy, p.tilt + (gummy ? trail.side * .45 : 0));
     // Let the body settle into the existing slipper footbeds as it reclines.
     this.pivot.position.y = this.standingHeight - (this.opts.footwear.endsWith('slippers') ? p.sleep * .018 : 0);
     this.root.rotation.y = p.yaw;
     this.root.position.y = p.hop;
 
-    const fy = p.faceYaw;
-    const fp = p.facePitch;
     const ey = this.faceY + fp;
     const eyePhi = 0.25 / this.radiusAt(ey);
     const open = THREE.MathUtils.clamp(p.eyeOpen * (1 - p.happy), 0, 1.2);
@@ -3677,28 +3862,27 @@ export class Companion {
       }
     }
     // Arms: the right hand comes up to the chin when thinking
-    // armUp: short arms slide up the sides and stretch, so that raised hands reach out over the head
     for (const { pv, side } of this.arms) {
-      const lift = Math.max(p.armUp, (side < 0 ? p.raiseL : p.raiseR) || 0);
+      const lift = this.kind ? Math.max(p.armUp, (side < 0 ? p.raiseL : p.raiseR) || 0) : 0; // a creature of one piece: its arm slides up and stretches
       if (!lift && !pv.userData.home) continue;
       const home = (pv.userData.home ??= pv.position.clone()), y = THREE.MathUtils.lerp(home.y, Math.max(home.y, 0.84 * H), lift);
-      const moved = side * (this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2));
-      pv.position.set(home.x + moved, y, home.z);
-      pv.scale.y = 1 + 0.45 * lift;
+      pv.position.set(home.x + side * (this.reach(y, Math.PI / 2) - this.reach(home.y, Math.PI / 2)), y, home.z);
+      pv.scale.set(1, 1 + 0.45 * lift, 1);
     }
     this.arms[0].pv.rotation.set(0, 0, -trail.armL);
     this.arms[1].pv.rotation.set(0, 0, trail.armR);
     this.turnHands();
-    // thinking, the right hand holds the chin
-    this.arms.forEach((arm, i) => {
-      const to = this.hands[i] ?? (i && p.chin > .01 ? { phi: .16, y: 'mouth', up: -.115, off: .035, k: p.chin } : null);
-      if (to && to.k > .001) this.touch(arm, to, my, fy);
-    });
+    for (const arm of this.arms) arm.soft = 0;
+    this.lead = { my, fy };
+    this.hold(t);
+    if (!this.waits) { // whoever swings the arms afterwards (play/walker.js) does this itself
+      this.leadArms();
+      this.turnArms();
+    }
     for (const { m, k, day, beat } of this.glows) {
       const now = k * (day + (1 - day) * this.dark) * (beat ? .84 + .16 * Math.sin(t * 1.9) : 1);
       if (m.isMeshBasicMaterial) m.opacity = now; else m.emissiveIntensity = now;
     }
-    this.hold(t);
     this.dots.forEach((d, i) => {
       const s = p.think * (0.75 + 0.25 * Math.sin(t * 4 - i * 0.9));
       d.scale.setScalar(Math.max(0.001, s));
