@@ -43,9 +43,9 @@ export const LOW_EARS: ReadonlySet<string> = new Set(['none', 'lop', 'puppy', 'e
 
 type Worn = Partial<Record<string, string>>;
 /** Hats that leave room for hair: those that are small, hover, or only go round the head */
-const OPEN = new Set(['none', 'headphones', 'earmuffs', 'bow', 'crown', 'flower', 'halo', 'sprout', 'wreath', 'boppers', 'unicorn', 'butterflies', 'cloud', 'ufo']);
+const OPEN = new Set(['none', 'headphones', 'earmuffs', 'bow', 'crown', 'flower', 'halo', 'sprout', 'wreath', 'boppers', 'unicorn', 'butterflies', 'cloud', 'ufo', 'sweatband', 'sun-visor']);
 /** Hats that lie close to the head, so that horns come out through them */
-const CLOSE = new Set(['beanie', 'cap', 'mint-bucket', 'baseball', 'beret', 'party', 'helmet']);
+const CLOSE = new Set(['beanie', 'cap', 'mint-bucket', 'baseball', 'beret', 'party', 'helmet', 'hockey-helmet', 'keeper-mask']);
 /** How much room the hat leaves: 'all', only 'horns', or 'none' */
 export const roomUnder = (head = 'none'): 'all' | 'horns' | 'none' => (!head || OPEN.has(head) ? 'all' : CLOSE.has(head) || head.startsWith('w:') ? 'horns' : 'none');
 /** How far hair and horns stand out above the head, in the body's own measure: a halo or a cloud floats above them */

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { ON_BACK } from './extras';
 import { capsuleGeo, sphereGeo, steps, torusGeo, tubeGeo } from './geo';
 import { COSTUMES, costume } from './costumes';
+import { bibArt } from './sport';
 import { fluffRoll, joined, pillow, starShape, tinted } from './trims';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3, { clamp, lerp } = THREE.MathUtils;
@@ -68,6 +69,7 @@ const cloud = (x, cx, cy, s, fill) => { for (const [a, b, r] of [[-1.1, .1, .62]
 
 /** glow: only what shines in the dark, for the second layer over the cloth */
 export const ART = {
+  bib: bibArt,
   castle(x) {
     tile(x, box(37, 58, 26), 208); tile(x, box(37, 32, 26), 44); tile(x, roof(37, 32, 26, 23), 344);
     for (const [l, a, b, c] of [[13, 276, 152, 22], [65, 152, 22, 276]]) { tile(x, box(l, 62, 22), a); tile(x, box(l, 40, 22), b); tile(x, roof(l, 40, 22, 20), c); }

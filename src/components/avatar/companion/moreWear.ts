@@ -82,7 +82,7 @@ function dotted(cloth, dots) {
     x.arc(a, b, 12, 0, TAU);
     x.fill();
   }
-  const t = new THREE.CanvasTexture(canvas);
+  const t = new THREE.CanvasTexture(canvas); t.userData.owned = true;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -102,7 +102,7 @@ function slanted(cloth, stripe) {
     x.lineTo(size * 2 + at + turn * size, size * 2);
     x.stroke();
   }
-  const t = new THREE.CanvasTexture(canvas);
+  const t = new THREE.CanvasTexture(canvas); t.userData.owned = true;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -143,7 +143,7 @@ function knitMaps() {
 /** Chunky wool: `across` and `along` say how many times four stitches fit; vertex colours give its stripes */
 function chunky(c, withRim, tint, across, along) {
   const { bump, shade } = knitMaps(), map = (canvas, srgb) => {
-    const t = new THREE.CanvasTexture(canvas);
+    const t = new THREE.CanvasTexture(canvas); t.userData.owned = 'view';
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(across, along);
     t.anisotropy = 8;
@@ -367,7 +367,7 @@ export const HATS = {
         x.fill();
       }
     }
-    const print = new THREE.CanvasTexture(canvas);
+    const print = new THREE.CanvasTexture(canvas); print.userData.owned = true;
     print.wrapS = print.wrapT = THREE.RepeatWrapping;
     print.repeat.set(2, 1);
     print.colorSpace = THREE.SRGBColorSpace;
